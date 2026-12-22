@@ -46,7 +46,7 @@ pub(crate) fn schedule(ctx: &Ctx, tag: &str, spec: &str) -> (bool, String, Strin
             let (kind, set) = match tag { "remind" => ("remind", "reminder set,"), "routine" => ("job", "job scheduled,"), _ => ("report", "watcher set,") };
             let said = format!("{set} {}: {}",
                                chuck_daemon::describe(&when), what);
-            ctx.events.emit(Event::Schedule { kind: kind.into(), when, what });
+            ctx.events.emit(Event::Schedule { kind: kind.into(), when, what, waits: false });
             (true, said.clone(), format!("[{said}]"))
         }
         Err(e) => (false, e.clone(), format!("[{tag} not set: {e}]")),

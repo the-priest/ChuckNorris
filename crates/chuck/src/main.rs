@@ -55,7 +55,8 @@ SETTINGS (the window has the same ones)
   chuck doctor                 check everything Chuck itself depends on
   chuck voice [install|say …]  speaking and listening
   chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
-  chuck remind 'friday at 9: call the bank'    a reminder; needs no AI
+  chuck remind 'friday at 9: call the bank'                    a reminder; needs no AI
+  chuck job 'every sunday at 19: tidy my Downloads' [-C DIR]    a job done by itself then
   chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
   chuck ledger [N] · chuck update · chuck version
 
@@ -129,14 +130,23 @@ fn cmd_rewind(args: &[String]) -> i32 {
     }
 }
 
-/// `chuck remind <when>: <what>`: kept as it is, no AI asked
-fn cmd_remind(spec: &str) -> i32 {
-    let (when, what) = chuck_daemon::split_spec(spec, chuck_daemon::now()).unwrap_or_else(|e| fail(&e));
+/// `chuck remind <when>: <what>` · `chuck job <when>: <what>`: kept as it is, no AI asked now
+fn cmd_later(kind: &str, args: &[String]) -> i32 {
+    let mut args = args.to_vec();
+    let mut folder = String::new();
+    if let Some(i) = args.iter().position(|a| a == "-C" || a == "--dir").filter(|_| kind == "job") {
+        let dir = args.get(i + 1).cloned().unwrap_or_else(|| fail("-C needs a folder"));
+        folder = std::fs::canonicalize(&dir).unwrap_or_else(|e| fail(&format!("{dir}: {e}"))).display().to_string();
+        args.drain(i..=i + 1);
+    } else if kind == "job" {
+        folder = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+    }
+    let (when, what) = chuck_daemon::split_spec(&args.join(" "), chuck_daemon::now()).unwrap_or_else(|e| fail(&e));
     let mut reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
-    let d = reg.add("", when, &what, "", "remind", 150_000);
-    println!("Reminder {} set, {}: {what}", d.id(), chuck_daemon::describe(d.when()));
+    let d = reg.add("", when, &what, &folder, kind, 150_000);
+    println!("{} {} set, {}: {what}", if kind == "job" { "Job" } else { "Reminder" }, d.id(), chuck_daemon::describe(d.when()));
     if !chuck_daemon::always::is_on() {
-        println!("It comes while the Chuck window is open; `chuck watch on` makes it come always.");
+        println!("It {} while the Chuck window is open; `chuck watch on` makes that always.", if kind == "job" { "runs" } else { "comes" });
     }
     0
 }
@@ -357,7 +367,7 @@ fn main() {
             },
         },
         Some("voice") => cmd_voice(args.get(1).map(String::as_str), args.get(2..).unwrap_or(&[])),
-        Some("remind") => cmd_remind(&args[1..].join(" ")),
+        Some(k @ ("remind" | "job")) => cmd_later(k, &args[1..]),
         Some("daemons") => cmd_daemons(&args[1..]),
         Some("watch") => watch::cmd(args.get(1).map(String::as_str)),
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),

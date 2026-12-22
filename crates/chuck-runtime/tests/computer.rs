@@ -346,6 +346,11 @@ fn a_job_is_scheduled_only_with_a_yes() {
         let made = ev.iter().filter(|e| matches!(e, Event::Schedule { kind, what, .. } if kind == "job" && what == "sort my Downloads folder")).count();
         assert_eq!((asked.len(), made), (asks, set), "{access:?} {says}: {asked:?}");
     }
+    // nobody there: kept, but it waits for the user
+    let model = Arc::new(Scripted::new().replies(reply).replies(["ok", "ok"]));
+    let (_, _, ev) = run(cfg("routine"), &model, "every morning", None);
+    assert!(ev.iter().any(|e| matches!(e, Event::Schedule { waits: true, .. })) && !ev.iter().any(|e| matches!(e, Event::Schedule { waits: false, .. })));
+    assert!(said(&model.seen.lock().unwrap()[1]).contains("chuck daemons resume"), "the user is told how to say yes");
 }
 
 #[test]

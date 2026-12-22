@@ -241,8 +241,17 @@ impl LeadRun<'_> {
     /// ```routine <when>: <task>```: a job that runs by itself later, with
     /// nobody there. That is the user's to say yes to, once.
     fn routine(&mut self, what: &str) -> (bool, String, String) {
-        if let Err(e) = chuck_daemon::split_spec(what, chuck_daemon::now()) {
-            return (false, clip(&e, 160), format!("[routine not set: {e}]"));
+        let (when, task) = match chuck_daemon::split_spec(what, chuck_daemon::now()) {
+            Ok(w) => w,
+            Err(e) => return (false, clip(&e, 160), format!("[routine not set: {e}]")),
+        };
+        if self.approver().is_none() && matches!(self.ctx.cfg.access, Access::Full | Access::Guarded) {
+            // nobody to say yes: kept, but it doesn't run before they do
+            let said = format!("{}: {task}", chuck_daemon::describe(&when));
+            self.ctx.events.emit(Event::Schedule { kind: "job".into(), when, what: task, waits: true });
+            return (true, "kept, paused until you say yes".into(), format!("[job kept, but PAUSED, {said}]\n[It would run by itself, so the user has \
+                to say yes, and nobody is here now. Tell them: `chuck daemons` lists it with its number, `chuck daemons resume <number>` starts it (or \
+                Resume in Chuck's window).]"));
         }
         match self.allow(what, "it will run by itself at those times, with the access this computer's jobs have", Asks::Schedule, "", "") {
             Ok(()) => crate::extras::schedule(self.ctx, "routine", what),

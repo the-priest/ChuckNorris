@@ -226,6 +226,7 @@ The same Chuck, with the same settings, conversations and limits.
 | `chuck devices` · `connect` · `on` · `kit` | your other machines |
 | `chuck setup` · `key` · `models` · `access` | the AI, its key and model, and what Chuck may do |
 | `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it |
+| `chuck remind 'friday at 9: call the bank'` · `chuck job 'every sunday at 19: tidy my Downloads'` | a reminder · a job done by itself then |
 | `chuck watch on` · `daemons` · `inbox` | background jobs, and what they reported |
 | `chuck doctor` · `ledger` · `update` | is everything all right · what was run · the newest Chuck |
 

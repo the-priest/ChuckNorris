@@ -68,8 +68,9 @@ pub enum Event {
     /// A command started (it ends with an Action for the same agent).
     Running { id: AgentId, tool: String, cmd: String },
     /// A reminder ("remind"), a daemon ("report") or a scheduled job ("job") to keep —
-    /// already checked, for whoever holds the daemons to add.
-    Schedule { kind: String, when: serde_json::Value, what: String },
+    /// already checked, for whoever holds the daemons to add. `waits`: it needs the
+    /// user's yes and nobody was there, so it is kept paused.
+    Schedule { kind: String, when: serde_json::Value, what: String, waits: bool },
     /// The lead looked at a page in the browser.
     Browsed { id: AgentId, url: String, title: String, size: (u32, u32), ms: u64, engine: String, errors: Vec<String>,
               failed: Vec<String>, warnings: Vec<String>, steps: Vec<String>, refused: Vec<String>,

@@ -553,10 +553,13 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Ask { question, options, .. } => ask(st, shared, question, options),
         Event::Confirm { command, why, outside, critical, always, .. } => confirm(st, shared, command, why, outside, critical, always),
         Event::Secret { prompt, key, .. } => secret(st, &prompt, key.as_deref()),
-        Event::Schedule { kind, when, what } => {
+        Event::Schedule { kind, when, what, waits } => {
             let folder = if kind == "remind" { String::new() } else { st.folder.display().to_string() };
             let d = st.daemons.add("", when, &what, &folder, &kind, 150_000);
-            let title = match d.sort() { "reminder" => "Reminder set", "job" => "Job scheduled", _ => "Watcher set" };
+            if waits {
+                st.daemons.enable(d.id(), false);
+            }
+            let title = match d.sort() { _ if waits => "Paused until you resume it", "reminder" => "Reminder set", "job" => "Job scheduled", _ => "Watcher set" };
             st.add(Entry::Card { kind: title.into(), class: "info-card".into(),
                                  text: format!("{}: {what}{}", chuck_daemon::describe(d.when()), slash::only_open()) });
             refresh_daemons(st, shared);

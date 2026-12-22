@@ -106,6 +106,8 @@ impl View {
                     return;
                 }
             }
+            // (said by its Schedule event)
+            Event::Action { tool, ok: true, .. } if matches!(tool.as_str(), "remind" | "daemon" | "routine") => return,
             Event::Action { id, tool, arg, ok, summary } => {
                 let _ = id;
                 let mark = if *ok { st.good("✓") } else { st.bad("✗") };
@@ -233,8 +235,8 @@ impl View {
                 let who = self.who(*id);
                 st.dim(&format!("  − {who} {status}"))
             }
-            Event::Schedule { kind, when, what } => format!("{} {}: {}", st.bold(match kind.as_str() { "remind" => "⏰ reminder set,",
-                "job" => "◎ job scheduled,", _ => "◎ watcher set," }), chuck_daemon::describe(when), what),
+            Event::Schedule { kind, when, what, waits } => format!("{} {}: {}", st.bold(match kind.as_str() { _ if *waits => "◎ job kept, paused,", "remind" => "⏰ reminder set,",
+                "job" => "◎ job scheduled,", _ => "◎ watcher set," }), chuck_daemon::describe(when), one_line(what, 160)),
             Event::Finished(o) => self.ending(o),
         };
         self.line(text);
