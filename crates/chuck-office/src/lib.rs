@@ -7,6 +7,7 @@ pub mod chart;
 pub mod docx;
 pub mod edit;
 pub mod formula;
+mod functions;
 pub mod html;
 pub mod md;
 pub mod num;
@@ -117,6 +118,18 @@ pub fn day(v: f64, format: &str) -> String {
     let s = if format.starts_with("dd") { format!("{d:02}.{m:02}.{y}") } else { format!("{y}-{m:02}-{d:02}") };
     let mins = ((v - v.floor()) * 1440.0).round() as i64;
     if format.contains("hh") { format!("{s} {:02}:{:02}", mins / 60 % 24, mins % 60) } else { s }
+}
+
+/// The date and time where this computer is, as a sheet counts them.
+fn here() -> f64 {
+    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
+    // SAFETY: both point to values of our own, and it writes nothing but the second.
+    let at = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&s, &mut tm);
+        s as f64 + tm.tm_gmtoff as f64
+    };
+    (at / 86_400.0 * 1e5).floor() / 1e5 + 25_569.0
 }
 
 fn now() -> String {

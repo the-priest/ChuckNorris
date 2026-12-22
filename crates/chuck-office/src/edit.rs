@@ -388,7 +388,7 @@ fn cells(files: &mut Vec<Entry>, pairs: &[(String, String)]) -> Result<String, S
     let mut book = Book::default();
     let mut raw: Vec<String> = Vec::new();
     for s in &sheets {
-        let x = map.get(&s.file).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+        let x = crate::read::unshared(map.get(&s.file).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default());
         book.sheets.push((s.name.clone(), grid(&x, &strings)));
         raw.push(x);
     }
@@ -471,7 +471,7 @@ fn grid(x: &str, strings: &[String]) -> HashMap<(usize, usize), Cell> {
             Bit::Close(n) => match local(n) {
                 "v" | "t" | "f" => into = ' ',
                 "c" => if let Some(k) = at.filter(|_| !v.is_empty() || !f.is_empty()) {
-                    let c = if !f.is_empty() { Cell::Formula(format!("={f}")) } else {
+                    let c = if !f.is_empty() { Cell::Formula(format!("={}", crate::functions::plain(&f))) } else {
                         Cell::Is(match kind.as_str() {
                             "s" => Value::Text(v.trim().parse::<usize>().ok().and_then(|i| strings.get(i).cloned()).unwrap_or_default()),
                             "b" => Value::Bool(v == "1"),
@@ -492,7 +492,7 @@ fn grid(x: &str, strings: &[String]) -> HashMap<(usize, usize), Cell> {
 fn cell(at: (usize, usize), s: Option<String>, c: Option<&Cell>, v: Option<Value>) -> String {
     let s = s.map(|s| format!(" s=\"{s}\"")).unwrap_or_default();
     let r = name_of(at.0, at.1);
-    let f = match c { Some(Cell::Formula(f)) => format!("<f>{}</f>", esc(f.trim_start_matches('='))), _ => String::new() };
+    let f = match c { Some(Cell::Formula(f)) => format!("<f>{}</f>", esc(&crate::functions::stored(f))), _ => String::new() };
     match v {
         Some(Value::Num(n)) => format!("<c r=\"{r}\"{s}>{f}<v>{n}</v></c>"),
         Some(Value::Bool(b)) => format!("<c r=\"{r}\"{s} t=\"b\">{f}<v>{}</v></c>", b as u8),
@@ -685,6 +685,19 @@ mod tests {
         edit(&f, &p("| Chairs | 6 | €1,080 |\n| Notes |  |  |", "| Chairs | 8 | €1,440 |\n| Bench | 2 | €300 |\n| Notes | by May |  |")).unwrap();
         let t = crate::read::read(&f).unwrap();
         assert!(t.contains("| Chairs | 8 | €1,440 |\n| Bench | 2 | €300 |\n| Notes | by May |  |\n"), "{t}");
+    }
+
+    #[test]
+    fn a_formula_filled_down_survives_the_first_cell_being_changed() {
+        let (b, _) = crate::xlsx::make("a,b\n1,=A2*2\n2,=A3*2\n3,=A4*2\n").unwrap();
+        let mut files = crate::zip::unpack(&b).unwrap();
+        let sheet = files.iter_mut().find(|e| e.name.ends_with("sheet1.xml")).unwrap();
+        let x = String::from_utf8(sheet.data.clone()).unwrap().replace("<f>A2*2</f>", "<f t=\"shared\" ref=\"B2:B4\" si=\"0\">A2*2</f>")
+            .replace("<f>A3*2</f>", "<f t=\"shared\" si=\"0\"/>").replace("<f>A4*2</f>", "<f t=\"shared\" si=\"0\"></f>");
+        sheet.data = x.into_bytes();
+        let said = cells(&mut files, &[(String::new(), "B2 = 7\nA3 = 10".into())]).unwrap();
+        let x = String::from_utf8(files.iter().find(|e| e.name.ends_with("sheet1.xml")).unwrap().data.clone()).unwrap();
+        assert!(x.contains("<f>A3*2</f><v>20</v>") && x.contains("<f>A4*2</f>") && !x.contains("shared"), "{said}\n{x}");
     }
 
     #[test]

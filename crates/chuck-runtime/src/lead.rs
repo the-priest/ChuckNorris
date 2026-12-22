@@ -494,7 +494,8 @@ impl<'a> LeadRun<'a> {
             return Err(format!("[your plan has steps not marked done:\n{}\nDo them (```plan done N``` as each is), or say in the summary why one \
                 isn't needed, then ```done```]", left.join("\n")));
         }
-        if self.gate.lock().unwrap().criteria.is_empty() && (self.whole || !self.mutated) {
+        let bare = self.gate.lock().unwrap().criteria.is_empty();
+        if bare && (self.whole || !self.mutated || self.gaps_now().is_empty()) {
             return self.unseen(fb).map_or_else(|| self.finish_free(&summary, fb), Err);
         }
         let list = |gaps: &[Unmet]| gaps.iter().map(Unmet::describe).collect::<Vec<_>>().join("\n- ");
@@ -804,6 +805,8 @@ impl<'a> LeadRun<'a> {
             0 if ctx.cfg.think_to_plan => worth_a_thought(&ask, self.whole),
             n => n,
         };
+        // "it won't start, fix it": thought about once it has looked, before it changes anything
+        let mut diagnose = plan == 0 && !self.resumed && ctx.cfg.think_to_plan && in_trouble(&ask);
         let mut warned_term = false;
         let mut nudged = false;
         let mut gate_nudged = false;
@@ -962,6 +965,7 @@ impl<'a> LeadRun<'a> {
             // something went wrong this turn (a check failed, a call missed or was refused): the next one thinks
             think_next = r.malformed || r.feedback.iter().any(|l| crate::exec::friction(l).is_some()
                 || l.contains("→ exit ") && !l.contains("→ exit 0")) || fb.iter().any(|l| l.contains("REFUSED"));
+            think_next |= !r.actions.is_empty() && std::mem::take(&mut diagnose);
             // every criterion verified since the last change: a finished job, whatever words end it
             let verified = {
                 let g = self.gate.lock().unwrap();
@@ -1097,6 +1101,12 @@ fn worth_a_thought(ask: &str, whole: bool) -> u32 {
     }
 }
 
+/// Something is wrong, by the words of it, and it is to be put right.
+fn in_trouble(ask: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"(?i)\b(fix\w*|repair\w*|broken?|brok|won['’]?t|(?:does|do|is|can|did)n['’]?t|not working|stopped|crash\w*|errors?|stuck|slow\w*|freez\w*|frozen|hangs?|lag\w*|fail\w*|problems?|wrong|weird|no (?:sound|internet|wifi|signal|picture))\b").expect("valid regex")).is_match(ask)
+}
+
 /// How much of a file, a page or an output comes back at once: more for a
 /// model that holds more (a million tokens: forty thousand characters).
 pub(crate) fn page_size(context_chars: usize) -> usize {
@@ -1156,6 +1166,9 @@ mod tests {
     fn a_job_is_thought_about_when_that_pays() {
         for quick in ["hi", "thanks!", "what's my IP?", "how full is my disk?", "open firefox"] {
             assert_eq!(worth_a_thought(quick, true), 0, "{quick}");
+        }
+        for (ask, yes) in [("cuphead wont start fix it", true), ("no sound", true), ("my pc is slow", true), ("open firefox", false), ("what's my IP?", false)] {
+            assert_eq!(in_trouble(ask), yes, "{ask}");
         }
         assert!(worth_a_thought("sort my Downloads into folders by type and year, and tell me what is duplicated", true) > 0);
         assert!(worth_a_thought("fix the failing tests", false) > worth_a_thought("sort my photos by year and month in Pictures please", true));

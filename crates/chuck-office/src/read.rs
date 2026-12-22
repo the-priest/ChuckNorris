@@ -2,7 +2,7 @@
 //! Markdown, sheets by their cells, slides by their number.
 
 use crate::formula::{cell_ref, name_of};
-use crate::xml::{attr, bits, local, unesc, Bit};
+use crate::xml::{attr, bits, esc, local, unesc, Bit};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -318,6 +318,45 @@ fn shown(v: f64, fmt: &str) -> String {
     crate::num::show(v)
 }
 
+/// A sheet with each formula written out where it stands. (Excel keeps one
+/// that was filled down once, in its first cell, and the rest point there:
+/// they'd look like plain numbers, and be lost with the first.)
+pub(crate) fn unshared(x: String) -> String {
+    if !x.contains("\"shared\"") {
+        return x;
+    }
+    let mut first: HashMap<String, ((usize, usize), String)> = HashMap::new();
+    let (mut out, mut from, mut at, mut open, mut pointer) = (String::new(), 0, (0, 0), None, false);
+    let mut all = bits(&x);
+    while let Some(b) = all.next() {
+        match b {
+            Bit::Open { name, attrs, .. } if local(name) == "c" => at = attr(attrs, "r").and_then(|r| crate::formula::cell_ref(&r)).unwrap_or(at),
+            Bit::Open { name, attrs, empty } if local(name) == "f" && attr(attrs, "t").as_deref() == Some("shared") => {
+                let (si, start, end) = (attr(attrs, "si").unwrap_or_default(), all.at, all.end);
+                open = Some((si, start, end));
+                pointer = empty;
+            }
+            Bit::Text(t) => if let Some((si, start, end)) = open.take() {
+                first.insert(si, (at, unesc(t)));
+                out.push_str(&x[from..start]);
+                out.push_str("<f>");
+                from = end;
+            },
+            Bit::Close(_) => pointer = true, // (`<f …></f>`)
+            _ => {}
+        }
+        if let Some((si, start, _)) = open.take_if(|_| pointer) {
+            if let Some(((r, c), f)) = first.get(&si) {
+                out.push_str(&x[from..start]);
+                out.push_str(&format!("<f>{}</f>", esc(&crate::formula::moved(f, at.0 as i64 - *r as i64, at.1 as i64 - *c as i64))));
+                from = all.end;
+            }
+        }
+        pointer = false;
+    }
+    out + &x[from..]
+}
+
 fn xlsx(f: &Files) -> Result<String, String> {
     let sheets = sheets(f);
     if sheets.is_empty() {
@@ -326,7 +365,7 @@ fn xlsx(f: &Files) -> Result<String, String> {
     let (strings, fmts) = (strings(f), cell_formats(f));
     let mut out = String::new();
     for s in &sheets {
-        let Some(x) = part(f, &s.file) else { continue };
+        let Some(x) = part(f, &s.file).map(unshared) else { continue };
         let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
         let (mut at, mut kind, mut style, mut v, mut fx, mut into) = ((0, 0), String::new(), 0usize, String::new(), String::new(), ' ');
         let mut next = (0, 0);
@@ -355,7 +394,7 @@ fn xlsx(f: &Files) -> Result<String, String> {
                             "" | "n" => v.parse::<f64>().map(|n| shown(n, fmts.get(style).map_or("", String::as_str))).unwrap_or(v.clone()),
                             _ => v.clone(),
                         };
-                        let t = if fx.is_empty() { t } else { format!("{t} {}", told.say(&fx, at.0, at.1)).trim_start().to_string() };
+                        let t = if fx.is_empty() { t } else { format!("{t} {}", told.say(&crate::functions::plain(&fx), at.0, at.1)).trim_start().to_string() };
                         if !t.is_empty() {
                             if rows.last().is_none_or(|r| r.0 != at.0) {
                                 rows.push((at.0, vec![]));

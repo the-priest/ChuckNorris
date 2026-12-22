@@ -522,7 +522,49 @@ fn page_of(path: &str, text: &str, start: usize, end: Option<usize>, limit: usiz
     if last < end.unwrap_or(total).min(total) {
         out.push_str(&format!("… {} more lines — continue with ```read {path}:{}```\n", total - last, last + 1));
     }
+    if start == 1 {
+        out.push_str(&ragged(path, text).unwrap_or_default());
+    }
     format!("{path} ({total} lines)\n{out}")
+}
+
+/// A table with a few rows that don't fit the others (a comma in the text
+/// without quotes): what reads it by columns gets those wrong, silently.
+fn ragged(path: &str, text: &str) -> Option<String> {
+    let ext = path.rsplit_once('.')?.1.to_lowercase();
+    if !matches!(ext.as_str(), "csv" | "tsv") {
+        return None;
+    }
+    let first = text.lines().next()?;
+    let sep = [',', ';', '\t', '|'].into_iter().max_by_key(|c| first.matches(*c).count()).filter(|c| first.contains(*c))?;
+    // (line, fields) of each row; a quoted field may hold line breaks
+    let (mut rows, mut line, mut from, mut n, mut quoted, mut any) = (Vec::new(), 1, 1, 1, false, false);
+    for c in text.chars().chain(['\n']) {
+        match c {
+            '"' => (quoted, any) = (!quoted, true),
+            '\n' => {
+                line += 1;
+                if !quoted {
+                    if any {
+                        rows.push((from, n));
+                    }
+                    (from, n, any) = (line, 1, false);
+                }
+            }
+            c if c == sep && !quoted => (n, any) = (n + 1, true),
+            c => any |= !c.is_whitespace(),
+        }
+    }
+    let mut counts = std::collections::HashMap::new();
+    rows.iter().for_each(|r| *counts.entry(r.1).or_insert(0usize) += 1);
+    let (usual, of) = counts.into_iter().max_by_key(|(n, of)| (*of, *n))?;
+    let odd: Vec<String> = rows.iter().filter(|r| r.1 != usual).map(|r| format!("line {} has {}", r.0, r.1)).collect();
+    if odd.is_empty() || usual < 2 || odd.len() * 3 > of {
+        return None;
+    }
+    let more = if odd.len() > 5 { format!(" and {} more", odd.len() - 5) } else { String::new() };
+    Some(format!("[not every row fits: {}{more}, the others {usual} fields. A \"{}\" in its text without quotes, or a missing one?]\n",
+        odd[..odd.len().min(5)].join(", "), if sep == '\t' { "tab".into() } else { sep.to_string() }))
 }
 
 /// A unified diff and its +/- counts. `None` sides mean created/deleted.
@@ -693,6 +735,15 @@ mod tests {
         assert!(p.contains("    1  line 1") && p.contains("continue with ```read big.txt:"));
         let q = read_page(&r, "big.txt:499-500", 4000).unwrap();
         assert!(q.contains("  500  line 500") && !q.contains("more lines"));
+    }
+
+    #[test]
+    fn a_table_with_a_row_that_doesnt_fit_says_so() {
+        let t = "name,price,text\nMug,18,Stoneware, 300 ml\nBowl,32,\"Deep, glazed\"\nVase,45,\"Tall\nand thin\"\nPlate,27,flat\n\n";
+        let said = page_of("p.csv", t, 1, None, 9000);
+        assert!(said.contains("line 2 has 4, the others 3 fields"), "{said}");
+        assert!(!page_of("p.csv", &t.replace("Stoneware, 300 ml", "300 ml"), 1, None, 9000).contains("not every row"));
+        assert!(!page_of("p.txt", t, 1, None, 9000).contains("not every row"), "only a table");
     }
 
     #[test]

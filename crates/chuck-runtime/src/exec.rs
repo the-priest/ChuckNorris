@@ -701,7 +701,8 @@ impl<'a> Exec<'a> {
                 let (patch, added, removed) = ch.diff();
                 self.kernel.syscall(self.id, &b.tag, &ch.rel, t0.elapsed().as_secs_f64() * 1000.0, b.body.len(), false);
                 self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff { files: vec![ch.rel.clone()], added, removed, patch }, true);
-                (res.mutated, res.looked) = (true, false);
+                // (a sheet is read back whole, with what its formulas come to; the rest is looked at below)
+                (res.mutated, res.looked) = (true, matches!(ext.as_str(), "xlsx" | "ods") && !said.is_empty());
                 res.changes += 1;
                 let s = format!("{} {} (+{added} −{removed})", if ch.before.is_some() { "changed" } else { "created" }, ch.rel);
                 self.act(&b.tag, &ch.rel, true, &s);
@@ -926,7 +927,11 @@ impl<'a> Exec<'a> {
                     return;
                 }
                 self.act(tag, arg, ok, text.lines().next().unwrap_or(""));
-                res.feedback.push(format!("{} {arg}:\n{}", tag.to_uppercase(), clip(&text, self.page)));
+                // (a page of a file begins with its name and size: said once)
+                res.feedback.push(match text.split_once('\n').filter(|(h, _)| tag == "read" && h.ends_with(" lines)")) {
+                    Some((h, page)) => format!("READ {arg}{}\n{}", &h[h.rfind(" (").unwrap_or(h.len())..], clip(page, self.page)),
+                    None => format!("{} {arg}:\n{}", tag.to_uppercase(), clip(&text, self.page)),
+                });
             }
             "look" => {
                 let arg = if arg.is_empty() { t.body.trim() } else { arg };
@@ -1299,7 +1304,7 @@ impl<'a> Exec<'a> {
     pub fn gate_line(&self) -> String {
         let g = self.gate.lock().unwrap();
         if g.criteria.is_empty() {
-            return if g.free || !g.changed() { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
+            return if g.loose() || !g.changed() { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
         }
         let gaps = g.check_work();
         if gaps.is_empty() {

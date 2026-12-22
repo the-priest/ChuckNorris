@@ -344,6 +344,7 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
     let mut looks: Vec<Look> = vec![Look::default()];
     let mut strings: Vec<String> = Vec::new();
     let mut known: HashMap<String, usize> = HashMap::new();
+    let mut spilling = false;
     let mut out: Vec<Entry> = Vec::new();
     let mut types = String::new();
     let (mut said, mut n_chart) = (Vec::new(), 0);
@@ -384,7 +385,16 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
                 widths[c] = widths[c].max(6.0) + if look.air && widths[c] < wide(&seen) + 3.0 { 1.5 } else { 0.0 };
                 let st = style(&mut looks, look);
                 let at = name_of(r, c);
-                let f = if let Cell::Formula(f) = cell { format!("<f>{}</f>", esc(f.trim_start_matches('='))) } else { String::new() };
+                let mut cm = "";
+                let f = match cell {
+                    // its answer runs on into other cells: said, or Excel keeps to the first
+                    Cell::Formula(f) if v.is_none() && crate::functions::spills(f) => {
+                        (spilling, cm) = (true, " cm=\"1\"");
+                        format!("<f t=\"array\" ref=\"{at}\">{}</f>", esc(&crate::functions::stored(f)))
+                    }
+                    Cell::Formula(f) => format!("<f>{}</f>", esc(&crate::functions::stored(f))),
+                    Cell::Is(_) => String::new(),
+                };
                 data.push_str(&match &v {
                     Some(Value::Num(x)) => format!("<c r=\"{at}\" s=\"{st}\">{f}<v>{}</v></c>", if *x == 0.0 { "0".into() } else { format!("{x}") }),
                     Some(Value::Bool(b)) => format!("<c r=\"{at}\" s=\"{st}\" t=\"b\">{f}<v>{}</v></c>", *b as u8),
@@ -397,9 +407,9 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
                         });
                         format!("<c r=\"{at}\" s=\"{st}\" t=\"s\"><v>{i}</v></c>")
                     }
-                    _ => format!("<c r=\"{at}\" s=\"{st}\">{f}</c>"),
+                    _ => format!("<c r=\"{at}\" s=\"{st}\"{cm}>{f}</c>"),
                 });
-                line.push(if f.is_empty() { seen } else { format!("{seen} {}", told.say(raw, r, c)) });
+                line.push(if f.is_empty() { seen } else { format!("{} {}", if v.is_none() { LATER } else { &seen }, told.say(raw, r, c)) });
             }
             data.push_str("</row>");
             if r < 40 || r + 3 > s.rows.len() {
@@ -484,11 +494,16 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
     }
     let names: String = sheets.iter().enumerate().map(|(i, s)| format!("<sheet name=\"{}\" sheetId=\"{}\" r:id=\"rId{}\"/>", esc(&s.name), i + 1, i + 1)).collect();
     let n = sheets.len();
-    let links: String = (1..=n).map(|i| format!("<Relationship Id=\"rId{i}\" Type=\"{}/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>", parts::REL)).collect::<String>()
+    let mut links: String = (1..=n).map(|i| format!("<Relationship Id=\"rId{i}\" Type=\"{}/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>", parts::REL)).collect::<String>()
         + &format!("<Relationship Id=\"rId{}\" Type=\"{2}/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId{}\" Type=\"{2}/sharedStrings\" Target=\"sharedStrings.xml\"/>", n + 1, n + 2, parts::REL);
     types.push_str("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>\
         <Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>\
         <Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>");
+    if spilling {
+        types.push_str("<Override PartName=\"/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\"/>");
+        links.push_str(&format!("<Relationship Id=\"rId{}\" Type=\"{}/sheetMetadata\" Target=\"metadata.xml\"/>", n + 3, parts::REL));
+        out.push(Entry { name: "xl/metadata.xml".into(), data: format!("{}{SPILLS}", parts::XML).into_bytes() });
+    }
     let mut all = parts::frame(&types, "xl/workbook.xml", &doc.meta);
     all.push(Entry { name: "xl/workbook.xml".into(), data: format!("{}<workbook xmlns=\"{}\" xmlns:r=\"{}\"><bookViews><workbookView/></bookViews><sheets>{names}</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
         parts::XML, parts::SHEET, parts::REL).into_bytes() });
@@ -499,6 +514,16 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
     all.extend(out);
     Ok((crate::zip::pack(&all), said.join("\n")))
 }
+
+/// A formula Chuck can't work out itself.
+const LATER: &str = "(known once it is opened)";
+
+/// What `cm="1"` on a cell points to: its formula may fill several.
+const SPILLS: &str = "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">\
+    <metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" \
+    clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes><futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst>\
+    <ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\"><xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>\
+    <cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>";
 
 fn style(looks: &mut Vec<Look>, l: Look) -> usize {
     looks.iter().position(|x| *x == l).unwrap_or_else(|| {

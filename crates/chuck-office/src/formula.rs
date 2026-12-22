@@ -89,6 +89,46 @@ fn from_here(f: &str, row: usize, col: usize) -> String {
     out
 }
 
+/// The formula as it is `down` and `across` from where it stands: what a
+/// spreadsheet's "fill" writes there.
+pub fn moved(f: &str, down: i64, across: i64) -> String {
+    let (mut out, mut rest) = (String::new(), f);
+    while let Some(c) = rest.chars().next() {
+        let n = if c == '"' || c == '\'' {
+            rest[1..].find(c).map_or(rest.len(), |n| n + 2)
+        } else {
+            rest.find(|c: char| !(c.is_alphanumeric() || matches!(c, '$' | '_' | '.'))).unwrap_or(rest.len())
+        };
+        let (word, then) = rest.split_at(if n == 0 { c.len_utf8() } else { n });
+        rest = then;
+        if n == 0 || c == '"' || c == '\'' || then.starts_with(['(', '!']) {
+            out.push_str(word);
+            continue;
+        }
+        let k = word.trim_start_matches('$').chars().take_while(|c| c.is_ascii_alphabetic()).count() + word.starts_with('$') as usize;
+        let (col, row) = if word.trim_start_matches('$').starts_with(|c: char| c.is_ascii_digit()) { ("", word) } else { word.split_at(k.min(word.len())) };
+        // `B7`, or half of `B:B` or `7:7`
+        let line = then.starts_with(':') || out.ends_with(':');
+        let is = cell_ref(word).is_some() || line && (row.is_empty() && cell_ref(&format!("{col}1")).is_some() || col.is_empty() && cell_ref(&format!("A{row}")).is_some());
+        if !is {
+            out.push_str(word);
+            continue;
+        }
+        if col.starts_with('$') || col.is_empty() {
+            out.push_str(col);
+        } else {
+            let at = cell_ref(&format!("{col}1")).map_or(0, |c| c.1) as i64 + across;
+            out.push_str(&usize::try_from(at).map(col_name).unwrap_or("#REF!".into()));
+        }
+        match row.parse::<i64>() {
+            Ok(r) if r + down > 0 => out.push_str(&(r + down).to_string()),
+            Ok(_) => out.push_str("#REF!"),
+            Err(_) => out.push_str(row),
+        }
+    }
+    out
+}
+
 /// Formulas as a sheet is read out: one that only repeats the cell above or
 /// the one to the left says that, instead of the same thing forty times.
 #[derive(Default)]
@@ -115,14 +155,14 @@ impl Told {
     }
 }
 
-enum Arg {
+pub(crate) enum Arg {
     One(Value),
     /// A range: its values, and how many in a row.
     Many(Vec<Value>, usize),
 }
 
 impl Arg {
-    fn all(&self) -> Vec<Value> {
+    pub(crate) fn all(&self) -> Vec<Value> {
         match self { Arg::One(v) => vec![v.clone()], Arg::Many(v, _) => v.clone() }
     }
     fn one(self) -> Value {
@@ -173,7 +213,7 @@ impl Book {
     }
 }
 
-fn num(v: &Value) -> Result<f64, Value> {
+pub(crate) fn num(v: &Value) -> Result<f64, Value> {
     match v {
         Value::Num(n) => Ok(*n),
         Value::Bool(b) => Ok(*b as u8 as f64),
@@ -200,7 +240,7 @@ fn two(a: Value, b: Value, f: impl Fn(f64, f64) -> Value) -> Value {
     }
 }
 
-fn order(a: &Value, b: &Value) -> std::cmp::Ordering {
+pub(crate) fn order(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a, b) {
         (Value::Text(x), Value::Text(y)) => x.to_lowercase().cmp(&y.to_lowercase()),
         (Value::Text(x), Value::Empty) => x.as_str().cmp(""),
@@ -212,7 +252,7 @@ fn order(a: &Value, b: &Value) -> std::cmp::Ordering {
 }
 
 /// `">5"`, `"food"`, `"f*"`: does a cell meet it?
-fn meets(v: &Value, want: &Value) -> bool {
+pub(crate) fn meets(v: &Value, want: &Value) -> bool {
     let w = text(want);
     for op in [">=", "<=", "<>", ">", "<", "="] {
         if let Some(r) = w.strip_prefix(op) {
@@ -233,7 +273,7 @@ fn meets(v: &Value, want: &Value) -> bool {
     }
 }
 
-fn round(v: f64, d: f64, how: char) -> f64 {
+pub(crate) fn round(v: f64, d: f64, how: char) -> f64 {
     let p = 10f64.powi(d as i32);
     let x = v * p;
     // (2.675 is kept as 2.67499999…: rounded as it is written)
@@ -411,7 +451,9 @@ impl P<'_> {
                 (_, _, Some(a), Some(b)) => ((0, a), (far, b)),
                 _ => return Err(Unknown),
             };
-            let (r0, r1, c0, c1) = (a.0.min(b.0), a.0.max(b.0).min(far), a.1.min(b.1), a.1.max(b.1));
+            let (r0, r1, c0, c1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+            // (`B2:B100000`: only as far as there is something)
+            let r1 = if r1 - r0 > 2000 { r1.min(far) } else { r1 };
             if (c1 - c0 + 1) * (r1.saturating_sub(r0) + 1) > 400_000 {
                 return Err(Unknown);
             }
@@ -432,7 +474,7 @@ impl P<'_> {
 }
 
 fn call(name: &str, args: Vec<Arg>) -> R<Value> {
-    if !matches!(name, "IFERROR" | "ISERROR" | "ISBLANK" | "IF" | "COUNT" | "COUNTA") {
+    if !matches!(name, "IFERROR" | "ISERROR" | "ISBLANK" | "IF" | "COUNT" | "COUNTA" | "IFNA" | "ISNA" | "ISERR" | "ISNUMBER" | "ISTEXT" | "IFS" | "SWITCH" | "CHOOSE") {
         if let Some(e) = args.iter().flat_map(Arg::all).find(|v| matches!(v, Value::Err(_))) {
             return Ok(e);
         }
@@ -522,7 +564,7 @@ fn call(name: &str, args: Vec<Arg>) -> R<Value> {
         "YEAR" => Value::Num(crate::civil(n(0, 0.0)).0 as f64),
         "MONTH" => Value::Num(crate::civil(n(0, 0.0)).1 as f64),
         "DAY" => Value::Num(crate::civil(n(0, 0.0)).2 as f64),
-        _ => return Err(Unknown),
+        _ => return crate::functions::call(name, &args).ok_or(Unknown),
     })
 }
 
@@ -539,6 +581,8 @@ mod tests {
         assert_eq!(t.say("SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A3)", 3, 1), "[=SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A3)]", "it still points at row 3: a slip worth seeing");
         assert!(t.repeats);
         assert_eq!(from_here("LOG10(B2)&\"A1\"+Q1!B$2+'A 1'!$C3", 1, 1), "LOG10([+0,+0])&\"A1\"+Q1![+0,$1]+'A 1'![$2,+1]");
+        assert_eq!(moved("SUM(B2:$C$9)*D$1+LOG10(A1)&\"B2\"+'B2'!A1+Q1!A1+C:C+$2:3+TRUE", 2, 1), "SUM(C4:$C$9)*E$1+LOG10(B3)&\"B2\"+'B2'!B3+Q1!B3+D:D+$2:5+TRUE");
+        assert_eq!(moved("A1+B2", -1, 0), "A#REF!+B1");
         assert_eq!(t.say("B2*C2", 1, 3), "[=B2*C2]", "a short one is quicker read than explained");
     }
 
@@ -564,5 +608,16 @@ mod tests {
         }
         assert_eq!((cell_ref("AA10"), col_name(26), col_name(701), name_of(9, 26)), (Some((9, 26)), "AA".into(), "ZZ".into(), "AA10".into()));
         assert_eq!((cell_ref("A0"), cell_ref("SUM"), cell_ref("1A")), (None, None, None));
+        // beyond sums
+        for (f, want) in [("=IF(AND(B2>0,DATE(2026,1,1)<TODAY()),\"overdue\",\"\")", "overdue"), ("=XLOOKUP(\"travel\",A2:A4,B2:B4)", "20"), ("=XLOOKUP(\"x\",A2:A4,B2:B4,\"none\")", "none"),
+            ("=INDEX(B2:B4,MATCH(\"travel\",A2:A4,0))", "20"), ("=INDEX(A1:B4,3,2)", "20"), ("=IFS(B2>100,\"big\",B2>5,\"mid\",TRUE,1/0)", "mid"), ("=SWITCH(A2,\"food\",1,\"travel\",2,0)", "1"),
+            ("=TEXTJOIN(\", \",TRUE,A2:A5)", "food, travel, food"), ("=MAXIFS(B2:B4,A2:A4,\"food\")", "30"), ("=AVERAGEIFS(B2:B4,A2:A4,\"food\")", "20.25"), ("=LARGE(B2:B4,2)", "20"),
+            ("=RANK(B3,B2:B4)", "2"), ("=ROUND(STDEV(B2:B4),4)", "9.7511"), ("=MID(\"abcdef\",2,3)", "bcd"), ("=FIND(\"d\",\"abcdef\")", "4"), ("=SUBSTITUTE(\"a-b-c\",\"-\",\"+\")", "a+b+c"),
+            ("=EOMONTH(DATE(2026,1,31),1)-DATE(2026,2,28)", "0"), ("=EDATE(DATE(2026,1,31),1)-DATE(2026,2,28)", "0"), ("=DATEDIF(DATE(1990,5,20),DATE(2026,5,19),\"Y\")", "35"),
+            ("=WEEKDAY(DATE(2026,12,22),2)", "2"), ("=NETWORKDAYS(DATE(2026,12,21),DATE(2026,12,31))", "9"), ("=ISOWEEKNUM(DATE(2027,1,1))", "53"), ("=WORKDAY(DATE(2026,12,24),1)-DATE(2026,12,25)", "0"),
+            ("=ROUND(PMT(0.05/12,360,200000),2)", "-1073.64"), ("=ROUND(NPV(0.1,-100,60,70),2)", "11.27"), ("=TEXT(B4,\"0.00\")&\"!\"", "30.00!"), ("=IFNA(MATCH(\"q\",A2:A4,0),-1)", "-1"),
+            ("=EDATE(\"soon\",1)", "#VALUE!"), ("=CEILING(7.2,5)", "10"), ("=COUNTBLANK(A2:A9)", "5"), ("=MATCH(25,B2:B4,1)", "2"), ("=MATCH(99,B2:B3,1)", "2"), ("=MATCH(99,C1:C9,1)", "#N/A"), ("=PERCENTILE(B2:B4,0.5)", "20"), ("=ROUND(FV(0.05,10,-100),2)", "1257.79")] {
+            assert_eq!(v(f), want, "{f}");
+        }
     }
 }

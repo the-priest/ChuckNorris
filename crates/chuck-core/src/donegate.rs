@@ -350,6 +350,29 @@ impl DoneGate {
         self.last_mutation > 0
     }
 
+    /// No criteria needed: work on the computer itself, or a job that only
+    /// made or changed documents (what a letter or a list of invoices should
+    /// be is seen by looking at it, not by a command that passes).
+    pub fn loose(&self) -> bool {
+        self.free || self.only_papers()
+    }
+
+    fn only_papers(&self) -> bool {
+        const PAPERS: [&str; 24] = ["docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "csv", "tsv", "pptx", "ppt", "odp", "pdf", "md", "txt", "ics", "vcf", "srt",
+            "png", "jpg", "jpeg", "webp", "gif", "epub"];
+        let files: Vec<String> = match &self.observed {
+            Some((patch, _)) => patch.lines().filter_map(|l| {
+                let f = match l.strip_prefix("diff --git ") {
+                    Some(r) => r.rsplit_once(" b/").map_or(r, |x| x.1),
+                    None => l.strip_prefix("+++ ").or(l.strip_prefix("--- ")).filter(|f| !f.starts_with("/dev/null"))?,
+                };
+                Some(f.trim().trim_matches('"').to_string())
+            }).collect(),
+            None => self.latest_sections().into_iter().map(|(f, _)| f).collect(),
+        };
+        !files.is_empty() && files.iter().all(|f| f.rsplit_once('.').is_some_and(|(_, e)| PAPERS.contains(&e.to_lowercase().as_str())))
+    }
+
     fn verified_since_change(&self) -> bool {
         self.evidence.iter().any(|e| e.seq > self.last_mutation
             && matches!(e.kind, EvidenceKind::Test { exit: 0, .. }))
@@ -417,7 +440,7 @@ impl DoneGate {
     pub fn check_work(&self) -> Vec<Unmet> {
         let mut out = Vec::new();
         if self.criteria.is_empty() {
-            return if self.free { Vec::new() } else { vec![Unmet::NoCriteria] };
+            return if self.loose() { Vec::new() } else { vec![Unmet::NoCriteria] };
         }
         if !self.criteria_accepted {
             out.push(Unmet::CriteriaNotAccepted);
@@ -510,7 +533,7 @@ impl DoneGate {
     /// Everything, review included.
     pub fn check(&self) -> Vec<Unmet> {
         let mut out = self.check_work();
-        if out == [Unmet::NoCriteria] || self.free && self.criteria.is_empty() {
+        if out == [Unmet::NoCriteria] || self.criteria.is_empty() && self.loose() {
             return out; // nothing to review
         }
         match self.latest_review() {
@@ -846,6 +869,18 @@ mod tests {
         q.turn(true, false, &["bash make".into()]);
         assert!(matches!(q.turn(true, false, &["bash make".into()]), Stall::None));
         assert!(matches!(q.turn(true, false, &["bash make".into()]), Stall::Replan(_)));
+    }
+
+    #[test]
+    fn a_job_of_documents_needs_no_criteria() {
+        let mut g = DoneGate::new("make me a list of invoices", Scale::Small);
+        g.solo = true;
+        g.observe("diff --git a/in voices.xlsx b/in voices.xlsx\nnew file mode 100644\nBinary files /dev/null and b/in voices.xlsx differ\n--- /dev/null\n+++ b/notes.md\n@@ -0,0 +1 @@\n+a\n".into(), 1);
+        assert!(g.loose() && g.check_work().is_empty());
+        g.observe("diff --git a/list.csv b/list.csv\n--- /dev/null\n+++ b/list.csv\n+a\ndiff --git a/run.py b/run.py\n--- /dev/null\n+++ b/run.py\n+b\n".into(), 2);
+        assert_eq!(g.check_work(), vec![Unmet::NoCriteria], "a program is another matter");
+        g.observe(String::new(), 0);
+        assert!(!g.loose());
     }
 
     #[test]

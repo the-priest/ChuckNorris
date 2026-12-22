@@ -13,7 +13,8 @@
 - **Real documents.** Word, Excel, PowerPoint and PDF files come out finished, with charts and formulas that
   are worked out, and Chuck looks at the pages before it calls them done. It changes a file you have without
   losing how it looks. Nothing has to be installed for it. The few numbers that matter can stand large at
-  the top of a slide or a page.
+  the top of a slide or a page. Over a hundred spreadsheet functions are worked out at once (dates, look-ups,
+  loans, "overdue" by today's date), and newer ones like XLOOKUP are written the way Excel wants them.
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.
@@ -22,8 +23,8 @@
   and Office files too.
 - **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
   brings its code along.
-- **It thinks where that pays:** before a job that needs a plan and after something failed, and not in
-  between, where thinking costs most of the time (Settings › AI).
+- **It thinks where that pays:** before a job that needs a plan, before it repairs something, and after
+  something failed; not in between, where thinking costs most of the time (Settings › AI).
 - **It never hangs on a silent program.** What writes only into a log file can be stopped and has its time
   limit like anything else, gets a moment to save its work when it is stopped, and when it fails its log is
   read along.
