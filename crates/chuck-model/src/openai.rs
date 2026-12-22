@@ -1,0 +1,310 @@
+//! Every service that speaks the OpenAI chat API, streamed: SiliconFlow,
+//! OpenAI, Gemini, OpenRouter, DeepSeek, Groq, Mistral, xAI, LM Studio, or
+//! any address of your own. They differ in small ways, so an option one
+//! refuses is left out from then on instead of failing the job.
+
+use crate::net::{self, each_line, no_nul, Reply, Said, StreamErr};
+use crate::pricing::Usage;
+use crate::{ChatModel, ChatRequest, ModelError, Notice, Outcome, Sink};
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+fn host(base: &str) -> String {
+    base.split("://").nth(1).unwrap_or(base).split(['/', ':']).next().unwrap_or("").to_lowercase()
+}
+
+/// Is this a SiliconFlow endpoint (international or China site)?
+pub fn is_siliconflow(base: &str) -> bool {
+    let h = host(base);
+    ["siliconflow.com", "siliconflow.cn"].iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+pub struct OpenAi {
+    base: String,
+    key: String,
+    agent: ureq::Agent,
+    /// It switches thinking on and off as SiliconFlow does.
+    siliconflow: bool,
+    no_stream_opts: AtomicBool,
+    no_think_opts: Mutex<HashSet<String>>,
+    /// Models whose server refused `tools`: asked without them since.
+    no_tools: Mutex<HashSet<String>>,
+    /// Models that choose their own temperature.
+    no_temp: Mutex<HashSet<String>>,
+    /// Models whose reply limit is called `max_completion_tokens`.
+    new_max: Mutex<HashSet<String>>,
+    /// The most `max_tokens` a model's server took, once it refused more.
+    max_cap: Mutex<std::collections::HashMap<String, u32>>,
+    /// The longest a reply may go without a word before it is tried again.
+    stall: Duration,
+}
+
+impl OpenAi {
+    /// A client for `base` with `key` (empty: none is sent). `stall` is the
+    /// longest silence allowed between bytes before the call is retried.
+    pub fn new(base: &str, key: &str, stall: Duration) -> OpenAi {
+        let base = base.trim().trim_end_matches('/').to_string();
+        let stall = stall.max(Duration::from_secs(1));
+        OpenAi {
+            agent: net::agent(&base, stall), siliconflow: is_siliconflow(&base), base, key: key.trim().to_string(),
+            no_stream_opts: AtomicBool::new(false), no_think_opts: Mutex::default(), no_tools: Mutex::default(),
+            no_temp: Mutex::default(), new_max: Mutex::default(), max_cap: Mutex::default(), stall,
+        }
+    }
+
+    /// Speak to it as to SiliconFlow, whatever its address (a stand-in for it).
+    pub fn as_siliconflow(mut self) -> OpenAi {
+        self.siliconflow = true;
+        self
+    }
+
+    fn get(&self, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+        let r = self.agent.get(url);
+        if self.key.is_empty() { r } else { r.header("Authorization", &format!("Bearer {}", self.key)) }
+    }
+
+    fn payload(&self, req: &ChatRequest, think_on: bool) -> Value {
+        let has = |set: &Mutex<HashSet<String>>| set.lock().unwrap().contains(&req.model);
+        let max = req.max_tokens.clamp(256, 32768)
+            .min(self.max_cap.lock().unwrap().get(&req.model).copied().unwrap_or(u32::MAX));
+        // OpenAI's own current models call the reply's limit by its new name and take no temperature
+        let openai = host(&self.base) == "api.openai.com";
+        let mut p = json!({"model": req.model, "messages": req.messages, "stream": true});
+        p[if openai || has(&self.new_max) { "max_completion_tokens" } else { "max_tokens" }] = json!(max);
+        if !openai && !has(&self.no_temp) {
+            p["temperature"] = json!(req.temperature.clamp(0.0, 1.5));
+        }
+        if !self.no_stream_opts.load(Ordering::Relaxed) {
+            p["stream_options"] = json!({"include_usage": true});
+        }
+        if let Some(t) = req.tools.as_ref().filter(|_| !has(&self.no_tools)) {
+            p["tools"] = t.clone();
+            p["tool_choice"] = json!("auto");
+        }
+        if self.siliconflow && !has(&self.no_think_opts) {
+            if !think_on || req.reasoning.budget == 0 {
+                p["enable_thinking"] = json!(false);
+            } else {
+                p["thinking_budget"] = json!(req.reasoning.budget.max(128));
+            }
+        }
+        p
+    }
+
+    fn post(&self, payload: &Value) -> Result<Reply, ModelError> {
+        let body = serde_json::to_vec(payload).unwrap_or_default();
+        let mut r = self.agent.post(&format!("{}/chat/completions", self.base)).header("Content-Type", "application/json");
+        if !self.key.is_empty() {
+            r = r.header("Authorization", &format!("Bearer {}", self.key));
+        }
+        r.send(&body[..]).map_err(net::net_err)
+    }
+
+    /// Read a refusal (HTTP 400/422) for what the server didn't like, and
+    /// leave that out from now on. False: nothing here can change it.
+    fn adapt(&self, sent: &Value, model: &str, low: &str, sink: &mut dyn Sink) -> bool {
+        let model = model.to_string();
+        let mut drop = |set: &Mutex<HashSet<String>>, name: &'static str| {
+            set.lock().unwrap().insert(model.clone());
+            sink.notice(Notice::OptionDropped(name));
+            true
+        };
+        if sent.get("max_tokens").is_some() && low.contains("max_completion_tokens") {
+            self.new_max.lock().unwrap().insert(model.clone());
+            return true;
+        }
+        if sent.get("temperature").is_some() && low.contains("temperature") {
+            return drop(&self.no_temp, "temperature");
+        }
+        if sent.get("stream_options").is_some() && (low.contains("stream_options") || low.contains("include_usage")) {
+            self.no_stream_opts.store(true, Ordering::Relaxed);
+            sink.notice(Notice::OptionDropped("stream_options"));
+            return true;
+        }
+        // too long a reply asked for (or past the context with it): half as much, remembered
+        let asked = sent.get("max_tokens").or(sent.get("max_completion_tokens")).and_then(Value::as_u64).unwrap_or(0) as u32;
+        if asked > 4096 && (["max_tokens", "max_new_tokens", "max_completion_tokens"].iter().any(|w| low.contains(w))
+            || net::too_long(low))
+        {
+            self.max_cap.lock().unwrap().insert(model.clone(), asked / 2);
+            sink.notice(Notice::Retrying { attempt: 0, why: format!("the API takes fewer than {asked} reply tokens: \
+                asking for {}", asked / 2) });
+            return true;
+        }
+        if sent.get("tools").is_some() && (low.contains("tool") || low.contains("function")) {
+            return drop(&self.no_tools, "tools");
+        }
+        if (sent.get("thinking_budget").is_some() || sent.get("enable_thinking").is_some())
+            && (low.contains("thinking") || low.contains("reasoning"))
+        {
+            return drop(&self.no_think_opts, "thinking");
+        }
+        false
+    }
+}
+
+impl ChatModel for OpenAi {
+    fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError> {
+        // a model that thinks past its clock or budget is asked once more, with thinking off (where that
+        // can be asked for; elsewhere its thinking is waited out)
+        for think_on in [true, false] {
+            let sent = std::cell::RefCell::new(Value::Null);
+            let cut = std::cell::Cell::new(None);
+            let r = net::run(sink, &req.model,
+                || {
+                    *sent.borrow_mut() = self.payload(req, think_on);
+                    self.post(&sent.borrow())
+                },
+                |status, body, sink| matches!(status, 400 | 422)
+                    && self.adapt(&sent.borrow(), &req.model, &body.to_lowercase(), sink),
+                |resp, sink| stream(resp, req, sink, think_on && self.siliconflow, self.stall, &cut));
+            match cut.get() {
+                Some(secs) if think_on => sink.notice(Notice::ThinkCut { secs }),
+                _ => return r,
+            }
+        }
+        unreachable!("the second pass always returns")
+    }
+
+    fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        // SiliconFlow lists pictures' and voices' models too, unless asked for chat only
+        let q = if self.siliconflow { "?type=text&sub_type=chat" } else { "" };
+        // OpenRouter shows its list to anyone: whether the key is good is another question
+        if host(&self.base) == "openrouter.ai" {
+            let r = self.get(&format!("{}/key", self.base)).call().map_err(net::net_err)?;
+            if r.status().as_u16() == 401 {
+                return Err(ModelError::Unauthorized);
+            }
+        }
+        ids(self.get(&format!("{}/models{q}", self.base)).call().map_err(net::net_err)?, "data", "id")
+    }
+
+    fn base(&self) -> &str {
+        &self.base
+    }
+}
+
+/// The model ids in a list reply: `{"<list>": [{"<field>": id}]}`.
+pub(crate) fn ids(resp: Reply, list: &str, field: &str) -> Result<Vec<String>, ModelError> {
+    let v = crate::anthropic::whole(resp)?;
+    let mut ids: Vec<String> = v[list].as_array().map(|a| a.iter().filter_map(|m| m[field].as_str())
+        // Gemini's come as `models/<id>`
+        .map(|i| i.strip_prefix("models/").unwrap_or(i).to_string()).collect()).unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
+/// Read one reply. `cut`: set to the seconds it thought when it was stopped
+/// for thinking too long (then the error means nothing).
+fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, stall: Duration,
+          cut: &std::cell::Cell<Option<u64>>) -> Result<Outcome, StreamErr>
+{
+    let mut calls: Vec<(String, String)> = Vec::new();
+    let mut out = Outcome::default();
+    let mut think_t0: Option<Instant> = None;
+    let mut finished = false;
+    let r = each_line(resp, sink, stall, |line, sink| {
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else { return Ok(Said::Nothing) };
+        if data == "[DONE]" {
+            finished = true;
+            return Ok(Said::End);
+        }
+        let Ok(d) = serde_json::from_str::<Value>(data) else { return Ok(Said::Nothing) };
+        if let Some(e) = d.get("error").filter(|e| !e.is_null()) {
+            // a gateway's trouble with the model behind it, told mid-stream
+            let code = e["code"].as_u64().or(e["code"].as_str().and_then(|c| c.parse().ok())).unwrap_or(502) as u16;
+            return Err(net::status_err(code, &d.to_string()));
+        }
+        if let Some(u) = Usage::from_chunk(&d) {
+            out.usage = Some(u);
+        }
+        let Some(ch) = d.get("choices").and_then(|c| c.get(0)) else { return Ok(Said::Nothing) };
+        if let Some(f) = ch["finish_reason"].as_str() {
+            out.finish = Some(f.to_string());
+            finished = true;
+        }
+        let delta = &ch["delta"];
+        // bytes that carry no words (keep-alive lines while the server queues the request, empty
+        // deltas) don't count as an answer: past `stall` without one word, the call is tried again
+        let mut said = Said::Nothing;
+        if let Some(r) = delta["reasoning_content"].as_str().or(delta["reasoning"].as_str()).map(no_nul).filter(|r| !r.is_empty()) {
+            said = Said::Words;
+            sink.think(&r);
+            out.reasoning.push_str(&r);
+            if out.text.is_empty() && may_cut {
+                let secs = think_t0.get_or_insert_with(Instant::now).elapsed().as_secs();
+                let rb = &req.reasoning;
+                if (rb.max_think_secs > 0 && secs >= rb.max_think_secs as u64)
+                    || (rb.budget > 0 && out.reasoning.len() > rb.budget as usize * 6)
+                {
+                    cut.set(Some(secs));
+                    return Err(ModelError::Stopped);
+                }
+            }
+        }
+        if let Some(c) = delta["content"].as_str().map(no_nul).filter(|c| !c.is_empty()) {
+            said = Said::Words;
+            sink.delta(&c);
+            out.text.push_str(&c);
+        }
+        // function calls arrive in pieces, by index: the name once, the arguments a bit at a time
+        for (k, tc) in delta["tool_calls"].as_array().into_iter().flatten().enumerate() {
+            let i = tc["index"].as_u64().map_or(k, |i| i as usize).min(255);
+            while calls.len() <= i {
+                calls.push((String::new(), String::new()));
+            }
+            if let Some(n) = tc["function"]["name"].as_str() {
+                calls[i].0.push_str(n);
+            }
+            if let Some(a) = tc["function"]["arguments"].as_str() {
+                calls[i].1.push_str(a);
+                sink.call(i, &calls[i].0, a);
+            }
+            said = Said::Words;
+        }
+        Ok(said)
+    });
+    if let Err(e) = r {
+        return Err(Box::new((e, (!out.text.is_empty()).then_some(out))));
+    }
+    out.calls = calls.into_iter().filter(|(n, _)| !n.trim().is_empty()).collect();
+    if !finished {
+        // the connection ended mid-reply: never pass half a reply off as whole (a call cut off
+        // in its arguments is no call)
+        out.calls.clear();
+        if out.text.is_empty() {
+            return Err(Box::new((ModelError::Network("the stream ended before the reply".into()), None)));
+        }
+        out.finish = Some("length".into());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn siliconflow_by_its_address_only() {
+        assert!(is_siliconflow("https://api.siliconflow.com/v1"));
+        assert!(is_siliconflow("https://api.siliconflow.cn/v1"));
+        assert!(!is_siliconflow("https://api.openai.com/v1"));
+        assert!(!is_siliconflow("https://siliconflow.com.evil.io/v1"));
+    }
+
+    #[test]
+    fn each_service_gets_the_options_it_knows() {
+        let req = ChatRequest::new("m", vec![json!({"role": "user", "content": "hi"})]);
+        let ask = |base: &str| OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req, true);
+        let p = ask("https://api.openai.com/v1");
+        assert!(p.get("max_completion_tokens").is_some() && p.get("max_tokens").is_none() && p.get("temperature").is_none());
+        let p = ask("https://api.groq.com/openai/v1/");
+        assert!(p.get("max_tokens").is_some() && p.get("temperature").is_some());
+        assert!(p.get("enable_thinking").is_none() && p.get("thinking_budget").is_none(), "only SiliconFlow's: {p}");
+        assert!(ask("https://api.siliconflow.com/v1").get("thinking_budget").is_some());
+    }
+}

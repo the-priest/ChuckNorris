@@ -1,120 +1,60 @@
-//! `chuck` — Chuck from a terminal.
-//!
-//!   chuck run [-C DIR] [--max-usd N] [--verbose] "what to do"
-//!   chuck models      Chuck's models, checked against your account
-//!   chuck key         save your SiliconFlow API key (shared with the window)
-//!   chuck version
+//! `chuck` — Chuck from a terminal (see HELP).
 
+mod connect;
+mod devices;
+mod job;
 mod term;
+mod tty;
 
-use chuck_model::ChatModel;
-use chuck_runtime::{setup, Event, Events, Job, Outcome, Runtime};
 use chuck_store::{Ledger, Settings};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::channel;
-use std::sync::Arc;
-use std::time::Duration;
+use tty::fail;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const HELP: &str = "\
-chuck — one fast model on SiliconFlow that builds, runs and checks; work ends only through the Done gate.
+chuck — an AI agent for your computer. Tell it what you want; it does it, checks it, and keeps going until it's done.
 
-USAGE
-  chuck             the window (in the folder you start it from)
-  chuck run [-C DIR] [--max-usd N] [--verbose] \"what to do\"
-  chuck continue [-C DIR] [--max-usd N] [\"what to add\"]   carry on a paused (INCOMPLETE)
-                    job exactly where it stopped: criteria, evidence and the Lead's work kept
-  chuck ask [--max-usd N] \"a question\"   Chat mode: an answer, researched on the web
-                    when it should be; it changes nothing (work goes to `chuck run`)
-  chuck models      show Chuck's models, checked against your account
-  chuck key         save your SiliconFlow API key (shared with the Chuck window)
-  chuck doctor      check everything Chuck depends on (the API, sandbox, search, voice…)
-  chuck update      install the newest Chuck
-  chuck voice [install]   how speaking and listening stand; `install` sets up the
-                    natural voice and voice input (Kokoro + Moonshine, ~600 MB, local)
-  chuck daemons [rm N | pause N | resume N]   your daemons and reminders
-  chuck inbox [read]   what daemons reported (they run while the window is open)
-  chuck ledger [N]  verify the evidence chain and show the last N commands run
-  chuck rewind [-C DIR] [--list | N]   put the folder back to before the last job
-                    (or checkpoint N); a rewind can itself be undone
-  chuck version
+  chuck                        the window (in a plain terminal: chuck chat)
+  chuck \"what to do\"           do it (the same as chuck run)
+  chuck chat [\"what to do\"]    a conversation in the terminal: one thing after another
+  chuck setup                  connect it to an AI (DeepSeek V4.1 on SiliconFlow, Claude, GPT, Gemini, Ollama…)
 
-  `chucknorris` (and Chuck in your app menu) opens the same window as `chuck`.
+YOUR MACHINES
+  chuck check [NAME]           what is wrong with a computer or phone, and what is fine (no AI, no cost)
+  chuck fix [NAME] [\"what\"]    check it, then fix it
+  chuck devices                every machine Chuck can reach: this one, saved ones, phones on USB
+  chuck connect user@address [--name NAME] [--trust look|ask|full]    add a PC over SSH (alone: how to)
+  chuck on NAME \"what to do\"   do it there
+  chuck kit DIR                the checker on a USB stick, for a PC with no network;
+                               chuck check --read FILE reads what it found
+JOBS
+  chuck run [options] \"what to do\"
+    -C, --dir DIR     the folder to work in (default: where you are; your home is the whole computer)
+    -y, --full        this time, don't ask before changes (what can't be undone still asks)
+    --look            this time, only look
+    -i, --image FILE  show it a picture (again for more)
+    --max-usd N       the most this job may spend
+    -v, --verbose     show every command's output
+  chuck ask \"a question\"       an answer; nothing is changed
+  chuck continue [-C DIR]      carry on a job that wasn't finished, from where it stopped
+  chuck rewind [-C DIR] [--list | N]    put a folder back as it was before the last job
+  While it works: type to tell it more, Ctrl-C to stop it (twice: at once).
 
-RUN
-  -C, --dir DIR     the project folder (default: the current folder)
-  --max-usd N       spending cap for this job
-  -v, --verbose     also show every command's output
-  The folder's access (set in the window's Settings), the daily and monthly
-  spending limits, and the evidence ledger are the window's own.
-  Ctrl-C stops every agent; the job ends INCOMPLETE with what is missing.
+SETTINGS (the window has the same ones)
+  chuck models [NAME | auto]   the models on your account, or choose one
+  chuck key [SERVICE]          save an API key
+  chuck access [ask | full | look | sandbox] [-C DIR]    what Chuck may do without asking
+  chuck doctor                 check everything Chuck itself depends on
+  chuck voice [install]        speaking and listening
+  chuck daemons [rm N | pause N | resume N] · chuck inbox [read] · chuck ledger [N] · chuck update · chuck version
 
 EXIT STATUS
-  0 done or answered · 2 incomplete (paused, with the gaps) · 1 failed";
+  0 done or answered (check: nothing broken) · 2 not finished, with what is missing · 1 failed (check: something is broken)";
 
-static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
-
-/// Only counts (a signal handler must not lock or allocate): the watcher
-/// thread stops the job on the first, ends every command and exits on the
-/// second; a third exits at once, whatever state things are in.
-extern "C" fn on_sigint(_: libc::c_int) {
-    if INTERRUPTS.fetch_add(1, Ordering::SeqCst) >= 2 {
-        unsafe { libc::_exit(130) };
-    }
-}
-
-fn fail(msg: &str) -> ! {
-    eprintln!("chuck: {msg}");
-    std::process::exit(1);
-}
-
-fn client(s: &Settings) -> chuck_model::SiliconFlow {
-    setup::client(s).unwrap_or_else(|e| fail(&e))
-}
-
-fn cmd_key() {
-    let mut s = Settings::load();
-    let tty = std::io::stdin().is_terminal();
-    if tty {
-        eprint!("Paste your SiliconFlow API key (input hidden): ");
-        let _ = std::io::stderr().flush();
-    }
-    let key = read_secret(tty);
-    let key = key.trim();
-    if key.is_empty() {
-        fail("no key given — nothing was changed");
-    }
-    s.set("siliconflow_api_key", serde_json::Value::String(key.to_string()));
-    if let Err(e) = s.save() {
-        fail(&e.to_string());
-    }
-    eprintln!("saved to {} (only you can read it)", s.path.display());
-}
-
-fn read_secret(tty: bool) -> String {
-    let mut line = String::new();
-    if !tty {
-        let _ = std::io::stdin().lock().read_line(&mut line);
-        return line;
-    }
-    unsafe {
-        let mut t: libc::termios = std::mem::zeroed();
-        let have = libc::tcgetattr(0, &mut t) == 0;
-        let old = t;
-        if have {
-            t.c_lflag &= !libc::ECHO;
-            libc::tcsetattr(0, libc::TCSANOW, &t);
-        }
-        let _ = std::io::stdin().lock().read_line(&mut line);
-        if have {
-            libc::tcsetattr(0, libc::TCSANOW, &old);
-        }
-    }
-    eprintln!();
-    line
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn ago(at: i64) -> String {
@@ -204,7 +144,7 @@ fn cmd_daemons(args: &[String]) -> i32 {
         }
     }
     if reg.items.is_empty() {
-        println!("No daemons or reminders. In the window: /daemon every day at 9: check the disk, or ask in Chat.");
+        println!("No daemons or reminders. In the window: /daemon every day at 9: check the disk, or ask for one.");
         return 0;
     }
     for d in &reg.items {
@@ -253,186 +193,6 @@ fn cmd_ledger(n: usize) -> i32 {
     if v.ok { 0 } else { 1 }
 }
 
-fn cmd_models() {
-    let s = Settings::load();
-    let c = client(&s);
-    let mut f = setup::models(&s);
-    let live = c.list_models().unwrap_or_else(|e| fail(&e.to_string()));
-    let changes = f.resolve(&live);
-    let have = |m: &str| live.iter().any(|x| x == m);
-    let on = |m: &str| if have(m) { "✓ on your account" } else { "✗ not on your account" };
-    println!("does the work       {}  {}", f.main, on(&f.main));
-    println!("eyes (screenshots)  {}  {}", f.vision, on(&f.vision));
-    for (from, to) in changes {
-        println!("  {from} isn't listed; using {to}");
-    }
-}
-
-struct RunArgs {
-    dir: PathBuf,
-    max_usd: Option<f64>,
-    verbose: bool,
-    task: String,
-}
-
-fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> {
-    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, task: String::new() };
-    let mut words = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-C" | "--dir" => {
-                i += 1;
-                a.dir = PathBuf::from(args.get(i).ok_or("-C needs a folder")?);
-            }
-            "--max-usd" => {
-                i += 1;
-                let v: f64 = args.get(i).and_then(|v| v.parse().ok()).filter(|v: &f64| v.is_finite() && *v > 0.0)
-                    .ok_or("--max-usd needs a positive number")?;
-                a.max_usd = Some(v);
-            }
-            "-v" | "--verbose" => a.verbose = true,
-            "--" => {
-                words.extend(args[i + 1..].iter().cloned());
-                break;
-            }
-            w if w.starts_with('-') && w.len() > 1 => return Err(format!("unknown option {w}")),
-            w => words.push(w.to_string()),
-        }
-        i += 1;
-    }
-    a.task = words.join(" ").trim().to_string();
-    if a.task.is_empty() && !allow_empty {
-        return Err("say what to do: chuck run \"fix the failing test in parser.py\"".into());
-    }
-    Ok(a)
-}
-
-fn cmd_run(args: &[String], chat: bool, cont: bool) -> i32 {
-    let a = parse_run(args, cont).unwrap_or_else(|e| fail(&e));
-    let s = Settings::load();
-    let folder = a.dir.canonicalize().unwrap_or_else(|_| a.dir.clone());
-    let resume = if cont {
-        Some(chuck_runtime::resume::load(&folder).unwrap_or_else(|| fail(&format!(
-            "no paused job in {} — a finished job, or one never started here, has nothing to carry on", folder.display()))))
-    } else {
-        None
-    };
-    let setup::Setup { model, mut cfg, usd, notes } = setup::from_settings(&s, &folder, a.max_usd)
-        .unwrap_or_else(|e| fail(&e));
-    for n in notes {
-        eprintln!("chuck: {n}");
-    }
-    // MCP servers, if any are set up: started for this job, ended with it
-    let mcp = Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path()));
-    if mcp.configured() {
-        mcp.set_roots(vec![folder.clone()]);
-        mcp.start_all();
-        for st in mcp.status().iter().filter(|st| st.state != "running") {
-            eprintln!("chuck: MCP server {} {}: {}", st.name, st.state, st.detail);
-        }
-        cfg.mcp = Some(mcp.clone());
-    }
-    let lsp = Arc::new(setup::lsp(&s));
-    cfg.lsp = Some(lsp.clone());
-    let header = if chat {
-        format!("chat · {} · up to {}", term::short_model(&cfg.models.main), chuck_model::fmt_usd(usd))
-    } else {
-        format!("{} · {} ({}) · up to {}", term::short_model(&cfg.models.main), folder.display(), cfg.access.label(),
-                chuck_model::fmt_usd(usd))
-    };
-    let (tx, rx) = channel();
-    let rt = Runtime::new(model, cfg, Events(Some(tx)));
-    let mut job = Job::new(a.task, &a.dir);
-    if let Some(r) = resume {
-        eprintln!("chuck: carrying on \"{}\" ({} so far, paused: {})", chuck_core::evidence::clip(&r.ask, 80),
-                  chuck_model::fmt_usd(r.spent_usd), r.why);
-        job.resume = Some(r);
-    }
-    // the Lead's questions are answered from the keyboard; stdin is read on
-    // its own thread so Ctrl-C still stops the job while a question is open
-    if std::io::stdin().is_terminal() {
-        let (atx, arx) = channel();
-        job.answers = Some(arx);
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                let Ok(line) = line else { break };
-                if atx.send(line.trim().to_string()).is_err() {
-                    break;
-                }
-            }
-        });
-    }
-    let asking = job.answers.is_some();
-    let stop = job.stop.clone();
-    unsafe {
-        // Ctrl-C, a closed terminal, a logout: the job stops and every command it started ends
-        for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-            libc::signal(sig, on_sigint as *const () as libc::sighandler_t);
-        }
-    }
-    let watcher_stop = stop.clone();
-    let done = Arc::new(AtomicBool::new(false));
-    let watcher_done = done.clone();
-    std::thread::spawn(move || {
-        while !watcher_done.load(Ordering::Relaxed) {
-            let n = INTERRUPTS.load(Ordering::SeqCst);
-            if n > 0 {
-                watcher_stop.store(true, Ordering::SeqCst);
-            }
-            if n > 1 {
-                chuck_tools::kill_all();
-                std::process::exit(130);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    });
-    let worker = std::thread::spawn(move || if chat { rt.chat(job) } else { rt.run(job) });
-    let mut daemons: Option<chuck_daemon::Registry> = None;
-
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    let mut view = term::View::new(color, a.verbose, Box::new(std::io::stdout()));
-    view.header(&header);
-    for e in rx.iter() {
-        view.show(&e);
-        match &e {
-            Event::Ask { .. } if asking => {
-                print!("{} ", view.st.bold(">"));
-                let _ = std::io::stdout().flush();
-            }
-            Event::Confirm { outside, .. } if asking => {
-                print!("{} ", view.st.bold(if outside.is_empty() { "type yes to run it, anything else to refuse >" } else {
-                    "yes: allow once · always: for this job · anything else refuses >" }));
-                let _ = std::io::stdout().flush();
-            }
-            Event::Schedule { kind, when, what } => {
-                // kept for the window, which runs them while it's open
-                let reg = daemons.get_or_insert_with(|| chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()));
-                let f = if kind == "remind" { String::new() } else { folder.display().to_string() };
-                reg.add("", when.clone(), what, &f, kind, 150_000);
-            }
-            Event::Finished(_) => break,
-            _ => {}
-        }
-    }
-    let report = worker.join().unwrap_or_else(|_| fail("the job crashed"));
-    mcp.stop_all();
-    lsp.stop_all();
-    chuck_tools::kill_all();
-    done.store(true, Ordering::Relaxed);
-    if let (Some(cp), false) = (&report.checkpoint, matches!(report.outcome, Outcome::Answered { .. })) {
-        println!("{}", view.st.dim(&format!("undo all of it:  chuck rewind -C {} {}", folder.display(), &cp[..10])));
-    }
-    if report.resume.is_some() {
-        println!("{}", view.st.dim(&format!("carry on where it stopped:  chuck continue -C {}", folder.display())));
-    }
-    match report.outcome {
-        Outcome::Done { .. } | Outcome::Answered { .. } => 0,
-        Outcome::Paused { .. } => 2,
-        Outcome::Failed { .. } => 1,
-    }
-}
-
 /// How the voice stands, or (`install`) set it up.
 fn cmd_voice(arg: Option<&str>) -> i32 {
     let s = Settings::load();
@@ -473,17 +233,57 @@ fn main() {
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = match args.first().map(String::as_str) {
-        Some("run") => cmd_run(&args[1..], false, false),
-        Some("continue") => cmd_run(&args[1..], false, true),
-        Some("ask") => cmd_run(&args[1..], true, false),
-        Some("models") => {
-            cmd_models();
+    let word = |i: usize| args.get(i).map(String::as_str);
+    let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let code = match word(0) {
+        Some("run") => job::run_cmd(&args[1..], false),
+        Some("continue") => job::run_cmd(&args[1..], true),
+        Some("chat") => job::chat_cmd(&args[1..]),
+        Some("ask") => {
+            let mut a = job::parse_run(&args[1..], false).unwrap_or_else(|e| fail(&e));
+            a.access = Some(chuck_sandbox::Access::ReadOnly);
+            job::run(a, false)
+        }
+        Some("setup") => i32::from(!connect::setup_cmd(word(1))),
+        Some("key") => {
+            connect::key_cmd(word(1));
             0
         }
-        Some("key") => {
-            cmd_key();
+        Some("models" | "model") => {
+            connect::models_cmd(word(1));
             0
+        }
+        Some("access") => {
+            let dir = args.iter().position(|a| a == "-C" || a == "--dir").map(|i| {
+                let d = PathBuf::from(args.get(i + 1).unwrap_or_else(|| fail("-C needs a folder")));
+                d.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", d.display())))
+            });
+            connect::access_cmd(word(1).filter(|w| !w.starts_with('-')), dir.as_deref());
+            0
+        }
+        Some("check") => devices::check_cmd(&args[1..]),
+        Some("devices" | "device") => devices::devices_cmd(&args[1..]),
+        Some("connect") => devices::connect_cmd(&args[1..]),
+        Some("disconnect") => devices::devices_cmd(&[vec!["remove".to_string()], args[1..].to_vec()].concat()),
+        Some("kit") => devices::kit_cmd(word(1)),
+        Some("fix") => {
+            let mut a = job::parse_run(&args[1..], true).unwrap_or_else(|e| fail(&e));
+            if !args.iter().any(|x| x == "-C" || x == "--dir") {
+                a.dir = home();
+            }
+            match devices::fix_task(&a.task.split_whitespace().map(String::from).collect::<Vec<_>>()) {
+                Some(t) => job::run(job::RunArgs { task: t, ..a }, false),
+                None => 0,
+            }
+        }
+        Some("on") => {
+            let d = devices::find(Some(word(1).unwrap_or_else(|| fail("chuck on NAME \"what to do\""))));
+            let mut a = job::parse_run(&args[2..], false).unwrap_or_else(|e| fail(&e));
+            if !args.iter().any(|x| x == "-C" || x == "--dir") {
+                a.dir = home();
+            }
+            a.task = d.ask(&a.task);
+            job::run(a, false)
         }
         Some("rewind") => cmd_rewind(&args[1..]),
         Some("doctor") => {
@@ -523,38 +323,18 @@ fn main() {
             println!("chuck {VERSION}");
             0
         }
-        None if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() => {
-            chuck_ui::run(chuck_ui::Options::default())
-        }
+        None if screen => chuck_ui::run(chuck_ui::Options::default()),
+        None if tty::is_tty() => job::chat_cmd(&[]),
         None | Some("help" | "--help" | "-h") => {
             println!("{HELP}");
             0
         }
+        // no command, but words: that's the task
+        Some(w) if w.contains(' ') || (args.len() > 1 && !w.starts_with('-')) => job::run_cmd(&args, false),
         Some(other) => {
             eprintln!("chuck: unknown command `{other}`\n\n{HELP}");
             1
         }
     };
     std::process::exit(code);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn v(s: &[&str]) -> Vec<String> {
-        s.iter().map(|x| x.to_string()).collect()
-    }
-
-    #[test]
-    fn run_arguments() {
-        let a = parse_run(&v(&["-C", "/tmp/p", "--max-usd", "0.5", "fix", "the", "test"]), false).unwrap();
-        assert_eq!(a.dir, PathBuf::from("/tmp/p"));
-        assert_eq!(a.max_usd, Some(0.5));
-        assert_eq!(a.task, "fix the test");
-        assert!(parse_run(&v(&["--max-usd", "-1", "x"]), false).is_err());
-        assert!(parse_run(&v(&["--bogus", "x"]), false).is_err());
-        assert!(parse_run(&v(&[]), false).is_err());
-        assert_eq!(parse_run(&v(&["--", "-v", "means", "verbose"]), false).unwrap().task, "-v means verbose");
-    }
 }

@@ -383,7 +383,7 @@ pub fn add_noconfirm(cmd: &str) -> String {
 
 /// What a command becomes before it runs: synced installs, no prompts.
 pub fn prepare(cmd: &str) -> String {
-    add_noconfirm(&enforce_syu(cmd))
+    crate::system::add_yes(&add_noconfirm(&enforce_syu(cmd)))
 }
 
 #[cfg(test)]

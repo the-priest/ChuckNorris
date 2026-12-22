@@ -133,7 +133,7 @@ fn has_bwrap() -> bool {
 }
 
 #[test]
-fn before_the_criteria_a_command_can_look_but_not_change() {
+fn set_to_look_only_a_command_can_look_but_not_change() {
     if !has_bwrap() {
         return;
     }
@@ -143,7 +143,7 @@ fn before_the_criteria_a_command_can_look_but_not_change() {
         "```bash\ncat a.txt; echo new > a.txt; echo made > b.txt\n```",
         "It says old.",
     ]));
-    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() },
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::ReadOnly, ..RuntimeConfig::default() },
                           Events::none());
     let (report, _) = run_within(20, rt, Job::new("what's in a.txt?", &dir));
     assert_eq!(report.outcome, Outcome::Answered { text: "It says old.".into() });
@@ -217,7 +217,7 @@ fn a_read_only_folder_is_never_changed() {
     let _ = run_within(20, rt, Job::new("make a say new", &dir));
     assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "old\n");
     let fb = last_user(&model.seen.lock().unwrap()[1]);
-    assert!(fb.contains("read-only (its access setting)"), "{fb}");
+    assert!(fb.contains("read-only (its access setting"), "{fb}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

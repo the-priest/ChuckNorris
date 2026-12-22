@@ -10,15 +10,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 /// Per-folder access, as the window's /access sets it (settings.json
-/// `folder_access`: folder → mode; missing means full).
+/// `folder_access`: folder → mode, else `access` for all of them; neither: full access).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
-    /// Commands run as you, anywhere you can.
+    /// Nothing is asked, nothing is refused: not what could destroy data for
+    /// good, not the files that hold your logins. Only ever chosen by you.
+    NoLimits,
+    /// Commands run as you, anywhere you can. Asked only: what nothing brings
+    /// back, and reading your logins. The default.
     Full,
-    /// The folder freely, nothing outside it without asking: commands run
-    /// jailed with the folder writable, the rest of your home hidden (but
-    /// your toolchains and build caches), the system read-only; a command
-    /// that names a path outside the folder asks you first. The default.
+    /// Asks first: looking is free anywhere, the project folder is free to
+    /// change (commands in it run jailed, the rest of your home hidden but
+    /// for toolchains and build caches), and anything that changes the
+    /// computer — software, services, files outside the folder, root — runs
+    /// for real once you say yes.
     Guarded,
     /// Only this folder is writable; network allowed.
     SandboxNet,
@@ -35,18 +40,44 @@ impl Access {
             "sandbox" => Access::Sandbox,
             "readonly" => Access::ReadOnly,
             "full" => Access::Full,
-            // anything else, or nothing set: the folder freely, ask outside it
+            "nolimits" | "no-limits" => Access::NoLimits,
+            // anything else: asks before it changes the computer
             _ => Access::Guarded,
+        }
+    }
+
+    /// What Chuck may do where nothing was chosen.
+    pub const DEFAULT: Access = Access::Full;
+
+    /// Works without asking (but for what [`Access::Full`] says).
+    pub fn full(self) -> bool {
+        matches!(self, Access::Full | Access::NoLimits)
+    }
+
+    pub fn no_limits(self) -> bool {
+        self == Access::NoLimits
+    }
+
+    /// As settings.json keeps it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Access::NoLimits => "nolimits",
+            Access::Full => "full",
+            Access::Guarded => "guarded",
+            Access::SandboxNet => "sandbox-net",
+            Access::Sandbox => "sandbox",
+            Access::ReadOnly => "readonly",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Access::NoLimits => "no limits",
             Access::Full => "full access",
-            Access::Guarded => "this folder, ask outside",
+            Access::Guarded => "asks first",
             Access::SandboxNet => "sandboxed",
             Access::Sandbox => "sandboxed, offline",
-            Access::ReadOnly => "read-only",
+            Access::ReadOnly => "look only",
         }
     }
 }
@@ -136,18 +167,27 @@ pub struct Jail {
     /// its own process namespace and everything in it ends with the command.
     /// Either way, quitting Chuck ends it.
     pub keep_background: bool,
+    /// The computer as it really is — its services, devices, mounts and
+    /// temporary files — with every file of it read-only (for commands
+    /// checked to only look).
+    pub looking: bool,
 }
 
 impl Jail {
     pub fn new(root: &Path) -> Jail {
         Jail { root: root.to_path_buf(), write: true, net: true, writable: Vec::new(), cache: Some(default_cache()),
-               extra_ro: Vec::new(), persistent: false, hide_home: false, keep_background: false }
+               extra_ro: Vec::new(), persistent: false, hide_home: false, keep_background: false, looking: false }
     }
 
     /// Background processes may outlive the command (the lead's commands).
     pub fn keep_background(mut self) -> Jail {
         self.keep_background = true;
         self
+    }
+
+    /// The whole computer, read-only.
+    pub fn look(root: &Path) -> Jail {
+        Jail { looking: true, write: false, keep_background: true, ..Jail::new(root) }
     }
 
     /// Only the folder (and what was allowed): the rest of home hidden.
@@ -181,9 +221,13 @@ impl Jail {
     /// The bubblewrap argv around `inner`.
     pub fn argv(&self, bwrap: &Path, inner: &[String]) -> Vec<String> {
         let s = |p: &Path| p.display().to_string();
-        let mut a: Vec<String> = [s(bwrap).as_str(), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--tmpfs", "/run", "--new-session"]
-            .iter().map(|x| x.to_string()).collect();
+        let start: &[&str] = if self.looking {
+            &["--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--new-session"]
+        } else {
+            &["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp",
+              "--tmpfs", "/run", "--new-session"]
+        };
+        let mut a: Vec<String> = std::iter::once(s(bwrap)).chain(start.iter().map(|x| x.to_string())).collect();
         if !self.keep_background {
             a.push("--unshare-pid".into());
         }
@@ -192,19 +236,22 @@ impl Jail {
         }
         // emulators and VMs need KVM, GPU-using builds the render nodes: devices, not files
         for d in ["/dev/kvm", "/dev/dri"] {
-            if Path::new(d).exists() {
+            if !self.looking && Path::new(d).exists() {
                 a.extend(["--dev-bind".into(), d.into(), d.into()]);
             }
         }
         // DNS: resolv.conf usually points into /run
         if let Ok(rc) = Path::new("/etc/resolv.conf").canonicalize() {
-            if rc.starts_with("/run/") && rc.exists() {
+            if !self.looking && rc.starts_with("/run/") && rc.exists() {
                 a.extend(["--ro-bind".into(), s(&rc), s(&rc)]);
             }
         }
-        for var in ["DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "DISPLAY", "WAYLAND_DISPLAY",
-                    "XAUTHORITY"] {
-            a.extend(["--unsetenv".into(), var.into()]);
+        // (a command that only looks may ask the session's services what is running)
+        let sockets: &[&str] = if self.looking { &["SSH_AUTH_SOCK", "GPG_AGENT_INFO"] } else {
+            &["DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]
+        };
+        for var in sockets {
+            a.extend(["--unsetenv".into(), var.to_string()]);
         }
         let cache = self.cache.as_ref().filter(|c| std::fs::create_dir_all(c).is_ok());
         let h = home();
@@ -274,7 +321,13 @@ impl Jail {
                 a.extend([if *rw { "--bind" } else { "--ro-bind" }.into(), s(b), s(b)]);
             }
         }
-        if let Some(c) = cache {
+        if let Some(c) = cache.filter(|_| self.looking) {
+            // somewhere for a tool's scratch: everything else is read-only
+            let t = c.join("tmp");
+            let _ = std::fs::create_dir_all(&t);
+            a.extend(["--setenv".into(), "TMPDIR".into(), s(&t)]);
+        }
+        if let Some(c) = cache.filter(|_| !self.looking) {
             for (var, sub) in [("XDG_CACHE_HOME", ""), ("npm_config_cache", "npm"), ("PIP_CACHE_DIR", "pip"),
                                ("CARGO_HOME", "cargo"), ("GOCACHE", "go-build"), ("GOMODCACHE", "go-mod"),
                                ("YARN_CACHE_FOLDER", "yarn"), ("BUN_INSTALL_CACHE_DIR", "bun")] {

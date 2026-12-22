@@ -16,7 +16,7 @@ pub struct Item {
     pub run: Box<dyn Fn()>,
 }
 
-pub const GROUPS: &[&str] = &["Chat", "Commands", "Folder", "Voice", "View", "Settings"];
+pub const GROUPS: &[&str] = &["Chat", "Computer", "Project", "Voice", "View", "Settings"];
 
 /// How well `query` matches: 0 (not at all) to about 1000.
 pub fn score(query: &str, title: &str, group: &str, keywords: &str) -> i64 {
@@ -77,7 +77,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str) {
     col.set_margin_bottom(12);
     col.set_margin_start(12);
     col.set_margin_end(12);
-    let entry = gtk::SearchEntry::builder().placeholder_text("Type a command…").hexpand(true).build();
+    let entry = gtk::SearchEntry::builder().placeholder_text("What do you want to do?").hexpand(true).build();
     col.append(&entry);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
     list.add_css_class("palette-list");
@@ -166,9 +166,9 @@ mod tests {
         let items: Vec<(String, &str, &str)> = vec![
             ("New conversation".into(), "Chat", "clear fresh"),
             ("Settings".into(), "Settings", "preferences key budget"),
-            ("/doctor — check everything".into(), "Commands", "health diagnose"),
+            ("/doctor: check everything".into(), "Computer", "health diagnose"),
             ("Switch to Chat".into(), "Chat", "mode answer"),
-            ("Undo the last job".into(), "Folder", "rewind revert"),
+            ("Undo the last job".into(), "Project", "rewind revert"),
         ];
         assert_eq!(rank(&items, "set")[0], 1, "a title that starts with it");
         assert_eq!(rank(&items, "doc")[0], 2, "a word that starts with it");

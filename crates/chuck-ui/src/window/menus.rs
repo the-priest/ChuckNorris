@@ -1,0 +1,244 @@
+//! The three choices under your thumb: where Chuck works, what it may do
+//! without asking, and which model thinks.
+
+use super::*;
+use chuck_runtime::account;
+use chuck_sandbox::Access;
+
+/// What Chuck may do, in words for a list: (the choice, its name, what it means).
+pub(super) const ACCESS: &[(Access, &str, &str)] = &[
+    (Access::Full, "Full access", "Works without asking. Asks only before what could destroy data for good, or reading your saved logins"),
+    (Access::NoLimits, "No limits", "Asks nothing, ever. A mistake can wipe a disk"),
+    (Access::Guarded, "Asks first", "Looks freely. Asks before it changes this computer"),
+    (Access::ReadOnly, "Look only", "Reads and looks; changes nothing"),
+    (Access::SandboxNet, "Inside the folder", "Only the project's own folder can change"),
+    (Access::Sandbox, "Inside the folder, offline", "The same, with no network"),
+];
+
+pub(super) fn access_name(a: Access) -> &'static str {
+    ACCESS.iter().find(|x| x.0 == a).map_or("Asks first", |x| x.1)
+}
+
+/// One choice in a menu: a tick, its name, what it means.
+fn row(title: &str, sub: &str, on: bool, pop: &gtk::Popover, run: impl Fn() + 'static) -> gtk::Button {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    let tick = gtk::Image::from_icon_name("chuck-ok-symbolic");
+    tick.add_css_class("menu-tick");
+    tick.set_opacity(if on { 1.0 } else { 0.0 });
+    line.append(&tick);
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    let t = label(title, &["menu-title"]);
+    t.set_max_width_chars(44);
+    col.append(&t);
+    if !sub.is_empty() {
+        let s = label(sub, &["menu-sub"]);
+        s.set_max_width_chars(44);
+        col.append(&s);
+    }
+    line.append(&col);
+    let b = gtk::Button::builder().child(&line).build();
+    b.add_css_class("flat");
+    b.add_css_class("menu-row");
+    let pop = pop.clone();
+    b.connect_clicked(move |_| {
+        pop.popdown();
+        run();
+    });
+    b
+}
+
+fn menu() -> (gtk::Popover, gtk::Box) {
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    col.set_margin_top(4);
+    col.set_margin_bottom(4);
+    let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
+        .propagate_natural_width(true).max_content_height(460).child(&col).build();
+    let p = gtk::Popover::builder().child(&sc).has_arrow(false).build();
+    p.add_css_class("menu");
+    (p, col)
+}
+
+/// After the menu is gone: change the state and show it.
+fn later(shared: &Shared, f: impl FnOnce(&mut State, &Shared) + 'static) {
+    let sh = shared.clone();
+    glib::idle_add_local_once(move || f(&mut sh.borrow_mut(), &sh));
+}
+
+pub(super) fn wire(shared: &Shared) {
+    let st = shared.borrow();
+    let sh = shared.clone();
+    st.ui.scope_btn.set_create_popup_func(move |b| b.set_popover(Some(&scope_menu(&sh))));
+    let sh = shared.clone();
+    st.ui.access_btn.set_create_popup_func(move |b| b.set_popover(Some(&access_menu(&sh))));
+    let sh = shared.clone();
+    st.ui.model_btn.set_create_popup_func(move |b| b.set_popover(Some(&model_menu(&sh))));
+}
+
+fn scope_menu(shared: &Shared) -> gtk::Popover {
+    let (pop, col) = menu();
+    let home = chuck_sandbox::jail::home();
+    let here = shared.borrow().folder.clone();
+    let go = |p: PathBuf| {
+        let sh = shared.clone();
+        move || {
+            let p = p.clone();
+            later(&sh, move |st, sh| st.work_in(p, sh));
+        }
+    };
+    col.append(&row("This computer", "Anything: settings, files, apps, questions", here == home, &pop, go(home.clone())));
+    let mut recent = Vec::new();
+    for l in chat::list(200) {
+        let p = PathBuf::from(&l.folder);
+        if !l.folder.is_empty() && p != home && !recent.contains(&p) && p.is_dir() {
+            recent.push(p);
+        }
+    }
+    if here != home && !recent.contains(&here) {
+        recent.insert(0, here.clone());
+    }
+    if !recent.is_empty() {
+        col.append(&label("PROJECTS", &["menu-head"]));
+    }
+    for p in recent.into_iter().take(10) {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+        col.append(&row(&name, &tilde(&p), p == here, &pop, go(p.clone())));
+    }
+    let sh = shared.clone();
+    col.append(&row("Choose a folder…", "Chuck stays inside it and can put it back as it was", false, &pop, move || pick_folder(&sh)));
+    pop
+}
+
+pub(super) fn pick_folder(shared: &Shared) {
+    let dialog = gtk::FileDialog::builder().title("Work in this folder").modal(true).build();
+    let (sh, win) = (shared.clone(), shared.borrow().ui.window.clone());
+    dialog.select_folder(Some(&win), gtk::gio::Cancellable::NONE, move |r| {
+        if let Some(p) = r.ok().and_then(|f| f.path()).and_then(|p| p.canonicalize().ok()) {
+            later(&sh, move |st, sh| st.work_in(p, sh));
+        }
+    });
+}
+
+/// A path as people write it.
+pub(super) fn tilde(p: &Path) -> String {
+    match p.strip_prefix(chuck_sandbox::jail::home()) {
+        Ok(r) if r.as_os_str().is_empty() => "~".into(),
+        Ok(r) => format!("~/{}", r.display()),
+        Err(_) => p.display().to_string(),
+    }
+}
+
+fn access_menu(shared: &Shared) -> gtk::Popover {
+    let (pop, col) = menu();
+    let (folder, whole) = {
+        let st = shared.borrow();
+        (st.folder.clone(), st.whole())
+    };
+    let now = setup::access_of(&Settings::load(), &folder);
+    col.append(&label(&if whole { "WITHOUT ASKING, CHUCK MAY".to_string() } else {
+        format!("IN {}, CHUCK MAY", folder.file_name().unwrap_or_default().to_string_lossy().to_uppercase()) }, &["menu-head"]));
+    for (a, name, what) in ACCESS {
+        let boxed = matches!(a, Access::Sandbox | Access::SandboxNet);
+        if boxed && (whole || chuck_sandbox::bwrap().is_none()) {
+            continue; // never offer a jail that isn't there
+        }
+        let sh = shared.clone();
+        col.append(&row(name, what, now == *a, &pop, move || later(&sh, move |st, _| {
+            let mut s = Settings::load();
+            // on the computer itself it's the rule for everywhere; a project can have its own
+            setup::set_access(&mut s, (!st.whole()).then_some(st.folder.as_path()), *a);
+            let _ = s.save();
+            st.refresh_header();
+            if st.running.is_some() {
+                st.ui.status.set_label("From the next job on");
+            }
+        })));
+    }
+    pop
+}
+
+/// The account's models, for the menu and Settings (asked off the main
+/// thread; kept until the account changes).
+pub(super) fn load_models(st: &mut State) {
+    if st.opts.model.is_some() || st.models_asked.is_some() {
+        return;
+    }
+    let (tx, rx) = channel();
+    std::thread::Builder::new().name("models".into()).spawn(move || {
+        let s = Settings::load();
+        let r = account::account(&s).and_then(|a| {
+            let live = a.check(&s)?;
+            let mut m = setup::models(&s);
+            setup::settle(&mut m, &a, &live)?;
+            Ok(Ai { service: a.provider.name.to_string(), model: m.main, models: chuck_core::models::for_chat(&live) })
+        });
+        let _ = tx.send(r);
+    }).ok();
+    st.models_asked = Some(rx);
+}
+
+fn model_menu(shared: &Shared) -> gtk::Popover {
+    let (pop, col) = menu();
+    let s = Settings::load();
+    let sh = shared.clone();
+    let settings = move |what: &'static str| {
+        let sh = sh.clone();
+        move || {
+            let sh = sh.clone();
+            glib::idle_add_local_once(move || settings_dialog(&sh, what));
+        }
+    };
+    let ai = shared.borrow().ai.clone();
+    match ai {
+        Some(Ok(ai)) => {
+            let p = account::chosen(&s).map(|p| p.id).unwrap_or("");
+            let picked = setup::models(&s).main;
+            let choose = |m: String| {
+                let sh = shared.clone();
+                move || {
+                    let m = m.clone();
+                    later(&sh, move |st, _| {
+                        let mut s = Settings::load();
+                        account::put(&mut s, p, "model", &m);
+                        let _ = s.save();
+                        load_models(st);
+                    });
+                }
+            };
+            col.append(&label(&ai.service.to_uppercase(), &["menu-head"]));
+            col.append(&row("The best one", &if picked.is_empty() { format!("Chuck chooses: {}", short(&ai.model)) } else {
+                "Chuck chooses the newest that suits it".into() }, picked.is_empty(), &pop, choose(String::new())));
+            for m in ai.models.iter().take(60) {
+                let price = match chuck_model::price_for(m) {
+                    Some((i, _, o)) if i + o > 0.0 => format!("${i:.2} in, ${o:.2} out per million tokens"),
+                    Some(_) => "free".into(),
+                    None => String::new(),
+                };
+                col.append(&row(short(m), &price, *m == picked, &pop, choose(m.clone())));
+            }
+        }
+        Some(Err(e)) => col.append(&row("Not connected", &e, false, &pop, settings("ai"))),
+        None => {
+            let l = label("Asking which models there are…", &["menu-sub"]);
+            l.set_margin_start(12);
+            l.set_margin_end(12);
+            col.append(&l);
+        }
+    }
+    let think = s.num("reasoning_budget", 0.0, 0.0, 32768.0) > 0.0;
+    let sh = shared.clone();
+    col.append(&label("THINKING", &["menu-head"]));
+    col.append(&row("Think before working", "Slower and better on hard jobs. Off: only when something goes wrong", think, &pop, move || {
+        later(&sh, move |st, _| {
+            let mut s = Settings::load();
+            s.set("reasoning_budget", if think { 0 } else { 4096 }.into());
+            let _ = s.save();
+            st.refresh_header();
+        });
+    }));
+    let sh = shared.clone();
+    col.append(&row("Another service or key…", "", false, &pop, move || {
+        let sh = sh.clone();
+        glib::idle_add_local_once(move || settings_dialog(&sh, "ai"));
+    }));
+    pop
+}

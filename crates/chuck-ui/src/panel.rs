@@ -127,6 +127,8 @@ fn expander(head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
 
 pub struct Panel {
     pub root: gtk::ScrolledWindow,
+    plan: Section,
+    pub devices: Section,
     commands: Section,
     running_box: gtk::Box,
     recent_box: gtk::Box,
@@ -155,6 +157,8 @@ impl Panel {
         side.add_css_class("side");
         let mk = |n: &'static str, t: &str| Section::new(n, t, is(n), on_toggle.clone());
 
+        let plan = mk("plan", "PLAN");
+        let devices = mk("devices", "DEVICES");
         let commands = mk("commands", "COMMANDS");
         let running_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let recent_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -181,15 +185,15 @@ impl Panel {
         let daemons = mk("daemons", "REMINDERS");
         let memory = mk("memory", "MEMORY");
 
-        for s in [&gate, &commands, &research, &spend, &checkpoints, &inbox, &daemons, &memory] {
+        for s in [&plan, &gate, &commands, &research, &devices, &inbox, &daemons, &spend, &checkpoints, &memory] {
             side.append(&s.root);
         }
         // nothing to show yet: out of sight (each appears with its first content)
-        for s in [&gate, &commands, &research, &checkpoints, &inbox, &daemons, &memory] {
+        for s in [&plan, &gate, &commands, &research, &checkpoints, &inbox, &daemons, &memory] {
             s.root.set_visible(false);
         }
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
-        let p = Panel { root, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
+        let p = Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
                         gate_phase, gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory,
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false };
         p.commands.summary.set_label("none yet");
@@ -203,6 +207,7 @@ impl Panel {
         self.running.clear();
         self.recent.clear();
         self.recent_dirty = true;
+        self.set_plan(&[]);
         self.commands.root.set_visible(false);
         self.research.root.set_visible(false);
         self.gate.root.set_visible(false);
@@ -221,6 +226,78 @@ impl Panel {
             self.set_gate(&p.phase, &p.unmet);
         }
         self.set_board(&p.board);
+        self.set_plan(&p.plan);
+    }
+
+    /// The steps it means to take: done, the one it's on, and what's left.
+    pub fn set_plan(&self, steps: &[(String, bool)]) {
+        clear(&self.plan.body);
+        self.plan.root.set_visible(!steps.is_empty());
+        if steps.is_empty() {
+            return;
+        }
+        let done = steps.iter().filter(|s| s.1).count();
+        self.plan.summary.set_label(&format!("{done} of {}", steps.len()));
+        let bar = gtk::ProgressBar::builder().fraction(done as f64 / steps.len() as f64).build();
+        bar.add_css_class("plan-bar");
+        bar.set_margin_bottom(6);
+        self.plan.body.append(&bar);
+        let now = steps.iter().position(|s| !s.1);
+        for (i, (text, ok)) in steps.iter().enumerate() {
+            let (mark, class) = if *ok { ("✓", "step-done") } else if Some(i) == now { ("▸", "step-now") } else { ("○", "step-todo") };
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let m = label(mark, &["step-mark", class]);
+            m.set_valign(gtk::Align::Start);
+            row.append(&m);
+            row.append(&label(text, &["step-text", class]));
+            row.set_margin_top(2);
+            self.plan.body.append(&row);
+        }
+    }
+
+    // ── devices ──
+
+    /// This computer and what else Chuck can reach: (name, what it is, its
+    /// last check: (nothing broken, the verdict)).
+    pub fn set_devices(&self, rows: &[(String, String, Option<(bool, String)>)], notes: &[String], checking: &[String],
+                       on_check: Rc<dyn Fn(String)>, on_add: Rc<dyn Fn()>) {
+        clear(&self.devices.body);
+        self.devices.summary.set_label(&match rows.len() { 0 | 1 => "this computer".to_string(), n => format!("{n} connected") });
+        for (name, what, last) in rows {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.add_css_class("panel-row");
+            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            dot.add_css_class("dot");
+            dot.add_css_class(match last { Some((true, _)) => "dot-done", Some((false, _)) => "dot-fail", None => "dot-idle" });
+            dot.set_valign(gtk::Align::Center);
+            row.append(&dot);
+            let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            col.set_hexpand(true);
+            col.append(&label(if name == chuck_device::THIS { "This computer" } else { name }, &["agent-name"]));
+            let sub = label(&last.as_ref().map_or(what.clone(), |l| l.1.clone()), &["panel-dim-in"]);
+            sub.set_tooltip_text(Some(what));
+            col.append(&sub);
+            row.append(&col);
+            let busy = checking.contains(name);
+            let b = gtk::Button::with_label(if busy { "Checking…" } else { "Check" });
+            b.add_css_class("pill-sm");
+            b.set_valign(gtk::Align::Center);
+            b.set_sensitive(!busy);
+            b.set_tooltip_text(Some("What's wrong with it and what's fine: free, and it changes nothing"));
+            let (n, cb) = (name.clone(), on_check.clone());
+            b.connect_clicked(move |_| cb(n.clone()));
+            row.append(&b);
+            self.devices.body.append(&row);
+        }
+        for n in notes {
+            self.devices.body.append(&label(n, &["panel-warn"]));
+        }
+        let add = gtk::Button::with_label("Connect a phone or another PC…");
+        add.add_css_class("pill-sm");
+        add.set_halign(gtk::Align::Start);
+        add.set_margin_top(6);
+        add.connect_clicked(move |_| on_add());
+        self.devices.body.append(&add);
     }
 
     pub fn job_finished(&mut self) {
@@ -352,7 +429,7 @@ impl Panel {
             if self.recent.is_empty() {
                 self.recent_box.append(&label("none yet", &["panel-dim"]));
             }
-            for c in &self.recent {
+            for c in self.recent.iter().take(30) {
                 let (ok, sum) = c.result.clone().unwrap_or((true, String::new()));
                 let mark = if ok { "<span foreground=\"#4ADE9A\">✓</span>" } else { "<span foreground=\"#F87171\">✗</span>" };
                 let head = label("", &["cmd-done"]);
@@ -505,7 +582,7 @@ impl Panel {
         });
         if items.is_empty() {
             self.daemons.body.append(&label("Type /remind in 20m: check the oven, or /daemon every day at 9: \
-                check the disk and the failed services. Or ask in Chat. They run while Chuck is open.", &["panel-dim"]));
+                check the disk and the failed services. Or just ask. They run while Chuck is open.", &["panel-dim"]));
             return;
         }
         for d in items {
@@ -589,7 +666,7 @@ impl Panel {
             n => format!("{n}"),
         });
         if points.is_empty() {
-            self.checkpoints.body.append(&label("Chuck takes one before every step that changes your folder.", &["panel-dim"]));
+            self.checkpoints.body.append(&label("Chuck takes one before every step that changes a project.", &["panel-dim"]));
             return;
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);

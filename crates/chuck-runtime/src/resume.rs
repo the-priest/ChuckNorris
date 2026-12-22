@@ -14,6 +14,12 @@ pub struct Resume {
     /// The request, as first asked.
     pub ask: String,
     pub folder: String,
+    /// The project it had opened, when it was started somewhere else.
+    #[serde(default)]
+    pub work: Option<String>,
+    /// Its plan: each step, and whether it's done.
+    #[serde(default)]
+    pub plan: Vec<(String, bool)>,
     /// The Lead's conversation so far.
     pub convo: Vec<Value>,
     /// Where the task is in it (after any earlier turns of the chat).
@@ -78,4 +84,27 @@ pub fn clear_in(dir: &Path, folder: &Path) {
 /// The paused job in `folder`, if there is one.
 pub fn load(folder: &Path) -> Option<Resume> {
     load_in(&default_dir(), folder)
+}
+
+/// "Keep going" and its like, said after a job paused: the user means that
+/// job, not a new one.
+pub fn go_on(text: &str) -> bool {
+    let t: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    let t = t.split_whitespace().filter(|w| !matches!(*w, "please" | "pls" | "just" | "now" | "then" | "ok" | "okay" | "yes" | "and" | "chuck"))
+        .collect::<Vec<_>>().join(" ");
+    matches!(t.as_str(), "" | "continue" | "go on" | "go" | "keep going" | "carry on" | "resume" | "finish" | "finish it" | "finish the job"
+        | "try again" | "continue it" | "continue the job" | "do it" | "dont stop" | "proceed") && text.chars().any(char::is_alphanumeric)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn keep_going_means_the_paused_job() {
+        for t in ["keep going", "Continue, please!", "ok go on then", "yes", "don't stop"] {
+            assert!(super::go_on(t), "{t}");
+        }
+        for t in ["", "?", "continue the refactor in b.rs", "what is left?", "stop", "no"] {
+            assert!(!super::go_on(t), "{t}");
+        }
+    }
 }

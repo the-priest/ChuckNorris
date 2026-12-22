@@ -26,11 +26,11 @@ fn rules_and_memories_reach_the_prompt_and_facts_are_kept() {
     mem.remember("User's favourite pizza is margherita", "fact", 1.0, "");
     let cfg = || RuntimeConfig { store: dir.join("store"), memory: Some(mem.clone()), ..RuntimeConfig::default() };
 
-    // Chat: the project's rules and the relevant memory, not the irrelevant one
+    // the project's rules and the relevant memory, not the irrelevant one
     let model = Arc::new(Scripted::new().replies([
         "```remember User prefers fish as their shell```\n```remember project: the API lives in src/api```\n```forget pizza```",
         "Noted."]));
-    Runtime::new(model.clone(), cfg(), Events::none()).chat(Job::new("which distro am I on?", &proj));
+    Runtime::new(model.clone(), cfg(), Events::none()).run(Job::new("which distro am I on?", &proj));
     let seen = model.seen.lock().unwrap();
     let sys = system(&seen[0]);
     assert!(sys.contains("PROJECT INSTRUCTIONS (AGENTS.md in the working folder)") && sys.contains("Use tabs."), "{sys}");
@@ -43,7 +43,7 @@ fn rules_and_memories_reach_the_prompt_and_facts_are_kept() {
     assert!(facts.iter().any(|(t, s)| t == "User prefers fish as their shell" && s.is_empty()));
     assert!(!facts.iter().any(|(t, _)| t.contains("pizza")));
 
-    // the fleet's lead: the same rules, and the project fact only in its project
+    // later: the same rules, and the project fact only in its project
     let model = Arc::new(Scripted::new().replies(["Where is the API? It's in src/api."]));
     Runtime::new(model.clone(), cfg(), Events::none()).run(Job::new("where does the api live?", &proj));
     let sys = system(&model.seen.lock().unwrap()[0]);

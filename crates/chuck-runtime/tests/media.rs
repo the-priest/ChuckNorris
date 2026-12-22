@@ -70,7 +70,7 @@ fn pictures_and_videos_are_shown_and_described_to_the_model() {
     let (tx, rx) = std::sync::mpsc::channel();
     let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), web: Some(web), ..RuntimeConfig::default() },
                           Events(Some(tx)));
-    rt.chat(Job::new("show me red pandas", &dir));
+    rt.run(Job::new("show me red pandas", &dir));
     let events: Vec<Event> = rx.try_iter().collect();
     let pics = events.iter().find_map(|e| match e { Event::Gallery { items, .. } => Some(items.clone()), _ => None }).unwrap();
     assert_eq!(pics.len(), 2, "the HTML 'picture' is dropped; the missing one falls back to its thumbnail: {pics:?}");

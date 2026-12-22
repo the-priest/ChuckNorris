@@ -46,7 +46,7 @@ fn a_whole_job_done_through_function_calls_alone() {
     let model = Arc::new(Scripted::new().respond(move |req| {
         let names: Vec<String> = req.tools.as_ref().expect("Chuck is offered its tools").as_array().unwrap()
             .iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
-        for gone in ["assign", "review", "team", "submit", "plan", "cancel", "justify"] {
+        for gone in ["assign", "review", "submit", "cancel", "justify", "agent"] {
             assert!(!names.contains(&gone.to_string()), "no fleet tools: {names:?}");
         }
         assert!(names.contains(&"done".into()) && names.contains(&"ask".into()), "{names:?}");
@@ -326,15 +326,15 @@ fn criteria_written_below_the_files_still_come_first() {
 }
 
 #[test]
-fn a_file_written_before_any_criteria_is_kept_not_sent_again() {
-    // reply 1: the whole file, no criteria. Reply 2: only the criteria and the check — the file is there
+fn a_file_written_before_any_criteria_is_written_and_its_criteria_can_follow() {
+    // reply 1: the whole file, no criteria: it isn't held back. Reply 2: the criteria and the check, then done
     let dir = tmp("held");
     let model = Arc::new(Scripted::new().respond(|req| {
         let last = last_user(req);
         if req.messages.len() == 2 {
             return "```write big.js\nconst board = [];\n```".into();
         }
-        assert!(last.contains("big.js KEPT"), "{last}");
+        assert!(last.contains("created big.js") && last.contains("no acceptance criteria yet"), "{last}");
         "```criteria\n- big.js has the board :: verify: grep -q board big.js\n```\n\
             ```test grep -q board big.js```\n```done\nbig.js has the board (grep).\n```".into()
     }));
@@ -352,7 +352,8 @@ fn a_pasted_screenshot_reaches_chuck_as_what_the_eyes_saw() {
     let shot = dir.join("shot.png");
     // the smallest valid PNG: one pixel
     std::fs::write(&shot, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xff\xff?\0\x05\xfe\x02\xfe\xa7\x35\x81\x84\0\0\0\0IEND\xaeB`\x82").unwrap();
-    let cfg = RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() };
+    let models = chuck_core::Models { main: "deepseek-ai/DeepSeek-V4-Pro".into(), ..Default::default() };
+    let cfg = RuntimeConfig { store: dir.join("store"), models, ..RuntimeConfig::default() };
     let (main, vision) = (cfg.models.main.clone(), cfg.models.vision.clone());
     let model = Arc::new(Scripted::new()
         .for_model(&vision, ["A browser page: a red error banner reads \"TypeError: board is undefined\"."])
@@ -369,6 +370,16 @@ fn a_pasted_screenshot_reaches_chuck_as_what_the_eyes_saw() {
     let first = last_user(chuck);
     assert!(first.contains("why does it break?") && first.contains("TypeError: board is undefined")
             && first.contains(&shot.display().to_string()), "{first}");
+    drop(seen);
+    // DeepSeek V4.1 sees: it gets the picture itself, and nobody else is asked
+    let model = Arc::new(Scripted::new().replies(["board is used before it's created."]));
+    let mut job = Job::new("why does it break?", &dir);
+    job.images = vec![shot];
+    run_within(20, Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events::none()), job);
+    let seen = model.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let last = seen[0].messages.last().unwrap();
+    assert!(last["content"].is_array() && last["content"].to_string().contains("data:image/png;base64,"), "{last}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -1,44 +1,24 @@
-//! From the user's settings to a ready job: the SiliconFlow client, the
-//! team, reasoning, budgets, the folder's access, the ledgers — the same for
-//! `chuck run` and the window, so the two can never disagree.
+//! From the user's settings to a ready job: the model's client, reasoning,
+//! budgets, the folder's access, the ledgers — the same for `chuck run` and
+//! the window, so the two can never disagree.
 
+use crate::account::{account, get, Account};
 use crate::RuntimeConfig;
 use chuck_core::{Models, Quota};
-use chuck_model::{fmt_usd, is_siliconflow, ChatModel, Reasoning, SiliconFlow, DEFAULT_BASE};
+use chuck_model::{fmt_usd, ChatModel, Reasoning, Tuning};
 use chuck_sandbox::Access;
 use chuck_store::{Ledger, Settings, Spend};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// A server on this machine (for testing): the only exception to SiliconFlow.
-pub fn is_local(base: &str) -> bool {
-    let rest = base.split("://").nth(1).unwrap_or("");
-    let host = rest.split('/').next().unwrap_or("");
-    let host = host.rsplit_once(':').map_or(host, |(h, p)| if p.chars().all(|c| c.is_ascii_digit()) { h } else { host });
-    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
-}
-
-/// The one client every agent shares.
-pub fn client(s: &Settings) -> Result<SiliconFlow, String> {
-    let key = s.api_key().ok_or("no SiliconFlow API key yet — add it in Settings (or run `chuck key`)")?;
-    let base = s.str("siliconflow_base_url").unwrap_or(DEFAULT_BASE).to_string();
-    if !is_siliconflow(&base) && !is_local(&base) {
-        return Err(format!("{base} isn't a SiliconFlow endpoint: Chuck talks to SiliconFlow only \
-            (clear \"API base URL\" in Settings)"));
-    }
-    let stall = Duration::from_secs(s.num("stall_seconds", 90.0, 20.0, 600.0) as u64);
-    SiliconFlow::new(&base, key, stall, is_local(&base)).map_err(|e| e.to_string())
-}
-
 /// The client the session's jobs share, and the account's model list: one
 /// connection (kept alive between jobs, so no new handshake each time) and one
-/// `/models` call an hour, not one of each per job.
+/// model-list call an hour, not one of each per job.
 struct Warm {
-    base: String,
-    key: String,
-    stall: Duration,
-    client: Arc<SiliconFlow>,
+    account: Account,
+    tuning: Tuning,
+    client: Arc<dyn ChatModel>,
     live: Option<(std::time::Instant, Vec<String>)>,
 }
 
@@ -47,36 +27,42 @@ static WARM: std::sync::Mutex<Option<Warm>> = std::sync::Mutex::new(None);
 /// How long the account's model list is trusted.
 const LIVE_FOR: Duration = Duration::from_secs(3600);
 
-/// The shared client for these settings (made again when the key, the base
-/// URL or the stall limit changed).
-pub fn shared_client(s: &Settings) -> Result<Arc<SiliconFlow>, String> {
-    let fresh = client(s)?;
+/// The shared client for these settings (made again when the service, its
+/// key or how it's spoken to changed).
+pub fn shared_client(s: &Settings) -> Result<(Account, Arc<dyn ChatModel>), String> {
+    let (account, tuning) = {
+        let a = account(s)?;
+        let t = a.tuning(s);
+        (a, t)
+    };
     let mut w = WARM.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(warm) = w.as_ref() {
-        if warm.base == fresh.base() && warm.key == s.api_key().unwrap_or("").trim() && warm.stall == fresh.stall() {
-            return Ok(warm.client.clone());
-        }
+    if let Some(warm) = w.as_ref().filter(|w| w.account == account && w.tuning == tuning) {
+        return Ok((account, warm.client.clone()));
     }
-    let client = Arc::new(fresh);
-    *w = Some(Warm { base: client.base().to_string(), key: s.api_key().unwrap_or("").trim().to_string(),
-                     stall: client.stall(), client: client.clone(), live: None });
-    Ok(client)
+    let client = account.connect(s);
+    *w = Some(Warm { account: account.clone(), tuning, client: client.clone(), live: None });
+    Ok((account, client))
 }
 
-/// The account's models (asked at most once an hour; None: the API didn't say).
-fn live_models(client: &Arc<SiliconFlow>) -> Option<Vec<String>> {
+/// The account's models (asked at most once an hour; a server on this
+/// computer every time: its list changes with every download).
+fn live_models(account: &Account, client: &Arc<dyn ChatModel>) -> Result<Vec<String>, String> {
+    let ask = || client.list_models().map_err(|e| account.explain(&e));
+    if account.local() && !cfg!(test) {
+        return ask();
+    }
     {
         let w = WARM.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, live)) = w.as_ref().filter(|w| Arc::ptr_eq(&w.client, client)).and_then(|w| w.live.as_ref()) {
+        if let Some((at, live)) = w.as_ref().filter(|w| w.account == *account).and_then(|w| w.live.as_ref()) {
             if at.elapsed() < LIVE_FOR {
-                return Some(live.clone());
+                return Ok(live.clone());
             }
         }
     }
     // the list is kept on disk too (an hour), so `chuck run` — one job per process — skips the call as well
     let file = crate::default_store().with_file_name("models.json");
-    // (for this endpoint and this key: another account may have other models; the key itself isn't written)
-    let tag = format!("{} {}\n", client.base(), &chuck_store::checkpoint::sha1_hex(client.key_id().as_bytes())[..12]);
+    // (for this service and this key: another account may have other models; the key itself isn't written)
+    let tag = format!("{}\n", account.tag());
     let on_disk = std::fs::metadata(&file).ok().and_then(|m| m.modified().ok())
         .filter(|t| t.elapsed().is_ok_and(|age| age < LIVE_FOR))
         .and_then(|_| std::fs::read_to_string(&file).ok())
@@ -85,7 +71,7 @@ fn live_models(client: &Arc<SiliconFlow>) -> Option<Vec<String>> {
     let live = match on_disk {
         Some(l) => l,
         None => {
-            let l = client.list_models().ok()?;
+            let l = ask()?;
             if let Some(d) = file.parent() {
                 let _ = std::fs::create_dir_all(d);
             }
@@ -94,28 +80,49 @@ fn live_models(client: &Arc<SiliconFlow>) -> Option<Vec<String>> {
         }
     };
     let mut w = WARM.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(warm) = w.as_mut().filter(|w| Arc::ptr_eq(&w.client, client)) {
+    if let Some(warm) = w.as_mut().filter(|w| w.account == *account) {
         warm.live = Some((std::time::Instant::now(), live.clone()));
     }
-    Some(live)
+    Ok(live)
 }
 
 /// Get the client and the model list ready in the background (the window,
 /// at start): the first job then starts at once.
 pub fn warm_up(s: &Settings) {
-    let Ok(client) = shared_client(s) else { return };
+    let s = s.clone();
     let _ = std::thread::Builder::new().name("chuck-warm".into()).spawn(move || {
-        let _ = live_models(&client);
+        if let Ok((account, client)) = shared_client(&s) {
+            let _ = live_models(&account, &client);
+        }
     });
 }
 
-/// The folder's access as the window stores it (`folder_access`: path → mode).
+/// What Chuck may do in a folder: what was chosen for it (`folder_access`:
+/// path → mode), else for every folder (`access`), else full access.
 pub fn access_of(s: &Settings, folder: &Path) -> Access {
-    let Some(map) = s.map.get("folder_access").and_then(|v| v.as_object()) else { return Access::Guarded };
-    map.iter().find(|(k, _)| {
-        let p = Path::new(k.as_str());
-        p == folder || p.canonicalize().is_ok_and(|c| c == folder)
-    }).and_then(|(_, v)| v.as_str()).map_or(Access::Guarded, Access::parse)
+    let everywhere = s.str("access").map_or(Access::DEFAULT, Access::parse);
+    let Some(map) = s.map.get("folder_access").and_then(|v| v.as_object()) else { return everywhere };
+    map.iter().find(|(k, _)| same_folder(k, folder)).and_then(|(_, v)| v.as_str()).map_or(everywhere, Access::parse)
+}
+
+fn same_folder(key: &str, folder: &Path) -> bool {
+    let p = Path::new(key);
+    p == folder || p.canonicalize().is_ok_and(|c| c == folder)
+}
+
+/// Choose it, for one folder or (None) for every folder without a choice of
+/// its own. The settings still have to be saved.
+pub fn set_access(s: &mut Settings, folder: Option<&Path>, access: Access) {
+    let Some(folder) = folder else {
+        s.set("access", access.key().into());
+        return;
+    };
+    let mut map = s.map.get("folder_access").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    map.retain(|k, _| !same_folder(k, folder));
+    if access != s.str("access").map_or(Access::DEFAULT, Access::parse) {
+        map.insert(folder.display().to_string(), access.key().into());
+    }
+    s.set("folder_access", serde_json::Value::Object(map));
 }
 
 /// Once: thinking off and calls as text — the settings a faster Chuck starts
@@ -132,17 +139,36 @@ pub fn migrate() {
     let _ = s.save();
 }
 
-/// The models, from the settings (`fleet_deepseek_model` / `fleet_glm_model`:
-/// the names older versions saved them under).
+/// The models as chosen for the service in use ("" for one left to Chuck:
+/// see `settle`).
 pub fn models(s: &Settings) -> Models {
-    let mut m = Models::default();
-    if let Some(v) = s.str("fleet_deepseek_model") {
-        m.main = v.to_string();
+    let Some(p) = crate::account::chosen(s) else { return Models::default() };
+    Models { main: get(s, p.id, "model").unwrap_or_default(), vision: get(s, p.id, "vision").unwrap_or_default() }
+}
+
+/// The models a job will use: the chosen ones checked against what the
+/// account has, the service's own where nothing was chosen. Returns what
+/// the user should hear about.
+pub fn settle(m: &mut Models, account: &Account, live: &[String]) -> Result<Vec<String>, String> {
+    let p = account.provider;
+    if m.main.is_empty() && p.main.first().is_some_and(|m| m.to_lowercase().contains("deepseek")) {
+        // left to Chuck: the best DeepSeek V4.1 this account has today, not the one this was written with
+        m.main = chuck_core::models::best_deepseek(live).unwrap_or_default();
     }
-    if let Some(v) = s.str("fleet_glm_model") {
-        m.vision = v.to_string();
+    let mut notes: Vec<String> = m.resolve_with(live, p.main, p.vision).into_iter().filter(|(from, _)| !from.is_empty())
+        .map(|(from, to)| format!("{from} isn't on your account; using {to}")).collect();
+    if m.main.is_empty() {
+        // a server of your own with none of the usual names: whatever it has
+        m.main = chuck_core::models::for_chat(live).into_iter().next().or_else(|| p.main.first().map(|m| m.to_string()))
+            .ok_or_else(|| format!("{} has no model Chuck can use: choose one with `chuck models <name>`", p.name))?;
     }
-    m
+    if m.vision.is_empty() && chuck_model::sees_images(&m.main) {
+        m.vision = m.main.clone();
+    }
+    if account.local() && !live.is_empty() && !live.contains(&m.main) {
+        notes.push(format!("{} isn't on {} yet (it has: {})", m.main, p.name, live.join(", ")));
+    }
+    Ok(notes)
 }
 
 /// Everything a job needs, from the settings.
@@ -202,12 +228,28 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     if let Some(p) = &s.problem {
         notes.push(p.clone());
     }
-    let model = shared_client(s)?;
+    let (account, model) = shared_client(s)?;
     let mut cfg = RuntimeConfig { models: models(s), ..RuntimeConfig::default() };
-    if let Some(live) = live_models(&model) {
-        for (from, to) in cfg.models.resolve(&live) {
-            notes.push(format!("{from} isn't on your account; using {to}"));
-        }
+    let live = match live_models(&account, &model) {
+        Ok(l) => l,
+        // nothing on this computer answers: said now, not after hours of waiting for it
+        Err(e) if account.local() || e.contains("rejected the key") => return Err(e),
+        Err(_) => Vec::new(),
+    };
+    if live.is_empty() && account.provider.id == "ollama" {
+        return Err("Ollama is running but has no model yet: run `ollama pull qwen3` (or any other), then try again".into());
+    }
+    notes.extend(settle(&mut cfg.models, &account, &live)?);
+    if let Some(v) = account.from_env.filter(|_| s.str("provider").is_none()) {
+        notes.push(format!("using {} with the key in {v} (`chuck setup` to choose another)", account.provider.name));
+    }
+    if cfg.models.main.to_lowercase().contains("deepseek-v4") && !account.local() {
+        // a million tokens, and what is sent again costs next to nothing: it remembers the whole job
+        cfg.context_chars = 1_200_000;
+    }
+    if account.local() {
+        // half its context for what it reads, the rest for what it writes (about three characters to a token)
+        cfg.context_chars = cfg.context_chars.min(crate::account::local_context(s) as usize / 2 * 3);
     }
     // the tools as functions the API parses (off: every call written as a fenced block)
     cfg.native_tools = s.map.get("native_tools").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -218,6 +260,9 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
         budget: s.num("reasoning_budget", 0.0, 0.0, 32768.0) as u32,
         max_think_secs: s.num("max_think_seconds", 90.0, 0.0, 1800.0) as u32,
     };
+    // thinking off keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
+    cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
+    cfg.persist = s.map.get("keep_going").and_then(|v| v.as_bool()).unwrap_or(true);
     let mut usd = max_usd.unwrap_or_else(|| s.num("fleet_job_usd", 2.0, 0.01, 1000.0));
     // the window's evidence chain and day/month spend: one history, one budget
     let spend = Arc::new(Spend::at(&Spend::default_path()));
@@ -248,7 +293,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
         notes.push("bubblewrap isn't installed, so commands can't be kept inside this folder: they still ask before \
             naming anything outside it, but a command could reach further without saying so — install it (pacman -Syu \
             bubblewrap / apt install bubblewrap)".into());
-    } else if cfg.access != Access::Full && !cfg.bwrap {
+    } else if !cfg.access.full() && !cfg.bwrap {
         notes.push(format!("this folder is {}, which needs bubblewrap to run commands — install it (pacman -Syu \
             bubblewrap / apt install bubblewrap); until then commands are refused", cfg.access.label()));
     }
@@ -286,33 +331,73 @@ mod tests {
         let cache = std::env::temp_dir().join(format!("chuck-models-cache-{}", std::process::id()));
         std::env::set_var("XDG_CACHE_HOME", &cache);
         // two processes' worth: neither shares the other's client, so only the file can save the second call
+        let acct = |key: &str| Account { provider: chuck_model::provider("siliconflow").unwrap(), base: base.clone(),
+                                         key: key.into(), from_env: None };
+        let ask = |a: &Account| live_models(a, &a.connect(&Settings::default())).unwrap();
         for _ in 0..2 {
-            let c = Arc::new(SiliconFlow::new(&base, "sk-a", Duration::from_secs(5), true).unwrap());
-            assert_eq!(live_models(&c).unwrap(), vec!["deepseek-ai/DeepSeek-V4.1-Flash-1017".to_string()]);
+            assert_eq!(ask(&acct("sk-a")), vec!["deepseek-ai/DeepSeek-V4.1-Flash-1017".to_string()]);
         }
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
         // another key is another account: asked again
-        let c = Arc::new(SiliconFlow::new(&base, "sk-b", Duration::from_secs(5), true).unwrap());
-        live_models(&c).unwrap();
+        ask(&acct("sk-b"));
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
         std::env::remove_var("XDG_CACHE_HOME");
         let _ = std::fs::remove_dir_all(&cache);
     }
 
     #[test]
-    fn local_only_means_this_machine() {
-        assert!(is_local("http://127.0.0.1:8080/v1"));
-        assert!(is_local("http://localhost/v1"));
-        assert!(!is_local("https://api.openai.com/v1"));
-        assert!(!is_local("https://localhost.evil.com/v1"));
+    fn a_job_gets_the_services_own_models() {
+        let acct = |id: &str, base: &str| Account { provider: chuck_model::provider(id).unwrap(), base: base.into(),
+                                                    key: "k".into(), from_env: None };
+        let live = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let none = || Models { main: String::new(), vision: String::new() };
+        // Claude sees: the same model looks at the screenshots
+        let mut m = none();
+        settle(&mut m, &acct("anthropic", "https://api.anthropic.com"), &live(&["claude-haiku-5-5", "claude-opus-5-6"])).unwrap();
+        assert_eq!((m.main.as_str(), m.vision.as_str()), ("claude-opus-5-6", "claude-opus-5-6"));
+        // the list couldn't be read: the first choice, not nothing
+        let mut m = none();
+        settle(&mut m, &acct("groq", "https://api.groq.com/openai/v1"), &[]).unwrap();
+        assert_eq!(m.main, "openai/gpt-oss-120b");
+        // DeepSeek V4.1: the newest build there is, unless the user chose one
+        let sf = || acct("siliconflow", "https://api.siliconflow.com/v1");
+        let flash = |b: &str| format!("deepseek-ai/DeepSeek-V4.1-Flash{b}");
+        let there = live(&[&flash(""), &flash("-1017"), &flash("-1214"), "zai-org/GLM-5.3-Flash"]);
+        let mut m = none();
+        assert!(settle(&mut m, &sf(), &there).unwrap().is_empty());
+        assert_eq!((m.main.as_str(), m.vision.as_str()), (flash("-1214").as_str(), "zai-org/GLM-5.3-Flash"));
+        let mut m = Models { main: flash("-1017"), vision: String::new() };
+        settle(&mut m, &sf(), &there).unwrap();
+        assert_eq!(m.main, flash("-1017"));
+        let mut m = none();
+        settle(&mut m, &sf(), &[]).unwrap();
+        assert_eq!(m.main, chuck_core::models::MAIN_MODEL);
+        // whatever a server of one's own has
+        let mut m = none();
+        settle(&mut m, &acct("ollama", "http://127.0.0.1:11434"), &live(&["nomic-embed-text:v1", "phi4:14b"])).unwrap();
+        assert_eq!((m.main.as_str(), m.vision.as_str()), ("phi4:14b", ""));
+        // a model chosen that isn't there: said
+        let mut m = Models { main: "mistral:7b".into(), vision: String::new() };
+        let notes = settle(&mut m, &acct("ollama", "http://127.0.0.1:11434"), &live(&["phi4:14b"])).unwrap();
+        assert!(notes.join(" ").contains("mistral:7b isn't on"), "{notes:?}");
     }
 
     #[test]
-    fn no_key_no_job_and_never_another_provider() {
+    fn a_folders_access_is_its_own_else_everyones() {
         let mut s = Settings::default();
-        assert!(client(&s).err().unwrap().contains("API key"));
-        s.set("siliconflow_api_key", "sk-x".into());
-        s.set("siliconflow_base_url", "https://api.openai.com/v1".into());
-        assert!(client(&s).err().unwrap().contains("SiliconFlow only"));
+        let (a, b) = (Path::new("/nowhere/a"), Path::new("/nowhere/b"));
+        assert_eq!(access_of(&s, a), Access::Full, "nothing chosen: full access");
+        set_access(&mut s, None, Access::Full);
+        set_access(&mut s, Some(a), Access::ReadOnly);
+        assert_eq!((access_of(&s, a), access_of(&s, b)), (Access::ReadOnly, Access::Full));
+        set_access(&mut s, Some(a), Access::Full);
+        assert!(s.map["folder_access"].as_object().unwrap().is_empty(), "what everyone has isn't kept twice");
+    }
+
+    #[test]
+    fn no_key_no_job_and_what_to_do_about_it() {
+        let mut s = Settings::default();
+        s.set("provider", "openai".into());
+        assert!(shared_client(&s).err().unwrap().contains("chuck setup"));
     }
 }

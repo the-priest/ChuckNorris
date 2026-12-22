@@ -126,7 +126,7 @@ fn allowed(p: &Path, root: &Path, home: &Path) -> bool {
 /// `cat` or `tee` writes out (a file's contents name paths that are never
 /// opened). A heredoc fed to anything else (a shell, python…) is code, and
 /// stays.
-fn without_data_heredocs(cmd: &str) -> String {
+pub(crate) fn without_data_heredocs(cmd: &str) -> String {
     let mut out = String::new();
     let mut lines = cmd.lines();
     while let Some(line) = lines.next() {
@@ -199,6 +199,23 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// The first file or folder `cmd` names that holds the user's logins (keys,
+/// tokens, browser profiles). A public key isn't one.
+pub fn secrets_named(cmd: &str, root: &Path) -> Option<PathBuf> {
+    let h = home();
+    words(&without_data_heredocs(cmd)).into_iter().find_map(|w| {
+        let w = w.replace("${HOME}", "~").replace("$HOME", "~");
+        let w = w.split_once('=').map_or(w.as_str(), |(_, v)| v).trim_start_matches('@');
+        if w.ends_with(".pub") || w.contains("://") {
+            return None;
+        }
+        let p = resolve(w, root).unwrap_or_else(|| tidy(&root.join(w)));
+        // a glob's fixed part, and never the whole home for a word that only starts there
+        let p = PathBuf::from(p.to_string_lossy().split(['*', '?', '[']).next().unwrap_or(""));
+        (p != h && crate::jail::secret_path(&p)).then_some(p)
+    })
 }
 
 /// A path an agent wrote (absolute, `~/…`, or relative to `root`), resolved

@@ -279,8 +279,6 @@ mod fuzz {
                         }
                     }
                 }
-                let g = crate::buddy::gist(&s);
-                assert!(g.chars().count() <= 262, "the bubble overflowed: {} chars", g.chars().count());
             }
         }
     }

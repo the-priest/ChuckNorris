@@ -126,7 +126,7 @@ impl ChatModel for Scripted {
         }
         Ok(Outcome {
             usage: Some(Usage { prompt: (req.sent_chars() / 4) as u64 + 50, completion: (text.len() / 4) as u64 + 5,
-                                cached: 0, reasoning: 0 }),
+                                ..Usage::default() }),
             text, reasoning: String::new(), finish: Some(if cut { "length" } else if calls.is_empty() { "stop" } else { "tool_calls" }.into()),
             model: req.model.clone(), calls,
         })

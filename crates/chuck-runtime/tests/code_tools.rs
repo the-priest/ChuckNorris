@@ -44,11 +44,11 @@ fn run(dir: &std::path::Path, m: Arc<Manager>, replies: Vec<String>) -> (Arc<Scr
 }
 
 #[test]
-fn the_lead_asks_by_meaning_and_renames_only_through_the_gate() {
+fn the_lead_asks_by_meaning_and_renames_everywhere() {
     let dir = project("lead");
     let Some(m) = servers() else { return };
     let (model, _) = run(&dir, m.clone(), vec![
-        "```map```\n```def make_store```\n```refs make_store```\n```rename make_store build_store```".into(),
+        "```map```\n```def make_store```\n```refs make_store```".into(),
         "```criteria\n- make_store is called build_store everywhere :: verify: grep -rq build_store pkg\n```\n\
          ```rename make_store build_store```".into(),
         "Stopping here.".into()]);
@@ -57,7 +57,6 @@ fn the_lead_asks_by_meaning_and_renames_only_through_the_gate() {
     assert!(fb.contains("pkg/store.py (6 lines): Store[save], make_store()"), "{fb}");
     assert!(fb.contains("DEFINITIONS of make_store (1, via python3):\npkg/store.py:5  def make_store():"), "{fb}");
     assert!(fb.contains("REFERENCES to make_store (2, via python3); defined at pkg/store.py:5:\npkg/app.py:1"), "{fb}");
-    assert!(fb.contains("[rename NOT done, nothing was changed: [refused — nothing may change yet"), "{fb}");
     let fb = last_user(&seen[2]);
     assert!(fb.contains("[renamed make_store → build_store via python3: 3 occurrence(s) in 2 file(s): pkg/app.py, pkg/store.py]"),
             "{fb}");

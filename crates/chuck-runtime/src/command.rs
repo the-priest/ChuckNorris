@@ -1,0 +1,562 @@
+//! Running a command: where it runs, what the user is asked first, and what
+//! it leaves as evidence.
+//!
+//! Three places:
+//!   * **looking** — a command checked to only look sees the computer as it
+//!     is, every file of it read-only. Never a question.
+//!   * **the project** — the folder, in its sandbox: the rest of home is
+//!     hidden. Never a question, unless it names a place outside.
+//!   * **the computer** — anything that changes it (software, services,
+//!     files elsewhere, root), for real, once the user says yes.
+
+use crate::events::Event;
+use crate::exec::{as_checked, clip, proves_nothing, split_for, Exec, Reach, StepResult};
+use chuck_core::evidence::test_counts;
+use chuck_core::{CriterionId, EvidenceKind};
+use chuck_sandbox::{about_the_computer, bwrap, classify_command, git_disarm, now_secs, prepare, root_word, secrets_named, Access,
+    Jail, Level};
+use chuck_tools::{bash, fingerprint, RunOpts, Wrap};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// What the user is asked before something happens.
+pub struct Need<'n> {
+    /// The command (or what is about to happen, in words).
+    pub what: &'n str,
+    pub why: &'n str,
+    /// Places outside the project folder it reaches.
+    pub outside: &'n [String],
+    /// It can destroy what nothing brings back: only a typed yes.
+    pub critical: bool,
+    /// What "for this job" would allow ("": not offered).
+    pub always: &'n str,
+}
+
+/// Asks the user whether something may happen.
+pub type Approve = Arc<dyn Fn(&Need) -> Grant + Send + Sync>;
+/// Asks the user for a password (shown nowhere, kept nowhere). None: they
+/// didn't give one.
+pub type AskSecret = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// The user's answer to "may it?".
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grant {
+    No,
+    Once,
+    /// For the rest of this job.
+    Always,
+}
+
+impl Grant {
+    pub fn yes(self) -> bool {
+        self != Grant::No
+    }
+
+    /// The user's typed or clicked answer.
+    pub fn parse(a: &str) -> Grant {
+        match a.trim().to_lowercase().as_str() {
+            "always" | "a" | "job" | "all" | "allow for this job" | "yes to all" => Grant::Always,
+            "yes" | "y" | "once" | "ok" | "allow" => Grant::Once,
+            _ => Grant::No,
+        }
+    }
+}
+
+/// How the job becomes root, once it has.
+#[derive(Clone)]
+enum Root {
+    /// Chuck runs as root, and there is no sudo to call: it's defined away.
+    NoSudo,
+    /// Already root, or sudo asks for nothing.
+    Free,
+    /// The user's password, in memory for this job only.
+    Password(String),
+}
+
+/// What the user allowed for the rest of this job, and what they refused.
+#[derive(Default)]
+pub struct Grants {
+    /// Folders outside the project.
+    pub outside: Vec<PathBuf>,
+    /// Commands that change the computer; the same as root.
+    pub computer: bool,
+    pub root: bool,
+    /// Other things by name (an MCP tool, a device).
+    pub named: HashSet<String>,
+    /// What this job made itself: its own to change.
+    pub made: Vec<PathBuf>,
+    how: Option<Root>,
+}
+
+/// Where a command runs.
+#[derive(Debug, PartialEq)]
+enum Place {
+    Look,
+    Project,
+    Computer(&'static str),
+}
+
+/// What a jailed command prints when the jail is what stopped it.
+fn jailed_out(out: &str) -> bool {
+    ["Read-only file system", "Failed to connect to bus", "Failed to connect to the bus", "cannot open display", "Can't open display",
+     "could not read Username", "Permission denied (publickey", "Host key verification failed", "Could not open a connection to your authentication agent",
+     "No such device", "Cannot connect to the Docker daemon", "Failed to connect to system bus"].iter().any(|m| out.contains(m))
+}
+
+/// A command that only opens an app or a file for the user, made to stay
+/// open: on its own, away from Chuck's pipes, watched for the first seconds
+/// (an app that can't start says so at once). None: it does anything else.
+fn opened(cmd: &str) -> Option<String> {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(concat!(r"^\s*(?:setsid\s+(?:-f\s+)?|nohup\s+)?((?:xdg-open|gio\s+(?:open|launch)|gtk-launch|kioclient|",
+        r"kstart|firefox|chromium|google-chrome\S*|brave|brave-browser|vlc|code|nautilus|dolphin|thunar)\b[^|;&<>\n]*?)",
+        r"\s*(?:(?:&?>|[12]>)\s*(?:/dev/null|&1)\s*)*&?\s*$")).expect("valid regex"));
+    let app = r.captures(cmd)?.get(1)?.as_str();
+    let quoted = app.replace('\'', r"'\''");
+    Some(format!("L=$(mktemp) || exit 1; setsid -f bash -c '{quoted}; echo \"ended with $?\"' >\"$L\" 2>&1 </dev/null\n\
+        for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3; grep -q '^ended with ' \"$L\" && break; done\n\
+        head -c 1500 \"$L\"; if grep -q '^ended with [1-9]' \"$L\"; then rm -f \"$L\"; exit 1; fi; rm -f \"$L\"; echo '(open)'"))
+}
+
+const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
+    password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
+
+impl Exec<'_> {
+    /// Only looks, whatever it names?
+    fn looks(&self, cmd: &str) -> bool {
+        static VAR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let var = VAR.get_or_init(|| regex::Regex::new(r"\$[A-Za-z_]").expect("valid regex"));
+        chuck_daemon::read_only_problem(cmd, true).is_empty()
+            // in a project what a command reads elsewhere is asked: a name it hides in a variable isn't seen
+            && (self.whole || !var.is_match(cmd))
+    }
+
+    fn place(&self, tag: &str, cmd: &str) -> Place {
+        let (root, about) = (root_word(cmd).is_some(), about_the_computer(cmd));
+        // with full access, a command that names files elsewhere is about those, not about the project
+        let elsewhere = || self.sandbox.access.full() && !chuck_sandbox::outside_paths(cmd, self.root).is_empty();
+        if tag != "pc" && !self.whole && !root && about.is_none() && !elsewhere() {
+            return Place::Project;
+        }
+        if self.looks(cmd) {
+            return Place::Look;
+        }
+        Place::Computer(match (root, about) {
+            (true, Some("it installs, updates or removes software")) => "it installs, updates or removes software, as administrator",
+            (true, _) => "it runs as administrator (root)",
+            (_, Some(why)) => why,
+            _ => "it can change files on this computer",
+        })
+    }
+
+    fn refuse(&self, tag: &str, cmd: &str, short: &str, told: String, res: &mut StepResult) {
+        self.act(tag, cmd, false, short);
+        res.feedback.push(told);
+    }
+
+    /// Ask, unless this job was already allowed it. Err: what the agent hears.
+    pub(crate) fn may(&self, need: &Need, res: &mut StepResult) -> Result<Grant, String> {
+        let g = self.approve.as_ref().map_or(Grant::No, |ask| ask(need));
+        if g.yes() {
+            return Ok(g);
+        }
+        res.refused.push(clip(need.what, 160));
+        Err(if self.approve.is_none() {
+            format!("[not run: `{}` needs the user's yes ({}) and nobody is here to give it. Do what can be done without it, and \
+                say plainly what is left for the user to run or allow]", clip(need.what, 120), need.why)
+        } else {
+            format!("[refused: `{}` — {} — and the user didn't approve it. Don't try it another way: find something that doesn't \
+                need it, or explain why it's needed]", clip(need.what, 120), need.why)
+        })
+    }
+
+    /// The user's yes for a command on the computer itself.
+    fn ask_computer(&self, cmd: &str, why: &'static str, res: &mut StepResult) -> Result<(), String> {
+        if self.sandbox.access.no_limits() {
+            return Ok(());
+        }
+        let root = root_word(cmd).is_some();
+        if classify_command(cmd) == Level::Critical {
+            let why = "it can destroy data or the system beyond what anything brings back";
+            return self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res).map(|_| ());
+        }
+        if secrets_named(cmd, self.root).is_some() {
+            return self.logins(cmd, res);
+        }
+        if self.sandbox.access.full() {
+            return Ok(());
+        }
+        {
+            let g = self.grants.lock().unwrap();
+            if g.root || g.computer && !root {
+                return Ok(());
+            }
+        }
+        let always = if root { "every command of this job, also as administrator" } else { "every command of this job (not as administrator)" };
+        if self.may(&Need { what: cmd, why, outside: &[], critical: false, always }, res)? == Grant::Always {
+            let mut g = self.grants.lock().unwrap();
+            g.computer = true;
+            g.root |= root;
+        }
+        Ok(())
+    }
+
+    /// Root for a command that calls sudo: the script around it and what goes
+    /// to its input. The password is asked once per job, checked, and never
+    /// written down, logged, or put where another program can read it.
+    fn as_root(&self, cmd: &str) -> Result<(String, Option<String>), String> {
+        let how = {
+            let known = self.grants.lock().unwrap().how.clone();
+            match known {
+                Some(h) => h,
+                None => {
+                    let h = self.become_root()?;
+                    self.grants.lock().unwrap().how = Some(h.clone());
+                    h
+                }
+            }
+        };
+        Ok(match how {
+            Root::Free => (cmd.to_string(), None),
+            Root::NoSudo => (format!("sudo() {{ while [[ \"$1\" == -* || \"$1\" == *=* ]]; do [[ \"$1\" == *=* ]] && export \"$1\"; \
+                [[ \"$1\" == -u ]] && shift; shift; done; \"$@\"; }}; export -f sudo\n{cmd}"), None),
+            // sudo remembers the yes for this shell: the commands themselves get no password and an empty input
+            Root::Password(p) => (format!("sudo -S -p '' -v 2>/dev/null || {{ echo 'sudo did not accept the password'; exit 1; }}\n\
+                exec </dev/null\n{cmd}"), Some(format!("{p}\n"))),
+        })
+    }
+
+    fn become_root(&self) -> Result<Root, String> {
+        let quiet = |cmd: &str, stdin: Option<String>| {
+            let mut o = RunOpts::new(self.root);
+            o.timeout = std::time::Duration::from_secs(20);
+            o.stop = Some(self.stop.clone());
+            o.stdin = stdin;
+            bash(cmd, o)
+        };
+        let sudo = quiet("command -v sudo", None).ok();
+        // SAFETY: reads this process's user id
+        if unsafe { libc::geteuid() } == 0 {
+            return Ok(if sudo { Root::Free } else { Root::NoSudo });
+        }
+        if !sudo {
+            return Err("[not run: this computer has no sudo, so nothing can run as root from here — tell the user what to run as \
+                root themselves]".into());
+        }
+        if quiet("sudo -n true", None).ok() {
+            return Ok(Root::Free);
+        }
+        let Some(ask) = &self.secret else {
+            return Err("[not run: it needs the user's password for sudo and nobody is here to type it — do what can be done without \
+                root, and tell the user the exact command to run themselves]".into());
+        };
+        let mut said = "Your password, to run this as administrator (it goes to sudo, never to the AI):".to_string();
+        for _ in 0..3 {
+            let Some(p) = ask(&said).filter(|p| !p.is_empty()) else {
+                return Err("[not run: it needs the user's password for sudo and they didn't give it — do what can be done without \
+                    root, or explain what it's for]".into());
+            };
+            let r = quiet("sudo -S -k -p '' true", Some(format!("{p}\n")));
+            if r.ok() {
+                return Ok(Root::Password(p));
+            }
+            if r.output.contains("not in the sudoers") || r.output.contains("not allowed") {
+                return Err("[not run: this user isn't allowed to use sudo on this computer]".into());
+            }
+            said = "That password wasn't accepted. Again:".into();
+        }
+        Err("[not run: sudo didn't accept the password three times]".into())
+    }
+
+    /// ```bash```, ```pc``` and ```test```.
+    pub(crate) fn command(&self, tag: &str, arg: &str, body: &str, res: &mut StepResult) {
+        let raw = if body.is_empty() { arg.to_string() } else { body.to_string() };
+        let (cmd, linked) = split_for(if body.is_empty() { &raw } else { arg });
+        let cmd = if body.is_empty() { cmd } else { raw.clone() };
+        if cmd.is_empty() {
+            res.feedback.push(format!("[{tag}: no command given]"));
+            return;
+        }
+        res.actions.push(format!("{tag} {}", cmd.lines().next().unwrap_or("")));
+        if let Err(e) = self.allowed("bash", &cmd) {
+            res.feedback.push(e);
+            return;
+        }
+        if root_word(&cmd).is_some_and(|w| w != "sudo") {
+            return self.refuse(tag, &cmd, "root only through sudo", SUDO_ONLY.into(), res);
+        }
+        // package tools: a synced install, no prompt to hang on
+        let cmd = {
+            let p = prepare(&cmd);
+            if p != cmd {
+                res.feedback.push(format!("[ran as: {}]", clip(&p, 300)));
+            }
+            p
+        };
+        let access = self.sandbox.access;
+        let place = self.place(tag, &cmd);
+        let (wrap, looking) = match self.wrap_for(tag, &cmd, &place, res) {
+            Ok(w) => w,
+            Err((short, told)) => return self.refuse(tag, &cmd, &short, told, res),
+        };
+        let real = matches!(place, Place::Computer(_));
+        let (script, stdin) = if real && root_word(&cmd).is_some() {
+            match self.as_root(&cmd) {
+                Ok(s) => s,
+                Err(e) => {
+                    res.refused.push(clip(&cmd, 160));
+                    return self.refuse(tag, &cmd, "no root", e, res);
+                }
+            }
+        } else {
+            (cmd.clone(), None)
+        };
+        // (a whole computer isn't fingerprinted: what changes it is known by where it ran)
+        let watch = !self.whole && place != Place::Look;
+        let before = if watch { fingerprint(self.root) } else { 0 };
+        let t_start = now_secs();
+        let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
+        self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: cmd.clone() });
+        // a verification's exit status must be the whole pipeline's: `make test | tail` can't pass a
+        // failure (a criterion's own verify command is a verification whichever tool runs it)
+        let verifies = tag == "test" || {
+            let checked = as_checked(&cmd, self.root);
+            self.gate.lock().unwrap().criteria.iter()
+                .any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
+        };
+        let script = if real { opened(&cmd).unwrap_or(script) } else { script };
+        let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
+        let r = self.run_cmd(&cmd, &script, wrap, stdin, real);
+        let files_changed = watch && fingerprint(self.root) != before;
+        let changed = files_changed || real && self.whole;
+        res.last_exit = Some(r.exit);
+        res.computer += u32::from(real);
+        res.looked &= !changed;
+        if let Some((ledger, who)) = &self.audit {
+            // every command that ran, whatever the agent later says about it (recorded after
+            // the change check, so a ledger inside the project isn't mistaken for a change)
+            ledger.record(&cmd, r.exit, &r.output, "shell", &format!("chuck:{}:{who}", std::process::id()), &started);
+        }
+        if !looking && !self.whole {
+            let gone = git_disarm(self.root, t_start);
+            // a hook the user's own yes let a real command set stays theirs only if it came from outside a jail
+            if !gone.is_empty() {
+                res.feedback.push(format!("[disarmed git hooks/settings that command added (they would run \
+                    outside any sandbox on your next git command): {}]", gone.join(", ")));
+            }
+        }
+        if looking && place == Place::Project {
+            res.feedback.push("[ran read-only: the access setting lets commands look, never change]".into());
+        }
+        self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
+        self.weigh(tag, &cmd, linked, &r, changed, files_changed, res);
+        if place == Place::Look && r.ok() {
+            res.looked = true;
+        }
+        if place == Place::Project && !looking && !r.ok() && self.sandbox.bwrap && access == Access::Guarded && jailed_out(&r.output) {
+            res.feedback.push("[that ran in the project's sandbox, which hides the rest of the computer: its services, display, \
+                devices and the user's logins. If it needs them, run it with ```pc <command>``` — the user is asked first]".into());
+        }
+    }
+
+    /// A command about to be left running: asked and jailed as one that runs
+    /// now. -> (its jail, the script, what goes to its input)
+    pub(crate) fn clear(&self, cmd: &str, res: &mut StepResult) -> Result<(Option<Wrap>, String, Option<String>), String> {
+        self.allowed("bash", cmd)?;
+        if root_word(cmd).is_some_and(|w| w != "sudo") {
+            return Err(SUDO_ONLY.into());
+        }
+        let place = self.place("bash", cmd);
+        let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
+        let (script, stdin) = if matches!(place, Place::Computer(_)) && root_word(cmd).is_some() { self.as_root(cmd)? } else { (cmd.to_string(), None) };
+        Ok((wrap, script, stdin))
+    }
+
+    /// The jail for a command in its place, after whatever has to be asked.
+    /// (wrap, does it only look). Err: (in a word, what the agent hears).
+    fn wrap_for(&self, tag: &str, cmd: &str, place: &Place, res: &mut StepResult) -> Result<(Option<Wrap>, bool), (String, String)> {
+        let access = self.sandbox.access;
+        let outside = || if self.whole { Vec::new() } else { chuck_sandbox::outside_paths(cmd, self.root) };
+        match place {
+            Place::Look => {
+                // looking is free, except at the user's logins and — in a project — at files elsewhere it names
+                if secrets_named(cmd, self.root).is_some() {
+                    self.logins(cmd, res).map_err(|e| ("holds logins: not approved".into(), e))?;
+                    return Ok((None, true));
+                }
+                self.reach(cmd, outside(), res).map_err(|e| ("outside the folder: not allowed".into(), e))?;
+                let jail = Jail::look(self.root);
+                let jail = if access == Access::Sandbox { jail.offline() } else { jail };
+                // (a few that look need what no jail gives: ping's raw socket, crontab's own group)
+                let bare = cmd.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "ping" | "traceroute" | "tracepath" | "crontab"));
+                Ok((bwrap().filter(|_| self.sandbox.bwrap && !bare).map(|_| jail.wrap()), true))
+            }
+            Place::Computer(why) => {
+                match access {
+                    Access::ReadOnly => return Err(("look only".into(), "[refused: this is set to look only — nothing on this computer \
+                        is changed. Say what you would do, and that the access setting (/access) has to allow it]".into())),
+                    Access::Sandbox | Access::SandboxNet => return Err(("sandboxed".into(), "[refused: this folder is sandboxed (its \
+                        access setting), so commands stay inside it — say what the computer itself would need]".into())),
+                    Access::Guarded | Access::Full | Access::NoLimits => {}
+                }
+                if classify_command(cmd) == Level::Danger {
+                    self.events.emit(Event::Notice { id: self.id, text: format!("destructive: {}", clip(cmd, 160)) });
+                }
+                self.ask_computer(cmd, why, res).map_err(|e| (if classify_command(cmd) == Level::Critical { "critical: not approved" }
+                    else { "not approved" }.to_string(), e))?;
+                Ok((None, false))
+            }
+            Place::Project => {
+                if classify_command(cmd) == Level::Critical && !access.no_limits() {
+                    let why = "it can destroy data or the system beyond what a checkpoint brings back";
+                    self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res)
+                        .map_err(|e| ("critical: not approved".to_string(), e))?;
+                } else if classify_command(cmd) == Level::Danger {
+                    self.events.emit(Event::Notice { id: self.id, text: format!("destructive: {}", clip(cmd, 160)) });
+                }
+                let reach = self.reach(cmd, outside(), res).map_err(|e| ("outside the folder: not allowed".to_string(), e))?;
+                let _ = tag;
+                self.jail(&reach).map_err(|e| (e.clone(), e))
+            }
+        }
+    }
+
+    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, theirs: bool) -> chuck_tools::RunResult {
+        let id = self.id;
+        let ev = self.events.clone();
+        let mut on = move |c: &str| ev.emit(Event::Output { id, chunk: c.to_string() });
+        let mut o = RunOpts::new(self.root);
+        // a server or a watcher in front never ends: it holds the agent a little while, never half an hour
+        o.timeout = if chuck_tools::run::serves(cmd) { self.cmd_timeout.min(chuck_tools::run::SERVER_WAIT) } else { self.cmd_timeout };
+        o.wrap = wrap;
+        o.stop = Some(self.stop.clone());
+        o.on_chunk = Some(&mut on);
+        o.stdin = stdin;
+        o.theirs = theirs;
+        bash(script, o)
+    }
+
+    /// What a command that ran counts as: a verification of some criteria,
+    /// or a plain command; and what the agent reads back.
+    #[allow(clippy::too_many_arguments)]
+    fn weigh(&self, tag: &str, cmd: &str, linked: Vec<CriterionId>, r: &chuck_tools::RunResult, changed: bool, files_changed: bool,
+             res: &mut StepResult)
+    {
+        let mut g = self.gate.lock().unwrap();
+        let explicit = !linked.is_empty();
+        let checked = as_checked(cmd, self.root);
+        let criteria: Vec<CriterionId> = if explicit {
+            linked
+        } else if tag == "test" {
+            g.criteria.iter().map(|c| c.id).collect()
+        } else {
+            g.criteria.iter().filter(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked)).map(|c| c.id).collect()
+        };
+        let out = chuck_core::evidence::clip_ends(&r.output, 6000);
+        // a criterion's own verify command is its verification, whichever tool ran it
+        let is_check = tag == "test" || (!criteria.is_empty() && !explicit);
+        let hollow = is_check && proves_nothing(cmd);
+        let kind = if is_check && !hollow {
+            let (passed, failed) = test_counts(&r.output);
+            EvidenceKind::Test { cmd: checked.clone(), exit: r.exit, passed, failed, output: out.clone() }
+        } else {
+            EvidenceKind::Command { cmd: checked.clone(), exit: r.exit, output: out.clone() }
+        };
+        let verified = is_check && !hollow && r.ok();
+        if explicit && !hollow {
+            g.record_linked(self.id, criteria, kind, changed);
+        } else {
+            g.record(self.id, if hollow { Vec::new() } else { criteria }, kind, changed);
+        }
+        drop(g);
+        res.mutated |= changed;
+        res.changes += u32::from(changed);
+        res.verified |= verified;
+        let head = format!("exit {}{}{}", r.exit, if r.timed_out { " (timed out)" } else { "" },
+                           if files_changed { " · files changed" } else { "" });
+        self.act(tag, cmd, r.ok(), &head);
+        res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
+                                  clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else { out }));
+        if hollow {
+            res.feedback.push(format!("[`{}` can't fail, so it proves nothing and doesn't count as a test — \
+                run the real tests, build, linter or the program itself]", clip(cmd, 80)));
+        }
+        // a check wrapped in a pipe or a chain (`… | grep`, `…; echo $?`) can't count: its exit status is
+        // the wrapper's. Say so, and how it does count, rather than leave the agent guessing
+        if !is_check {
+            let g = self.gate.lock().unwrap();
+            let inside: Vec<String> = g.criteria.iter().filter_map(|c| c.verify.as_ref().map(|v| (c.id, v)))
+                .filter(|(_, v)| v.trim().len() >= 4 && cmd.contains(v.trim()))
+                .map(|(id, v)| format!("{id} `{}`", clip(v, 80))).collect();
+            if !inside.is_empty() {
+                res.feedback.push(format!("[that ran a criterion's check inside a longer command, so it doesn't \
+                    count as verification (a pipeline's or chain's exit status isn't the check's). Run each one \
+                    on its own — ```test <its command>``` — for: {}]", inside.join(", ")));
+            }
+        }
+    }
+
+    /// The jail for a project command. (None, …): it runs as it is. Err: it
+    /// must not run at all.
+    fn jail(&self, reach: &Reach) -> Result<(Option<Wrap>, bool), String> {
+        let s = self.sandbox;
+        let look = |j: Jail| (Some(j.read_only().wrap()), true);
+        match s.access {
+            Access::Guarded => {
+                let allowed = self.grants.lock().unwrap().outside.clone();
+                let mounts: &[PathBuf] = match reach {
+                    // the user allowed it, and only somewhere a jail can't cover
+                    Reach::Unjailed => return Ok((None, false)),
+                    Reach::Mount(m) => m,
+                    Reach::Inside => &[],
+                };
+                if !s.bwrap {
+                    return Ok((None, false));
+                }
+                let j = Jail::new(self.root).keep_background().guarded().allow(&allowed).allow(mounts);
+                Ok((Some(j.wrap()), false))
+            }
+            Access::Full | Access::NoLimits => Ok((None, false)),
+            Access::SandboxNet | Access::Sandbox if !s.bwrap => Err("[not run: this folder is sandboxed but \
+                bubblewrap isn't installed — install bubblewrap, or change the folder's access]".into()),
+            Access::SandboxNet | Access::Sandbox => {
+                let mut j = Jail::new(self.root).keep_background();
+                if s.access == Access::Sandbox {
+                    j = j.offline();
+                }
+                Ok((Some(j.wrap()), false))
+            }
+            Access::ReadOnly if !s.bwrap => Err("[not run: this is set to look only, and commands can only be \
+                kept from changing things inside bubblewrap, which isn't installed]".into()),
+            Access::ReadOnly => Ok(look(Jail::new(self.root).keep_background().offline())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_opens_an_app_stays_open_and_nothing_else_is_touched() {
+        for c in ["xdg-open ~/a.pdf", "firefox https://x.org &", "setsid -f vlc 'my film.mkv' >/dev/null 2>&1", "gio open x.odt"] {
+            assert!(opened(c).is_some_and(|s| s.contains("setsid -f bash -c") && !s.contains("&1 &1")), "{c}: {:?}", opened(c));
+        }
+        for c in ["firefox --version | cat", "ls; xdg-open x", "xdg-mime default a b", "echo firefox", "codespell x"] {
+            assert!(opened(c).is_none(), "{c}");
+        }
+        // what it opened failing at once is said
+        let s = opened("xdg-open /no/such/file").unwrap().replace("xdg-open /no/such/file", "ls /no/such/file");
+        let d = std::env::temp_dir();
+        let r = bash(&s, RunOpts::new(&d));
+        assert!(r.exit == 1 && r.output.contains("No such file"), "{r:?}");
+    }
+
+    #[test]
+    fn answers() {
+        assert_eq!(Grant::parse(" Yes "), Grant::Once);
+        assert_eq!(Grant::parse("always"), Grant::Always);
+        assert!(!Grant::parse("").yes() && !Grant::parse("nope").yes());
+    }
+}

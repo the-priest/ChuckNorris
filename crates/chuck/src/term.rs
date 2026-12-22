@@ -2,6 +2,7 @@
 //! gate, and an honest ending (done, or INCOMPLETE with what's missing).
 
 use chuck_core::{AgentId, Role};
+use chuck_device::health::{Level, Report};
 use chuck_model::{fmt_tokens, fmt_usd};
 use chuck_runtime::{Event, Outcome};
 use std::collections::HashMap;
@@ -90,6 +91,8 @@ impl View {
                 };
                 st.dim(&format!("  + {name} ({}){doing}", short_model(model)))
             }
+            // (the whole of it comes with Said)
+            Event::Typing { .. } => return,
             Event::Said { id, text } => {
                 if self.is_lead(*id) {
                     format!("\n{}", text.trim())
@@ -104,7 +107,7 @@ impl View {
                 let who = self.who(*id);
                 let mark = if *ok { st.good("✓") } else { st.bad("✗") };
                 let what = match tool.as_str() {
-                    "bash" | "test" => format!("{} → {}", one_line(arg, 70), one_line(summary, 40)),
+                    "bash" | "pc" | "test" => format!("{} → {}", one_line(arg, 70), one_line(summary, 40)),
                     "search" => format!("“{}” → {}", one_line(arg, 60), one_line(summary, 40)),
                     "fetch" => format!("{} → {}", one_line(arg, 70), one_line(summary, 60)),
                     _ if summary.is_empty() => one_line(arg, 90),
@@ -174,6 +177,21 @@ impl View {
             }
             Event::Gate { .. } | Event::Board { .. }
             | Event::Writing { .. } => return,
+            Event::Folder { path } => st.dim(&format!("  ▸ working in {}", path.display())),
+            Event::Plan { steps } => {
+                let done = steps.iter().filter(|s| s.1).count();
+                // the whole plan when it's made, then only what comes next
+                let next = steps.iter().position(|s| !s.1);
+                match next {
+                    Some(n) if done > 0 => st.dim(&format!("  ☑ {done} of {} done · next: {}", steps.len(), one_line(&steps[n].0, 90))),
+                    None => st.dim(&format!("  ☑ all {} steps done", steps.len())),
+                    _ => format!("  {}\n{}", st.accent("the plan"), steps.iter().enumerate()
+                        .map(|(i, (t, _))| format!("    {}. {t}", i + 1)).collect::<Vec<_>>().join("\n")),
+                }
+            }
+            Event::Health { report } => format!("\n{}", health(report, st)),
+            Event::Secret { prompt, .. } => format!("\n{} {}\n  {}", st.bold("🔒 Password needed:"), prompt.trim(),
+                st.dim("typed here it goes to that program only: not shown, not kept, never sent to the AI (empty: don't)")),
             Event::Notice { text, .. } => st.warn(&format!("  ! {text}")),
             Event::Ask { question, options, .. } => {
                 let mut s = format!("\n{} {}", st.bold("? Chuck asks:"), question.trim());
@@ -189,10 +207,15 @@ impl View {
                 }
                 s
             }
-            Event::Confirm { command, why, outside, .. } => format!("\n{} {}\n  {}\n  {}{}",
-                if outside.is_empty() { st.bad(&st.bold("! CRITICAL")) } else { st.warn(&st.bold("! OUTSIDE THE FOLDER")) },
-                st.bold("Chuck wants to run:"), command.trim(), st.dim(why),
-                if outside.is_empty() { String::new() } else { format!("\n  {}", st.dim(&format!("it reaches: {}", outside.join(", ")))) }),
+            Event::Confirm { command, why, outside, critical, .. } => {
+                let mut s = format!("\n{} {}\n  {}\n  {}", if *critical { st.bad(&st.bold("! CAN'T BE UNDONE")) } else { st.warn(&st.bold("?")) },
+                                    st.bold(if *critical { "Chuck wants to run:" } else { "OK to do this?" }),
+                                    command.trim().replace('\n', "\n  "), st.dim(why));
+                if !outside.is_empty() {
+                    s.push_str(&format!("\n  {}", st.dim(&format!("it reaches: {}", outside.join(", ")))));
+                }
+                s
+            }
             Event::Usage { tokens, usd, prompt, cached, .. } => {
                 self.tokens += tokens;
                 self.usd += usd;
@@ -209,9 +232,6 @@ impl View {
             }
             Event::Schedule { kind, when, what } => format!("{} {}: {}", st.bold(if kind == "remind" { "⏰ reminder set," }
                 else { "◎ daemon set," }), chuck_daemon::describe(when), what),
-            Event::Handoff { request } => format!("\n{}\n  {}\n{}", st.bold("→ to do on your machine (nothing has run):"),
-                request.trim().replace('\n', "\n  "),
-                st.dim(&format!("  to send it:  chuck run \"{}\"", one_line(request, 200).replace('"', "\\\"")))),
             Event::Finished(o) => self.ending(o),
         };
         self.line(text);
@@ -238,6 +258,24 @@ impl View {
             Outcome::Failed { error } => format!("\n{}  {error}", st.bad(&st.bold("FAILED"))),
         }
     }
+}
+
+/// A health check for reading: what's wrong first, each with what to do.
+pub fn health(r: &Report, st: &Style) -> String {
+    let mut out = vec![format!("{} {}", st.bold(&r.device), st.dim(&format!("— {}", r.what))), r.verdict(), String::new()];
+    for f in &r.findings {
+        let mark = match f.level {
+            Level::Bad => st.bad("✗"),
+            Level::Warn => st.warn("!"),
+            Level::Good => st.good("✓"),
+            Level::Info => st.dim("·"),
+        };
+        out.push(format!("{mark} {}{}", f.title, if f.detail.is_empty() { String::new() } else { st.dim(&format!("  {}", f.detail)) }));
+        if !f.fix.is_empty() && f.level <= Level::Warn {
+            out.push(format!("    → {}", f.fix));
+        }
+    }
+    out.join("\n")
 }
 
 pub fn short_model(m: &str) -> &str {
@@ -293,20 +331,24 @@ mod tests {
     }
 
     #[test]
-    fn chat_mode_reads_as_an_answer_and_a_proposal() {
+    fn an_answer_a_plan_and_a_question_read_well() {
         let buf = Buf::default();
         let mut v = View::new(false, false, Box::new(buf.clone()));
         let c = AgentId(1);
         v.show(&Event::AgentStarted { id: c, role: Role::Lead, name: "chuck".into(), model: "m".into(), task: None });
         v.show(&Event::Action { id: c, tool: "search".into(), arg: "rg smart case".into(), ok: true, summary: "5 results".into() });
+        let plan = |a, b| Event::Plan { steps: vec![("find it".into(), a), ("fix it".into(), b)] };
+        v.show(&plan(false, false));
+        v.show(&plan(true, false));
+        v.show(&Event::Confirm { id: c, command: "sudo pacman -Syu".into(), why: "it changes the computer".into(), outside: vec![],
+                                 critical: false, always: "pacman".into() });
         v.show(&Event::Said { id: c, text: "Use `rg -S`.".into() });
-        v.show(&Event::Handoff { request: "Add alias rg=\"rg -S\" to ~/.bashrc".into() });
         v.show(&Event::Finished(Outcome::Answered { text: "Use `rg -S`.".into() }));
         let s = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(!s.contains("+ chuck"), "{s}");
         assert!(s.contains("✓ search “rg smart case” → 5 results"), "{s}");
+        assert!(s.contains("1. find it\n    2. fix it") && s.contains("1 of 2 done · next: fix it"), "{s}");
+        assert!(s.contains("? OK to do this?\n  sudo pacman -Syu\n  it changes the computer"), "{s}");
         assert!(s.contains("\nUse `rg -S`."));
-        assert!(s.contains("→ to do on your machine (nothing has run):\n  Add alias"));
-        assert!(s.contains(r#"chuck run "Add alias rg=\"rg -S\" to ~/.bashrc""#), "{s}");
     }
 }

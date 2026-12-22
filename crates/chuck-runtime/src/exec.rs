@@ -1,25 +1,26 @@
 //! Carrying out one reply: every block, in order, through the capability
 //! guard and the Done gate, with its evidence recorded.
 
+pub use crate::command::{Approve, AskSecret, Grant, Grants, Need};
 use crate::events::{Event, Events};
-use chuck_core::evidence::test_counts;
 use chuck_core::{tool_cap, AgentId, CriterionId, DoneGate, EvidenceKind, Kernel, Role, Unmet};
-use chuck_sandbox::{classify_command, git_disarm, now_secs, prepare, secret_path, Access, Jail, Level};
-use chuck_tools::{bash, file_blocks, fingerprint, tool_blocks, RunOpts, Wrap};
-use std::path::Path;
+use chuck_sandbox::{secret_path, Access};
+use chuck_tools::{file_blocks, fingerprint, tool_blocks};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "test", "search",
-    "fetch", "mcp", "browse", "remember", "forget", "criteria", "done", "ask", "snag"];
+pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
+    "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill",
+    "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// A file read comes back this long at most (the rest a page away): what
 /// stays in the conversation is re-sent with every call, so it's kept lean.
 const CLIP: usize = 12_000;
 /// A fetched page is handed over this many characters at a time.
 pub const PAGE_CHARS: usize = 12_000;
 
-/// A call the Lead's loop handles itself (ask, done, browse).
+/// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
 pub struct LeadCall {
     pub tag: String,
@@ -41,19 +42,49 @@ pub struct StepResult {
     pub changes: u32,
     /// The exit status of the last command this reply ran.
     pub last_exit: Option<i32>,
-    /// Files written before the criteria existed: kept, not written, until
-    /// they do (then they are, without the model sending them again).
-    pub held: Vec<chuck_tools::FileBlock>,
+    /// Commands that ran on the computer itself.
+    pub computer: u32,
+    /// Something was looked at with success after them.
+    pub looked: bool,
+    /// What the user (or nobody being there) refused.
+    pub refused: Vec<String>,
+    /// Web calls of this reply, asked all at once: (call, what came back, ms).
+    ready: std::collections::HashMap<(String, String), ((bool, String, String), f64)>,
 }
 
 /// Commands one reply may run (a model in a loop writes dozens; what they
 /// show is in the first few).
-pub const COMMANDS_PER_REPLY: usize = 15;
+pub const COMMANDS_PER_REPLY: usize = 40;
 /// Commands failing in a row after which the rest of the reply's aren't run:
 /// the cause needs fixing, not the same check again.
-pub const FAILS_IN_A_ROW: usize = 3;
+pub const FAILS_IN_A_ROW: usize = 5;
+/// Why a file of the user's logins is asked about.
+pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and what's read goes to the AI service";
+
+/// Calls the lead runs itself, but where the reply put them: what is copied
+/// to a phone is written first, a server is up before its page is opened.
+const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill", "browse"];
+
+/// How the lead runs one of them. Returns what the model reads.
+pub type Now<'a> = &'a mut dyn FnMut(&LeadCall, &mut StepResult) -> String;
 
 impl StepResult {
+    /// What came after it (the next part of the same reply).
+    pub fn then(&mut self, next: StepResult) {
+        let changed = next.changes > 0 || next.computer > 0 || next.mutated;
+        self.looked = next.looked || (self.looked && !changed);
+        self.verified = next.verified || (self.verified && !changed);
+        self.feedback.extend(next.feedback);
+        self.actions.extend(next.actions);
+        self.lead_calls.extend(next.lead_calls);
+        self.refused.extend(next.refused);
+        self.mutated |= next.mutated;
+        self.malformed |= next.malformed;
+        self.changes += next.changes;
+        self.computer += next.computer;
+        self.last_exit = next.last_exit.or(self.last_exit);
+    }
+
     pub fn acted(&self) -> bool {
         !self.actions.is_empty() || !self.lead_calls.is_empty()
     }
@@ -69,33 +100,6 @@ macro_rules! native_how {
         backticks — e.g. ```search your query``` or\n```bash\nls -la\n```\nSend it again that way]" };
 }
 use native_how;
-
-/// Asks the user whether a critical command may run (true: yes, typed).
-pub type Approve = Arc<dyn Fn(&str, &str, &[String]) -> Grant + Send + Sync>;
-
-/// The user's answer to "may it?".
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Grant {
-    No,
-    Once,
-    /// For the rest of this job (paths outside the folder).
-    Always,
-}
-
-impl Grant {
-    pub fn yes(self) -> bool {
-        self != Grant::No
-    }
-
-    /// The user's typed or clicked answer.
-    pub fn parse(a: &str) -> Grant {
-        match a.trim().to_lowercase().as_str() {
-            "always" | "job" | "allow for this job" => Grant::Always,
-            "yes" | "y" | "once" => Grant::Once,
-            _ => Grant::No,
-        }
-    }
-}
 
 /// How an agent's commands are contained.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,8 +117,13 @@ pub struct Exec<'a> {
     pub root: &'a Path,
     pub gate: &'a Mutex<DoneGate>,
     pub sandbox: Sandbox,
-    /// Who can say yes to a critical command (None: nobody — it's refused).
+    /// `root` is the computer (home, `/`…), not a project: no sandboxed
+    /// folder, nothing fingerprinted.
+    pub whole: bool,
+    /// Who can say yes to what needs one (None: nobody — it's refused).
     pub approve: Option<Approve>,
+    /// Who can type the password sudo asks for (None: nobody).
+    pub secret: Option<AskSecret>,
     /// Where every command that ran is recorded, and as whom.
     pub audit: Option<(Arc<chuck_store::Ledger>, String)>,
     pub stop: Arc<AtomicBool>,
@@ -130,8 +139,8 @@ pub struct Exec<'a> {
     pub lsp: Option<&'a chuck_code::Manager>,
     /// Long-term memory (```remember```, ```forget```).
     pub memory: Option<&'a chuck_store::memory::Memory>,
-    /// Places outside the folder the user allowed for this job.
-    pub allowed_outside: Option<&'a Mutex<Vec<std::path::PathBuf>>>,
+    /// What the user allowed for this job.
+    pub grants: &'a Mutex<Grants>,
 }
 
 /// What sort of snag a line of feedback is, if it is one.
@@ -161,16 +170,16 @@ pub fn friction(line: &str) -> Option<&'static str> {
 }
 
 /// How a command that reaches outside the folder may run.
-enum Reach {
+pub(crate) enum Reach {
     /// It doesn't, or the jail is enough.
     Inside,
     /// Allowed: these paths writable in the jail.
-    Mount(Vec<std::path::PathBuf>),
+    Mount(Vec<PathBuf>),
     /// Allowed, but only outside any jail (the paths were all of home or /).
     Unjailed,
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(crate) fn clip(s: &str, n: usize) -> String {
     if s.len() <= n {
         return s.to_string();
     }
@@ -255,7 +264,7 @@ pub fn parse_criteria(body: &str) -> Vec<(String, Option<String>)> {
 }
 
 impl<'a> Exec<'a> {
-    fn allowed(&self, tool: &str, arg: &str) -> Result<(), String> {
+    pub(crate) fn allowed(&self, tool: &str, arg: &str) -> Result<(), String> {
         if let Some(cap) = tool_cap(tool) {
             if !self.kernel.can(self.id, cap) {
                 self.kernel.syscall(self.id, tool, arg, 0.0, 0, true);
@@ -266,94 +275,43 @@ impl<'a> Exec<'a> {
         Ok(())
     }
 
-    fn mutation_ok(&self) -> Result<(), String> {
-        self.gate.lock().unwrap().allow_mutation().map_err(|unmet| {
-            format!("[refused — nothing may change yet: {}]",
-                    unmet.iter().map(Unmet::describe).collect::<Vec<_>>().join("; "))
-        })
-    }
-
-    fn act(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
+    pub(crate) fn act(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
         // what reaches the window is text it can show (a NUL from a binary file would bring GTK down)
         let shown = |s: &str, n: usize| s.chars().filter(|c| *c != '\0').take(n).collect();
         self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, 200), ok,
                                          summary: shown(summary, 300) });
     }
 
-    /// The jail for a command now. Before the acceptance criteria exist a
-    /// command may look but not change: the folder is mounted read-only.
-    /// Err: it must not run at all.
-    fn jail(&self, reach: &Reach) -> Result<(Option<Wrap>, bool), String> {
-        let s = self.sandbox;
-        let may_write = self.gate.lock().unwrap().allow_mutation().is_ok();
-        let look = |j: Jail| (Some(j.read_only().wrap()), true);
-        if s.access == Access::Guarded {
-            let allowed: Vec<std::path::PathBuf> = self.allowed_outside.map(|a| a.lock().unwrap().clone()).unwrap_or_default();
-            return Ok(match reach {
-                // the user allowed it, and only somewhere a jail can't cover
-                Reach::Unjailed => (None, false),
-                _ if !s.bwrap => (None, false),
-                Reach::Mount(m) => {
-                    let j = Jail::new(self.root).keep_background().guarded().allow(&allowed).allow(m);
-                    if may_write { (Some(j.wrap()), false) } else { look(j) }
-                }
-                Reach::Inside => {
-                    let j = Jail::new(self.root).keep_background().guarded().allow(&allowed);
-                    if may_write { (Some(j.wrap()), false) } else { look(j) }
-                }
-            });
-        }
-        match s.access {
-            Access::Full if !may_write && s.bwrap => Ok(look(Jail::new(self.root).keep_background())),
-            Access::Full | Access::Guarded => Ok((None, false)),
-            Access::SandboxNet | Access::Sandbox if !s.bwrap => Err("[not run: this folder is sandboxed but \
-                bubblewrap isn't installed — install bubblewrap, or give the folder full access]".into()),
-            Access::SandboxNet | Access::Sandbox => {
-                let mut j = Jail::new(self.root).keep_background();
-                if s.access == Access::Sandbox {
-                    j = j.offline();
-                }
-                Ok(if may_write { (Some(j.wrap()), false) } else { look(j) })
-            }
-            Access::ReadOnly if !s.bwrap => Err("[not run: this folder is read-only, and commands can only be \
-                kept from changing it inside bubblewrap, which isn't installed]".into()),
-            Access::ReadOnly => Ok(look(Jail::new(self.root).keep_background().offline())),
-        }
-    }
-
     /// May this reach the paths outside the folder it names? Asks the user
-    /// in "ask outside" mode. Err: refused.
-    fn reach(&self, what: &str, outside: Vec<std::path::PathBuf>) -> Result<Reach, String> {
+    /// when the access is "asks first". Err: refused.
+    pub(crate) fn reach(&self, what: &str, outside: Vec<PathBuf>, res: &mut StepResult) -> Result<Reach, String> {
         if self.sandbox.access != Access::Guarded {
             return Ok(Reach::Inside);
         }
-        let allowed: Vec<std::path::PathBuf> = self.allowed_outside.map(|a| a.lock().unwrap().clone()).unwrap_or_default();
-        let outside: Vec<std::path::PathBuf> = outside.into_iter().filter(|p| !allowed.iter().any(|a| p.starts_with(a))).collect();
+        let outside: Vec<PathBuf> = {
+            let g = self.grants.lock().unwrap();
+            outside.into_iter().filter(|p| !g.outside.iter().chain(&g.made).any(|a| p.starts_with(a))).collect()
+        };
         if outside.is_empty() {
             return Ok(Reach::Inside);
         }
         // what would open is what the user is shown: the folders those paths are in
-        let mounts: Option<Vec<std::path::PathBuf>> = outside.iter().map(|p| chuck_sandbox::mount_point(p)).collect();
+        let mounts: Option<Vec<PathBuf>> = outside.iter().map(|p| chuck_sandbox::mount_point(p)).collect();
         let mut list: Vec<String> = match &mounts {
             Some(m) => m.iter().map(|p| p.display().to_string()).collect(),
             None => outside.iter().map(|p| p.display().to_string()).collect(),
         };
         list.dedup();
-        if let Some(p) = outside.iter().find(|p| secret_path(p)) {
-            return Err(format!("[refused: {} holds credentials, which no agent may touch]", p.display()));
+        if outside.iter().any(|p| secret_path(p)) {
+            self.logins(what, res)?;
+            return Ok(Reach::Unjailed);
         }
-        let why = "it reaches outside the project folder";
-        let grant = self.approve.as_ref().map_or(Grant::No, |ok| ok(what, why, &list));
-        if !grant.yes() {
-            return Err(format!("[refused: you asked to reach outside the project folder ({}) and the user said no — \
-                work inside the folder, or explain why it's needed]", list.join(", ")));
-        }
+        let always = if mounts.is_some() { "these places, for this job" } else { "" };
+        let grant = self.may(&Need { what, why: "it reaches outside the project folder", outside: &list, critical: false, always }, res)?;
         match mounts {
             Some(m) => {
                 if grant == Grant::Always {
-                    if let Some(a) = self.allowed_outside {
-                        a.lock().unwrap().extend(m.iter().cloned());
-                    }
+                    self.grants.lock().unwrap().outside.extend(m.iter().cloned());
                 }
                 Ok(Reach::Mount(m))
             }
@@ -361,51 +319,90 @@ impl<'a> Exec<'a> {
         }
     }
 
+    /// A file that holds the user's logins: theirs to say, once or for the job.
+    pub(crate) fn logins(&self, what: &str, res: &mut StepResult) -> Result<(), String> {
+        match self.sandbox.access {
+            Access::NoLimits => Ok(()),
+            Access::Full | Access::Guarded => {
+                if self.grants.lock().unwrap().named.contains("logins") {
+                    return Ok(());
+                }
+                if self.may(&Need { what, why: LOGINS, outside: &[], critical: false, always: "your saved logins, for this job" }, res)? == Grant::Always {
+                    self.grants.lock().unwrap().named.insert("logins".into());
+                }
+                Ok(())
+            }
+            _ => Err("[refused: that's a credential, hidden in a restricted folder]".into()),
+        }
+    }
+
     /// Chuck's own tools on a path outside the folder. Ok(None): it's inside
     /// (the tool's own checks apply); Ok(Some(path)): allowed outside;
     /// Err: refused (said why).
-    fn tool_outside(&self, raw: &str, what: &str) -> Result<Option<std::path::PathBuf>, String> {
+    fn tool_outside(&self, raw: &str, what: &str, res: &mut StepResult) -> Result<Option<PathBuf>, String> {
         let Some(abs) = chuck_sandbox::resolve(raw, self.root) else { return Ok(None) };
         let root = self.root.canonicalize().unwrap_or_else(|_| self.root.to_path_buf());
         if abs.starts_with(&root) {
             return Ok(None);
         }
         if secret_path(&abs) {
-            return Err(format!("[refused: {} holds credentials, which no agent may touch]", abs.display()));
+            return self.logins(what, res).map(|()| Some(abs));
         }
         match self.sandbox.access {
-            Access::Full => Ok(Some(abs)),
-            Access::Guarded if chuck_sandbox::free_to_reach(&abs, self.root) => Ok(Some(abs)),
-            Access::Guarded => self.reach(what, vec![abs.clone()]).map(|_| Some(abs)),
+            Access::Full | Access::NoLimits => Ok(Some(abs)),
+            Access::Guarded if self.whole || chuck_sandbox::free_to_reach(&abs, self.root) => Ok(Some(abs)),
+            Access::Guarded => self.reach(what, vec![abs.clone()], res).map(|_| Some(abs)),
+            Access::ReadOnly if self.whole => Ok(Some(abs)),
             _ => Err(format!("[refused: {} is outside the project, and this folder's access stays inside it]",
                              abs.display())),
         }
     }
 
-    fn run_cmd(&self, cmd: &str, wrap: Option<Wrap>) -> chuck_tools::RunResult {
-        let id = self.id;
-        let ev = self.events.clone();
-        let mut on = move |c: &str| ev.emit(Event::Output { id, chunk: c.to_string() });
-        let mut o = RunOpts::new(self.root);
-        // a server or a watcher in front never ends: it holds the agent a little while, never half an hour
-        o.timeout = if chuck_tools::run::serves(cmd) { self.cmd_timeout.min(chuck_tools::run::SERVER_WAIT) } else {
-            self.cmd_timeout };
-        o.wrap = wrap;
-        o.stop = Some(self.stop.clone());
-        o.on_chunk = Some(&mut on);
-        bash(cmd, o)
+    /// A file about to be written on the computer itself. New ones go ahead;
+    /// one that was there before, a hidden one (settings, what starts by
+    /// itself) or one outside home is asked first; and what is replaced is
+    /// copied aside. Ok: where the old one was kept.
+    fn before_writing(&self, tag: &str, abs: &Path, res: &mut StepResult) -> Result<Option<PathBuf>, String> {
+        let there = abs.symlink_metadata().is_ok();
+        let home = chuck_sandbox::jail::home();
+        let hidden = match abs.strip_prefix(&home) {
+            Ok(rel) => rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')),
+            Err(_) => !abs.starts_with("/tmp"),
+        };
+        let mine = self.grants.lock().unwrap().made.iter().any(|m| abs.starts_with(m));
+        if (there || hidden) && !mine && self.sandbox.access == Access::Guarded {
+            let dir = abs.parent().unwrap_or(abs).to_path_buf();
+            if !self.grants.lock().unwrap().outside.iter().any(|a| abs.starts_with(a)) {
+                let what = format!("{tag} {}", abs.display());
+                let why = if there { "it changes a file you already have (a copy of it is kept)" } else { "it adds a settings or system file" };
+                let always = format!("files in {}", dir.display());
+                if self.may(&Need { what: &what, why, outside: &[], critical: false, always: &always }, res)? == Grant::Always {
+                    self.grants.lock().unwrap().outside.push(dir);
+                }
+            }
+        }
+        if !there {
+            // what this job makes is its own: the topmost folder it creates, or the file
+            let mut top = abs.to_path_buf();
+            while let Some(p) = top.parent().filter(|p| p.symlink_metadata().is_err()) {
+                top = p.to_path_buf();
+            }
+            self.grants.lock().unwrap().made.push(top);
+            return Ok(None);
+        }
+        if mine { Ok(None) } else { Ok(keep_copy(abs)) }
     }
 
     /// Run every call in `reply`. What got in the agent's way is written
     /// down as a snag (see `chuck_store::snags`) on the way out.
     pub fn run(&self, reply: &str) -> StepResult {
-        self.run_held(reply, Vec::new())
+        self.run_in_order(reply, None)
     }
 
-    /// `run`, with files an earlier reply wrote too soon (before the criteria):
-    /// they go right after this reply's criteria, before its other calls.
-    pub fn run_held(&self, reply: &str, held: Vec<chuck_tools::FileBlock>) -> StepResult {
-        let res = self.run_calls(reply, held);
+    /// `run`, with the calls the lead answers itself (see [`IN_ORDER`]) made where
+    /// the reply put them.
+    pub fn run_in_order(&self, reply: &str, now: Option<Now>) -> StepResult {
+        let res = self.run_calls(reply, now);
         let who = self.role.label().to_lowercase();
         for line in &res.feedback {
             if let Some(kind) = friction(line) {
@@ -415,7 +412,7 @@ impl<'a> Exec<'a> {
         res
     }
 
-    fn run_calls(&self, reply: &str, held: Vec<chuck_tools::FileBlock>) -> StepResult {
+    fn run_calls(&self, reply: &str, mut now: Option<Now>) -> StepResult {
         let mut res = StepResult::default();
         let tags: &[&str] = LEAD_TAGS;
         enum Item {
@@ -441,13 +438,34 @@ impl<'a> Exec<'a> {
             });
         }
         items.sort_by_key(|(s, _)| *s);
-        // the criteria come first, wherever the reply put them: a file written above them would be refused —
-        // and a whole file sent again costs the user a reply's wait
+        // the criteria come first, wherever the reply put them: what it writes and checks counts towards them
         let first = |i: &Item| matches!(i, Item::Tool(t) if t.tag == "criteria");
         let (mut ordered, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|(_, i)| first(i));
-        ordered.extend(held.into_iter().map(|b| (b.start, Item::File(b))));
         ordered.extend(rest);
         let items = ordered;
+        // pages and searches wait for nothing in the reply: all asked at once (each in turn would cost a wait each)
+        if self.sandbox.access != Access::Sandbox && self.allowed("search", "").is_ok() {
+            let mut asks: Vec<(String, String)> = items.iter().filter_map(|(_, i)| match i {
+                Item::Tool(t) if matches!(t.tag.as_str(), "search" | "fetch") => {
+                    let a = t.arg.trim();
+                    Some((t.tag.clone(), if a.is_empty() { t.body.trim().lines().next().unwrap_or("").trim() } else { a }.to_string()))
+                }
+                _ => None,
+            }).filter(|(_, w)| !w.is_empty()).collect();
+            asks.sort();
+            asks.dedup();
+            asks.truncate(8);
+            if asks.len() > 1 {
+                res.ready = std::thread::scope(|s| {
+                    let h: Vec<_> = asks.into_iter().map(|(tag, what)| s.spawn(move || {
+                        let t0 = Instant::now();
+                        let r = research(self.web, self.sources, &tag, &what);
+                        ((tag, what), (r, t0.elapsed().as_secs_f64() * 1000.0))
+                    })).collect();
+                    h.into_iter().filter_map(|h| h.join().ok()).collect()
+                });
+            }
+        }
         let all_criteria: Vec<CriterionId> = self.gate.lock().unwrap().criteria.iter().map(|c| c.id).collect();
         // the same call twice in one reply, with nothing changed between: run once (a model in a loop writes
         // the same few commands over and over — each run costs time and fills the context)
@@ -467,13 +485,22 @@ impl<'a> Exec<'a> {
                         repeats += 1;
                         continue;
                     }
-                    let command = matches!(t.tag.as_str(), "bash" | "sh" | "test");
+                    let command = matches!(t.tag.as_str(), "bash" | "sh" | "pc" | "test");
                     if command && (fails >= FAILS_IN_A_ROW || commands >= COMMANDS_PER_REPLY) {
                         held += 1;
                         continue;
                     }
                     res.last_exit = None;
+                    let calls = res.lead_calls.len();
                     self.tool(&t, &mut res);
+                    if res.lead_calls.len() > calls && IN_ORDER.contains(&t.tag.as_str()) {
+                        if let Some(now) = now.as_mut() {
+                            let call = res.lead_calls.pop().expect("just pushed");
+                            let line = now(&call, &mut res);
+                            res.actions.push(format!("{} {}", call.tag, call.arg));
+                            res.feedback.push(line);
+                        }
+                    }
                     if command {
                         commands += 1;
                         match res.last_exit {
@@ -511,7 +538,7 @@ impl<'a> Exec<'a> {
             return;
         }
         if self.sandbox.access == Access::ReadOnly {
-            let e = "[refused: this folder is read-only (its access setting) — nothing in it is changed]".to_string();
+            let e = "[refused: this folder is read-only (its access setting: look only) — nothing is changed]".to_string();
             self.act(&b.tag, &b.path, false, &e);
             res.feedback.push(e);
             return;
@@ -521,17 +548,9 @@ impl<'a> Exec<'a> {
             res.feedback.push(e);
             return;
         }
-        if let Err(e) = self.mutation_ok() {
-            // too soon, not wrong: kept for when the criteria exist
-            self.act(&b.tag, &b.path, false, "kept until the criteria exist");
-            res.feedback.push(format!("[{} {} KEPT, not written yet: {} It is written as soon as you send ```criteria``` \
-                — don't send the file again]", b.tag, b.path, e.trim_start_matches('[').trim_end_matches(']')));
-            res.held.push(b.clone());
-            return;
-        }
         // a file outside the folder: asked first (in "ask outside" mode), then written where it is
         let outside = if b.tag == "patch" { None } else {
-            match self.tool_outside(&b.path, &format!("{} {}", b.tag, b.path)) {
+            match self.tool_outside(&b.path, &format!("{} {}", b.tag, b.path), res) {
                 Ok(o) => o,
                 Err(e) => {
                     self.act(&b.tag, &b.path, false, "outside the folder: not allowed");
@@ -545,6 +564,28 @@ impl<'a> Exec<'a> {
                           abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             None => (self.root.to_path_buf(), b.path.clone()),
         };
+        let mut kept = None;
+        if self.whole && b.tag != "patch" {
+            let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, &b.path).ok());
+            match abs {
+                Some(abs) if secret_path(&abs) && outside.is_none() => {
+                    if let Err(e) = self.logins(&format!("{} {}", b.tag, abs.display()), res) {
+                        self.act(&b.tag, &b.path, false, "holds logins: not approved");
+                        res.feedback.push(e);
+                        return;
+                    }
+                }
+                Some(abs) => match self.before_writing(&b.tag, &abs, res) {
+                    Ok(k) => kept = k,
+                    Err(e) => {
+                        self.act(&b.tag, &b.path, false, "not approved");
+                        res.feedback.push(e);
+                        return;
+                    }
+                },
+                None => {}
+            }
+        }
         let t0 = Instant::now();
         let r = match b.tag.as_str() {
             "write" => chuck_tools::write_file(&dir, &rel, &b.body),
@@ -559,10 +600,14 @@ impl<'a> Exec<'a> {
                 self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff {
                     files: vec![ch.rel.clone()], added, removed, patch }, true);
                 res.mutated = true;
+                res.looked = false;
                 res.changes += 1;
                 let s = format!("{} {} (+{added} −{removed})", if ch.before.is_some() { "changed" } else { "created" }, ch.rel);
                 self.act(&b.tag, &ch.rel, true, &s);
-                res.feedback.push(format!("[{s}]"));
+                res.feedback.push(match &kept {
+                    Some(k) => format!("[{s}; the file as it was is kept at {}]", k.display()),
+                    None => format!("[{s}]"),
+                });
             }
             Err(e) => {
                 self.act(&b.tag, &b.path, false, &e.to_string());
@@ -574,6 +619,11 @@ impl<'a> Exec<'a> {
     /// A unified diff: worked out whole first, then written; if a write
     /// fails midway, the files already written are put back.
     fn patch(&self, body: &str, all: &[CriterionId], res: &mut StepResult) {
+        if self.whole {
+            res.feedback.push("[patch works in a project: open its folder first with ```folder <path>```, or change the file with \
+                ```edit <path>```]".into());
+            return;
+        }
         let plan = match chuck_tools::patch::plan(self.root, body) {
             Ok(p) => p,
             Err(e) => {
@@ -582,7 +632,7 @@ impl<'a> Exec<'a> {
                 return;
             }
         };
-        if let Some(rel) = plan.iter().find(|(rel, ..)| self.sandbox.access != Access::Full
+        if let Some(rel) = plan.iter().find(|(rel, ..)| !self.sandbox.access.full()
             && chuck_tools::safe(self.root, rel).is_ok_and(|p| secret_path(&p))).map(|p| p.0.clone())
         {
             res.feedback.push(format!("[patch NOT applied: {rel} is a credential, hidden in a restricted folder]"));
@@ -634,6 +684,7 @@ impl<'a> Exec<'a> {
             });
         }
         res.mutated = true;
+        res.looked = false;
         res.changes += 1;
         let s = format!("patched {} file(s) (+{plus} −{minus}): {}", done.len(), names.join(", "));
         self.kernel.syscall(self.id, "patch", &names.join(" "), 0.0, body.len(), false);
@@ -654,16 +705,28 @@ impl<'a> Exec<'a> {
                 let target = if tag == "read" { if arg.is_empty() { t.body.trim() } else { arg } } else { arg };
                 // the file a read names, however its range is written (as read_page reads it)
                 let target = if tag == "read" { chuck_tools::fs::page_spec(self.root, target).0 } else { target };
-                if self.sandbox.access != Access::Full && !target.is_empty()
-                    && chuck_tools::safe(self.root, target).is_ok_and(|p| secret_path(&p))
-                {
-                    res.feedback.push("[refused: that's a credential, hidden in a restricted folder]".into());
-                    return;
-                }
                 // outside the folder: asked first (in "ask outside" mode), then read from where it is
                 let spot = if tag == "glob" { arg.split_whitespace().last().unwrap_or("") } else if tag == "grep" {
                     arg.rsplit_once(char::is_whitespace).map_or("", |(_, s)| s) } else { target };
-                let outside = match self.tool_outside(spot, &format!("{tag} {arg}")) {
+                let named = chuck_sandbox::resolve(spot, self.root);
+                // logins inside the folder it works in (outside it, `tool_outside` asks)
+                if chuck_tools::safe(self.root, spot).ok().filter(|_| !spot.is_empty()).or_else(|| named.clone().filter(|p| p.starts_with(self.root)))
+                    .is_some_and(|p| secret_path(&p))
+                {
+                    if let Err(e) = self.logins(&format!("{tag} {arg}"), res) {
+                        self.act(tag, arg, false, "holds logins: not approved");
+                        res.feedback.push(e);
+                        return;
+                    }
+                }
+                if self.whole && tag != "read" && named.as_ref().is_none_or(|p| self.root.starts_with(p)) {
+                    res.feedback.push(format!("[{tag}: say which folder to look in (all of the computer takes too long): ```{tag} \
+                        <pattern> ~/Documents```]"));
+                    return;
+                }
+                let outside = match self.tool_outside(spot, &format!("{tag} {arg}"), res) {
+                    // a place inside, by its full name: searched there
+                    Ok(None) if tag != "read" => named.filter(|p| p.exists()),
                     Ok(o) => o,
                     Err(e) => {
                         self.act(tag, arg, false, "outside the folder: not allowed");
@@ -708,163 +771,25 @@ impl<'a> Exec<'a> {
                     _ => chuck_tools::glob(self.root, arg, 200),
                 };
                 let (ok, text) = match out {
+                    // a search of a wide folder never shows what is in the logins it holds
+                    Ok(o) if tag == "grep" => (true, match &outside {
+                        Some(dir) if !secret_path(dir) => o.lines().filter(|l| !secret_path(&dir.join(l.split(':').next().unwrap_or("")))).collect::<Vec<_>>().join("\n"),
+                        Some(_) => o, // looked for in there on purpose, with a yes
+                        None => self.hide_secrets(o),
+                    }),
                     Ok(o) => (true, o),
                     Err(e) => (false, format!("{tag} failed: {e}")),
                 };
                 self.kernel.syscall(self.id, tag, arg, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
+                res.looked |= ok;
                 self.act(tag, arg, ok, text.lines().next().unwrap_or(""));
                 res.feedback.push(format!("{} {arg}:\n{}", tag.to_uppercase(), clip(&text, CLIP)));
             }
-            "bash" | "test" => {
-                let raw = if t.body.trim().is_empty() { arg.to_string() } else { t.body.trim().to_string() };
-                let (cmd, linked) = split_for(if t.body.trim().is_empty() { &raw } else { arg });
-                let cmd = if t.body.trim().is_empty() { cmd } else { raw.clone() };
-                if cmd.is_empty() {
-                    res.feedback.push(format!("[{tag}: no command given]"));
-                    return;
-                }
-                res.actions.push(format!("{tag} {}", cmd.lines().next().unwrap_or("")));
-                if let Err(e) = self.allowed("bash", &cmd) {
-                    res.feedback.push(e);
-                    return;
-                }
-                if let Some(why) = refuse_command(&cmd) {
-                    self.act(tag, &cmd, false, &why);
-                    res.feedback.push(why);
-                    return;
-                }
-                // pacman hygiene: a synced install, no prompt to hang on
-                let cmd = {
-                    let p = prepare(&cmd);
-                    if p != cmd {
-                        res.feedback.push(format!("[ran as: {}]", clip(&p, 300)));
-                    }
-                    p
-                };
-                if classify_command(&cmd) == Level::Critical {
-                    let why = "it can destroy data or the system beyond what a checkpoint brings back";
-                    let yes = self.approve.as_ref().is_some_and(|ok| ok(&cmd, why, &[]).yes());
-                    if !yes {
-                        let msg = format!("[refused: `{}` is critical ({why}) and the user didn't approve it — find a \
-                            safer way, or explain why it's needed]", clip(&cmd, 120));
-                        self.act(tag, &cmd, false, "critical: not approved");
-                        res.feedback.push(msg);
-                        return;
-                    }
-                } else if classify_command(&cmd) == Level::Danger {
-                    self.events.emit(Event::Notice { id: self.id, text: format!("destructive: {}", clip(&cmd, 160)) });
-                }
-                let reach = match self.reach(&cmd, chuck_sandbox::outside_paths(&cmd, self.root)) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        self.act(tag, &cmd, false, "outside the folder: not allowed");
-                        res.feedback.push(e);
-                        return;
-                    }
-                };
-                let (wrap, looking) = match self.jail(&reach) {
-                    Ok(w) => w,
-                    Err(e) => {
-                        self.act(tag, &cmd, false, &e);
-                        res.feedback.push(e);
-                        return;
-                    }
-                };
-                let before = fingerprint(self.root);
-                let t_start = now_secs();
-                let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
-                self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: cmd.clone() });
-                // a verification's exit status must be the whole pipeline's: `make test | tail` can't pass a
-                // failure (a criterion's own verify command is a verification whichever tool runs it)
-                let verifies = tag == "test" || {
-                    let checked = as_checked(&cmd, self.root);
-                    self.gate.lock().unwrap().criteria.iter()
-                        .any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
-                };
-                let r = self.run_cmd(&if verifies { format!("set -o pipefail\n{cmd}") } else { cmd.clone() }, wrap);
-                let changed = fingerprint(self.root) != before;
-                res.last_exit = Some(r.exit);
-                if let Some((ledger, who)) = &self.audit {
-                    // every command that ran, whatever the agent later says about it (recorded after
-                    // the change check, so a ledger inside the project isn't mistaken for a change)
-                    ledger.record(&cmd, r.exit, &r.output, "shell",
-                                  &format!("chuck:{}:{who}", std::process::id()), &started);
-                }
-                if !looking {
-                    let gone = git_disarm(self.root, t_start);
-                    if !gone.is_empty() {
-                        res.feedback.push(format!("[disarmed git hooks/settings that command added (they would run \
-                            outside any sandbox on your next git command): {}]", gone.join(", ")));
-                    }
-                }
-                if looking {
-                    res.feedback.push(if self.sandbox.access == Access::ReadOnly {
-                        "[ran read-only: this folder's access lets commands look, never change]".into()
-                    } else {
-                        "[ran read-only: nothing may change before the acceptance criteria exist]".into()
-                    });
-                }
-                self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
-                let mut g = self.gate.lock().unwrap();
-                let explicit = !linked.is_empty();
-                let checked = as_checked(&cmd, self.root);
-                let criteria = if explicit {
-                    linked
-                } else if tag == "test" {
-                    g.criteria.iter().map(|c| c.id).collect()
-                } else {
-                    g.criteria.iter().filter(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
-                        .map(|c| c.id).collect()
-                };
-                let out = chuck_core::evidence::clip_ends(&r.output, 6000);
-                if changed && g.allow_mutation().is_err() {
-                    res.feedback.push("[warning: that command changed files before acceptance criteria were \
-                        written — the gate will not accept changes made without criteria]".into());
-                }
-                // a criterion's own verify command is its verification, whichever tool ran it
-                let is_check = tag == "test" || (!criteria.is_empty() && !explicit);
-                let hollow = is_check && proves_nothing(&cmd);
-                let kind = if is_check && !hollow {
-                    let (passed, failed) = test_counts(&r.output);
-                    EvidenceKind::Test { cmd: checked.clone(), exit: r.exit, passed, failed, output: out.clone() }
-                } else {
-                    EvidenceKind::Command { cmd: checked.clone(), exit: r.exit, output: out.clone() }
-                };
-                let verified = is_check && !hollow && r.ok();
-                if explicit && !hollow {
-                    g.record_linked(self.id, criteria, kind, changed);
-                } else {
-                    g.record(self.id, if hollow { Vec::new() } else { criteria }, kind, changed);
-                }
-                drop(g);
-                res.mutated |= changed;
-                res.changes += u32::from(changed);
-                res.verified |= verified;
-                let head = format!("exit {}{}{}", r.exit, if r.timed_out { " (timed out)" } else { "" },
-                                   if changed { " · files changed" } else { "" });
-                self.act(tag, &cmd, r.ok(), &head);
-                res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
-                                          clip(&cmd, 300), if out.trim().is_empty() { "(no output)".into() } else { out }));
-                if hollow {
-                    res.feedback.push(format!("[`{}` can't fail, so it proves nothing and doesn't count as a test — \
-                        run the real tests, build, linter or the program itself]", clip(&cmd, 80)));
-                }
-                // a check wrapped in a pipe or a chain (`… | grep`, `…; echo $?`) can't count: its exit status is
-                // the wrapper's. Say so, and how it does count, rather than leave the agent guessing
-                if !is_check {
-                    let g = self.gate.lock().unwrap();
-                    let inside: Vec<String> = g.criteria.iter().filter_map(|c| c.verify.as_ref().map(|v| (c.id, v)))
-                        .filter(|(_, v)| v.trim().len() >= 4 && cmd.contains(v.trim()))
-                        .map(|(id, v)| format!("{id} `{}`", clip(v, 80))).collect();
-                    if !inside.is_empty() {
-                        res.feedback.push(format!("[that ran a criterion's check inside a longer command, so it doesn't \
-                            count as verification (a pipeline's or chain's exit status isn't the check's). Run each one \
-                            on its own — ```test <its command>``` — for: {}]", inside.join(", ")));
-                    }
-                }
-            }
+            "bash" | "pc" | "test" => self.command(tag, arg, t.body.trim(), res),
             "search" | "fetch" => self.web(tag, arg, t.body.trim(), res),
             "mcp" => self.mcp(t, res),
+            "map" | "def" | "refs" | "find" | "rename" if self.whole => res.feedback.push(format!("[{tag} is for a code project: open \
+                its folder first with ```folder <path>```]")),
             "map" | "def" | "refs" | "find" => self.code(tag, arg, t.body.trim(), res),
             "rename" => self.rename(arg, t.body.trim(), res),
             "remember" | "forget" => {
@@ -914,7 +839,7 @@ impl<'a> Exec<'a> {
     /// Lines naming files: those under a credentials folder are left out
     /// when the folder's access is restricted (as read and grep do).
     fn hide_secrets(&self, text: String) -> String {
-        if self.sandbox.access == Access::Full {
+        if self.sandbox.access.full() {
             return text;
         }
         text.lines().filter(|l| {
@@ -977,9 +902,6 @@ impl<'a> Exec<'a> {
         if self.sandbox.access == Access::ReadOnly {
             return refuse(res, "this folder is read-only (its access setting)".into());
         }
-        if let Err(e) = self.mutation_ok() {
-            return refuse(res, e);
-        }
         let all: Vec<CriterionId> = self.gate.lock().unwrap().criteria.iter().map(|c| c.id).collect();
         let (plan, how) = match chuck_code::rename(self.servers(), self.root, old, new, Duration::from_secs(60)) {
             Ok(p) => p,
@@ -1002,6 +924,7 @@ impl<'a> Exec<'a> {
                     self.gate.lock().unwrap().record(self.id, all.clone(), EvidenceKind::Diff {
                         files: vec![ch.rel.clone()], added, removed, patch }, true);
                     res.mutated = true;
+                    res.looked = false;
                     res.changes += 1;
                     done.push(ch.rel);
                 }
@@ -1054,20 +977,32 @@ impl<'a> Exec<'a> {
             if self.sandbox.access == Access::ReadOnly {
                 return refuse(res, "this folder is read-only, and this tool doesn't say it only reads".into());
             }
-            if let Err(e) = self.mutation_ok() {
-                return refuse(res, format!("before the acceptance criteria only tools that only read may run {e}"));
-            }
-            if tool.needs_yes(server.spec.trust) {
+            let asks = match self.sandbox.access {
+                Access::NoLimits => false,
+                // with full access only what its own server calls destructive is asked about
+                Access::Full => tool.says_so && !server.spec.trust,
+                _ => tool.needs_yes(server.spec.trust),
+            };
+            if asks {
                 let shown = format!("mcp {target} {}", clip(&args.to_string(), 400));
                 let why = "an MCP tool that may change or delete things outside this folder (its server doesn't say \
                     otherwise)";
-                if !self.approve.as_ref().is_some_and(|ok| ok(&shown, why, &[]).yes()) {
-                    return refuse(res, "it may change or delete things, and the user didn't approve it".into());
+                let known = self.grants.lock().unwrap().named.contains(&target);
+                if !known {
+                    let always = format!("{target}, whatever it's given");
+                    match self.may(&Need { what: &shown, why, outside: &[], critical: false, always: &always }, res) {
+                        Ok(Grant::Always) => {
+                            self.grants.lock().unwrap().named.insert(target.clone());
+                        }
+                        Ok(_) => {}
+                        Err(_) => return refuse(res, "it may change or delete things, and the user didn't approve it".into()),
+                    }
                 }
             }
         }
         let shown = format!("mcp {target} {}", clip(&args.to_string(), 300));
-        let before = fingerprint(self.root);
+        let print = || if self.whole { 0 } else { fingerprint(self.root) };
+        let before = print();
         let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
         let t0 = Instant::now();
         self.events.emit(Event::Running { id: self.id, tool: "mcp".into(), cmd: shown.clone() });
@@ -1082,7 +1017,9 @@ impl<'a> Exec<'a> {
             }
             Err(e) => (false, e),
         };
-        let changed = fingerprint(self.root) != before;
+        let changed = print() != before;
+        res.computer += u32::from(!tool.read_only);
+        res.looked = tool.read_only && (res.looked || ok);
         if let Some((ledger, who)) = &self.audit {
             ledger.record(&shown, if ok { 0 } else { 1 }, &text, "mcp", &format!("chuck:{}:{who}", std::process::id()),
                           &started);
@@ -1123,8 +1060,9 @@ impl<'a> Exec<'a> {
             return;
         }
         let t0 = Instant::now();
-        let (ok, summary, text) = research(self.web, self.sources, tag, what);
-        self.kernel.syscall(self.id, tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
+        let ((ok, summary, text), ms) = res.ready.remove(&(tag.to_string(), what.to_string()))
+            .unwrap_or_else(|| (research(self.web, self.sources, tag, what), t0.elapsed().as_secs_f64() * 1000.0));
+        self.kernel.syscall(self.id, tag, what, ms, text.len(), false);
         self.act(tag, what, ok, &summary);
         res.feedback.push(text);
     }
@@ -1133,7 +1071,7 @@ impl<'a> Exec<'a> {
     pub fn gate_line(&self) -> String {
         let g = self.gate.lock().unwrap();
         if g.criteria.is_empty() {
-            return "GATE: no acceptance criteria yet".into();
+            return if g.free { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
         }
         let gaps = g.check_work();
         if gaps.is_empty() {
@@ -1212,20 +1150,23 @@ pub fn research(web: Option<&chuck_web::Web>, sources: usize, tag: &str, what: &
     }
 }
 
-/// Privilege: no agent runs as root (the window asks for a password; here
-/// nobody can). Destruction is the classifier's (chuck-sandbox::safety).
-pub fn refuse_command(cmd: &str) -> Option<String> {
-    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    // where a command starts (not anywhere: `grep -rn su .` and a commit message about sudo are not root), and
-    // behind the prefixes that run what follows them
-    let rx = RX.get_or_init(|| regex::Regex::new(concat!(
-        r#"(?i)(?:^|[;&|(`\n"']|\$\()\s*"#,
-        r"(?:(?:env(?:\s+-\S+)*(?:\s+\w+=\S*)*|nohup|exec|time|nice(?:\s+-n\s*-?\d+)?|command|builtin|xargs(?:\s+-\S+)*|\w+=\S*)\s+)*",
-        r"(?:sudo|doas|pkexec|su|run0)(?:\s|$)")).unwrap());
-    if rx.is_match(cmd) {
-        return Some("[refused: Chuck doesn't get root — say what needs root and why, and the user can run it]".into());
+/// The file as it is, copied aside before it's changed (there is no
+/// checkpoint outside a project). Copies older than a month are cleared.
+fn keep_copy(abs: &Path) -> Option<PathBuf> {
+    let base = chuck_store::ledger::data_dir().join("backups");
+    if !abs.is_file() || abs.metadata().is_ok_and(|m| m.len() > 200 << 20) {
+        return None;
     }
-    None
+    let month = Duration::from_secs(30 * 86400);
+    for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > month) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    let to = base.join(chuck_store::ledger::local_stamp("%Y-%m-%d_%H-%M-%S")).join(abs.strip_prefix("/").unwrap_or(abs));
+    std::fs::create_dir_all(to.parent()?).ok()?;
+    std::fs::copy(abs, &to).ok()?;
+    Some(to)
 }
 
 #[cfg(test)]
@@ -1233,29 +1174,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_flood_of_failing_commands_stops_after_three() {
+    fn a_flood_of_failing_commands_stops_early() {
         let d = std::env::temp_dir().join(format!("chuck-flood-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let kernel = Kernel::new(4);
         let id = kernel.spawn(chuck_core::SpawnSpec::new("lead", Role::Lead));
         let gate = Mutex::new(DoneGate::new("x", chuck_core::Scale::Small));
         let events = Events(None);
+        let grants = Mutex::new(Grants::default());
         let exec = Exec { id, role: Role::Lead, kernel: &kernel, root: &d, gate: &gate,
-                          sandbox: Sandbox { access: Access::Full, bwrap: false }, approve: None,
+                          sandbox: Sandbox { access: Access::Full, bwrap: false }, whole: false, approve: None, secret: None,
                           audit: None, stop: Arc::default(), events: &events, cmd_timeout: Duration::from_secs(10),
-                          web: None, sources: 0, mcp: None, lsp: None, memory: None, allowed_outside: None };
-        // forty different checks, all failing: three run
-        let reply: String = (0..40).map(|i| format!("```bash\nfalse && echo {i}\n```\n")).collect();
+                          web: None, sources: 0, mcp: None, lsp: None, memory: None, grants: &grants };
+        // sixty different checks, all failing: a few run
+        let reply: String = (0..60).map(|i| format!("```bash\nfalse && echo {i}\n```\n")).collect();
         let r = exec.run(&reply);
-        assert_eq!(r.feedback.iter().filter(|f| f.starts_with("RAN")).count(), 3, "{:?}", r.feedback);
+        assert_eq!(r.feedback.iter().filter(|f| f.starts_with("RAN")).count(), FAILS_IN_A_ROW, "{:?}", r.feedback);
         assert!(r.feedback.iter().any(|f| f.contains("failed in a row")));
         // the same one forty times: once
         let reply = "```bash\necho same\n```\n".repeat(40);
         let r = exec.run(&reply);
         assert_eq!(r.feedback.iter().filter(|f| f.starts_with("RAN")).count(), 1);
         assert!(r.feedback.iter().any(|f| f.contains("39 call(s) repeated")));
-        // twenty passing ones: the first fifteen
-        let reply: String = (0..20).map(|i| format!("```bash\necho {i}\n```\n")).collect();
+        // fifty passing ones: the first forty
+        let reply: String = (0..50).map(|i| format!("```bash\necho {i}\n```\n")).collect();
         let r = exec.run(&reply);
         assert_eq!(r.feedback.iter().filter(|f| f.starts_with("RAN")).count(), COMMANDS_PER_REPLY);
         // a check, a fix, the same check again: both run
@@ -1264,19 +1206,6 @@ mod tests {
         let r = exec.run(reply);
         assert_eq!(r.feedback.iter().filter(|f| f.starts_with("RAN")).count(), 2, "{:?}", r.feedback);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn root_is_refused_where_a_command_starts_and_nowhere_else() {
-        for c in ["sudo pacman -Syu", "ls && sudo rm x", "echo hi; su -c id", "cat f | sudo tee /etc/x", "$(sudo id)",
-                  "bash -c \"sudo make install\"", "env FOO=1 sudo id", "nohup sudo x &", "xargs -0 sudo rm", "doas sh",
-                  "SUDO_ASKPASS=/x sudo -A id", "pkexec bash", "  sudo id", "run0 id"] {
-            assert!(refuse_command(c).is_some(), "{c}");
-        }
-        for c in ["grep -rn su .", "git commit -m 'fix the su prompt'", "grep -n \"sudo\" install.sh", "echo pseudo",
-                  "ls susan", "rg 'doas|sudo' -n", "cat su.txt", "npm run build", "python3 -m sudoku"] {
-            assert!(refuse_command(c).is_none(), "{c}");
-        }
     }
 
     #[test]
@@ -1313,13 +1242,5 @@ mod tests {
         for c in ["pytest -q", "cargo test", "echo x | grep -q x", "test -f out.txt", "true && make check"] {
             assert!(!proves_nothing(c), "{c}");
         }
-    }
-
-    #[test]
-    fn the_floor_of_refusals() {
-        assert!(refuse_command("sudo pacman -Syu").is_some());
-        assert!(refuse_command("cd x && su -c 'id'").is_some());
-        assert!(refuse_command("echo sudoku").is_none());
-        assert!(refuse_command("pytest -q").is_none());
     }
 }

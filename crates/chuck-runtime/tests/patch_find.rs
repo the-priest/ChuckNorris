@@ -46,13 +46,15 @@ fn the_lead_finds_code_and_patches_it_whole_or_not_at_all() {
 }
 
 #[test]
-fn a_patch_before_the_criteria_changes_nothing() {
+fn work_may_start_before_the_criteria_but_not_end_without_them() {
     let dir = tmp("gate");
     std::fs::write(dir.join("a.txt"), "x\n").unwrap();
-    let model = Arc::new(Scripted::new().replies(["```patch\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-x\n+y\n```", "ok"]));
+    let model = Arc::new(Scripted::new().replies(["```patch\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-x\n+y\n```\n```done\na.txt says y.\n```", "ok"]));
     let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join(".store"), ..RuntimeConfig::default() }, Events::none());
-    rt.run(Job::new("change a", &dir));
-    assert!(feedback(&model.seen.lock().unwrap(), 1).contains("nothing may change yet"));
-    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "x\n");
+    let r = rt.run(Job::new("change a", &dir));
+    let fb = feedback(&model.seen.lock().unwrap(), 1);
+    assert!(fb.contains("done REFUSED") && fb.contains("no acceptance criteria"), "{fb}");
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "y\n");
+    assert!(!matches!(r.outcome, chuck_runtime::Outcome::Done { .. }), "{:?}", r.outcome);
     let _ = std::fs::remove_dir_all(&dir);
 }

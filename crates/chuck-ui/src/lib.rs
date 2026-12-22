@@ -1,7 +1,6 @@
 //! chuck-ui — the GTK4 window: talk to Chuck, watch it work, see its checks
 //! pass.
 
-mod buddy;
 mod chat;
 mod glyphs;
 mod icons;

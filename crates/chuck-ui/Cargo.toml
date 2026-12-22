@@ -4,12 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Chuck's window"
 
 [dependencies]
 adw = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
 chuck-code = { version = "18.0.0", path = "../chuck-code" }
 chuck-daemon = { version = "18.0.0", path = "../chuck-daemon" }
+chuck-device = { version = "18.0.0", path = "../chuck-device" }
 chuck-core = { version = "18.0.0", path = "../chuck-core" }
 chuck-model = { version = "18.0.0", path = "../chuck-model" }
 chuck-runtime = { version = "18.0.0", path = "../chuck-runtime" }

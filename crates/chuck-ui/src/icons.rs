@@ -25,6 +25,18 @@ const ICONS: &[(&str, &str)] = &[
     ("video", r##"<rect x="1.5" y="3.5" width="9" height="9" rx="1.5" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M11 7l3.5-2.2v6.4L11 9z" fill="#bebebe"/>"##),
     ("close", r##"<path d="M4 4l8 8m0-8l-8 8" fill="none" stroke="#bebebe" stroke-width="1.8" stroke-linecap="round"/>"##),
     ("page", r##"<path d="M3.75 1.75h5.5l3 3v9.5h-8.5z" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 8h4M6 10.5h4" stroke="#bebebe" stroke-width="1.3" stroke-linecap="round"/>"##),
+    ("pulse", r##"<path d="M1.5 8.5h3l1.8-5 3 9.5 1.9-4.5h3.3" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("phone", r##"<rect x="4.25" y="1.25" width="7.5" height="13.5" rx="1.75" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M7 12.4h2" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>"##),
+    ("computer", r##"<rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M8 11.5v2M5 13.75h6" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round"/>"##),
+    ("wrench", r##"<path d="M13.6 4.4a3.6 3.6 0 0 1-4.9 4.3l-4.6 4.7a1.35 1.35 0 0 1-1.9-1.9l4.7-4.6a3.6 3.6 0 0 1 4.3-4.9L9.3 3.9l.4 2.4 2.4.4z" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linejoin="round"/>"##),
+    ("code", r##"<path d="M5.2 4.5L1.8 8l3.4 3.5M10.8 4.5L14.2 8l-3.4 3.5M9.2 3l-2.4 10" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("folder", r##"<path d="M1.75 12.25v-8a1 1 0 0 1 1-1h3.3l1.5 1.6h5.7a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linejoin="round"/>"##),
+    ("shield", r##"<path d="M8 1.6l5.2 1.9v4c0 3.3-2.2 5.7-5.2 6.9-3-1.2-5.2-3.6-5.2-6.9v-4z" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.7 7.9l1.7 1.7 3-3.2" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("spark", r##"<path d="M8 1.5l1.6 4.9L14.5 8l-4.9 1.6L8 14.5 6.4 9.6 1.5 8l4.9-1.6z" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linejoin="round"/>"##),
+    ("clip", r##"<path d="M12.8 7.2l-5.1 5.1a3 3 0 0 1-4.3-4.3l5.5-5.4a2 2 0 0 1 2.9 2.8l-5.4 5.4a1 1 0 0 1-1.5-1.4l4.6-4.6" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("plug", r##"<path d="M5.5 1.75v3M10.5 1.75v3M3.75 4.75h8.5v2.5a4.25 4.25 0 0 1-8.5 0zM8 11.5v3" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("info", r##"<circle cx="8" cy="8" r="6.25" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M8 7.3v3.9" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.95" fill="#bebebe"/>"##),
+    ("ok", r##"<path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="#bebebe" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"##),
 ];
 
 /// Where they're written (GTK loads icons from files in a theme folder).

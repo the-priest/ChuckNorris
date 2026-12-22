@@ -39,11 +39,17 @@ pub struct RunOpts<'a> {
     pub wrap: Option<Wrap>,
     pub stop: Option<Arc<AtomicBool>>,
     pub on_chunk: Option<&'a mut dyn FnMut(&str)>,
+    /// What the command reads from its input (None: nothing, at once).
+    pub stdin: Option<String>,
+    /// What it leaves running is the user's (an app it opened for them):
+    /// quitting Chuck doesn't end it.
+    pub theirs: bool,
 }
 
 impl<'a> RunOpts<'a> {
     pub fn new(cwd: &'a Path) -> RunOpts<'a> {
-        RunOpts { cwd, timeout: Duration::from_secs(300), env: Vec::new(), wrap: None, stop: None, on_chunk: None }
+        RunOpts { cwd, timeout: Duration::from_secs(300), env: Vec::new(), wrap: None, stop: None, on_chunk: None,
+                  stdin: None, theirs: false }
     }
 }
 
@@ -60,8 +66,10 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         None => argv,
     };
     let mut c = Command::new(&argv[0]);
-    tag(&mut c);
-    c.args(&argv[1..]).current_dir(o.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+    if !o.theirs {
+        tag(&mut c);
+    }
+    c.args(&argv[1..]).current_dir(o.cwd).stdin(if o.stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped())
         .env("CI", "1").env("PAGER", "cat").env("GIT_PAGER", "cat").env("TERM", "dumb")
         .env("DEBIAN_FRONTEND", "noninteractive")
         // nothing may wait for a person who isn't there: no editor (`git commit` without -m), no password or
@@ -73,10 +81,12 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         c.env(k, v);
     }
     use std::os::unix::process::CommandExt;
-    c.process_group(0);
     // if Chuck itself dies (even SIGKILL), the command's shell dies with it
     unsafe {
         c.pre_exec(|| {
+            // a session of its own: its own process group (so it can be stopped whole), and no terminal —
+            // a password prompt (sudo's, ssh's) fails at once instead of waiting on the user's terminal
+            libc::setsid();
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });
@@ -88,6 +98,13 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     };
     let pgid = child.id() as i32;
     let _live = Live::register(pgid);
+    if let (Some(text), Some(mut pipe)) = (o.stdin.take(), child.stdin.take()) {
+        // (a command that ends without reading it: the write fails, which is fine)
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let mut readers = Vec::new();
     for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
@@ -134,6 +151,9 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             // still holds its output open: it would hang the agent until the timeout
             lingered = true;
         }
+        if lingered && o.theirs {
+            break; // the user's now: it carries on
+        }
         if stopped || timed_out || lingered {
             kill_group(pgid);
             break;
@@ -143,20 +163,35 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         Some((_, st)) => Ok(st),
         None => child.wait(),
     };
-    // the group is dead or done: the pipes close and the readers end
+    // the group is dead or done: the pipes close and the readers end — but for something running as root,
+    // which can't be stopped from here: it is left to finish, not waited for
+    let give_up = Instant::now() + if lingered && o.theirs { Duration::ZERO } else { Duration::from_secs(3) };
+    let mut left = false;
     for r in readers {
-        let _ = r.join();
+        while !r.is_finished() && (Instant::now() < give_up || !(stopped || timed_out || lingered)) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if r.is_finished() {
+            let _ = r.join();
+        } else {
+            left = true;
+        }
     }
     while let Ok(chunk) = rx.try_recv() {
         cap.push(&chunk);
     }
     let mut output = readable(&cap.text());
+    if left && !(lingered && o.theirs) {
+        output.push_str("\n(something it started as root is still running: it can't be stopped from here)");
+    }
     if timed_out {
         output.push_str(&format!("\n(timed out after {} s — the whole process tree was stopped. A server or a watcher \
             doesn't stop by itself: start it in the background and check it in the same command, e.g. `npm run dev > \
             /tmp/dev.log 2>&1 & sleep 3; curl -s localhost:5173`)", o.timeout.as_secs()));
     }
-    if lingered {
+    if lingered && o.theirs {
+        output.push_str("\n(it left something running in the background)");
+    } else if lingered {
         output.push_str("\n(the command finished, but processes it started in the background kept running and were \
             stopped — to try a server, start it and test it in ONE command, e.g. `./serve & sleep 2; curl -s localhost:8000`)");
     }

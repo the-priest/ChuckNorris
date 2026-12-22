@@ -111,6 +111,8 @@ pub struct Tool {
     /// It may destroy or overwrite things. The protocol's default when a
     /// tool doesn't say: true.
     pub destructive: bool,
+    /// Its server says outright that it destroys (`destructiveHint: true`).
+    pub says_so: bool,
 }
 
 impl Tool {
@@ -132,7 +134,8 @@ impl Tool {
         let ann = t.get("annotations");
         let read_only = ann.and_then(|a| a.get("readOnlyHint")).and_then(Value::as_bool) == Some(true);
         let destructive = !read_only && ann.and_then(|a| a.get("destructiveHint")).and_then(Value::as_bool) != Some(false);
-        Some(Tool { name: name.to_string(), description, props, required, read_only, destructive })
+        let says_so = destructive && ann.and_then(|a| a.get("destructiveHint")).and_then(Value::as_bool) == Some(true);
+        Some(Tool { name: name.to_string(), description, props, required, read_only, destructive, says_so })
     }
 
     /// `name(req, opt?)`
@@ -231,6 +234,7 @@ impl Server {
         let (tx, rx) = channel();
         let stderr: Arc<Mutex<VecDeque<String>>> = Arc::default();
         let tail = stderr.clone();
+        let (said, all_said) = channel::<()>(); // closed once its stderr has been read to the end
         let (args, env, cwd) = (spec.args.clone(), spec.env.clone(), spec.cwd.clone());
         // The process is started on a thread that lives exactly as long as it
         // (reading its stderr, then reaping it): the parent-death signal is tied
@@ -271,6 +275,7 @@ impl Server {
                     }
                 }
             }
+            drop(said);
             let _ = child.wait();
         }).map_err(|e| e.to_string())?;
         let (stdin, stdout, pid) = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "the server didn't start".to_string())??;
@@ -308,6 +313,8 @@ impl Server {
                 }
             }
             a.store(false, Ordering::SeqCst);
+            // its last words, which say why, can arrive after its output closed
+            let _ = all_said.recv_timeout(Duration::from_millis(500));
             let why = t.lock().unwrap_or_else(|e| e.into_inner()).back().cloned();
             for (_, tx) in p.lock().unwrap_or_else(|e| e.into_inner()).drain() {
                 let _ = tx.send(json!({"error": {"message": format!("the server exited{}",
@@ -684,7 +691,7 @@ mod tests {
         assert!(t.read_only && !t.destructive && !t.needs_yes(false));
         let w = Tool::from_json(&json!({"name": "create_issue"})).unwrap();
         assert!(!w.read_only && w.destructive, "unannotated: presumed destructive, as the protocol says");
-        assert!(w.needs_yes(false) && !w.needs_yes(true));
+        assert!(w.needs_yes(false) && !w.needs_yes(true) && !w.says_so);
         let safe = Tool::from_json(&json!({"name": "add_label", "annotations": {"destructiveHint": false}})).unwrap();
         assert!(!safe.needs_yes(false));
         assert!(Tool::from_json(&json!({"name": "rm -rf /"})).is_none());

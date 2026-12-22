@@ -73,13 +73,13 @@ fn look(ctx: &Ctx, lead: AgentId, png: &[u8], about: &str) -> Result<String, Str
 
 /// The vision model on one image: `prompt` says how to look, `about` what it is.
 fn see(ctx: &Ctx, lead: AgentId, png: &[u8], prompt: &str, about: &str) -> Result<String, String> {
-    let model = [&ctx.cfg.models.vision, &ctx.cfg.models.main].into_iter()
-        .find(|m| chuck_model::sees_images(m)).cloned()
-        .ok_or("no model reads images")?;
+    let (eyes, main) = (&ctx.cfg.models.vision, &ctx.cfg.models.main);
+    let model = Some(eyes).filter(|m| !m.is_empty()).or(Some(main).filter(|m| chuck_model::sees_images(m))).cloned()
+        .ok_or("the model in use can't see pictures (choose one that can as the eyes, in Settings)")?;
     let k = &ctx.kernel;
     let id = k.spawn(SpawnSpec::new("eyes", Role::Lead).parent(lead).caps(Caps::READ).brief("look at a screenshot"));
     ctx.events.emit(Event::AgentStarted { id, role: Role::Lead, name: "eyes".into(), model: model.clone(), task: None });
-    let b64 = base64_encode(png);
+    let b64 = chuck_device::reach::base64(png);
     let mut convo = Convo::new(prompt, "");
     convo.msgs[1]["content"] = json!([
         {"type": "text", "text": about},
@@ -91,37 +91,35 @@ fn see(ctx: &Ctx, lead: AgentId, png: &[u8], prompt: &str, about: &str) -> Resul
     r.map(|t| t.trim().to_string()).map_err(|h| h.describe())
 }
 
-/// What the user pasted, for a model that reads text: each picture's path,
-/// and what the vision model sees in it.
-pub fn describe_pasted(ctx: &Ctx, id: AgentId, images: &[PathBuf]) -> String {
-    let mut out = Vec::new();
-    for (i, p) in images.iter().enumerate() {
-        let what = match std::fs::read(p) {
-            Ok(png) => match see(ctx, id, &png, PASTED_PROMPT, "A screenshot the user pasted with their message.") {
-                Ok(seen) => format!("What it shows (described by the vision model):\n{seen}"),
-                Err(e) => format!("(it couldn't be described: {e} — ask the user what it shows if it matters)"),
-            },
-            Err(e) => format!("(it couldn't be read: {e})"),
-        };
-        out.push(format!("[SCREENSHOT {} the user pasted, saved at {}. {what}]", i + 1, p.display()));
+/// A picture for the agent: the picture itself when its model sees, else
+/// what the vision model says about it.
+pub fn view(ctx: &Ctx, id: AgentId, path: &Path, about: &str) -> String {
+    if crate::agent::sees(&ctx.cfg.models.main) {
+        return crate::agent::picture(path);
     }
-    out.join("\n\n")
+    match std::fs::read(path).map_err(|e| e.to_string()).and_then(|png| see(ctx, id, &png, LOOK_PROMPT, about)) {
+        Ok(t) => format!("What it looks like (a vision model's description):\n{t}"),
+        Err(e) => format!("[nobody could look at the picture: {e}]"),
+    }
 }
 
-fn base64_encode(b: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut o = String::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            if i <= c.len() {
-                o.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                o.push('=');
+/// What the user pasted: each picture itself, or what the vision model sees in it.
+pub fn pasted(ctx: &Ctx, id: AgentId, images: &[PathBuf]) -> String {
+    let sees = crate::agent::sees(&ctx.cfg.models.main);
+    let mut out = Vec::new();
+    for (i, p) in images.iter().enumerate() {
+        let what = if sees { crate::agent::picture(p) } else {
+            match std::fs::read(p) {
+                Ok(png) => match see(ctx, id, &png, PASTED_PROMPT, "A picture the user gave with their message.") {
+                    Ok(seen) => format!("What it shows (described by the vision model):\n{seen}"),
+                    Err(e) => format!("(it couldn't be described: {e} — ask the user what it shows if it matters)"),
+                },
+                Err(e) => format!("(it couldn't be read: {e})"),
             }
-        }
+        };
+        out.push(format!("[PICTURE {} from the user, saved at {}. {what}]", i + 1, p.display()));
     }
-    o
+    out.join("\n\n")
 }
 
 /// One ```browse```: what the lead reads back.
@@ -156,7 +154,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     o.base = Some(root.to_path_buf());
     o.stop = Some(ctx.stop.clone());
     o.net = if ctx.cfg.access == Access::Sandbox { Net::Offline } else { Net::Any };
-    if ctx.cfg.access != Access::Full {
+    if !ctx.cfg.access.full() {
         // a restricted folder: its own files only, never the credentials the jail hides
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         o.files = Files { root: Some(root.to_path_buf()),
@@ -190,6 +188,8 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
         }
         if ctx.stop.load(Ordering::Relaxed) {
             out.push_str("\n[stopped before looking at the screenshot]");
+        } else if let Some(p) = shot.as_ref().filter(|_| crate::agent::sees(&ctx.cfg.models.main)) {
+            out.push_str(&format!("\nWhat it looks like: {}", crate::agent::picture(p)));
         } else {
             match look(ctx, id, png, &format!("{} (title: {}), {}x{}", r.url, if r.title.is_empty() { "none" } else { &r.title },
                                               png_size(png).map_or(size.0, |s| s.0), png_size(png).map_or(size.1, |s| s.1))) {
@@ -236,13 +236,5 @@ mod tests {
         assert_eq!(parse_target("http://localhost:3000"), ("http://localhost:3000".into(), (1280, 800)));
         assert_eq!(parse_target("a.html 99999x5"), ("a.html".into(), (3840, 200)));
         assert_eq!(parse_target("800x600"), ("800x600".into(), (1280, 800)), "a lone size is a file name");
-    }
-
-    #[test]
-    fn base64_matches_the_standard() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
     }
 }

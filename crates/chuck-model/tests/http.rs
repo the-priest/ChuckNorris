@@ -1,6 +1,6 @@
-//! The real client against a local fake SiliconFlow server.
+//! The OpenAI-style client against a local fake server.
 
-use chuck_model::{ChatModel, ChatRequest, Collect, ModelError, Notice, Reasoning, SiliconFlow};
+use chuck_model::{ChatModel, ChatRequest, Collect, ModelError, Notice, OpenAi, Reasoning};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -131,11 +131,11 @@ fn handle(mut c: TcpStream, seen: Seen) {
     let _ = write!(c, "data: [DONE]\n\n");
 }
 
-fn client(base: &str, stall: u64) -> SiliconFlow {
-    SiliconFlow::new(&format!("{base}/v1"), "k", Duration::from_secs(stall), true).unwrap()
+fn client(base: &str, stall: u64) -> OpenAi {
+    OpenAi::new(&format!("{base}/v1"), "k", Duration::from_secs(stall)).as_siliconflow()
 }
 
-fn ask(m: &SiliconFlow, mode: &str, reasoning: Reasoning) -> (Result<chuck_model::Outcome, ModelError>, Collect) {
+fn ask(m: &OpenAi, mode: &str, reasoning: Reasoning) -> (Result<chuck_model::Outcome, ModelError>, Collect) {
     let mut req = ChatRequest::new("deepseek-ai/DeepSeek-V4.1-Flash-1017", vec![json!({"role": "user", "content": mode})]);
     req.reasoning = reasoning;
     let mut sink = Collect::default();
@@ -336,7 +336,7 @@ fn calls_one_after_another_share_one_connection() {
             });
         }
     });
-    let m = SiliconFlow::new(&base, "sk-test", Duration::from_secs(10), true).unwrap();
+    let m = OpenAi::new(&base, "sk-test", Duration::from_secs(10));
     for _ in 0..3 {
         let mut c = Collect::default();
         let out = m.chat(&ChatRequest::new("m", vec![json!({"role": "user", "content": "hello"})]), &mut c).unwrap();

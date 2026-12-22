@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Chuck: one Lead and eight workers on SiliconFlow, finishing only through the Done gate"
+description = "Chuck: an AI agent for your computer. It checks, fixes, researches and writes software, and keeps going until the job is done"
 
 [[bin]]
 name = "chuck"
@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 chuck-code = { version = "18.0.0", path = "../chuck-code" }
 chuck-daemon = { version = "18.0.0", path = "../chuck-daemon" }
+chuck-device = { version = "18.0.0", path = "../chuck-device" }
 chuck-core = { version = "18.0.0", path = "../chuck-core" }
 chuck-mcp = { version = "18.0.0", path = "../chuck-mcp" }
 chuck-model = { version = "18.0.0", path = "../chuck-model" }

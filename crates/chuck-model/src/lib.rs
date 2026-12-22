@@ -1,17 +1,26 @@
-//! chuck-model — the only way an agent thinks: SiliconFlow chat completions.
+//! chuck-model — the only way an agent thinks: a model that answers, whoever
+//! serves it.
 //!
-//! One trait, [`ChatModel`], with the real HTTP client ([`SiliconFlow`]) and a
-//! scripted stand-in for tests ([`Scripted`]). Every model call Chuck makes goes
-//! it from its own thread; the client is `Send + Sync` and shares a connection
-//! pool.
+//! One trait, [`ChatModel`], with a client for each way of talking to one
+//! ([`OpenAi`], [`Anthropic`], [`Ollama`]; [`connect`] picks by [`Provider`])
+//! and a scripted stand-in for tests ([`Scripted`]). Every model call Chuck
+//! makes goes through it from its own thread; a client is `Send + Sync` and
+//! shares a connection pool.
 
+mod anthropic;
+mod net;
+mod ollama;
+mod openai;
 pub mod pricing;
+pub mod provider;
 mod scripted;
-mod siliconflow;
 
 pub use pricing::{fmt_tokens, fmt_usd, price_for, sees_images, Usage};
+pub use anthropic::Anthropic;
+pub use ollama::Ollama;
+pub use openai::OpenAi;
+pub use provider::{is_local, provider, Api, Provider, PROVIDERS};
 pub use scripted::Scripted;
-pub use siliconflow::{is_siliconflow, SiliconFlow, DEFAULT_BASE};
 
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -130,10 +139,14 @@ impl Outcome {
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ModelError {
-    #[error("No SiliconFlow API key. Add one in Settings.")]
-    NoKey,
-    #[error("{0} isn't a SiliconFlow endpoint: Chuck talks to SiliconFlow only")]
-    NotSiliconFlow(String),
+    /// The account is out of money: only its owner can change that.
+    #[error("The account is out of credit: {0}")]
+    NoCredit(String),
+    /// The conversation doesn't fit the model: a shorter one may.
+    #[error("The conversation is too long for this model: {0}")]
+    TooLong(String),
+    #[error("The model declined this request: {0}")]
+    Declined(String),
     #[error("API key rejected — check it in Settings.")]
     Unauthorized,
     #[error("Rate limited by the API. Give it a moment.")]
@@ -157,7 +170,7 @@ impl ModelError {
     pub fn transient(&self) -> bool {
         match self {
             ModelError::RateLimited | ModelError::Network(_) | ModelError::Timeout => true,
-            ModelError::Http { status, .. } => matches!(status, 408 | 425 | 500 | 502 | 503 | 504),
+            ModelError::Http { status, .. } => matches!(status, 408 | 425 | 500..=599),
             _ => false,
         }
     }
@@ -167,9 +180,35 @@ impl ModelError {
 pub trait ChatModel: Send + Sync {
     fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError>;
 
-    /// The chat models this key can use (for resolving Chuck's model ids).
+    /// The models this key can use (to choose from, and to check the chosen one).
     fn list_models(&self) -> Result<Vec<String>, ModelError> {
         Ok(Vec::new())
+    }
+
+    /// The address it asks ("" for a scripted one).
+    fn base(&self) -> &str {
+        ""
+    }
+}
+
+/// How a connection behaves, whoever is behind it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tuning {
+    /// The longest silence before a call is tried again.
+    pub stall: Duration,
+    /// How hard Claude works at each reply (low … max).
+    pub effort: String,
+    /// The context a model on this computer gets, in tokens.
+    pub local_ctx: u32,
+}
+
+/// A client for this service at `base` (its own address when empty).
+pub fn connect(p: &Provider, base: &str, key: &str, t: &Tuning) -> Arc<dyn ChatModel> {
+    let base = if base.trim().is_empty() { p.base } else { base };
+    match p.api {
+        Api::OpenAi => Arc::new(OpenAi::new(base, key, t.stall)),
+        Api::Anthropic => Arc::new(Anthropic::new(base, key, t.stall, &t.effort)),
+        Api::Ollama => Arc::new(Ollama::new(base, key, t.stall, t.local_ctx)),
     }
 }
 

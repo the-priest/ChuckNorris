@@ -254,7 +254,7 @@ pub fn edit_pairs(text: &str) -> Vec<(String, String)> {
 }
 
 /// Tools whose whole call is the opening line (a query, a URL, a name).
-const ONE_LINE: &[&str] = &["search", "fetch", "images", "videos", "remember", "forget", "def", "refs", "find", "page"];
+const ONE_LINE: &[&str] = &["search", "fetch", "folder", "devices", "check", "push", "pull", "images", "videos", "remember", "forget", "def", "refs", "find", "page"];
 
 /// Some models end a call the way their native tool format does
 /// (`</parameter>`, `</invoke>`, `<parameter name="query">` before it).

@@ -2,7 +2,6 @@
 //! real (the API answers, the sandbox runs, a search comes back), each with
 //! what to do when it doesn't.
 
-use chuck_model::ChatModel;
 use chuck_runtime::setup;
 use chuck_store::Settings;
 use std::path::Path;
@@ -49,19 +48,22 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }
     // the model API, for real
     let probe = folder.map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    match setup::client(&s) {
-        Err(e) => out.push(c("SiliconFlow", State::Fail, e)),
-        Ok(m) => match m.list_models() {
-            Ok(models) => {
-                out.push(c("SiliconFlow", State::Ok, format!("the key works · {} models on your account", models.len())));
-                let mut cfg = setup::models(&s);
-                let notes = cfg.resolve(&models);
-                out.push(c("Models", if notes.is_empty() { State::Ok } else { State::Warn },
-                           if notes.is_empty() { format!("{}, eyes {}", cfg.main, cfg.vision) } else {
-                               notes.iter().map(|(a, b)| format!("{a} isn't on your account: {b} is used")).collect::<Vec<_>>().join("; ")
-                           }));
+    match chuck_runtime::account::account(&s) {
+        Err(e) => out.push(c("The AI", State::Fail, e)),
+        Ok(a) => match a.check(&s) {
+            Err(e) => out.push(c("The AI", State::Fail, e)),
+            Ok(live) => {
+                out.push(c("The AI", State::Ok, format!("{} answers · {} models{}", a.provider.name, live.len(),
+                           a.from_env.map(|v| format!(" · the key is from {v}")).unwrap_or_default())));
+                let mut m = setup::models(&s);
+                match setup::settle(&mut m, &a, &live) {
+                    Ok(notes) if notes.is_empty() => out.push(c("Models", State::Ok, format!("{}{}", m.main,
+                        if m.vision.is_empty() { ", no eyes: it can't look at pictures".into() } else if chuck_model::sees_images(&m.main) {
+                            ", which sees pictures too".to_string() } else { format!(", eyes {}", m.vision) }))),
+                    Ok(notes) => out.push(c("Models", State::Warn, notes.join("; "))),
+                    Err(e) => out.push(c("Models", State::Fail, e)),
+                }
             }
-            Err(e) => out.push(c("SiliconFlow", State::Fail, format!("the API didn't answer: {e}"))),
         },
     }
     let spend = chuck_store::Spend::at(&chuck_store::Spend::default_path());
@@ -73,8 +75,8 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
                        chuck_model::fmt_usd(spend.month(now)), lim(ml))));
     // the sandbox, for real
     match chuck_sandbox::bwrap() {
-        None => out.push(c("Sandbox", State::Warn, "bubblewrap isn't installed: workers' copies aren't jailed and \
-            sandboxed folders can't run commands (pacman -Syu bubblewrap / apt install bubblewrap)")),
+        None => out.push(c("Sandbox", State::Warn, "bubblewrap isn't installed: a project's commands can't be kept \
+            inside its folder (pacman -Syu bubblewrap / apt install bubblewrap)")),
         Some(b) => {
             let ok = std::process::Command::new(&b).args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"])
                 .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
@@ -140,7 +142,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     let data = chuck_store::ledger::data_dir();
     let _ = std::fs::create_dir_all(&data);
     match free_gb(&data) {
-        Some(g) if g < 1.0 => out.push(c("Disk", State::Fail, format!("{g:.1} GB free where Chuck keeps its data: workers' copies need room"))),
+        Some(g) if g < 1.0 => out.push(c("Disk", State::Fail, format!("{g:.1} GB free where Chuck keeps its data"))),
         Some(g) if g < 5.0 => out.push(c("Disk", State::Warn, format!("{g:.1} GB free"))),
         Some(g) => out.push(c("Disk", State::Ok, format!("{g:.0} GB free"))),
         None => {}

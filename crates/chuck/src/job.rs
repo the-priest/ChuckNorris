@@ -1,0 +1,439 @@
+//! Jobs from a terminal: one (`chuck run`), or a conversation (`chuck chat`).
+
+use crate::term;
+use crate::tty::{echo, fail, is_tty, Keys, To};
+use chuck_runtime::{resume, setup, Event, Events, Job, Outcome, Runtime};
+use chuck_sandbox::Access;
+use chuck_store::Settings;
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
+/// The terminal went away, or the computer is shutting down.
+static ENDING: AtomicBool = AtomicBool::new(false);
+/// The job Ctrl-C stops. (None: it ends the program.)
+static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+/// Only counts (a signal handler must not lock or allocate): the watcher
+/// stops the job on the first, ends every command and exits on the second;
+/// a third exits at once, whatever state things are in.
+extern "C" fn on_signal(sig: libc::c_int) {
+    if sig != libc::SIGINT {
+        ENDING.store(true, Ordering::SeqCst);
+    }
+    if INTERRUPTS.fetch_add(1, Ordering::SeqCst) >= 2 {
+        unsafe { libc::_exit(130) };
+    }
+}
+
+/// Ctrl-C, a closed terminal, a logout: the job stops and every command it
+/// started ends.
+fn watch_signals() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        unsafe {
+            for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                libc::signal(sig, on_signal as *const () as libc::sighandler_t);
+            }
+        }
+        std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let n = INTERRUPTS.load(Ordering::SeqCst);
+            if n == 0 {
+                continue;
+            }
+            let stop = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match stop {
+                Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
+                _ => {
+                    chuck_tools::kill_all();
+                    echo(true);
+                    eprintln!();
+                    std::process::exit(130);
+                }
+            }
+        });
+    });
+}
+
+#[derive(Debug)]
+pub struct RunArgs {
+    pub dir: PathBuf,
+    pub max_usd: Option<f64>,
+    pub verbose: bool,
+    /// This job's access, whatever the folder's is (`--full`, `--no-limits`, `--ask`, `--look`).
+    pub access: Option<Access>,
+    pub images: Vec<PathBuf>,
+    pub task: String,
+}
+
+pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> {
+    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, images: Vec::new(), task: String::new() };
+    let mut words = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-C" | "--dir" => {
+                i += 1;
+                a.dir = PathBuf::from(args.get(i).ok_or("-C needs a folder")?);
+            }
+            "--max-usd" => {
+                i += 1;
+                let v: f64 = args.get(i).and_then(|v| v.parse().ok()).filter(|v: &f64| v.is_finite() && *v > 0.0)
+                    .ok_or("--max-usd needs a positive number")?;
+                a.max_usd = Some(v);
+            }
+            "-i" | "--image" => {
+                i += 1;
+                let p = PathBuf::from(args.get(i).ok_or("--image needs a picture")?);
+                a.images.push(p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?);
+            }
+            "-v" | "--verbose" => a.verbose = true,
+            "-y" | "--full" => a.access = Some(Access::Full),
+            "--no-limits" => a.access = Some(Access::NoLimits),
+            "--ask" => a.access = Some(Access::Guarded),
+            "--look" => a.access = Some(Access::ReadOnly),
+            "--" => {
+                words.extend(args[i + 1..].iter().cloned());
+                break;
+            }
+            w if w.starts_with('-') && w.len() > 1 => return Err(format!("unknown option {w}")),
+            w => words.push(w.to_string()),
+        }
+        i += 1;
+    }
+    a.task = words.join(" ").trim().to_string();
+    if a.task.is_empty() && !allow_empty {
+        return Err("say what to do: chuck run \"find out why my wifi keeps dropping\"".into());
+    }
+    Ok(a)
+}
+
+/// What stays between the jobs of a conversation.
+struct Session {
+    folder: PathBuf,
+    max_usd: Option<f64>,
+    verbose: bool,
+    access: Option<Access>,
+    history: Vec<(String, String)>,
+    keys: Option<Keys>,
+    mcp: Arc<chuck_mcp::Manager>,
+    mcp_started: bool,
+    lsp: Arc<chuck_code::Manager>,
+    chat: bool,
+    /// The last job paused: "keep going" means it.
+    paused: Option<resume::Resume>,
+    /// What undoes the last job: the project it worked in, and its checkpoint.
+    undo: Option<(PathBuf, String)>,
+}
+
+impl Session {
+    fn new(a: &RunArgs, chat: bool) -> Session {
+        let s = Settings::load();
+        watch_signals();
+        Session { folder: a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display()))), max_usd: a.max_usd,
+                  verbose: a.verbose, access: a.access, history: Vec::new(), keys: std::io::stdin().is_terminal().then(Keys::start),
+                  mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
+                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None }
+    }
+
+    /// One job, start to end. -> the exit status it means. Err: it couldn't start.
+    fn job(&mut self, ask: &str, images: Vec<PathBuf>, resume: Option<resume::Resume>) -> Result<i32, String> {
+        let s = Settings::load();
+        let setup::Setup { model, mut cfg, usd, notes } = setup::from_settings(&s, &self.folder, self.max_usd)?;
+        for n in notes {
+            eprintln!("chuck: {n}");
+        }
+        if let Some(a) = self.access {
+            cfg.access = a;
+        }
+        // MCP servers, if any are set up: started once, ended with the session
+        if self.mcp.configured() {
+            if !self.mcp_started {
+                self.mcp_started = true;
+                self.mcp.set_roots(vec![self.folder.clone()]);
+                self.mcp.start_all();
+                for st in self.mcp.status().iter().filter(|st| st.state != "running") {
+                    eprintln!("chuck: MCP server {} {}: {}", st.name, st.state, st.detail);
+                }
+            }
+            cfg.mcp = Some(self.mcp.clone());
+        }
+        cfg.lsp = Some(self.lsp.clone());
+        let place = if chuck_sandbox::whole_computer(&self.folder) { "this computer".to_string() } else { self.folder.display().to_string() };
+        let header = format!("{} · {place} ({}) · up to {}", term::short_model(&cfg.models.main), cfg.access.label(), chuck_model::fmt_usd(usd));
+
+        let (tx, rx) = channel();
+        let rt = Runtime::new(model, cfg, Events(Some(tx)));
+        let mut job = Job::new(ask, &self.folder);
+        job.images = images;
+        job.history = if resume.is_some() { Vec::new() } else { self.history.clone() };
+        if let Some(r) = resume {
+            eprintln!("chuck: carrying on \"{}\" ({} so far, paused: {})", chuck_core::evidence::clip(&r.ask, 80),
+                      chuck_model::fmt_usd(r.spent_usd), r.why);
+            job.resume = Some(r);
+        }
+        if let Some(k) = &self.keys {
+            let (atx, arx) = channel();
+            let (stx, srx) = channel();
+            job.answers = Some(arx);
+            job.steer = Some(srx);
+            k.job(atx, stx);
+        }
+        INTERRUPTS.store(0, Ordering::SeqCst);
+        *RUNNING.lock().unwrap() = Some(job.stop.clone());
+        let worker = std::thread::spawn(move || rt.run(job));
+
+        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+        let mut view = term::View::new(color, self.verbose, Box::new(std::io::stdout()));
+        view.header(&header);
+        let mut daemons: Option<chuck_daemon::Registry> = None;
+        let prompt = |p: String| {
+            print!("{p} ");
+            let _ = std::io::stdout().flush();
+        };
+        for e in rx.iter() {
+            if let (Some(k), Event::Ask { .. } | Event::Confirm { .. } | Event::Secret { .. }) = (&self.keys, &e) {
+                k.next_is(To::Answer);
+                if matches!(e, Event::Secret { .. }) {
+                    echo(false);
+                }
+            } else if let (Some(k), Event::Said { .. } | Event::Action { .. }) = (&self.keys, &e) {
+                k.next_is(To::Steer);
+            }
+            view.show(&e);
+            match &e {
+                Event::Ask { .. } | Event::Secret { .. } if self.keys.is_some() => prompt(view.st.bold(">")),
+                Event::Confirm { critical, always, .. } if self.keys.is_some() => prompt(view.st.bold(&if *critical {
+                    "type yes to run it, anything else to refuse >".to_string()
+                } else if always.is_empty() { "y: yes · n: no >".into() } else { format!("y: yes, once · a: yes, for this job ({always}) · n: no >") })),
+                Event::Schedule { kind, when, what } => {
+                    // kept for the window, which runs them while it's open
+                    let reg = daemons.get_or_insert_with(|| chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()));
+                    let f = if kind == "remind" { String::new() } else { self.folder.display().to_string() };
+                    reg.add("", when.clone(), what, &f, kind, 150_000);
+                }
+                Event::Finished(_) => break,
+                _ => {}
+            }
+        }
+        let report = worker.join().map_err(|_| "the job crashed (chuck doctor shows where the log is)".to_string())?;
+        *RUNNING.lock().unwrap() = None;
+        if let Some(k) = &self.keys {
+            k.over();
+        }
+        chuck_tools::kill_all();
+        self.undo = report.checkpoint.clone().filter(|_| !matches!(report.outcome, Outcome::Answered { .. })).map(|cp| (report.folder.clone(), cp));
+        let hint = |t: String| println!("{}", view.st.dim(&t));
+        if let Some((folder, cp)) = &self.undo {
+            hint(if self.chat { "/undo puts every file back".into() } else {
+                format!("undo all of it:  chuck rewind -C {} {}", folder.display(), &cp[..10]) });
+        }
+        self.paused = report.resume.clone();
+        if self.paused.is_some() {
+            hint(if self.chat { "say \"keep going\" to carry on where it stopped".into() } else {
+                format!("carry on where it stopped:  chuck continue -C {}", self.folder.display()) });
+        }
+        let (code, said) = match &report.outcome {
+            Outcome::Done { summary } => (0, summary.clone()),
+            Outcome::Answered { text } => (0, text.clone()),
+            Outcome::Paused { gaps } => (2, format!("(not finished; still missing: {})", gaps.join("; "))),
+            Outcome::Failed { error } => (1, format!("(it failed: {error})")),
+        };
+        if !ask.is_empty() {
+            self.history.push(("user".into(), ask.into()));
+        }
+        self.history.push(("lead".into(), said));
+        Ok(code)
+    }
+
+    fn end(&self) {
+        self.mcp.stop_all();
+        self.lsp.stop_all();
+        chuck_tools::kill_all();
+        echo(true);
+    }
+}
+
+/// Connected to a model, or (someone is there) connected now.
+fn connected() {
+    if let Err(e) = chuck_runtime::account::account(&Settings::load()) {
+        if !is_tty() || !crate::connect::setup_cmd(None) {
+            fail(&e);
+        }
+        eprintln!();
+    }
+}
+
+/// `chuck run`, `chuck continue`.
+pub fn run_cmd(args: &[String], cont: bool) -> i32 {
+    let a = parse_run(args, cont).unwrap_or_else(|e| fail(&e));
+    run(a, cont)
+}
+
+pub fn run(a: RunArgs, cont: bool) -> i32 {
+    connected();
+    let mut se = Session::new(&a, false);
+    let resume = cont.then(|| resume::load(&se.folder).unwrap_or_else(|| fail(&format!(
+        "no paused job in {}: a finished job, or one never started here, has nothing to carry on", se.folder.display()))));
+    let code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
+    se.end();
+    code
+}
+
+const CHAT_HELP: &str = "\
+Just say what you want. While Chuck works, type to tell it more; Ctrl-C stops the job.
+  /check [device]    what is wrong with a machine, and what is fine
+  /fix [device] [what]   check it, then fix it
+  /devices           the machines Chuck can reach
+  /cd DIR            work in another folder (/cd ~ is the whole computer)
+  /access full|no-limits|ask|look   what Chuck may do in this chat without asking
+  /model [name]      the models on your account, or choose one
+  /undo              put every file back as it was before the last job
+  /new               forget this conversation
+  /quit";
+
+/// `chuck chat`: one request after another, each knowing the ones before.
+pub fn chat_cmd(args: &[String]) -> i32 {
+    let mut a = parse_run(args, true).unwrap_or_else(|e| fail(&e));
+    connected();
+    let mut se = Session::new(&a, true);
+    let st = term::Style { color: std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none() };
+    let Some(keys) = se.keys.clone() else { fail("chuck chat needs a terminal; `chuck run \"…\"` doesn't") };
+    eprintln!("{} {}", st.accent(&st.bold("chuck")), st.dim("tell me what to do · /help · Ctrl-D to leave"));
+    let mut first = Some(std::mem::take(&mut a.task)).filter(|t| !t.is_empty());
+    let mut images = a.images;
+    if let Some(r) = resume::load(&se.folder) {
+        eprintln!("{}", st.dim(&format!("a job here wasn't finished: \"{}\". Say \"keep going\" to carry it on",
+                                        chuck_core::evidence::clip(&r.ask, 90))));
+        se.paused = Some(r);
+    }
+    loop {
+        if ENDING.load(Ordering::SeqCst) {
+            break;
+        }
+        let text = match first.take() {
+            Some(t) => t,
+            None => match keys.request(&format!("\n{} ", st.accent(&st.bold("›")))) {
+                Some(t) => t,
+                None => break,
+            },
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let (word, rest) = text.split_once(char::is_whitespace).map_or((text.as_str(), ""), |(a, b)| (a, b.trim()));
+        let list = |t: &str| t.split_whitespace().map(String::from).collect::<Vec<_>>();
+        let ask = match word {
+            "/quit" | "/exit" | "/q" => break,
+            "/help" | "/?" => {
+                eprintln!("{CHAT_HELP}");
+                continue;
+            }
+            "/new" | "/clear" => {
+                se.history.clear();
+                se.paused = None;
+                eprintln!("(a new conversation)");
+                continue;
+            }
+            "/check" => {
+                crate::devices::check_cmd(&list(rest));
+                continue;
+            }
+            "/devices" => {
+                crate::devices::devices_cmd(&list(rest));
+                continue;
+            }
+            "/model" | "/models" => {
+                crate::connect::models_cmd((!rest.is_empty()).then_some(rest));
+                continue;
+            }
+            "/access" => {
+                match rest {
+                    "ask" => se.access = Some(Access::Guarded),
+                    "full" => se.access = Some(Access::Full),
+                    "no-limits" | "nolimits" => se.access = Some(Access::NoLimits),
+                    "look" => se.access = Some(Access::ReadOnly),
+                    _ => eprintln!("/access full, no-limits, ask or look"),
+                }
+                if let Some(a) = se.access {
+                    eprintln!("({})", a.label());
+                }
+                continue;
+            }
+            "/cd" => {
+                let p = chuck_sandbox::resolve(if rest.is_empty() { "~" } else { rest }, &se.folder).filter(|p| p.is_dir());
+                match p.and_then(|p| p.canonicalize().ok()) {
+                    Some(p) => {
+                        eprintln!("(in {})", p.display());
+                        se.paused = resume::load(&p);
+                        se.mcp.set_roots(vec![p.clone()]);
+                        se.folder = p;
+                    }
+                    None => eprintln!("no folder {rest}"),
+                }
+                continue;
+            }
+            "/undo" => {
+                match se.undo.take() {
+                    Some((folder, cp)) => {
+                        rewind(&folder, &cp);
+                    }
+                    None => eprintln!("nothing to undo here (the last job changed no project)"),
+                }
+                continue;
+            }
+            "/continue" => "keep going".to_string(),
+            "/fix" => match crate::devices::fix_task(&list(rest)) {
+                Some(t) => t,
+                None => continue,
+            },
+            w if w.starts_with('/') && !w[1..].contains('/') && w.len() > 1 => {
+                eprintln!("no {w} here: /help lists them");
+                continue;
+            }
+            _ => text.clone(),
+        };
+        let resume = if resume::go_on(&ask) { se.paused.take() } else { None };
+        let ask = if resume.is_some() { String::new() } else { ask };
+        if let Err(e) = se.job(&ask, std::mem::take(&mut images), resume) {
+            keys.over();
+            eprintln!("chuck: {e}");
+        }
+    }
+    se.end();
+    0
+}
+
+fn rewind(folder: &Path, sha: &str) {
+    match chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|sh| sh.restore(sha)) {
+        Ok((undo, changed)) => eprintln!("{} file(s) put back. To undo that:  chuck rewind -C {} {}", changed.len(), folder.display(), &undo[..10]),
+        Err(e) => eprintln!("chuck: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn run_arguments() {
+        let a = parse_run(&v(&["-C", "/tmp/p", "--max-usd", "0.5", "--full", "fix", "the", "test"]), false).unwrap();
+        assert_eq!(a.dir, PathBuf::from("/tmp/p"));
+        assert_eq!((a.max_usd, a.access), (Some(0.5), Some(Access::Full)));
+        assert_eq!(a.task, "fix the test");
+        assert!(parse_run(&v(&["--max-usd", "-1", "x"]), false).is_err());
+        assert!(parse_run(&v(&["--bogus", "x"]), false).is_err());
+        assert!(parse_run(&v(&["--image", "/no/such.png", "x"]), false).is_err());
+        assert!(parse_run(&v(&[]), false).is_err());
+        assert_eq!(parse_run(&v(&["--", "-v", "means", "verbose"]), false).unwrap().task, "-v means verbose");
+    }
+}

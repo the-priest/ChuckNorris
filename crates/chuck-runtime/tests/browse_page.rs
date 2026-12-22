@@ -35,14 +35,15 @@ fn the_lead_browses_a_broken_page_and_hears_what_it_looks_like() {
     let dir = tmp("broken");
     std::fs::write(dir.join("index.html"), "<title>Todo</title><h1>Todo</h1><button id=go onclick=\"undefinedFn()\">Go</button>\
         <script>console.error('init failed')</script>").unwrap();
-    let cfg0 = RuntimeConfig::default();
-    let (lead, glm) = (cfg0.models.main.clone(), cfg0.models.vision.clone());
+    // a model that only reads: another one looks for it
+    let models = chuck_core::Models { main: "deepseek-ai/DeepSeek-V4-Pro".into(), ..Default::default() };
+    let (lead, glm) = (models.main.clone(), models.vision.clone());
     let model = Arc::new(Scripted::new()
         .for_model(&lead, ["```browse index.html 640x480\nclick #go\nwait 100\n```".to_string(),
                            "The page has two errors.".to_string()])
         .for_model(&glm, ["A white page with a heading \"Todo\" and a small Go button. Nothing looks broken.".to_string()]));
     let (tx, rx) = std::sync::mpsc::channel();
-    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), models, ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
     rt.run(Job::new("does the page work?", &dir));
     let seen = model.seen.lock().unwrap();

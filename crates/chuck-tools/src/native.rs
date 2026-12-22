@@ -73,7 +73,9 @@ fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("fetch", &["fetch_url", "open_url", "browse_url", "get_url", "read_url", "web_fetch", "url_fetch"]),
         ("submit", &["submit_task", "finish", "complete", "task_complete", "submit_work"]),
         ("done", &["finish", "complete", "task_complete", "job_done", "finish_job"]),
-        ("team", &["message", "send_message", "post", "notify", "team_message", "tell_team", "broadcast"]),
+        ("pc", &["system", "host", "computer_shell", "run_on_pc"]),
+        ("screen", &["screenshot", "take_screenshot", "computer", "computer_use", "desktop"]),
+        ("team", &["helpers", "spawn_agents", "subagents", "agents", "parallel_research"]),
     ];
     alias.iter().filter(|(t, names)| has(t) && names.contains(&n.as_str())).map(|(t, _)| t.to_string()).next()
 }
@@ -127,7 +129,7 @@ fn block(tag: &str, p: &Params) -> Option<String> {
         format!("{f}{tag}{}{}\n{}\n{f}", if arg.is_empty() { "" } else { " " }, arg, body.trim_end_matches('\n'))
     };
     match tag {
-        "bash" | "sh" | "test" => {
+        "bash" | "sh" | "pc" | "test" => {
             let cmd = p.get(&["command", "cmd", "script", "code", "commands", "bash", "shell", "input", "args", "arguments"])
                 .or_else(|| p.only())?;
             // `for c1,c3`: the criteria a check proves (as a test block names them)
@@ -187,21 +189,15 @@ fn block(tag: &str, p: &Params) -> Option<String> {
             let text = p.get(&["report", "summary", "message", "text", "content", "result", "body"]).or_else(|| p.only())?;
             Some(with_body("", &text))
         }
-        "team" => {
-            let msg = p.get(&["message", "text", "content", "body", "note"]).or_else(|| p.only())?;
-            let to = p.get(&["to", "recipient", "target", "who"]).map(|t| format!("@{}", t.trim().trim_start_matches('@')))
-                .unwrap_or_default();
-            Some(with_body(&to, &msg))
-        }
         _ => {
             // the lead's tools and the rest: an argument line and a body
-            let arg = p.get(&["arg", "args", "argument", "target", "id", "task", "name", "query", "path", "url", "who"])
+            let arg = p.get(&["arg", "args", "argument", "target", "device", "id", "task", "name", "query", "path", "url", "who"])
                 .unwrap_or_default();
             let body = p.get(&["content", "body", "text", "lines", "criteria", "plan", "items", "steps", "message",
-                               "details", "brief", "summary", "question"]).unwrap_or_default();
+                               "details", "brief", "summary", "question", "questions", "actions", "commands", "command"]).unwrap_or_default();
             if arg.trim().is_empty() && body.trim().is_empty() {
-                if tag == "map" {
-                    return Some("```map```".into()); // the one tool that takes nothing
+                if matches!(tag, "map" | "devices" | "check" | "screen") {
+                    return Some(format!("```{tag}```")); // those that need nothing
                 }
                 return p.only().map(|v| with_body("", &v));
             }
@@ -294,7 +290,7 @@ pub fn partial_block(name: &str, args: &str, tags: &[&str]) -> Option<String> {
     let tag = tag_for(name, tags)?;
     let (key, keys): (&str, &[&str]) = match tag.as_str() {
         "write" | "append" => ("path", &["content", "contents", "text", "body", "file_content", "code"]),
-        "bash" | "sh" => ("", &["command", "cmd", "script"]),
+        "bash" | "sh" | "pc" => ("", &["command", "cmd", "script"]),
         _ => return None,
     };
     let path = if key.is_empty() { String::new() } else {
@@ -465,19 +461,19 @@ fn tag_calls(text: &str, tags: &[&str]) -> (String, usize) {
         let mut params: Vec<(String, String)> = attr_rx().captures_iter(attrs)
             .map(|a| (a[1].to_string(), a.get(2).or(a.get(3)).map_or("", |m| m.as_str()).to_string())).collect();
         let bare = if params.is_empty() { attrs.to_string() } else { String::new() };
-        if bare.is_empty() && params.is_empty() && body.trim().is_empty() && tag != "map" {
+        if bare.is_empty() && params.is_empty() && body.trim().is_empty() && !matches!(tag.as_str(), "map" | "devices" | "check" | "screen") {
             continue; // `<read>` alone says nothing to run
         }
         let b = if params.is_empty() {
             // `<tag arg>body</tag>`: the argument line and the body, as a block has them
             let (arg, body) = if bare.is_empty() && !body.contains('\n')
-                && !matches!(tag.as_str(), "bash" | "sh" | "write" | "append" | "edit" | "patch" | "submit" | "done" | "team") {
+                && !matches!(tag.as_str(), "bash" | "sh" | "pc" | "write" | "append" | "edit" | "patch" | "submit" | "done" | "team" | "on" | "screen" | "plan") {
                 (body.trim().to_string(), String::new())
             } else {
                 (bare, body)
             };
             let f = fence_for(&body);
-            Some(if body.trim().is_empty() && !matches!(tag.as_str(), "bash" | "sh") {
+            Some(if body.trim().is_empty() && !matches!(tag.as_str(), "bash" | "sh" | "pc") {
                 format!("```{tag} {}```", arg.trim())
             } else if body.trim().is_empty() {
                 format!("```{tag}\n{}\n```", arg.trim())
@@ -487,10 +483,9 @@ fn tag_calls(text: &str, tags: &[&str]) -> (String, usize) {
         } else {
             if !body.trim().is_empty() {
                 let key = match tag.as_str() {
-                    "bash" | "sh" | "test" => "command",
+                    "bash" | "sh" | "pc" | "test" => "command",
                     "write" => "content",
                     "submit" | "done" => "report",
-                    "team" => "message",
                     "grep" => "pattern",
                     "search" => "query",
                     _ => "body",
@@ -637,16 +632,22 @@ mod tests {
         assert_eq!(n, 1, "{out}");
         let f = file_blocks(&out);
         assert_eq!(crate::edit_pairs(&f[0].body), vec![("x = 1".into(), "x = 2".into())]);
-        // the lead's own: criteria as a list, a plan, a team message
+        // the lead's own: criteria as a list, and calls of the newer tools
         let crit = "<invoke name=\"criteria\"><parameter name=\"criteria\">[\"- tests pass :: verify: npm test\", \"- it builds :: verify: npm run build\"]</parameter></invoke>";
         let (out, _) = normalize_calls(crit, LEAD);
         let b = tool_blocks(&out, LEAD);
         assert_eq!(b[0].tag, "criteria");
         assert!(b[0].body.contains("verify: npm test") && b[0].body.contains("npm run build"), "{out}");
-        let team = "<invoke name=\"send_message\"><parameter name=\"to\">ds-2</parameter><parameter name=\"message\">engine.js exports create()</parameter></invoke>";
-        let (out, _) = normalize_calls(team, WORKER);
-        let b = tool_blocks(&out, WORKER);
-        assert_eq!((b[0].tag.as_str(), b[0].arg.as_str(), b[0].body.as_str()), ("team", "@ds-2", "engine.js exports create()"));
+        let hands: &[&str] = &["pc", "on", "screen", "team"];
+        let calls = "<invoke name=\"run_on_pc\"><parameter name=\"command\">systemctl --failed</parameter></invoke>\n\
+            <invoke name=\"on\"><parameter name=\"device\">laptop</parameter><parameter name=\"command\">df -h</parameter></invoke>\n\
+            <invoke name=\"take_screenshot\"></invoke>\n<invoke name=\"team\"><parameter name=\"questions\">[\"- a?\", \"- b?\"]</parameter></invoke>";
+        let (out, n) = normalize_calls(calls, hands);
+        let b = tool_blocks(&out, hands);
+        assert_eq!(n, 4, "{out}");
+        assert_eq!((b[0].tag.as_str(), b[0].body.as_str()), ("pc", "systemctl --failed"));
+        assert_eq!((b[1].tag.as_str(), b[1].arg.as_str(), b[1].body.as_str()), ("on", "laptop", "df -h"));
+        assert_eq!((b[2].tag.as_str(), b[3].body.as_str()), ("screen", "- a?\n- b?"));
     }
 
     #[test]

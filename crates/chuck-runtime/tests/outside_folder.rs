@@ -54,7 +54,7 @@ fn outside_the_folder_is_asked_inside_is_free() {
     let seen = model.seen.lock().unwrap();
     let f1 = feedback(&seen, 1);
     assert!(f1.contains("RAN `echo inside > here.txt && cat here.txt` → exit 0") && f1.contains("inside"), "{f1}");
-    assert!(f1.contains("the user said no"), "{f1}");
+    assert!(f1.contains("the user didn't approve it"), "{f1}");
     let f2 = feedback(&seen, 2);
     assert!(f2.contains("the secret plan"), "allowed once: {f2}");
     assert!(f2.contains("READ ../notes.txt") && f2.matches("the secret plan").count() == 2, "{f2}");

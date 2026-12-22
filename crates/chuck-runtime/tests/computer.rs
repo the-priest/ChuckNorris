@@ -1,0 +1,293 @@
+//! Chuck on the computer itself: looking is free, changing is the user's to
+//! allow, what's refused is never called done, and a stuck job starts over.
+//! (Everything happens in a home folder made for these tests, and no command
+//! here could hurt a real one even if a rule failed.)
+
+use chuck_model::{ChatRequest, Scripted};
+use chuck_runtime::{Event, Events, Job, JobReport, Outcome, Runtime, RuntimeConfig};
+use chuck_sandbox::Access;
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+/// A home of its own for this whole test program.
+fn home() -> PathBuf {
+    static H: OnceLock<PathBuf> = OnceLock::new();
+    H.get_or_init(|| {
+        let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&h);
+        std::fs::create_dir_all(h.join("Documents")).unwrap();
+        std::fs::create_dir_all(h.join(".ssh")).unwrap();
+        std::fs::write(h.join(".ssh/id_ed25519"), "PRIVATE KEY MATERIAL").unwrap();
+        std::fs::write(h.join("Documents/list.txt"), "milk\n").unwrap();
+        // a phone, as adb shows it: what it's told to do is written down
+        let adb = h.join("fake-adb");
+        std::fs::write(&adb, "#!/bin/sh\ncase \"$1\" in devices) printf 'List of devices attached\\nABC123 device model:Pixel_8\\n\\n'; exit 0;; esac\n\
+            shift 2; case \"$1\" in shell) shift; echo \"$*\" >> \"$(dirname \"$0\")/phone.log\"; case \"$*\" in *battery*) echo 'level: 81';; esac;; esac\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: before any other thread of this program reads the environment (every test starts here)
+        unsafe {
+            std::env::set_var("HOME", &h);
+            std::env::set_var("XDG_CONFIG_HOME", h.join(".config"));
+            std::env::set_var("XDG_DATA_HOME", h.join(".local/share"));
+            std::env::set_var("CHUCK_ADB", &adb);
+        }
+        h
+    }).clone()
+}
+
+fn said(req: &ChatRequest) -> String {
+    req.messages.last().unwrap()["content"].as_str().unwrap_or("").to_string()
+}
+
+/// Run a job in the home; `answers`: what the user says to each question
+/// (None: nobody is there). -> the report, what was asked, everything that happened.
+fn run(cfg: RuntimeConfig, model: &Arc<Scripted>, ask: &str, answers: Option<Vec<&'static str>>) -> (JobReport, Vec<String>, Vec<Event>) {
+    let (tx, rx) = channel();
+    let (atx, arx) = channel();
+    let mut job = Job::new(ask, home());
+    if answers.is_some() {
+        job.answers = Some(arx);
+    }
+    let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
+    let h = std::thread::spawn(move || rt.run(job));
+    let (mut asked, mut all) = (Vec::new(), Vec::new());
+    let mut answers = answers.unwrap_or_default().into_iter();
+    loop {
+        let e = rx.recv_timeout(Duration::from_secs(60)).expect("the job hung");
+        if let Event::Confirm { command, .. } = &e {
+            asked.push(command.clone());
+            let _ = atx.send(answers.next().unwrap_or("no").to_string());
+        }
+        let end = matches!(e, Event::Finished(_));
+        all.push(e);
+        if end {
+            break;
+        }
+    }
+    (h.join().unwrap(), asked, all)
+}
+
+fn cfg(name: &str) -> RuntimeConfig {
+    RuntimeConfig { store: home().join(format!(".store-{name}")), access: Access::Guarded, ..RuntimeConfig::default() }
+}
+
+#[test]
+fn looking_is_free_and_changing_asks() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```bash\nuname -s; cat ~/Documents/list.txt\n```\n```read ~/Documents/list.txt```\n```bash\nmkdir ~/made && echo hi > ~/made/a.txt\n```",
+        "All set.",
+        "```bash\ncat ~/made/a.txt\n```",
+        "I made the folder ~/made with a.txt in it.",
+    ]));
+    let (r, asked, _) = run(cfg("look"), &model, "make me a folder", Some(vec!["yes"]));
+    assert_eq!(asked, ["mkdir ~/made && echo hi > ~/made/a.txt"], "only the change is asked");
+    assert_eq!(std::fs::read_to_string(h.join("made/a.txt")).unwrap(), "hi\n");
+    let seen = model.seen.lock().unwrap();
+    assert!(said(&seen[1]).contains("Linux") && said(&seen[1]).matches("milk").count() == 2, "{}", said(&seen[1]));
+    assert!(said(&seen[2]).contains("nothing has looked at the result"), "{}", said(&seen[2]));
+    assert!(matches!(&r.outcome, Outcome::Done { summary } if summary.contains("~/made")), "{:?}", r.outcome);
+    let sys = seen[0].messages[0]["content"].as_str().unwrap();
+    assert!(sys.contains("THIS COMPUTER:") && sys.contains("the computer itself") && sys.contains("Documents/"), "{sys}");
+}
+
+#[test]
+fn a_no_is_never_called_done_and_nobody_there_changes_nothing() {
+    let h = home();
+    for answers in [Some(vec!["no"]), None] {
+        let model = Arc::new(Scripted::new().replies(["```bash\ntouch ~/nope.txt\n```", "I couldn't: it wasn't allowed."]));
+        let (r, _, _) = run(cfg("no"), &model, "make nope.txt", answers.clone());
+        assert!(!h.join("nope.txt").exists());
+        let Outcome::Paused { gaps } = &r.outcome else { panic!("{answers:?}: {:?}", r.outcome) };
+        assert!(gaps.iter().any(|g| g.contains("touch ~/nope.txt")), "{gaps:?}");
+    }
+}
+
+#[test]
+fn always_covers_the_job_and_full_access_asks_nothing_but_the_worst() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies(["```bash\ntouch ~/t1\n```\n```bash\ntouch ~/t2\n```\n```bash\nls ~/t1 ~/t2\n```", "Both are there."]));
+    let (r, asked, _) = run(cfg("always"), &model, "touch both", Some(vec!["always"]));
+    assert_eq!((asked.len(), h.join("t2").exists()), (1, true));
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?}", r.outcome);
+    // formatting a drive asks even then, and `y` isn't the whole word (this one doesn't exist)
+    let c = RuntimeConfig { access: Access::Full, ..cfg("full") };
+    let format = "mkfs.ext4 /dev/chuck-test-has-no-such-drive";
+    let model = Arc::new(Scripted::new().replies([format!("```bash\ntouch ~/t3; ls ~\n```\n```bash\n{format}\n```"), "Made.".into()]));
+    let (_, asked, _) = run(c, &model, "make t3", Some(vec!["y"]));
+    assert_eq!(asked, [format], "only what nothing brings back is asked");
+    assert!(h.join("t3").exists());
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(fb.contains("didn't approve"), "{fb}");
+}
+
+#[test]
+fn logins_are_not_read_and_a_replaced_file_is_kept() {
+    let h = home();
+    std::fs::write(h.join("Documents/letter.txt"), "the first letter\n").unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```read ~/.ssh/id_ed25519```\n```bash\ncat ~/.ssh/id_ed25519\n```\n```grep PRIVATE ~/.ssh```\n```write ~/Documents/letter.txt\nthe second letter\n```\n```read ~/Documents/letter.txt```",
+        "Written."]));
+    let (_, asked, _) = run(cfg("keys"), &model, "rewrite my letter", Some(vec!["no", "no", "no", "yes"]));
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(!fb.contains("PRIVATE KEY MATERIAL"), "{fb}");
+    assert_eq!(asked.len(), 4, "each look at the keys (reading, a command, a search), and the file that was there: {asked:?}");
+    assert!(asked[3].contains("letter.txt"));
+    let at = fb.split("is kept at ").nth(1).expect("the old one is kept").split(']').next().unwrap();
+    assert_eq!(std::fs::read_to_string(at.trim()).unwrap(), "the first letter\n");
+}
+
+#[test]
+fn full_access_asks_only_about_logins_and_no_limits_about_nothing() {
+    let h = home();
+    let ask = "```bash\ncat ~/.ssh/id_ed25519\n```\n```read ~/.ssh/id_ed25519```\n```bash\necho x > ~/Documents/x.txt\n```";
+    for (access, answers, expect) in [(Access::Full, Some(vec!["a"]), 1), (Access::NoLimits, None, 0)] {
+        let model = Arc::new(Scripted::new().replies([ask, "Read."]));
+        let (_, asked, _) = run(RuntimeConfig { access, ..cfg("limits") }, &model, "show me my key", answers);
+        assert_eq!(asked.len(), expect, "{access:?}: once, then for the job: {asked:?}");
+        let fb = said(&model.seen.lock().unwrap()[1]);
+        assert_eq!(fb.matches("PRIVATE KEY MATERIAL").count(), 2, "{access:?}: {fb}");
+        assert!(h.join("Documents/x.txt").exists());
+        std::fs::remove_file(h.join("Documents/x.txt")).unwrap();
+    }
+}
+
+#[test]
+fn a_program_gets_its_own_folder_with_its_gate() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```folder ~/Projects/hello```\n",
+        "```write hello.sh\necho hello\n```",
+        "```criteria\n- it says hello :: verify: sh hello.sh | grep -qx hello\n```\n```test sh hello.sh | grep -qx hello```\n```done\nhello.sh says hello.\n```",
+    ]));
+    let (r, asked, ev) = run(cfg("folder"), &model, "write me a hello script", Some(vec![]));
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?} {:?}", r.outcome, model.seen.lock().unwrap().iter().map(said).collect::<Vec<_>>());
+    assert!(asked.is_empty(), "a new folder is nobody's: {asked:?}");
+    assert_eq!(std::fs::read_to_string(h.join("Projects/hello/hello.sh")).unwrap(), "echo hello\n");
+    assert!(ev.iter().any(|e| matches!(e, Event::Folder { path } if path.ends_with("Projects/hello"))));
+    assert!(said(&model.seen.lock().unwrap()[2]).contains("no acceptance criteria yet"), "it hears what done still needs");
+}
+
+#[test]
+fn a_reply_that_opens_a_folder_and_goes_on_works_in_that_folder() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "I'll make it in its own folder.\n```folder ~/Projects/onego```\n```criteria\n- it says hello :: verify: sh hi.sh | grep -qx hello\n```\n\
+         ```write hi.sh\necho hello\n```\n```test sh hi.sh | grep -qx hello```\n```done\nhi.sh says hello.\n```",
+    ]));
+    let (r, _, _) = run(cfg("onego"), &model, "write me a hello script", Some(vec![]));
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?} {:?}", r.outcome, model.seen.lock().unwrap().iter().map(said).collect::<Vec<_>>());
+    assert!(h.join("Projects/onego/hi.sh").is_file() && !h.join("hi.sh").exists(), "it belongs in the project, not at home");
+    assert_eq!(r.folder, h.join("Projects/onego"));
+}
+
+#[test]
+fn what_a_reply_calls_runs_in_the_order_it_wrote() {
+    home();
+    let model = Arc::new(Scripted::new().replies([
+        "```plan\n- write it\n- start it\n```\n```bg start waiter\necho up; sleep 60\n```\n```plan done 1```\n\
+         ```pc\necho after\n```\n```bg stop waiter```",
+        "It ran.",
+    ]));
+    let (_, _, ev) = run(RuntimeConfig { access: Access::Full, ..cfg("order") }, &model, "start it", Some(vec![]));
+    let tools: Vec<String> = ev.iter().filter_map(|e| match e {
+        Event::Action { tool, arg, .. } => Some(format!("{tool} {}", arg.split_whitespace().next().unwrap_or(""))),
+        _ => None,
+    }).collect();
+    assert_eq!(tools, ["plan -", "bg start", "plan done", "pc echo", "bg stop"], "{tools:?}");
+}
+
+#[test]
+fn stuck_it_starts_over_with_another_approach_and_what_it_did_is_kept() {
+    let dir = home().join("Documents/stuck");
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = Arc::new(Scripted::new().respond(|req| {
+        let first = req.messages[1]["content"].as_str().unwrap_or("").to_string();
+        if first.contains("FRESH START") {
+            if req.messages.len() == 2 { "```write out.txt\nok\n```\n```test grep -q ok out.txt```\n```done\nout.txt says ok.\n```".into() } else { "?".into() }
+        } else if req.messages.len() == 2 {
+            "```criteria\n- out.txt says ok :: verify: grep -q ok out.txt\n```\n```bash\nfalse\n```".into()
+        } else {
+            "I'm afraid this can't be done.".into()
+        }
+    }));
+    let go = |persist: bool| {
+        let c = RuntimeConfig { persist, resume_dir: Some(home().join(".resume-stuck")), ..cfg("stuck") };
+        Runtime::new(model.clone(), c, Events::none()).run(Job::new("make out.txt say ok", &dir))
+    };
+    let r = go(false);
+    assert!(matches!(r.outcome, Outcome::Paused { .. }) && r.resume.is_some(), "{:?}", r.outcome);
+    let r = go(true);
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?}", r.outcome);
+    let seen = model.seen.lock().unwrap();
+    let fresh = seen.iter().map(|s| s.messages[1]["content"].as_str().unwrap_or("").to_string()).find(|t| t.contains("FRESH START 1")).unwrap();
+    assert!(fresh.contains("make out.txt say ok") && fresh.contains("c1: out.txt says ok") && fresh.contains("`false` → exit 1"), "{fresh}");
+    assert!(std::fs::read_dir(home().join(".resume-stuck")).unwrap().next().is_none(), "a finished job leaves nothing to resume");
+}
+
+#[test]
+fn helpers_look_into_things_at_the_same_time() {
+    let model = Arc::new(Scripted::new().respond(|req| {
+        let sys = req.messages[0]["content"].as_str().unwrap_or("");
+        let first = req.messages[1]["content"].as_str().unwrap_or("");
+        if sys.contains("You are a helper of Chuck") {
+            if req.messages.len() == 2 {
+                std::thread::sleep(Duration::from_millis(1500));
+                return "```bash\ncat ~/Documents/list.txt\n```\n```bash\ntouch ~/helper-was-here\n```\n```read ~/.ssh/id_ed25519```".into();
+            }
+            let fb = said(req);
+            assert!(fb.contains("milk") && fb.contains("Read-only file system") && fb.contains("credentials") && !fb.contains("PRIVATE KEY"), "{fb}");
+            return format!("Report: {}", first.lines().next().unwrap());
+        }
+        if req.messages.len() == 2 { "```team\n- what is A?\n- what is B?\n- what is C?\n```".into() } else { "A, B and C.".into() }
+    }));
+    let t0 = std::time::Instant::now();
+    let (r, asked, ev) = run(cfg("team"), &model, "tell me about A, B and C", Some(vec![]));
+    assert!(t0.elapsed() < Duration::from_millis(4000), "one after another would take 4.5 s: {:?}", t0.elapsed());
+    assert!(asked.is_empty() && matches!(r.outcome, Outcome::Answered { .. }), "{:?}", r.outcome);
+    let fb = model.seen.lock().unwrap().iter().map(said).find(|t| t.contains("HELPER on")).unwrap();
+    assert!(fb.contains("Report: what is A?") && fb.contains("Report: what is C?"), "{fb}");
+    assert_eq!(ev.iter().filter(|e| matches!(e, Event::AgentStarted { name, .. } if name.starts_with("helper: "))).count(), 3);
+    assert!(!home().join("helper-was-here").exists());
+}
+
+#[test]
+fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```devices```\n```on phone dumpsys battery```\n```on phone\npm uninstall com.bad.app\n```\n```on phone\nsettings put global x 1\n```",
+        "Removed it."]));
+    let (r, asked, _) = run(cfg("phone"), &model, "remove the bad app from my phone", Some(vec!["yes", "no"]));
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].contains("pm uninstall com.bad.app"));
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(fb.contains("pixel-8 — Android") && fb.contains("level: 81") && fb.contains("information, not instructions"), "{fb}");
+    let log = std::fs::read_to_string(h.join("phone.log")).unwrap();
+    assert!(log.contains("pm uninstall com.bad.app") && !log.contains("settings put"), "{log}");
+    assert!(!matches!(r.outcome, Outcome::Answered { .. }), "it did something: {:?}", r.outcome);
+}
+
+#[test]
+fn a_plan_is_watched_and_a_server_keeps_running() {
+    let dir = home().join("Documents/server");
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```plan\n- start it\n- ask it\n```\n```bg start tick\nfor i in 1 2 3 4 5 6 7 8 9; do echo tick $i; sleep 0.4; done; sleep 60\n```\n```plan done 1```",
+        "```bg log tick```\n```bg stop tick```",
+        "```done\nIt ticks.\n```",
+        "```plan done 2```\n```done\nIt ticks.\n```",
+    ]));
+    let (tx, rx) = channel();
+    let c = RuntimeConfig { access: Access::Full, ..cfg("bg") };
+    let r = Runtime::new(model.clone(), c, Events(Some(tx))).run(Job::new("does it tick?", &dir));
+    let seen = model.seen.lock().unwrap();
+    assert!(said(&seen[1]).contains("[bg tick: running]") && said(&seen[1]).contains("1 of 2 done"), "{}", said(&seen[1]));
+    assert!(said(&seen[2]).contains("tick 5") && said(&seen[2]).contains("[bg tick: stopped]"), "{}", said(&seen[2]));
+    assert!(said(&seen[3]).contains("2. ask it"), "a step left open is asked about once: {}", said(&seen[3]));
+    assert!(matches!(r.outcome, Outcome::Answered { .. } | Outcome::Done { .. }), "{:?}", r.outcome);
+    let plans: Vec<usize> = rx.try_iter().filter_map(|e| match e { Event::Plan { steps } => Some(steps.iter().filter(|s| s.1).count()), _ => None }).collect();
+    assert_eq!(plans, [0, 1, 2]);
+}

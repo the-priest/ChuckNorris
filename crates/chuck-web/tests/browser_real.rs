@@ -162,8 +162,10 @@ fn nothing_is_left_running() {
     assert!(chrome_count() <= before, "browsers left behind after a stop");
 }
 
+/// The browsers this test program started (others may be running theirs).
 fn chrome_count() -> usize {
+    let ours = format!("chuck-browse-{}-", std::process::id());
     std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
-        std::fs::read_to_string(e.path().join("cmdline")).is_ok_and(|c| c.contains("chuck-browse-"))
+        std::fs::read_to_string(e.path().join("cmdline")).is_ok_and(|c| c.contains(&ours))
     }).count()
 }

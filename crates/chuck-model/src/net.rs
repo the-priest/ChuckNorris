@@ -1,0 +1,206 @@
+//! What every client shares: the connection, how a failure is read, and the
+//! retry loop around one streamed reply.
+
+use crate::provider::is_local;
+use crate::{ModelError, Notice, Outcome, Sink};
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read};
+use std::time::{Duration, Instant};
+
+/// No reply is allowed to stream more than this (a runaway server).
+pub const MAX_STREAM_BYTES: usize = 64 << 20;
+/// Tries at one call before its error is handed on.
+pub const ATTEMPTS: u32 = 3;
+
+pub type Reply = ureq::http::Response<ureq::Body>;
+/// A stream that broke: why, and what had arrived.
+pub type StreamErr = Box<(ModelError, Option<Outcome>)>;
+
+pub fn agent(base: &str, stall: Duration) -> ureq::Agent {
+    let mut cfg = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_per_read(Some(stall.max(Duration::from_secs(1))))
+        // the system's trust store (a company's inspecting proxy lives there), not a bundled one
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+    if is_local(base) {
+        cfg = cfg.proxy(None);
+    }
+    cfg.build().new_agent()
+}
+
+pub fn net_err(e: ureq::Error) -> ModelError {
+    match e {
+        ureq::Error::Timeout(_) => ModelError::Timeout,
+        ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut
+            || io.kind() == std::io::ErrorKind::WouldBlock => ModelError::Timeout,
+        other => ModelError::Network(other.to_string()),
+    }
+}
+
+/// Does this refusal say the conversation doesn't fit the model?
+pub fn too_long(low: &str) -> bool {
+    ["maximum context", "context length", "context_length", "prompt is too long", "context window", "too many tokens",
+     "input is too long"].iter().any(|p| low.contains(p))
+}
+
+pub fn status_err(status: u16, body: &str) -> ModelError {
+    let parsed = serde_json::from_str::<Value>(body).ok();
+    // Gemini wraps its error in a list
+    let v = parsed.as_ref().map(|v| v.get(0).unwrap_or(v));
+    let msg = v.and_then(|v| v.get("message").or_else(|| v.get("error").and_then(|e| e.get("message")))
+            .or_else(|| v.get("error")))
+        .and_then(|m| m.as_str().map(str::to_string))
+        .unwrap_or_else(|| body.chars().take(300).collect());
+    let low = body.to_lowercase();
+    match status {
+        401 | 403 => ModelError::Unauthorized,
+        // some answer a bad key with 400
+        400 if low.contains("api key not valid") || low.contains("api_key_invalid") || low.contains("invalid api key") =>
+            ModelError::Unauthorized,
+        // out of credit isn't "busy": waiting won't bring it back
+        402 | 429 if status == 402 || ["insufficient_quota", "insufficient balance", "billing", "credit balance"].iter()
+            .any(|p| low.contains(p)) => ModelError::NoCredit(msg),
+        400 if low.contains("credit balance") => ModelError::NoCredit(msg),
+        429 => ModelError::RateLimited,
+        413 => ModelError::TooLong(msg),
+        400 | 422 if too_long(&low) => ModelError::TooLong(msg),
+        _ => ModelError::Http { status, message: msg },
+    }
+}
+
+/// The body of a refusal, as far as it's worth reading.
+pub fn error_body(resp: Reply) -> String {
+    let mut body = String::new();
+    let _ = resp.into_body().into_reader().take(8192).read_to_string(&mut body);
+    body
+}
+
+/// One call, tried again while its failure may pass. `send` makes the
+/// request; `adapt` reads a refusal and changes what `send` asks for next
+/// (true: ask again at once); `read` reads the reply as it streams.
+pub fn run(sink: &mut dyn Sink, model: &str, mut send: impl FnMut() -> Result<Reply, ModelError>,
+           mut adapt: impl FnMut(u16, &str, &mut dyn Sink) -> bool,
+           read: impl Fn(Reply, &mut dyn Sink) -> Result<Outcome, StreamErr>) -> Result<Outcome, ModelError>
+{
+    let mut attempt = 0;
+    loop {
+        if sink.should_stop() {
+            return Err(ModelError::Stopped);
+        }
+        let e = match send() {
+            Ok(resp) if resp.status().as_u16() >= 400 => {
+                let status = resp.status().as_u16();
+                let body = error_body(resp);
+                if adapt(status, &body, sink) {
+                    continue;
+                }
+                status_err(status, &body)
+            }
+            Ok(resp) => match read(resp, sink) {
+                Ok(mut out) => {
+                    if out.model.is_empty() {
+                        out.model = model.to_string();
+                    }
+                    return Ok(out);
+                }
+                Err(boxed) => {
+                    let (e, partial) = *boxed;
+                    if let Some(mut out) = partial.filter(|_| e != ModelError::Stopped) {
+                        // text already reached the user: kept as a CUT reply (the agent continues it)
+                        // rather than replayed and doubled
+                        out.finish = Some("length".into());
+                        out.model = model.to_string();
+                        return Ok(out);
+                    }
+                    e
+                }
+            },
+            Err(e) => e,
+        };
+        attempt += 1;
+        if !e.transient() || attempt >= ATTEMPTS {
+            return Err(e);
+        }
+        sink.notice(Notice::Retrying { attempt, why: e.to_string() });
+        std::thread::sleep(Duration::from_millis(500 * attempt as u64));
+    }
+}
+
+/// The reply's lines, one at a time, checked for a stop and for silence.
+/// `line` gets each non-empty one and says whether the reply is over.
+/// Ok(false): the server closed the connection before it was.
+pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
+                 mut line: impl FnMut(&str, &mut dyn Sink) -> Result<Said, ModelError>) -> Result<bool, ModelError>
+{
+    let mut lines = BufReader::new(resp.into_body().into_reader().take(MAX_STREAM_BYTES as u64));
+    let mut heard = Instant::now();
+    let mut buf = String::new();
+    loop {
+        if sink.should_stop() {
+            return Err(ModelError::Stopped);
+        }
+        buf.clear();
+        match lines.read_line(&mut buf) {
+            Ok(0) => return Ok(false),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) =>
+                return Err(ModelError::Timeout),
+            Err(e) => return Err(ModelError::Network(e.to_string())),
+        }
+        let t = buf.trim();
+        if !t.is_empty() {
+            match line(t, sink)? {
+                Said::Words => heard = Instant::now(),
+                Said::Nothing => {}
+                Said::End => {
+                    // what's left is read on its own thread: a connection read to its end goes back to the
+                    // agent's pool, so the next call skips a new TLS handshake; the reply never waits
+                    let _ = std::thread::Builder::new().name("chuck-drain".into()).spawn(move || {
+                        let _ = std::io::copy(&mut lines, &mut std::io::sink());
+                    });
+                    return Ok(true);
+                }
+            }
+        }
+        if heard.elapsed() > stall {
+            return Err(ModelError::Network(format!("the API sent nothing to read for {}s (it may be queueing the \
+                request)", heard.elapsed().as_secs())));
+        }
+    }
+}
+
+/// What one line of a stream was.
+pub enum Said {
+    Words,
+    Nothing,
+    End,
+}
+
+/// A NUL in what a model streams can't be shown or stored as text: it never
+/// gets further.
+pub fn no_nul(s: &str) -> String {
+    if s.contains('\0') { s.replace('\0', "") } else { s.to_string() }
+}
+
+/// An OpenAI-style message's content: its text, and its pictures as
+/// (media type, base64).
+pub fn parts(content: &Value) -> (String, Vec<(String, String)>) {
+    if let Some(s) = content.as_str() {
+        return (s.to_string(), Vec::new());
+    }
+    let (mut text, mut pics) = (String::new(), Vec::new());
+    for p in content.as_array().into_iter().flatten() {
+        if let Some(t) = p.get("text").and_then(Value::as_str) {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(t);
+        } else if let Some((head, data)) = p.pointer("/image_url/url").and_then(Value::as_str)
+            .and_then(|u| u.strip_prefix("data:")).and_then(|u| u.split_once(";base64,"))
+        {
+            pics.push((head.to_string(), data.to_string()));
+        }
+    }
+    (text, pics)
+}

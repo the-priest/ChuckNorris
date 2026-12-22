@@ -30,6 +30,9 @@ pub enum Event {
     /// A file being written, as the model writes it: its path, the lines so
     /// far, the newest of them; `done` once the reply is complete.
     Writing { id: AgentId, path: String, lines: usize, tail: String, done: bool },
+    /// The words of a reply as the model writes them: all of them so far.
+    /// (`Said` brings the whole, once the reply is in.)
+    Typing { id: AgentId, text: String },
     /// The prose of a reply (tool blocks removed).
     Said { id: AgentId, text: String },
     Action { id: AgentId, tool: String, arg: String, ok: bool, summary: String },
@@ -41,10 +44,20 @@ pub enum Event {
     /// A question for the user, and the ways to go the Lead offers (none:
     /// an open question).
     Ask { id: AgentId, question: String, options: Vec<Choice> },
-    /// A critical command waits for the user's explicit yes.
-    /// `outside`: the paths outside the folder it reaches (then the user may
-    /// also allow them for the rest of the job).
-    Confirm { id: AgentId, command: String, why: String, outside: Vec<String> },
+    /// Something waits for the user's yes. `outside`: the places outside the
+    /// project it reaches. `critical`: nothing brings back what it can
+    /// destroy — only a typed `yes`. `always`: what `always` would allow for
+    /// the rest of the job ("": not offered).
+    Confirm { id: AgentId, command: String, why: String, outside: Vec<String>, critical: bool, always: String },
+    /// A password is needed (sudo's): typed hidden, answered like a question,
+    /// never shown, logged or sent to the model.
+    Secret { id: AgentId, prompt: String },
+    /// The job works in this project from now on.
+    Folder { path: std::path::PathBuf },
+    /// The steps the agent means to take, and which are done.
+    Plan { steps: Vec<(String, bool)> },
+    /// A device's health check.
+    Health { report: chuck_device::health::Report },
     /// One model call's bill: all tokens, the prompt part of them, and how
     /// much of the prompt the API's cache served (billed at a fraction).
     Usage { id: AgentId, tokens: u64, usd: f64, prompt: u64, cached: u64 },
@@ -53,10 +66,7 @@ pub enum Event {
     Snag { id: AgentId, who: String, kind: String, text: String },
     /// A command started (it ends with an Action for the same agent).
     Running { id: AgentId, tool: String, cmd: String },
-    /// Chat mode: something to be done on the machine, for Build mode — sent
-    /// only if the user says so.
-    Handoff { request: String },
-    /// Chat mode: a reminder ("remind") or a daemon ("report") to keep —
+    /// A reminder ("remind") or a daemon ("report") to keep —
     /// already checked, for whoever holds the daemons to add.
     Schedule { kind: String, when: serde_json::Value, what: String },
     /// The lead looked at a page in the browser.
@@ -66,9 +76,9 @@ pub enum Event {
               shot: Option<std::path::PathBuf>,
               /// What the vision model saw in it.
               look: Option<String> },
-    /// Chat mode: pictures found for the user (downloaded and checked).
+    /// Pictures found for the user (downloaded and checked).
     Gallery { query: String, items: Vec<Picture> },
-    /// Chat mode: videos found for the user.
+    /// Videos found for the user.
     Videos { query: String, items: Vec<Video> },
     Finished(Outcome),
 }

@@ -34,7 +34,7 @@ fn block(name: &str, desc: &str, arg: &str, body: &str, required: &[&str]) -> Va
 
 fn one(tag: &str) -> Option<Value> {
     Some(match tag {
-        "bash" => f("bash", "Run shell commands in the project folder (no sudo). Output comes back.",
+        "bash" => f("bash", "Run shell commands (in a project: in its sandbox).",
                     json!({"command": s("the commands")}), &["command"]),
         "test" => f("test", "Run a verification (the tests, a build, a linter, a criterion's verify command).",
                     json!({"command": s("the command"),
@@ -84,8 +84,20 @@ fn one(tag: &str) -> Option<Value> {
         "forget" => block("forget", "Drop remembered facts that match.", "what", "", &["arg"]),
         "remind" => block("remind", "Remind the user.", "`<when>: <what>`", "", &["arg"]),
         "daemon" => block("daemon", "Keep an eye on something and report.", "`<when>: <what to look at>`", "", &["arg"]),
-        "agent" => block("agent", "Hand a request to Build mode, which can act on the machine.", "",
-                         "the request, complete and self-contained", &["body"]),
+        "pc" => f("pc", "Run shell commands on the real computer: software, services, devices, files anywhere; sudo works (the user is asked).",
+                  json!({"command": s("the commands")}), &["command"]),
+        "folder" => block("folder", "Open a project folder (made if new) and work in it from now on.", "its path", "", &["arg"]),
+        "team" => block("team", "Helpers look into several questions at the same time and report.", "", "one per line: `- <question>`", &["body"]),
+        "devices" => f("devices", "List this computer, connected phones and other computers.", json!({}), &[]),
+        "on" => block("on", "Run commands on a phone or another computer.", "the device's name", "the commands", &["arg", "body"]),
+        "push" => block("push", "Copy a file to a device.", "device, path here, path there", "", &["arg"]),
+        "pull" => block("pull", "Copy a file from a device.", "device, path there, path here", "", &["arg"]),
+        "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
+        "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one (optional)",
+                          "optional action lines: click <x,y>, double <x,y>, right <x,y>, drag <x,y x,y>, type <text>, press <keys>, scroll <n>, wait <ms>", &[]),
+        "bg" => block("bg", "Keep a server or watcher running.", "`start <name>`, `log <name>`, `stop <name>` or `list`", "the command, for start", &["arg"]),
+        "plan" => block("plan", "Show the user the steps of a big job and tick them off.", "`done <n>` (to tick)", "lines `- <step>` (to set)", &[]),
+        "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),
         _ => return None,
     })
 }
@@ -107,7 +119,7 @@ mod tests {
 
     #[test]
     fn every_tool_an_agent_has_is_a_function_and_its_call_runs_as_its_block() {
-        for tags in [LEAD_TAGS, crate::chat::CHAT_TAGS] {
+        for tags in [LEAD_TAGS, crate::scout::TAGS] {
             let t = tools(tags);
             let names: Vec<&str> = t.as_array().unwrap().iter().map(|f| f["function"]["name"].as_str().unwrap()).collect();
             for tag in tags.iter().filter(|t| **t != "sh") {

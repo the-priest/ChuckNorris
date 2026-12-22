@@ -100,7 +100,7 @@ fn searches_written_in_a_native_tool_format_run_and_invented_turns_are_dropped()
         ("user", "there was a toddler killed in Rathkeale, find it"),
         ("lead", "My searches came back empty."),
     ]);
-    let r = rt.chat(job);
+    let r = rt.run(job);
 
     let Outcome::Answered { text } = &r.outcome else { panic!("{:?}", r.outcome) };
     assert!(text.starts_with("Found it"), "{text}");
@@ -137,10 +137,10 @@ fn a_call_that_never_closes_is_reported_back() {
     ]));
     let cfg = RuntimeConfig { store: dir.join("store"), web: Some(web(&base)), ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events::none());
-    let r = rt.chat(Job::new("what happened in Rathkeale?", &dir));
+    let r = rt.run(Job::new("what happened in Rathkeale?", &dir));
     assert_eq!(r.outcome, Outcome::Answered { text: "A two-year-old died near Rathkeale.".into() });
     let seen = model.seen.lock().unwrap();
-    assert!(last_user(&seen[1]).contains("NOT run") && last_user(&seen[1]).contains("```search your query```"));
+    assert!(last_user(&seen[1]).contains("NOT run") && last_user(&seen[1]).contains("never closed"));
     assert_eq!(asked.lock().unwrap().len(), 1, "it ran once written properly");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -168,7 +168,7 @@ fn talking_to_it_while_it_researches() {
     let rt = Runtime::new(model.clone(), cfg, Events::none());
     let mut job = Job::new("find the Rathkeale story", &dir);
     job.steer = Some(srx);
-    let r = rt.chat(job);
+    let r = rt.run(job);
     drop(stx);
     assert_eq!(r.outcome, Outcome::Answered { text: "Got it: the farm accident near Rathkeale.".into() }, "{:?}",
                model.seen.lock().unwrap().iter().map(last_user).collect::<Vec<_>>());
@@ -206,7 +206,7 @@ fn a_very_long_chat_never_loses_the_question() {
     let mut job = Job::new(ask, &dir);
     job.history = (0..300).map(|i| (if i % 2 == 0 { "user" } else { "lead" }.to_string(), format!("turn {i} {}", "words ".repeat(900))))
         .collect();
-    let r = rt.chat(job);
+    let r = rt.run(job);
     assert_eq!(r.outcome, Outcome::Answered { text: "It's fixed in 6.18.4.".into() });
     let seen = model.seen.lock().unwrap();
     for req in seen.iter() {
@@ -261,7 +261,7 @@ fn a_chat_search_in_a_native_format_is_corrected() {
     ]));
     let cfg = RuntimeConfig { store: dir.join("store"), web: Some(web(&base)), ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events::none());
-    let r = rt.chat(Job::new("what happened in Rathkeale?", &dir));
+    let r = rt.run(Job::new("what happened in Rathkeale?", &dir));
     assert_eq!(r.outcome, Outcome::Answered { text: "A two-year-old died near Rathkeale.".into() });
     assert!(last_user(&model.seen.lock().unwrap()[1]).contains("Toddler dies in Rathkeale"));
     assert_eq!(asked.lock().unwrap().len(), 1);

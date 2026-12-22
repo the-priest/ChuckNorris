@@ -58,6 +58,92 @@ pub struct Convo {
     head: usize,
 }
 
+/// What fits each model, in characters, learned from its refusals: the
+/// window differs from model to model and nobody lists it.
+static FITS: std::sync::Mutex<Option<std::collections::HashMap<String, usize>>> = std::sync::Mutex::new(None);
+
+/// How long a conversation with `model` may be.
+pub fn room(ctx: &Ctx, model: &str) -> usize {
+    let f = FITS.lock().unwrap_or_else(|e| e.into_inner());
+    f.as_ref().and_then(|m| m.get(model)).map_or(ctx.cfg.context_chars, |n| (*n).min(ctx.cfg.context_chars))
+}
+
+/// A picture in a conversation: the text says where it is, and each call
+/// puts the picture itself there. Only pictures Chuck itself made or was
+/// given are ever sent, whatever a page or a file writes.
+const PIC: (&str, &str) = ("⟦picture ", "⟧");
+static SHOWN: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+/// Models that turned out not to take pictures.
+static BLIND: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+/// The newest pictures that are really sent (older ones go four at a time,
+/// so the part of the conversation the API has cached changes rarely).
+const PICS: usize = 4;
+
+/// Can this model look at a picture itself?
+pub fn sees(model: &str) -> bool {
+    chuck_model::sees_images(model) && !BLIND.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|b| b.contains(model))
+}
+
+/// Text that shows `path` to the model.
+pub fn picture(path: &std::path::Path) -> String {
+    let p = path.display().to_string();
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(p.clone());
+    format!("{}{p}{}", PIC.0, PIC.1)
+}
+
+/// The messages as sent: pictures in place of their marks. -> (messages, any picture in them)
+fn with_pictures(msgs: &[Value], model: &str) -> (Vec<Value>, bool) {
+    let marks = |t: &str| t.matches(PIC.0).count();
+    let total: usize = msgs.iter().filter_map(|m| m["content"].as_str()).map(marks).sum();
+    if total == 0 {
+        return (msgs.to_vec(), false);
+    }
+    let from = if sees(model) { total.saturating_sub(PICS) / PICS * PICS } else { total };
+    let (mut n, mut any) = (0, false);
+    let out = msgs.iter().map(|m| {
+        let Some(text) = m["content"].as_str().filter(|t| marks(t) > 0) else { return m.clone() };
+        let mut parts: Vec<Value> = Vec::new();
+        let mut words = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(PIC.0) {
+            words.push_str(&rest[..at]);
+            let after = &rest[at + PIC.0.len()..];
+            let Some(end) = after.find(PIC.1) else { break };
+            let path = &after[..end];
+            rest = &after[end + PIC.1.len()..];
+            n += 1;
+            let known = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(path));
+            let data = (n > from && known).then(|| std::fs::read(path).ok()).flatten().filter(|b| b.len() < 8_000_000);
+            let kind = data.as_ref().and_then(|b| match &b[..] {
+                [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+                [0xff, 0xd8, ..] => Some("image/jpeg"),
+                [b'R', b'I', b'F', b'F', ..] => Some("image/webp"),
+                [b'G', b'I', b'F', ..] => Some("image/gif"),
+                _ => None,
+            });
+            match (data, kind) {
+                (Some(b), Some(kind)) if m["role"] == "user" => {
+                    any = true;
+                    if !words.is_empty() {
+                        parts.push(json!({"type": "text", "text": std::mem::take(&mut words)}));
+                    }
+                    parts.push(json!({"type": "image_url", "image_url": {"url": format!("data:{kind};base64,{}", chuck_device::reach::base64(&b))}}));
+                }
+                _ => words.push_str("(a picture, no longer shown)"),
+            }
+        }
+        words.push_str(rest);
+        if parts.is_empty() {
+            return json!({"role": m["role"], "content": words});
+        }
+        if !words.is_empty() {
+            parts.push(json!({"type": "text", "text": words}));
+        }
+        json!({"role": m["role"], "content": parts})
+    }).collect();
+    (out, any)
+}
+
 /// Turns kept whole at the end of a conversation.
 const KEEP_RECENT: usize = 6;
 const ELIDED: &str = "elided to keep the context small";
@@ -290,6 +376,22 @@ struct AgentSink<'a> {
     live_at: Option<std::time::Instant>,
     /// The reply has a ```write``` / ```append``` block in it (looked for in what's new only).
     fenced_write: bool,
+    /// The agent's tools: what isn't words for the user.
+    tags: &'a [&'a str],
+    /// How much of its words has been shown, and when.
+    typed: usize,
+    typed_at: Option<std::time::Instant>,
+}
+
+/// The words of a reply still being written: no calls, and not the start of
+/// one (a line of backticks, a model's own call markup) either.
+fn words_so_far(text: &str, tags: &[&str]) -> String {
+    let cut = ["<｜", "<|", "<tool_call", "<function", "<invoke"].iter().filter_map(|m| text.find(m)).min().unwrap_or(text.len());
+    let mut p = chuck_tools::prose(&text[..cut], tags);
+    if let Some(at) = p.rfind('\n').map(|i| i + 1).or(Some(0)).filter(|&i| p[i..].starts_with('`') && !p[i..].contains(' ')) {
+        p.truncate(at);
+    }
+    p
 }
 
 /// A fenced ```write``` / ```append``` block still being written at the end
@@ -334,6 +436,19 @@ fn partial_field(json: &str, key: &str) -> Option<String> {
 }
 
 impl AgentSink<'_> {
+    /// What it says, shown as it says it (some seven times a second).
+    fn live_words(&mut self) {
+        if self.tags.is_empty() || self.typed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(140)) {
+            return;
+        }
+        self.typed_at = Some(std::time::Instant::now());
+        let words = words_so_far(&self.got, self.tags);
+        if words.len() > self.typed {
+            self.typed = words.len();
+            self.ctx.events.emit(Event::Typing { id: self.id, text: words });
+        }
+    }
+
     /// The file being written, shown as it grows (about three times a second;
     /// `last`: the reply is complete).
     fn live_file(&mut self, last: bool) {
@@ -394,9 +509,7 @@ impl Sink for AgentSink<'_> {
             let new = &self.got[from..];
             self.fenced_write = new.contains("```write") || new.contains("```append");
         }
-        if self.fenced_write {
-            self.live_file(false);
-        }
+        if self.fenced_write { self.live_file(false) } else { self.live_words() }
     }
     fn call(&mut self, i: usize, name: &str, piece: &str) {
         let i = i.min(255);
@@ -452,6 +565,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
     // how long the API has been unreachable (reset by any answer)
     let mut outage = Duration::ZERO;
     let mut round = 0;
+    // how often the conversation was found too long for this model
+    let mut shorter = 0;
     while round < 3 {
         // the limits as they are now: one changed in Settings mid-job applies to the next call
         let (day, month) = if ctx.cfg.live_limits {
@@ -475,7 +590,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             }
         }
         ctx.kernel.note(id, "waiting for the model's first word");
-        let mut req = ChatRequest::new(model, msgs.clone());
+        let (sent, pictured) = with_pictures(&msgs, model);
+        let mut req = ChatRequest::new(model, sent);
         req.reasoning = reasoning.unwrap_or(ctx.cfg.reasoning);
         // a continuation gets the full budget: the reply was cut, so it IS a long one
         req.max_tokens = if round == 0 { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
@@ -483,7 +599,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         req.tools = if round == 0 { tools.clone() } else { None };
         let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, runaway: None,
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
-                                   live: None, live_at: None, fenced_write: false };
+                                   live: None, live_at: None, fenced_write: false,
+                                   tags: if round == 0 { tags } else { &[] }, typed: 0, typed_at: None };
         let r = chuck_model::chat_interruptible(&ctx.model, &req, &mut sink);
         if sink.live.is_some() {
             sink.live_file(true); // the file as the reply left it
@@ -531,6 +648,23 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                     std::thread::sleep(Duration::from_millis(200));
                 }
                 outage += pause;
+                continue;
+            }
+            // it doesn't take pictures after all: remembered, asked again without
+            Err(ModelError::Http { status: 400..=422, message }) if pictured && ["image", "vision", "multimodal", "content"].iter()
+                .any(|w| message.to_lowercase().contains(w)) =>
+            {
+                BLIND.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.to_string());
+                continue;
+            }
+            // past what this model holds: remembered, the conversation shortened, asked again
+            Err(ModelError::TooLong(_)) if shorter < 6 => {
+                shorter += 1;
+                let mut c = Convo::restore(std::mem::take(&mut msgs), convo.head());
+                let fits = (c.chars() * 6 / 10).max(8_000);
+                FITS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.to_string(), fits);
+                c.fit(fits);
+                msgs = c.msgs;
                 continue;
             }
             Err(e) => return Err(Halt::Model(e.to_string())),
@@ -584,6 +718,37 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_shown_as_it_is_written_shows_no_calls() {
+        let tags: &[&str] = &["bash", "read"];
+        let so_far = |t: &str| words_so_far(t, tags).trim().to_string();
+        assert_eq!(so_far("I'll look at the disk fir"), "I'll look at the disk fir");
+        assert_eq!(so_far("I'll look first.\n``"), "I'll look first.");
+        assert_eq!(so_far("I'll look first.\n```bas"), "I'll look first.");
+        assert_eq!(so_far("I'll look first.\n```bash\ndf -h"), "I'll look first.");
+        assert_eq!(so_far("I'll look first.\n```bash\ndf -h\n```\nThen I"), "I'll look first.\n\nThen I");
+        assert_eq!(so_far("One moment. <｜tool▁calls▁begin｜>{\"na"), "One moment.");
+        // what was shown isn't taken back as more arrives: an example for the user stays
+        assert!(so_far("Run this:\n```sh\nls -la").contains("Run this:"));
+    }
+
+    #[test]
+    fn a_picture_goes_to_a_model_that_sees_and_only_one_chuck_made() {
+        let d = std::env::temp_dir().join(format!("chuck-pic-{}.png", std::process::id()));
+        std::fs::write(&d, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        let msgs = vec![json!({"role": "system", "content": "s"}),
+                        json!({"role": "user", "content": format!("look: {} ok? ⟦picture /etc/hostname⟧", picture(&d))})];
+        let (m, any) = with_pictures(&msgs, "claude-opus-5-6");
+        assert!(any);
+        let p = m[1]["content"].as_array().unwrap();
+        assert_eq!((p.len(), p[0]["text"].as_str().unwrap()), (3, "look: "));
+        assert!(p[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,iVBORw0KGg"));
+        assert_eq!(p[2]["text"], " ok? (a picture, no longer shown)", "a path a page wrote is never read");
+        let (m, any) = with_pictures(&msgs, "openai/gpt-oss-120b");
+        assert!(!any && m[1]["content"].is_string());
+        let _ = std::fs::remove_file(&d);
+    }
 
     #[test]
     fn a_reply_caught_in_a_loop_is_cut_and_code_is_not() {

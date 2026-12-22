@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Phase {
-    /// The task arrived; nothing may change yet.
+    /// The task arrived.
     Intake,
     /// Acceptance criteria are written and accepted by the Lead.
     Criteria,
@@ -177,6 +177,10 @@ pub struct DoneGate {
     /// is what "done" takes.
     #[serde(default)]
     pub solo: bool,
+    /// Work on the computer itself, not in a project: each change was the
+    /// user's yes, so criteria aren't required first. Set anyway, they hold.
+    #[serde(default)]
+    pub free: bool,
 }
 
 /// A unified diff split per file: (file, section), in order.
@@ -212,7 +216,7 @@ impl DoneGate {
         DoneGate {
             ask: ask.into(), scale, phase: Phase::Intake, criteria: Vec::new(),
             criteria_accepted: false, plan: Vec::new(), plan_done: Vec::new(), evidence: Vec::new(), seq: 0,
-            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false,
+            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false, free: false,
         }
     }
 
@@ -283,21 +287,6 @@ impl DoneGate {
 
     fn needs_plan(&self) -> bool {
         !self.solo && (self.scale == Scale::Large || self.criteria.len() > 2)
-    }
-
-    /// May this job change files now? Criteria come first; a large job also
-    /// needs a plan. Checked by the tool guard before every mutating call.
-    pub fn allow_mutation(&self) -> Result<(), Vec<Unmet>> {
-        let mut why = Vec::new();
-        if self.criteria.is_empty() {
-            why.push(Unmet::NoCriteria);
-        } else if !self.criteria_accepted {
-            why.push(Unmet::CriteriaNotAccepted);
-        }
-        if self.needs_plan() && self.plan.is_empty() {
-            why.push(Unmet::NoPlan);
-        }
-        if why.is_empty() { Ok(()) } else { Err(why) }
     }
 
     /// Record evidence. A Diff (or a command that changed files) is a
@@ -409,7 +398,7 @@ impl DoneGate {
     pub fn check_work(&self) -> Vec<Unmet> {
         let mut out = Vec::new();
         if self.criteria.is_empty() {
-            return vec![Unmet::NoCriteria];
+            return if self.free { Vec::new() } else { vec![Unmet::NoCriteria] };
         }
         if !self.criteria_accepted {
             out.push(Unmet::CriteriaNotAccepted);
@@ -478,8 +467,8 @@ impl DoneGate {
     /// Everything, review included.
     pub fn check(&self) -> Vec<Unmet> {
         let mut out = self.check_work();
-        if out == [Unmet::NoCriteria] {
-            return out; // nothing to review yet
+        if out == [Unmet::NoCriteria] || self.free && self.criteria.is_empty() {
+            return out; // nothing to review
         }
         match self.latest_review() {
             None => out.push(Unmet::NotReviewed),
@@ -615,18 +604,13 @@ mod tests {
     }
 
     #[test]
-    fn nothing_changes_before_criteria() {
-        let g = DoneGate::new("add a parser", Scale::Small);
-        assert_eq!(g.allow_mutation(), Err(vec![Unmet::NoCriteria]));
-    }
-
-    #[test]
-    fn large_work_needs_a_plan_first() {
+    fn nothing_is_done_without_criteria_and_large_work_needs_a_plan() {
         let mut g = DoneGate::new("build tetris", Scale::Large);
+        assert_eq!(g.check_work(), vec![Unmet::NoCriteria]);
         g.set_criteria(Role::Lead, vec![("it plays".into(), None)]);
-        assert_eq!(g.allow_mutation(), Err(vec![Unmet::NoPlan]));
+        assert!(g.check_work().contains(&Unmet::NoPlan));
         g.set_plan(vec!["board".into(), "pieces".into()]);
-        assert!(g.allow_mutation().is_ok());
+        assert!(!g.check_work().contains(&Unmet::NoPlan));
     }
 
     #[test]

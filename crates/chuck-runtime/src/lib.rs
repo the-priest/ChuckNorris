@@ -1,17 +1,22 @@
 //! chuck-runtime — one request becomes a job: the Lead (a kernel process,
-//! one model) writes criteria, builds, verifies, and finishes only through
-//! the Done gate.
+//! one model) answers it or does it, on the computer or in a project, and
+//! finishes only when the work is done and checked.
 
+pub mod account;
 pub mod agent;
 pub mod browse;
-pub mod chat;
+pub mod command;
 pub mod daemon;
 pub mod events;
 pub mod exec;
+pub mod extras;
+pub mod hands;
 pub mod lead;
 pub mod prompts;
 pub mod resume;
 pub mod schemas;
+pub mod scout;
+pub mod skills;
 
 /// Write a snag down and tell whoever watches (the panel's DEBUG section).
 pub fn snag(events: &events::Events, id: chuck_core::AgentId, who: &str, kind: &str, text: &str) {
@@ -94,6 +99,12 @@ pub struct RuntimeConfig {
     pub browser: Option<String>,
     /// Where a paused job is kept so it can carry on later (None: not kept).
     pub resume_dir: Option<PathBuf>,
+    /// Stuck, or given up in words, a job starts over from what is known
+    /// with another approach, instead of pausing.
+    pub persist: bool,
+    /// Tokens of thinking for a turn after something went wrong, even with
+    /// thinking off otherwise (0: none).
+    pub think_when_stuck: u32,
 }
 
 pub fn default_store() -> PathBuf {
@@ -128,7 +139,7 @@ impl Default for RuntimeConfig {
             access: chuck_sandbox::Access::Full,
             bwrap: chuck_sandbox::bwrap().is_some(),
             store: default_store(),
-            slots: 4, // the Lead, the eyes, a daemon
+            slots: 8, // the Lead, its helpers, the eyes, a daemon
             audit: None,
             spend: None,
             day_limit: 0.0,
@@ -142,6 +153,8 @@ impl Default for RuntimeConfig {
             memory: None,
             browser: None,
             resume_dir: None,
+            persist: false,
+            think_when_stuck: 0,
         }
     }
 }
@@ -178,6 +191,8 @@ pub struct JobReport {
     /// The job's gate: criteria, evidence, verdicts (what the UI shows).
     pub gate: DoneGate,
     pub lead: AgentId,
+    /// Where it worked: the folder it was given, or the project it opened.
+    pub folder: PathBuf,
     pub tokens: u64,
     pub usd: f64,
     /// The checkpoint taken before the job touched anything: `rewind` to it
@@ -192,15 +207,6 @@ pub struct Runtime {
     pub model: Arc<dyn ChatModel>,
     pub cfg: RuntimeConfig,
     pub events: Events,
-}
-
-/// What the memory store is asked about: the request with the chat leading
-/// up to it.
-pub(crate) fn first_message(job: &Job) -> String {
-    let mut q: Vec<&str> = job.history.iter().rev().take(2).map(|(_, t)| t.as_str()).collect();
-    q.reverse();
-    q.push(&job.ask);
-    q.join("\n")
 }
 
 /// The chat before this request as real turns (true: the user's), newest
@@ -258,6 +264,22 @@ fn sweep_stale(store: &Path) {
     }
 }
 
+/// Language servers run as the folder's commands do (some run project code).
+pub(crate) fn wrap_lsp(cfg: &RuntimeConfig, folder: &Path) {
+    use chuck_sandbox::{Access, Jail};
+    let Some(lsp) = &cfg.lsp else { return };
+    let wrap: Option<chuck_code::lsp::Wrap> = match cfg.access {
+        Access::Full | Access::NoLimits => None,
+        Access::Guarded if !cfg.bwrap => None,
+        Access::Guarded => Some(Jail::new(folder).guarded().wrap()),
+        _ if !cfg.bwrap => Some(Arc::new(|_| None)),
+        Access::SandboxNet => Some(Jail::new(folder).wrap()),
+        Access::Sandbox => Some(Jail::new(folder).offline().wrap()),
+        Access::ReadOnly => Some(Jail::new(folder).read_only().offline().wrap()),
+    };
+    lsp.set_wrap(&format!("{}\0{}", folder.display(), cfg.access.label()), wrap);
+}
+
 impl Runtime {
     pub fn new(model: Arc<dyn ChatModel>, cfg: RuntimeConfig, events: Events) -> Runtime {
         let kernel = Arc::new(Kernel::new(cfg.slots));
@@ -273,23 +295,12 @@ impl Runtime {
                 let outcome = Outcome::Failed { error: format!("no such folder: {}", job.folder.display()) };
                 self.events.emit(Event::Finished(outcome.clone()));
                 return JobReport { outcome, gate: DoneGate::new(job.ask, chuck_core::Scale::Small), lead: AgentId(0),
-                                   tokens: 0, usd: 0.0, checkpoint: None, resume: None };
+                                   folder: job.folder, tokens: 0, usd: 0.0, checkpoint: None, resume: None };
             }
         };
         sweep_stale(&self.cfg.store);
-        if let Some(lsp) = &self.cfg.lsp {
-            // language servers run as the folder's commands do (some run project code)
-            let access = self.cfg.access;
-            let wrap: Option<chuck_code::lsp::Wrap> = match access {
-                chuck_sandbox::Access::Full => None,
-                chuck_sandbox::Access::Guarded if !self.cfg.bwrap => None,
-                chuck_sandbox::Access::Guarded => Some(chuck_sandbox::Jail::new(&folder).guarded().wrap()),
-                _ if !self.cfg.bwrap => Some(Arc::new(|_| None)),
-                chuck_sandbox::Access::SandboxNet => Some(chuck_sandbox::Jail::new(&folder).wrap()),
-                chuck_sandbox::Access::Sandbox => Some(chuck_sandbox::Jail::new(&folder).offline().wrap()),
-                chuck_sandbox::Access::ReadOnly => Some(chuck_sandbox::Jail::new(&folder).read_only().offline().wrap()),
-            };
-            lsp.set_wrap(&format!("{}\0{}", folder.display(), access.label()), wrap);
+        if !chuck_sandbox::whole_computer(&folder) {
+            wrap_lsp(&self.cfg, &folder);
         }
         let ctx = Ctx { kernel: self.kernel.clone(), model: self.model.clone(), cfg: self.cfg.clone(),
                         events: self.events.clone(), stop: job.stop.clone() };
@@ -298,15 +309,17 @@ impl Runtime {
         self.events.emit(Event::AgentStarted { id: lead, role: Role::Lead, name: "lead".into(),
                                                model: self.cfg.models.main.clone(), task: None });
         let resumed = job.resume.clone();
-        // carrying on: the user's words are only what they add now (and what they pasted, described)
+        // carrying on: the user's words are only what they add now (and what they pasted)
         let first = if job.images.is_empty() { job.ask.clone() } else {
-            format!("{}\n\n{}", job.ask, browse::describe_pasted(&ctx, lead, &job.images))
+            format!("{}\n\n{}", job.ask, browse::pasted(&ctx, lead, &job.images))
         };
         let history = if resumed.is_some() { Vec::new() } else { turns(&job.history) };
         let ask = resumed.as_ref().map_or(job.ask.clone(), |r| r.ask.clone());
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);
         run.steer = job.steer;
         run.resume = job.resume;
+        run.first = first.clone();
+        run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));
         let outcome = run.run(&first, &history);
         let status = match &outcome {
             Outcome::Done { .. } | Outcome::Answered { .. } => 0,
@@ -325,17 +338,9 @@ impl Runtime {
         let checkpoint = run.first_checkpoint.clone();
         // a paused job can carry on later, even after Chuck was closed; a finished one is done with
         let resume = match &outcome {
-            Outcome::Paused { gaps } if run.mutated() || !gate.criteria.is_empty() => {
-                let (convo, head) = if run.last_msgs.len() >= 2 { (run.last_msgs.clone(), run.last_head) } else {
-                    (vec![serde_json::json!({"role": "system", "content": ""}), serde_json::json!({"role": "user", "content": first})], 1)
-                };
-                let r = resume::Resume {
-                    ask: ask.clone(), folder: folder.display().to_string(), convo, head, gate: gate.clone(),
-                    mutated: run.mutated(), checkpoint: checkpoint.clone(),
-                    why: run.paused_why.clone().unwrap_or_else(|| gaps.first().cloned().unwrap_or_default()),
-                    gaps: gaps.clone(), spent_usd: resumed.as_ref().map_or(0.0, |r| r.spent_usd) + usd,
-                    runs: resumed.as_ref().map_or(0, |r| r.runs + 1), saved_at: chuck_sandbox::now_secs() as f64,
-                };
+            Outcome::Paused { gaps } if run.worth_keeping() => {
+                let why = run.paused_why.clone().unwrap_or_else(|| gaps.first().cloned().unwrap_or_default());
+                let r = run.state(&why, gaps, usd);
                 if let Some(d) = &self.cfg.resume_dir {
                     resume::save_in(d, &r);
                 }
@@ -347,10 +352,16 @@ impl Runtime {
                 }
                 None
             }
-            // an answer (or a failure to start) leaves an earlier paused job as it was
+            // what this job kept along the way isn't needed; an earlier paused job stays as it was
+            Outcome::Answered { .. } if run.saved => {
+                if let Some(d) = &self.cfg.resume_dir {
+                    resume::clear_in(d, &folder);
+                }
+                None
+            }
             _ => None,
         };
         self.events.emit(Event::Finished(outcome.clone()));
-        JobReport { outcome, gate, lead, tokens, usd, checkpoint, resume }
+        JobReport { outcome, gate, lead, folder: run.root.clone(), tokens, usd, checkpoint, resume }
     }
 }

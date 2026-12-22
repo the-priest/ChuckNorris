@@ -16,14 +16,10 @@ pub enum Entry {
     Pasted { paths: Vec<String> },
     /// A message typed to the Lead while it worked.
     Steer { text: String },
-    Lead {
-        text: String,
-        model: String,
-        /// Said in Chat mode (not by a Build job).
-        #[serde(default)]
-        chat: bool,
-    },
-    /// Chat mode proposed work for Build: a button sends it.
+    Lead { text: String, model: String },
+    /// A device's health check.
+    Health { report: chuck_device::health::Report },
+    /// Work an older Chuck proposed and left for you to send.
     Handoff { request: String },
     /// One line of the work lane (Pango markup).
     Act { markup: String },
@@ -84,6 +80,12 @@ pub struct Progress {
     /// The checkpoint taken before the last job touched anything (/undo, /diff).
     #[serde(default)]
     pub checkpoint: Option<String>,
+    /// The project it was taken in, when the job opened one of its own.
+    #[serde(default)]
+    pub work: Option<String>,
+    /// Its plan: each step, and whether it's done.
+    #[serde(default)]
+    pub plan: Vec<(String, bool)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -112,7 +114,7 @@ pub fn markdown(s: &Saved) -> String {
         }
         out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
     };
-    let mut out = format!("# Chuck — {}\n\n", if s.folder.is_empty() { "Chat".to_string() } else { s.folder.clone() });
+    let mut out = format!("# Chuck — {}\n\n", if s.folder.is_empty() { "a conversation" } else { &s.folder });
     let mut in_lane = false;
     for e in &s.entries {
         if !matches!(e, Entry::Act { .. }) && in_lane {
@@ -123,7 +125,7 @@ pub fn markdown(s: &Saved) -> String {
             Entry::User { text } => out.push_str(&format!("**You:** {}\n\n", text.trim())),
             Entry::Pasted { paths } => out.push_str(&format!("**You pasted:** {}\n\n", paths.join(", "))),
             Entry::Steer { text } => out.push_str(&format!("**You (while it worked):** {}\n\n", text.trim())),
-            Entry::Lead { text, model, chat } => out.push_str(&format!("**{}**{}\n\n{}\n\n", if *chat { "Chuck" } else { "Lead" },
+            Entry::Lead { text, model } => out.push_str(&format!("**Chuck**{}\n\n{}\n\n",
                 if model.is_empty() { String::new() } else { format!(" · {model}") }, text.trim())),
             Entry::Act { markup } => {
                 in_lane = true;
@@ -132,6 +134,8 @@ pub fn markdown(s: &Saved) -> String {
             Entry::Card { kind, text, .. } => {
                 out.push_str(&format!("> **{kind}**\n>\n{}\n\n", text.trim().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")));
             }
+            Entry::Health { report } => out.push_str(&format!("> **HEALTH CHECK**\n>\n{}\n\n",
+                report.text().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"))),
             Entry::Handoff { request } => out.push_str(&format!("> **TO DO ON YOUR MACHINE**\n>\n> {}\n\n", request.trim())),
             Entry::Paused { head, text } => {
                 out.push_str(&format!("> **{head}**\n>\n{}\n\n", text.trim().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")));
@@ -167,8 +171,8 @@ pub fn markdown(s: &Saved) -> String {
     out
 }
 
-/// The key Chat-mode conversations without a project folder are kept under.
-pub fn loose() -> PathBuf {
+/// What an older Chuck kept a conversation without a folder under.
+fn loose() -> PathBuf {
     PathBuf::from("chuck:chat")
 }
 
@@ -179,11 +183,6 @@ fn dir() -> PathBuf {
 pub fn path_for(folder: &Path) -> PathBuf {
     let key = chuck_store::checkpoint::sha1_hex(folder.to_string_lossy().as_bytes());
     dir().join(format!("{}.json", &key[..16]))
-}
-
-/// A conversation file, wherever it is.
-pub fn load_path(p: &Path) -> Option<Saved> {
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
 
 pub fn load(folder: &Path) -> Option<Saved> {
@@ -222,7 +221,7 @@ pub fn archive(folder: &Path) {
 /// What kind of file a listed conversation is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// A folder's (or Chat's) conversation as it stands.
+    /// A folder's conversation as it stands.
     Current,
     /// An earlier one, kept when a new conversation was started.
     Archived,
@@ -234,7 +233,7 @@ pub enum Kind {
 pub struct Listed {
     pub path: PathBuf,
     pub title: String,
-    /// The project folder ("" for a Chat-mode conversation).
+    /// Where it was ("" for one that had no folder).
     pub folder: String,
     pub modified: std::time::SystemTime,
     pub kind: Kind,
@@ -290,7 +289,7 @@ fn from_python(v: &serde_json::Value) -> Saved {
                 let said = chuck_tools::prose(&text, &["bash", "sh", "write", "edit", "patch", "read", "grep", "glob",
                     "search", "fetch", "images", "videos", "py", "python", "node", "plan", "ask", "task", "browse"]);
                 if !said.trim().is_empty() {
-                    s.entries.push(Entry::Lead { text: said.trim().to_string(), model: String::new(), chat: true });
+                    s.entries.push(Entry::Lead { text: said.trim().to_string(), model: String::new() });
                     s.history.push(("lead".into(), said.trim().to_string()));
                 }
             }
@@ -304,7 +303,10 @@ fn summary(s: &Saved) -> (String, String) {
     let title = s.entries.iter().find_map(|e| match e {
         Entry::User { text } if !text.starts_with('/') => Some(text.clone()),
         _ => None,
-    }).unwrap_or_else(|| "New conversation".into());
+    }).or_else(|| s.entries.iter().find_map(|e| match e {
+        Entry::Health { report } => Some(if report.device == chuck_device::THIS { "Health check".into() } else { format!("Health check of {}", report.device) }),
+        _ => None,
+    })).unwrap_or_else(|| "New conversation".into());
     let mut hay = String::new();
     for e in &s.entries {
         if let Entry::User { text } | Entry::Lead { text, .. } | Entry::Steer { text } = e {
@@ -360,6 +362,7 @@ fn read_listed(path: &Path, kind: Kind, modified: std::time::SystemTime) -> Opti
 /// the Python app's.
 pub fn list(limit: usize) -> Vec<Listed> {
     let mut files: Vec<(std::time::SystemTime, PathBuf, Kind)> = Vec::new();
+    let old = path_for(&loose());
     for (d, python) in [(dir(), false), (python_dir(), true)] {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
@@ -371,7 +374,7 @@ pub fn list(limit: usize) -> Vec<Listed> {
             }
             let kind = if python {
                 Kind::Python
-            } else if name.matches('.').count() > 1 {
+            } else if name.matches('.').count() > 1 || p == old {
                 Kind::Archived
             } else {
                 Kind::Current
@@ -383,15 +386,10 @@ pub fn list(limit: usize) -> Vec<Listed> {
     files.into_iter().filter_map(|(m, p, k)| read_listed(&p, k, m)).take(limit).collect()
 }
 
-/// The conversation's key: its folder, or Chat's loose key.
-fn key_of(folder: &str) -> PathBuf {
-    if folder.is_empty() { loose() } else { PathBuf::from(folder) }
-}
-
 /// Make `l` the conversation its folder opens with (the one there now is
-/// kept as an earlier one). -> the folder (None: a Chat-mode conversation).
-pub fn reopen(l: &Listed) -> Result<Option<PathBuf>, String> {
-    let key = key_of(&l.folder);
+/// kept as an earlier one). -> the folder (home, for one that had none).
+pub fn reopen(l: &Listed) -> Result<PathBuf, String> {
+    let key = if l.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&l.folder) };
     match l.kind {
         Kind::Current => {}
         Kind::Archived => {
@@ -406,7 +404,17 @@ pub fn reopen(l: &Listed) -> Result<Option<PathBuf>, String> {
             save(&key, &s);
         }
     }
-    Ok((!l.folder.is_empty()).then(|| PathBuf::from(&l.folder)))
+    Ok(key)
+}
+
+/// The heading a conversation is listed under.
+pub fn day(t: std::time::SystemTime) -> &'static str {
+    match std::time::SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0) {
+        0..=43_200 => "TODAY",
+        43_201..=604_800 => "THIS WEEK",
+        604_801..=2_592_000 => "THIS MONTH",
+        _ => "EARLIER",
+    }
 }
 
 /// Delete a conversation for good.
@@ -442,7 +450,8 @@ mod tests {
         let folder = home.join("proj");
         let s = Saved { folder: folder.display().to_string(), history: vec![("user".into(), "hi".into())],
                         entries: vec![Entry::User { text: "hi".into() },
-                                      Entry::Lead { text: "**hello**".into(), model: "m".into(), chat: true },
+                                      Entry::Lead { text: "**hello**".into(), model: "m".into() },
+                                      Entry::Health { report: chuck_device::health::Report { device: "phone".into(), ..Default::default() } },
                                       Entry::Handoff { request: "install rg".into() },
                                       Entry::Act { markup: "<b>x</b>".into() },
                                       Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into() }],
@@ -454,9 +463,12 @@ mod tests {
         assert!(md.contains("**You:** hi") && md.contains("**Chuck** · m\n\n**hello**") && md.contains("    x")
                 && md.contains("> **DONE**") && md.contains("> **TO DO ON YOUR MACHINE**"), "{md}");
         assert_eq!(load(&folder), None);
-        // an old file, from before Chat mode, still opens
-        std::fs::write(path_for(&folder), r#"{"folder":"x","history":[],"entries":[{"k":"lead","text":"t","model":"m"}]}"#).unwrap();
-        assert_eq!(load(&folder).unwrap().entries, vec![Entry::Lead { text: "t".into(), model: "m".into(), chat: false }]);
+        // one an older Chuck wrote still opens, and one it kept without a folder opens at home
+        let old = r#"{"folder":"","history":[],"entries":[{"k":"user","text":"q"},{"k":"lead","text":"t","model":"m","chat":true}]}"#;
+        std::fs::write(path_for(&loose()), old).unwrap();
+        let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
+        assert_eq!((l.kind, reopen(&l).unwrap()), (Kind::Archived, home.clone()));
+        assert_eq!(load(&home).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
         let _ = std::fs::remove_dir_all(&home);
     }
 }

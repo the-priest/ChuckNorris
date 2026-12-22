@@ -1,10 +1,13 @@
 //! chuck-sandbox — what keeps agents from hurting the machine: the
-//! destructive-command classifier and bubblewrap jails.
+//! destructive-command classifier, what a command is about (the folder or the
+//! computer), and bubblewrap jails.
 
 pub mod jail;
 pub mod outside;
 pub mod safety;
+pub mod system;
 
 pub use jail::{bwrap, git_disarm, now_secs, secret_path, Access, Jail};
-pub use outside::{free_to_reach, mount_point, outside_paths, resolve};
+pub use outside::{free_to_reach, mount_point, outside_paths, resolve, secrets_named};
 pub use safety::{add_noconfirm, classify_code, classify_command, enforce_syu, prepare, Level};
+pub use system::{about_the_computer, root_word, whole_computer};

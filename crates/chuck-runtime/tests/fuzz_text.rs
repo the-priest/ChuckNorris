@@ -6,7 +6,7 @@
 //! would be a worker dying mid-job on a reply nobody planned for.
 
 use chuck_runtime::exec::LEAD_TAGS;
-use chuck_runtime::chat::CHAT_TAGS;
+use chuck_runtime::scout::TAGS;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// A small, seeded generator: the same seed, the same inputs (a failure is reproducible).
@@ -74,7 +74,7 @@ fn reply_parsers_take_anything() {
             for b in chuck_tools::tool_blocks(s, LEAD_TAGS) {
                 assert!(b.start <= s.len() && s.is_char_boundary(b.start));
             }
-            let _ = chuck_tools::tool_blocks(s, CHAT_TAGS);
+            let _ = chuck_tools::tool_blocks(s, TAGS);
         });
         survive("file_blocks", seed, 3000, 30, |s| {
             for b in chuck_tools::file_blocks(s) {
@@ -95,7 +95,7 @@ fn reply_parsers_take_anything() {
         survive("normalize_calls", seed, 3000, 30, |s| {
             let (once, _) = chuck_tools::normalize_calls(s, LEAD_TAGS);
             let _ = chuck_tools::normalize_calls(&once, LEAD_TAGS);
-            let _ = chuck_tools::normalize_calls(s, CHAT_TAGS);
+            let _ = chuck_tools::normalize_calls(s, TAGS);
         });
     }
 }
@@ -203,7 +203,7 @@ fn the_safety_checks_take_anything() {
             assert!(chuck_sandbox::classify_command(&p) >= chuck_sandbox::classify_command(s)
                     || chuck_sandbox::classify_command(&p) == chuck_sandbox::Level::Safe
                     || p.contains(s.trim()), "prepare changed {s:?} into {p:?}");
-            let _ = chuck_runtime::exec::refuse_command(s);
+            let _ = (chuck_sandbox::root_word(s), chuck_sandbox::about_the_computer(s), chuck_sandbox::secrets_named(s, std::path::Path::new("/tmp")));
         });
     }
 }
