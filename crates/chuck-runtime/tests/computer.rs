@@ -346,6 +346,15 @@ fn a_job_is_scheduled_only_with_a_yes() {
 }
 
 #[test]
+fn what_is_set_for_later_is_not_a_promise_forgotten() {
+    home();
+    let model = Arc::new(Scripted::new().replies(["```remind in 20m: the oven```", "I'll remind you in 20 minutes."]));
+    let (r, _, _) = run(cfg("later"), &model, "remind me", Some(vec![]));
+    assert!(matches!(&r.outcome, Outcome::Answered { text } if text.starts_with("I'll remind")), "{:?}", r.outcome);
+    assert_eq!(model.calls(), 2, "it wasn't told to do it again");
+}
+
+#[test]
 fn a_long_output_is_kept_whole_and_searched() {
     home();
     let model = Arc::new(Scripted::new().respond(|r| {

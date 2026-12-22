@@ -81,6 +81,9 @@ pub struct LeadRun<'a> {
     /// Pictures it made, and the thinking its next turn gets.
     pub(crate) drawn: u32,
     pub(crate) think_hard: u32,
+    /// The last thing it did was set something for later: "I'll check it
+    /// every morning" is then what it did, not what it forgot to do.
+    pub(crate) scheduled: bool,
     /// It was kept along the way (see `autosave`).
     pub saved: bool,
     /// Pictures the user gave with the request.
@@ -216,7 +219,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, steer: None, resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, saved: false,
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false,
                   images: Vec::new(), asked_plan: false }
     }
 
@@ -819,7 +822,7 @@ impl<'a> LeadRun<'a> {
                     // it meant to act: what it wrote is not an answer (the feedback says how to write it)
                 } else if said.trim().is_empty() {
                     fb.push("[your reply was empty — answer the user, or carry on with the tools]".into());
-                } else if promised(&said) && !nudged {
+                } else if promised(&said) && !nudged && !self.scheduled {
                     // "Let me look at the project first." with no tool: not an answer — don't stop there
                     nudged = true;
                     fb.push("[you said what you'd do next but used no tool, so nothing happened. Do it now with the \
@@ -855,6 +858,9 @@ impl<'a> LeadRun<'a> {
             }
             let acts: Vec<String> = r.actions.iter().cloned()
                 .chain(r.lead_calls.iter().map(|c| format!("{} {}", c.tag, c.arg))).collect();
+            if let Some(last) = acts.last() {
+                self.scheduled = ["remind ", "daemon ", "routine "].iter().any(|t| last.starts_with(t));
+            }
             tried.extend(acts.iter().map(|a| clip(a, 160)));
             let from = tried.len().saturating_sub(12);
             tried.drain(..from);
