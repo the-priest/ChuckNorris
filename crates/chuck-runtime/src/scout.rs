@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const TAGS: &[&str] = &["read", "grep", "glob", "map", "bash", "sh", "search", "fetch"];
+pub const TAGS: &[&str] = &["read", "grep", "glob", "map", "bash", "sh", "search", "fetch", "look"];
 /// Helpers at work at once.
 pub const TEAM: usize = 12;
 const HELPER_STEPS: usize = 40;
@@ -78,7 +78,7 @@ fn spot(root: &Path, raw: &str) -> Result<(PathBuf, String), String> {
 }
 
 /// One call of a scout.
-fn call(ctx: &Ctx, root: &Path, tag: &str, what: &str, body: &str) -> String {
+fn call(ctx: &Ctx, id: AgentId, root: &Path, tag: &str, what: &str, body: &str) -> String {
     let page = crate::lead::page_size(ctx.cfg.context_chars).max(12_000);
     let logins_out = |dir: &Path, o: String| o.lines().filter(|l| !secret_path(&dir.join(l.split(':').next().unwrap_or("")))).collect::<Vec<_>>().join("\n");
     match tag {
@@ -90,21 +90,33 @@ fn call(ctx: &Ctx, root: &Path, tag: &str, what: &str, body: &str) -> String {
             match spot(root, path) {
                 Err(e) => e,
                 Ok((dir, name)) if name.is_empty() => chuck_tools::glob(&dir, "*", 200).unwrap_or_else(|e| format!("[read {what}: {e}]")),
-                Ok((dir, name)) => chuck_tools::read_page(&dir, &format!("{name}{range}"), 20_000).map(|t| format!("READ {what}:\n{t}"))
-                    .unwrap_or_else(|e| format!("[read {what}: {e}]")),
+                Ok((dir, name)) if crate::papers::only_seen(&dir.join(&name)) => crate::papers::look(ctx, id, &dir, &name).2,
+                Ok((dir, name)) => match chuck_tools::read_page(&dir, &format!("{name}{range}"), 20_000) {
+                    Ok(t) => format!("READ {what}:\n{t}"),
+                    Err(e) if e.to_string().contains(chuck_tools::fs::NO_WORDS) => crate::papers::look(ctx, id, &dir, &name).2,
+                    Err(e) => format!("[read {what}: {e}]"),
+                },
+            }
+        }
+        "look" => {
+            let (path, pages) = crate::papers::asked(root, what);
+            match spot(root, &path) {
+                Err(e) => e,
+                Ok((dir, name)) => crate::papers::look(ctx, id, &dir, &format!("{name}{}", pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default())).2,
             }
         }
         "grep" | "glob" => {
-            let (p, s) = chuck_tools::grep_spec(what);
-            let (pat, sub) = if !s.is_empty() && chuck_sandbox::resolve(&s, root).unwrap_or_else(|| root.join(&s)).exists() { (p.as_str(), s.as_str()) }
-                else if s.is_empty() { (p.as_str(), "") } else { (what, "") };
-            if sub.is_empty() && chuck_sandbox::whole_computer(root) {
-                return format!("[{tag}: say which folder to look in: ```{tag} <pattern> ~/Documents```]");
-            }
-            match spot(root, if sub.is_empty() { "." } else { sub }) {
+            let there = |s: &str| chuck_sandbox::resolve(s, root).unwrap_or_else(|| root.join(s)).exists();
+            let (pat, sub) = if tag == "glob" { chuck_tools::glob_spec(what, |s| !s.contains(['*', '?']) && there(s)) } else {
+                match chuck_tools::grep_spec(what) { (_, s) if !s.is_empty() && !there(&s) => (what.to_string(), String::new()), r => r }
+            };
+            match spot(root, if sub.is_empty() { "." } else { &sub }) {
                 Err(e) => e,
-                Ok((dir, name)) => logins_out(&dir, if tag == "grep" { chuck_tools::grep(&dir, pat, &name, 80) } else { chuck_tools::glob(&dir, pat, 200) }
-                    .unwrap_or_else(|e| format!("[{tag}: {e}]"))),
+                Ok((dir, name)) => {
+                    let base = if name.is_empty() { dir } else { dir.join(name) };
+                    logins_out(root, if tag == "grep" { chuck_tools::grep_in(root, &base, &pat, 80) } else { chuck_tools::glob_in(root, &base, &pat, 200) }
+                        .unwrap_or_else(|e| format!("[{tag}: {e}]")))
+                }
             }
         }
         "map" if chuck_sandbox::whole_computer(root) => "[map is for a code project]".into(),
@@ -163,7 +175,7 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
             let h: Vec<_> = calls.iter().map(|c| s.spawn(|| {
                 let t0 = Instant::now();
                 let what = if c.arg.trim().is_empty() { c.body.trim() } else { c.arg.trim() };
-                (call(ctx, root, &c.tag, what, c.body.trim()), t0.elapsed().as_secs_f64() * 1000.0)
+                (call(ctx, id, root, &c.tag, what, c.body.trim()), t0.elapsed().as_secs_f64() * 1000.0)
             })).collect();
             h.into_iter().map(|h| h.join().unwrap_or_else(|_| ("[that call failed]".into(), 0.0))).collect()
         });
@@ -174,7 +186,7 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
                                             summary: out.lines().next().unwrap_or("").chars().filter(|c| *c != '\0').take(200).collect() });
             fb.push(out);
         }
-        convo.user(&fb.join("\n\n"));
+        convo.user(&crate::agent::tool_results(&fb.join("\n\n")));
     }
     (0, "(no report: it ran out of steps)".to_string())
 }

@@ -44,6 +44,8 @@ model on your own machine.
   and costs nothing.
 - *"Why is my phone so full?"* Plug it in and Chuck can look, and clean up.
 - *"Find the best e-bike under 1500 and make me a comparison as a PDF."*
+- *"Turn this bank export into a spreadsheet with a chart per month."*
+- *"What does this contract say about ending it early?"* and drop the PDF or the scan on the box.
 - *"Sort my Downloads folder every Sunday evening."*
 - *"The parser crashes on empty input. Fix it and add tests."*
 - *"Build me a site for my bakery and show it to me."*
@@ -145,7 +147,8 @@ chuck kit /media/usb
 | | |
 |---|---|
 | **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running, your screen, mouse and keyboard |
-| **Files** | text, PDFs, Office documents, pictures; precise edits rather than rewrites |
+| **Files** | any text; precise edits rather than rewrites. PDFs, scans, photos and videos, which it looks at the way you would |
+| **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, real Office charts, formulas that are worked out. It looks at the pages before it says they're done, and changes a file you have without losing how it looks. No Office needed |
 | **The web** | search over several engines, reading pages, and a real browser it clicks and types in. Sites stay signed in between jobs, in a profile only Chuck uses |
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |

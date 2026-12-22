@@ -97,7 +97,7 @@ fn normalize(p: &Path) -> PathBuf {
 
 /// Where an agent may write: inside the project, and never into git's own
 /// files (a hook written there runs the next time you commit).
-fn writable(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
+pub fn writable(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     let p = safe(root, rel)?;
     let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let inside = p.strip_prefix(&base).unwrap_or(&p);
@@ -292,6 +292,28 @@ fn shifted_find(hay: &str, needle: &str, repl: &str) -> Option<(usize, usize, St
     Some((start, end, moved.join("\n")))
 }
 
+/// Changing a Word, Excel or PowerPoint file in place; (the change, what
+/// came of it).
+pub fn edit_office(root: &Path, rel: &str, body: &str) -> Result<(Change, String), FsError> {
+    let p = writable(root, rel)?;
+    if !p.is_file() {
+        return Err(FsError::Refused(format!("no such file: {rel}")));
+    }
+    let sheet = matches!(chuck_office::ext(&p).as_str(), "xlsx" | "xlsm" | "xltx");
+    let mut pairs: Vec<(String, String)> = edit_pairs(body).into_iter().map(|(a, b)| (without_line_numbers(&a).unwrap_or(a), b)).collect();
+    if pairs.is_empty() && sheet {
+        // cells said plainly: `B7 = 42` lines
+        pairs = vec![(String::new(), body.to_string())];
+    }
+    if pairs.is_empty() {
+        return Err(FsError::Refused("no SEARCH/REPLACE block found — use <<<<<<< SEARCH / ======= / >>>>>>> REPLACE".into()));
+    }
+    let before = chuck_office::say(&p).and_then(|t| t.ok());
+    let said = chuck_office::edit::edit(&p, &pairs).map_err(|e| FsError::Refused(format!("{rel}: {e}")))?;
+    let after = chuck_office::say(&p).and_then(|t| t.ok());
+    Ok((Change { rel: rel_of(root, &p), path: p, before, after }, said))
+}
+
 /// SEARCH text copied from a `read` page keeps its line numbers ("  229  if
 /// (x) {"): without them, when every line has one.
 fn without_line_numbers(search: &str) -> Option<String> {
@@ -435,11 +457,46 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     if meta.len() > 200 << 20 {
         return Err(FsError::Refused(format!("{path} is {} MB: grep in it, or take the part you need with a command (tail, sed -n)", meta.len() >> 20)));
     }
-    let bytes = fs::read(&p).map_err(|e| FsError::Failed(e.to_string()))?;
-    if bytes[..bytes.len().min(4096)].contains(&0) {
-        return Err(FsError::Refused(format!("{path} is a binary file")));
+    let text = if let Some(said) = chuck_office::say(&p) {
+        let t = said.map_err(|e| FsError::Failed(format!("{path}: {e}")))?;
+        if t.trim().is_empty() {
+            return Err(FsError::Refused(format!("{path} {NO_WORDS}: see it with ```look {path}```")));
+        }
+        t
+    } else {
+        let bytes = fs::read(&p).map_err(|e| FsError::Failed(e.to_string()))?;
+        if bytes[..bytes.len().min(4096)].contains(&0) {
+            return Err(FsError::Refused(match utf16(&bytes) {
+                Some(t) => return Ok(page_of(path, &t, start, end, limit)),
+                None => format!("{path} is a binary file ({}): a command that knows its kind can say more (file, strings, sqlite3, exiftool…)", kind_of(&bytes)),
+            }));
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    Ok(page_of(path, &text, start, end, limit))
+}
+
+/// What is said of a document that is only pictures of its pages.
+pub const NO_WORDS: &str = "has no words in it, only pictures (a scan)";
+
+/// Text as Windows' Notepad and exports keep it.
+fn utf16(b: &[u8]) -> Option<String> {
+    let le = match b.get(..2)? { [0xff, 0xfe] => true, [0xfe, 0xff] => false, _ => return None };
+    let u: Vec<u16> = b[2..].chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+    Some(String::from_utf16_lossy(&u))
+}
+
+fn kind_of(b: &[u8]) -> &'static str {
+    const KINDS: &[(&[u8], &str)] = &[(b"\x7fELF", "a program"), (b"SQLite format 3", "an SQLite database"), (b"\x89PNG", "a picture"), (b"\xff\xd8", "a picture"), (b"GIF8", "a picture"), (b"RIFF", "a picture, sound or film"),
+        (b"PK", "a zip archive"), (b"\x1f\x8b", "compressed with gzip"), (b"\xfd7zXZ", "compressed with xz"), (b"\x28\xb5\x2f\xfd", "compressed with zstd"), (b"7z\xbc\xaf", "a 7z archive"), (b"Rar!", "a rar archive"),
+        (b"ID3", "music"), (b"OggS", "sound or film"), (b"fLaC", "music"), (b"\x1aE\xdf\xa3", "a film"), (b"MZ", "a Windows program")];
+    if b.get(4..8) == Some(b"ftyp") {
+        return "a film or photo";
     }
-    let text = String::from_utf8_lossy(&bytes);
+    KINDS.iter().find(|(k, _)| b.starts_with(k)).map_or("of a kind I don't know", |k| k.1)
+}
+
+fn page_of(path: &str, text: &str, start: usize, end: Option<usize>, limit: usize) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
     let mut out = String::new();
@@ -465,7 +522,7 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     if last < end.unwrap_or(total).min(total) {
         out.push_str(&format!("… {} more lines — continue with ```read {path}:{}```\n", total - last, last + 1));
     }
-    Ok(format!("{path} ({total} lines)\n{out}"))
+    format!("{path} ({total} lines)\n{out}")
 }
 
 /// A unified diff and its +/- counts. `None` sides mean created/deleted.

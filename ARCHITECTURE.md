@@ -100,7 +100,10 @@ the services and which of their models to start with, and `pricing` what they co
 refuses is left out from then on. Outages are waited out. `scripted` stands in for a model in tests.
 
 Chuck is tuned for DeepSeek V4.1 on SiliconFlow: the start of the prompt never changes, so nearly all of
-it is read from the cache, and thinking is off except after something fails.
+it is read from the cache. Its thinking is used where it pays (*When it helps*, in Settings › AI): the first step of
+a job that needs a plan, after something failed, and when the model asks for it with `think`. In a tool loop
+it is off, because there it costs most of the time. How thinking is switched differs per service, and
+`openai.rs` knows each one's way (`Dial`).
 
 ## Machines (`chuck-device`)
 
@@ -115,6 +118,13 @@ Plain code looks at what is scheduled; an agent wakes only when something is due
 the window closed (`chuck watch`, started by systemd or the desktop). A lock decides who looks, the window
 or the background, so nothing runs twice.
 
+## Documents (`chuck-runtime::papers`, `chuck-office`)
+
+An AI writes a document as the text it is good at, and Chuck sets it: `write report.docx` with Markdown,
+`write book.xlsx` with rows and formulas. What comes back is what a person would check: what each formula
+comes to, which picture wasn't found, and, when the model can see, the pages themselves. A document that is
+read, searched or changed shows up as text everywhere, so a diff of a Word file is a diff of its words.
+
 ## The rest
 
 | Crate | What |
@@ -123,6 +133,7 @@ or the background, so nothing runs twice.
 | `chuck-ui` | the window: `window/` (conversation, cards, menus, settings), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
 | `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot |
+| `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `see` calls the few programs that draw pages and open scans, old formats and films |
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |

@@ -13,6 +13,7 @@ pub mod extras;
 pub mod hands;
 pub mod lead;
 mod make;
+pub mod papers;
 pub mod prompts;
 pub mod resume;
 pub mod schemas;
@@ -110,6 +111,9 @@ pub struct RuntimeConfig {
     pub persist: bool,
     /// The model that draws (None: the best the account lists).
     pub image_model: Option<String>,
+    /// With thinking off otherwise: think a job through at its start when it
+    /// is one that gains from it (see `lead::worth_a_thought`).
+    pub think_to_plan: bool,
     /// Tokens of thinking for a turn after something went wrong, even with
     /// thinking off otherwise (0: none).
     pub think_when_stuck: u32,
@@ -177,6 +181,7 @@ impl Default for RuntimeConfig {
             resume_dir: None,
             persist: false,
             image_model: None,
+            think_to_plan: false,
             think_when_stuck: 0,
         }
     }

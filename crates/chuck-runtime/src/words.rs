@@ -31,7 +31,10 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     let (arg, summary) = (arg.trim(), summary.trim());
     let first = arg.split_whitespace().next().unwrap_or("");
     let rest = arg[first.len()..].trim();
-    let d = |icon, verb: &str, what: &str, result: &str| Did { icon, verb: verb.into(), what: line(what, 160), result: line(result, 70) };
+    // (home is said as ~, as everybody does)
+    let home = std::env::var("HOME").ok().filter(|h| h.len() > 5).map(|h| format!("{}/", h.trim_end_matches('/')));
+    let near = |s: &str| home.as_ref().map_or(s.to_string(), |h| s.replace(h.as_str(), "~/"));
+    let d = |icon, verb: &str, what: &str, result: &str| Did { icon, verb: verb.into(), what: line(&near(what), 160), result: line(&near(result), 70) };
     // a plain success says nothing more
     let exit = |s: &str| if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") { String::new() } else { s.to_string() };
     let either = |a: &'static str, b: &'static str| if ok { a } else { b };
@@ -81,6 +84,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "push" => d("phone", "Copied to", arg, &exit(summary)),
         "pull" => d("phone", "Copied from", arg, &exit(summary)),
         "check" => d("pulse", "Checked the health of", if arg.is_empty() { "this computer" } else { arg }, summary),
+        "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary),
         "screen" => d("eye", "Looked at the screen", arg, ""),
         "skill" => d("book", "Read how to", arg, ""),
         "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary } else { arg }, if ok { "" } else { summary }),

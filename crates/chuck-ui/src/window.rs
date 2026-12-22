@@ -318,7 +318,7 @@ impl State {
         if access.no_limits() {
             self.ui.access_btn.add_css_class("chip-full");
         }
-        let thinks = s.num("reasoning_budget", 0.0, 0.0, 32768.0) > 0.0;
+        let thinks = matches!(setup::thinking(&s), setup::Thinking::Always(_));
         let (model, tip) = match &self.ai {
             _ if self.opts.model.is_some() => ("DeepSeek-V4.1-Flash".to_string(), String::new()),
             Some(Ok(ai)) => (format!("{}{}", short(&ai.model), if thinks { " · thinks" } else { "" }),

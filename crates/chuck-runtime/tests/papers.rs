@@ -1,0 +1,136 @@
+//! Documents in a job: written from plain text, seen as they come out, read,
+//! searched and changed, whatever program made them.
+
+use chuck_model::{ChatRequest, Scripted};
+use chuck_runtime::{Event, Events, Job, JobReport, Outcome, Runtime, RuntimeConfig};
+use chuck_sandbox::Access;
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, OnceLock};
+
+fn home() -> PathBuf {
+    static H: OnceLock<PathBuf> = OnceLock::new();
+    H.get_or_init(|| {
+        let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-papers-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&h);
+        std::fs::create_dir_all(h.join("Documents")).unwrap();
+        // SAFETY: before any other thread of this program reads the environment (every test starts here)
+        unsafe {
+            std::env::set_var("HOME", &h);
+            std::env::set_var("XDG_CONFIG_HOME", h.join(".config"));
+            std::env::set_var("XDG_DATA_HOME", h.join(".local/share"));
+            std::env::set_var("XDG_CACHE_HOME", h.join(".cache"));
+        }
+        h
+    }).clone()
+}
+
+/// What the job's last message says, and how many pictures are in it.
+fn heard(r: &ChatRequest) -> (String, usize) {
+    let c = &r.messages.last().unwrap()["content"];
+    match c.as_array() {
+        None => (c.as_str().unwrap_or("").to_string(), 0),
+        Some(a) => (a.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"), a.iter().filter(|p| p["type"] == "image_url").count()),
+    }
+}
+
+fn run(name: &str, model: &Arc<Scripted>, dir: PathBuf, access: Access) -> (JobReport, Vec<Event>) {
+    let (tx, rx) = channel();
+    let cfg = RuntimeConfig { store: home().join(format!(".store-{name}")), access, ..RuntimeConfig::default() };
+    let r = Runtime::new(model.clone(), cfg, Events(Some(tx))).run(Job::new("the papers", dir));
+    (r, rx.try_iter().collect())
+}
+
+fn there(cmd: &str) -> bool {
+    chuck_office::see::has(cmd)
+}
+
+#[test]
+fn a_report_a_sheet_and_slides_are_written_read_and_changed() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```write Documents/r.docx\n---\ntitle: Rent\n---\nWe pay **€900** a month.\n\n| What | Cost |\n|---|---:|\n| Rent | €900 |\n| Total | €900 |\n```\n\
+         ```write Documents/b.xlsx\n# Costs\nWhat,Cost\nRent,€900.00\nWater,€30.50\nTotal,=SUM(B2:B3)\n```\n```write Documents/s.pptx\n## One\n- a point\n\nNotes: say hello\n```\n```append Documents/r.docx\nmore\n```",
+        "```read Documents/r.docx```\n```grep Water Documents```\n```edit Documents/b.xlsx\nB3 = 40\nA5 = Checked\n```\n\
+         ```edit Documents/r.docx\n<<<<<<< SEARCH\nWe pay €900 a month.\n=======\nWe pay €950 a month from January.\n>>>>>>> REPLACE\n```",
+        "```read Documents/b.xlsx```\n```read Documents/s.pptx```\n```read Documents/r.docx```",
+        "All three are ready.",
+    ]));
+    let (r, events) = run("three", &model, h.clone(), Access::Full);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (first, pics) = heard(&c[1]);
+    assert!(first.contains("[created Documents/r.docx"), "{first}");
+    // what the formulas came to is said at once, and that a document isn't added to
+    assert!(first.contains("Total | €930.50 [=SUM(B2:B3)]") && first.contains("append failed, nothing was changed"), "{first}");
+    if there("soffice") && there("pdftoppm") {
+        assert_eq!(pics, 2, "the report and the slides are shown as they came out: {first}");
+        assert!(first.contains("LOOK Documents/r.docx (its one page)"), "{first}");
+    }
+    let (second, _) = heard(&c[2]);
+    assert!(second.contains("We pay **€900** a month.") && second.contains("Water") && second.contains("b.xlsx:"), "{second}");
+    let (third, _) = heard(&c[3]);
+    assert!(third.contains("| Total | 940 [=SUM(B2:B3)]") && third.contains("Checked") && third.contains("say hello") && third.contains("We pay **€950** a month from January."), "{third}");
+    // the user reads what changed, not a zip's bytes
+    let diffs: Vec<String> = events.iter().filter_map(|e| if let Event::Action { tool, summary, .. } = e { Some(format!("{tool} {summary}")) } else { None }).collect();
+    assert!(diffs.iter().any(|d| d.starts_with("edit changed Documents/r.docx (+1 −1)")), "{diffs:?}");
+}
+
+#[test]
+fn a_pdf_is_printed_read_and_its_pages_looked_at() {
+    let h = home();
+    if !(there("pdftotext") && (there("soffice") || chuck_web::browser::find("auto").is_ok())) {
+        return;
+    }
+    let model = Arc::new(Scripted::new().replies([
+        "```write Documents/letter.pdf\n---\ntitle: A letter\n---\nDear all, the river was calm.\n\n\\newpage\n\n## Second\nGoodbye.\n```",
+        "```read Documents/letter.pdf```\n```look Documents/letter.pdf 2```\n```look Documents/none.pdf```\n```write Documents/x.pdf\n<!doctype html><h1>Own page</h1><p>made by hand</p>\n```",
+        "```read Documents/x.pdf```\n```edit Documents/letter.pdf\n<<<<<<< SEARCH\nDear\n=======\nHi\n>>>>>>> REPLACE\n```",
+        "Done.",
+    ]));
+    let (r, _) = run("pdf", &model, h.clone(), Access::Full);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (first, pics) = heard(&c[1]);
+    assert!(first.contains("[created Documents/letter.pdf") && first.contains("2 pages") && pics == 1, "{first}");
+    let (second, _) = heard(&c[2]);
+    assert!(second.contains("page 2 of 2") && second.contains("the river was calm") && second.contains("no such file: Documents/none.pdf"), "{second}");
+    let (third, _) = heard(&c[3]);
+    assert!(third.contains("isn't changed in place"), "{third}");
+    if chuck_web::browser::find("auto").is_ok() {
+        assert!(third.contains("by hand"), "{third}");
+    }
+    assert!(std::fs::read_dir(h.join("Documents")).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with(".chuck")), "nothing is left behind");
+}
+
+#[test]
+fn a_picture_is_seen_not_called_binary_and_a_scan_too() {
+    let h = home();
+    let d = h.join("Documents/pics");
+    std::fs::create_dir_all(&d).unwrap();
+    let px = |w, h| chuck_office::see::png(&chuck_office::see::Image { w, h, rgb: [200, 40, 40].repeat(w * h) });
+    std::fs::write(d.join("red.png"), px(40, 30)).unwrap();
+    std::fs::write(d.join("data.sqlite"), b"SQLite format 3\0\0\0\0").unwrap();
+    std::fs::write(d.join("win.txt"), "\u{feff}Zdravo svete".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+    let model = Arc::new(Scripted::new().replies(["```read red.png```\n```read data.sqlite```\n```read win.txt```", "It's red."]));
+    let (r, _) = run("pics", &model, d.clone(), Access::Sandbox);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (t, pics) = heard(&c[1]);
+    assert!(pics == 1 && t.contains("LOOK red.png (a picture)") && t.contains("an SQLite database") && t.contains("Zdravo svete"), "{t}");
+}
+
+#[test]
+fn a_restricted_folder_shows_nothing_from_outside() {
+    let h = home();
+    let d = h.join("Projects/p");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(h.join("Documents/private.png"), b"x").unwrap();
+    let out = h.join("Documents/private.png").display().to_string();
+    let model = Arc::new(Scripted::new().replies([format!("```look {out}```\n```write a.docx\n![me]({out})\n```\n```write b.docx\nplain\n```"), "Done.".into()]));
+    let (_, _) = run("outside", &model, d.clone(), Access::Sandbox);
+    let c = model.seen.lock().unwrap();
+    let (t, pics) = heard(&c[1]);
+    assert!(t.contains("is outside the project") && t.contains("is outside this folder") && t.contains("created b.docx") && !d.join("a.docx").exists(), "{t}");
+    assert!(pics <= 1, "only the document it made itself");
+}

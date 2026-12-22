@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
-    "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill",
+    "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
     "draw", "secret", "think", "routine", "recall", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
@@ -60,7 +60,10 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 
 /// Calls the lead runs itself, but where the reply put them: what is copied
 /// to a phone is written first, a server is up before its page is opened.
-const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill", "browse", "draw", "secret", "think",
+/// (in a ```look``` Chuck adds itself: shown only if that costs nothing to speak of)
+pub(crate) const MADE: &str = "made";
+
+const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
                          "routine", "recall", "undo"];
 
 /// How the lead runs one of them. Returns what the model reads.
@@ -85,6 +88,21 @@ impl StepResult {
 
     pub fn acted(&self) -> bool {
         !self.actions.is_empty() || !self.lead_calls.is_empty()
+    }
+}
+
+/// A call just put off for the lead is made now, if it is one of those whose
+/// turn counts.
+fn in_turn(before: usize, res: &mut StepResult, now: &mut Option<Now>) {
+    if res.lead_calls.len() > before && IN_ORDER.contains(&res.lead_calls[before].tag.as_str()) {
+        if let Some(now) = now.as_mut() {
+            let call = res.lead_calls.pop().expect("just pushed");
+            let line = now(&call, res);
+            res.actions.push(format!("{} {}", call.tag, call.arg));
+            if !line.is_empty() {
+                res.feedback.push(line);
+            }
+        }
     }
 }
 
@@ -487,7 +505,11 @@ impl<'a> Exec<'a> {
                 break;
             }
             match item {
-                Item::File(b) => self.file(&b, &all_criteria, &mut res),
+                Item::File(b) => {
+                    let calls = res.lead_calls.len();
+                    self.file(&b, &all_criteria, &mut res);
+                    in_turn(calls, &mut res, &mut now);
+                }
                 Item::Tool(t) => {
                     let key = (res.changes, t.tag.clone(), t.arg.trim().to_string(), t.body.trim().to_string());
                     if t.tag != "snag" && !ran.insert(key) {
@@ -502,14 +524,7 @@ impl<'a> Exec<'a> {
                     res.last_exit = None;
                     let calls = res.lead_calls.len();
                     self.tool(&t, &mut res);
-                    if res.lead_calls.len() > calls && IN_ORDER.contains(&t.tag.as_str()) {
-                        if let Some(now) = now.as_mut() {
-                            let call = res.lead_calls.pop().expect("just pushed");
-                            let line = now(&call, &mut res);
-                            res.actions.push(format!("{} {}", call.tag, call.arg));
-                            res.feedback.push(line);
-                        }
-                    }
+                    in_turn(calls, &mut res, &mut now);
                     if command {
                         commands += 1;
                         match res.last_exit {
@@ -596,6 +611,10 @@ impl<'a> Exec<'a> {
             }
         }
         let t0 = Instant::now();
+        let paper = crate::papers::is(&b.path);
+        if paper || b.tag == "edit" && crate::papers::editable(&b.path) {
+            return self.paper(b, (&dir, &rel, kept), all, res);
+        }
         let r = match b.tag.as_str() {
             "write" => chuck_tools::write_file(&dir, &rel, &b.body),
             "append" => chuck_tools::append_file(&dir, &rel, &b.body),
@@ -620,6 +639,41 @@ impl<'a> Exec<'a> {
             }
             Err(e) => {
                 self.act(&b.tag, &b.path, false, &e.to_string());
+                res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
+            }
+        }
+    }
+
+    /// A document (Word, Excel, PowerPoint, PDF…): made from what was
+    /// written, or changed in place; then the AI sees how it came out.
+    fn paper(&self, b: &chuck_tools::FileBlock, (dir, rel, kept): (&Path, &str, Option<PathBuf>), all: &[CriterionId], res: &mut StepResult) {
+        let ext = chuck_office::ext(Path::new(rel));
+        let t0 = Instant::now();
+        self.events.emit(Event::Running { id: self.id, tool: b.tag.clone(), cmd: b.path.clone() });
+        let r = match b.tag.as_str() {
+            "write" => crate::papers::write(dir, rel, &b.body, self.sandbox.access),
+            "edit" if crate::papers::editable(rel) => chuck_tools::edit_office(dir, rel, &b.body).map_err(|e| e.to_string()),
+            "edit" => Err(format!("a .{ext} isn't changed in place: ```read``` it and ```write``` it anew{}", if ext == "pdf" { " (or change the document it was made from)" } else { "" })),
+            _ => Err(format!("a .{ext} isn't added to piece by piece: ```write``` it whole{}", if crate::papers::editable(rel) {
+                ", or put more into it with ```edit``` (SEARCH its last paragraph, REPLACE it with that and what follows; in a sheet, `A9 = …` lines)" } else { "" })),
+        };
+        match r {
+            Ok((ch, said)) => {
+                let (patch, added, removed) = ch.diff();
+                self.kernel.syscall(self.id, &b.tag, &ch.rel, t0.elapsed().as_secs_f64() * 1000.0, b.body.len(), false);
+                self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff { files: vec![ch.rel.clone()], added, removed, patch }, true);
+                (res.mutated, res.looked) = (true, false);
+                res.changes += 1;
+                let s = format!("{} {} (+{added} −{removed})", if ch.before.is_some() { "changed" } else { "created" }, ch.rel);
+                self.act(&b.tag, &ch.rel, true, &s);
+                res.feedback.push(format!("[{s}{}]{}{}", kept.map(|k| format!("; the file as it was is kept at {}", k.display())).unwrap_or_default(),
+                    if said.is_empty() { "" } else { "\n" }, clip(&said, 6000)));
+                if b.tag == "write" && (!ext.starts_with("xls") && ext != "ods" || b.body.contains("chart:")) {
+                    res.lead_calls.push(LeadCall { tag: "look".into(), arg: ch.path.display().to_string(), body: MADE.into() });
+                }
+            }
+            Err(e) => {
+                self.act(&b.tag, &b.path, false, &e);
                 res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
             }
         }
@@ -715,8 +769,15 @@ impl<'a> Exec<'a> {
                 // the file a read names, however its range is written (as read_page reads it)
                 let target = if tag == "read" { chuck_tools::fs::page_spec(self.root, target).0 } else { target };
                 // outside the folder: asked first (in "ask outside" mode), then read from where it is
-                let (pat, place) = chuck_tools::grep_spec(arg);
-                let spot = if tag == "glob" { arg.split_whitespace().last().unwrap_or("") } else if tag == "grep" { &place } else { target };
+                let there = |s: &str| chuck_sandbox::resolve(s, self.root).unwrap_or_else(|| self.root.join(s)).exists();
+                let (pat, place) = if tag == "glob" { chuck_tools::glob_spec(arg, |s| !s.contains(['*', '?']) && there(s)) } else {
+                    match chuck_tools::grep_spec(arg) {
+                        // (its last word wasn't a place: a pattern of several words)
+                        (_, s) if !s.is_empty() && !there(&s) && !s.starts_with(['/', '~']) => (arg.to_string(), String::new()),
+                        r => r,
+                    }
+                };
+                let spot = if tag == "read" { target } else { &place };
                 let named = chuck_sandbox::resolve(spot, self.root);
                 // logins inside the folder it works in (outside it, `tool_outside` asks)
                 if chuck_tools::safe(self.root, spot).ok().filter(|_| !spot.is_empty()).or_else(|| named.clone().filter(|p| p.starts_with(self.root)))
@@ -728,11 +789,6 @@ impl<'a> Exec<'a> {
                         return;
                     }
                 }
-                if self.whole && tag != "read" && named.as_ref().is_none_or(|p| self.root.starts_with(p)) {
-                    res.feedback.push(format!("[{tag}: say which folder to look in (all of the computer takes too long): ```{tag} \
-                        <pattern> ~/Documents```]"));
-                    return;
-                }
                 let outside = match self.tool_outside(spot, &format!("{tag} {arg}"), res) {
                     // a place inside, by its full name: searched there
                     Ok(None) if tag != "read" => named.filter(|p| p.exists()),
@@ -743,6 +799,15 @@ impl<'a> Exec<'a> {
                         return;
                     }
                 };
+                if tag == "read" {
+                    // a picture or a film is shown, not read
+                    let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, target).ok()).filter(|p| p.is_file());
+                    if let Some(p) = abs.filter(|p| crate::papers::only_seen(p)) {
+                        res.looked = true;
+                        res.lead_calls.push(LeadCall { tag: "look".into(), arg: p.display().to_string(), body: String::new() });
+                        return;
+                    }
+                }
                 let t0 = Instant::now();
                 let hits = (self.page / 130).clamp(80, 300);
                 let out = match (tag, &outside) {
@@ -758,32 +823,18 @@ impl<'a> Exec<'a> {
                                 .unwrap_or_default()), self.page).map_err(|e| e.to_string())
                         }
                     }
-                    ("grep", Some(abs)) => {
-                        if abs.is_dir() { chuck_tools::grep(abs, &pat, "", hits) } else {
-                            chuck_tools::grep(abs.parent().unwrap_or(abs), &pat,
-                                &abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), hits)
-                        }
-                    }
-                    ("glob", Some(abs)) => {
-                        let pat = arg.split_whitespace().next().filter(|p| *p != spot).unwrap_or("**/*");
-                        chuck_tools::glob(abs, pat, hits * 2)
-                    }
                     ("read", None) => chuck_tools::read_page(self.root, if arg.is_empty() { t.body.trim() } else { arg }, self.page)
                         .map_err(|e| e.to_string()),
-                    ("grep", _) => {
-                        if place.is_empty() || (!place.contains(['*', '(', '[', '\\', '|']) && self.root.join(&place).exists()) {
-                            chuck_tools::grep(self.root, &pat, &place, hits)
-                        } else {
-                            // (its last word wasn't a place: a pattern of several words)
-                            chuck_tools::grep(self.root, arg, "", hits)
-                        }
+                    (_, at) => {
+                        let base = at.clone().unwrap_or_else(|| if place.is_empty() { self.root.to_path_buf() } else { self.root.join(&place) });
+                        if !base.exists() { Err(format!("there is no {}", base.display())) }
+                            else if tag == "grep" { chuck_tools::grep_in(self.root, &base, &pat, hits) } else { chuck_tools::glob_in(self.root, &base, &pat, hits * 2) }
                     }
-                    _ => chuck_tools::glob(self.root, arg, hits * 2),
                 };
                 let (ok, text) = match out {
                     // a search of a wide folder never shows what is in the logins it holds
                     Ok(o) if tag == "grep" => (true, match &outside {
-                        Some(dir) if !secret_path(dir) => o.lines().filter(|l| !secret_path(&dir.join(l.split(':').next().unwrap_or("")))).collect::<Vec<_>>().join("\n"),
+                        Some(dir) if !secret_path(dir) => o.lines().filter(|l| !secret_path(&self.root.join(l.split(':').next().unwrap_or("")))).collect::<Vec<_>>().join("\n"),
                         Some(_) => o, // looked for in there on purpose, with a yes
                         None => self.hide_secrets(o),
                     }),
@@ -792,8 +843,35 @@ impl<'a> Exec<'a> {
                 };
                 self.kernel.syscall(self.id, tag, arg, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
                 res.looked |= ok;
+                if !ok && text.contains(chuck_tools::fs::NO_WORDS) {
+                    // a scan: its pages themselves
+                    self.act(tag, arg, true, "a scan: its pages are looked at");
+                    let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, target).ok()).unwrap_or_default();
+                    res.lead_calls.push(LeadCall { tag: "look".into(), arg: abs.display().to_string(), body: String::new() });
+                    return;
+                }
                 self.act(tag, arg, ok, text.lines().next().unwrap_or(""));
                 res.feedback.push(format!("{} {arg}:\n{}", tag.to_uppercase(), clip(&text, self.page)));
+            }
+            "look" => {
+                let arg = if arg.is_empty() { t.body.trim() } else { arg };
+                res.actions.push(format!("look {arg}"));
+                let (name, pages) = crate::papers::asked(self.root, arg);
+                let inside = chuck_tools::safe(self.root, &name).map_err(|e| format!("[look {name}: {e}]"));
+                let secret = inside.as_ref().is_ok_and(|p| secret_path(p));
+                let abs = self.allowed("read", &name).and_then(|()| if secret { self.logins(&format!("look {name}"), res) } else { Ok(()) })
+                    .and_then(|()| self.tool_outside(&name, &format!("look {name}"), res)).and_then(|o| o.map_or(inside, Ok));
+                match abs {
+                    Ok(p) => {
+                        res.looked = true;
+                        let pages = pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default();
+                        res.lead_calls.push(LeadCall { tag: "look".into(), arg: format!("{}{pages}", p.display()), body: String::new() });
+                    }
+                    Err(e) => {
+                        self.act(tag, arg, false, "not allowed");
+                        res.feedback.push(e);
+                    }
+                }
             }
             "bash" | "pc" | "test" => self.command(tag, arg, t.body.trim(), res),
             "search" | "fetch" => self.web(tag, arg, t.body.trim(), res),

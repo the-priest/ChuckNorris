@@ -482,6 +482,9 @@ pub fn prose(text: &str, tags: &[&str]) -> String {
     if pos < text.len() {
         out.push_str(&text[pos..]);
     }
+    // a turn's own end mark, written out by a server that should have kept it
+    static MARK: OnceLock<regex::Regex> = OnceLock::new();
+    let out = MARK.get_or_init(|| re(r"<｜(?:begin▁of▁sentence|end▁of▁sentence|Assistant)｜>|</?think>")).replace_all(&out, "");
     static NL: OnceLock<regex::Regex> = OnceLock::new();
     NL.get_or_init(|| re(r"\n{3,}")).replace_all(out.trim(), "\n\n").to_string()
 }

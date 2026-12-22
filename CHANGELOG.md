@@ -9,6 +9,13 @@
   click away afterwards. Nobody pops up any more.
 - **Anything, not only code.** It works on the computer itself: it checks and repairs it, makes documents,
   tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins.
+- **Real documents.** Word, Excel, PowerPoint and PDF files come out finished, with charts and formulas that
+  are worked out, and Chuck looks at the pages before it calls them done. It changes a file you have without
+  losing how it looks. Nothing has to be installed for it.
+- **It sees files.** Scans, photos, slides, PDFs and videos are looked at; searches find words inside PDFs
+  and Office files too.
+- **It thinks where that pays:** before a job that needs a plan and after something failed, and not in
+  between, where thinking costs most of the time (Settings › AI).
 - **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick
   for one with no network. `/check` and `chuck check` say what is wrong and what is fine, at no cost.
 - **It keeps going.** Stuck, it starts over from what it knows and tries another way. When a conversation

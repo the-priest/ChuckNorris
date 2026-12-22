@@ -218,6 +218,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "chuck-office"
+version = "18.0.0"
+dependencies = [
+ "base64",
+ "flate2",
+]
+
+[[package]]
 name = "chuck-runtime"
 version = "18.0.0"
 dependencies = [
@@ -227,6 +235,7 @@ dependencies = [
  "chuck-device",
  "chuck-mcp",
  "chuck-model",
+ "chuck-office",
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",
@@ -268,6 +277,7 @@ name = "chuck-tools"
 version = "18.0.0"
 dependencies = [
  "chuck-core",
+ "chuck-office",
  "globset",
  "libc",
  "regex",

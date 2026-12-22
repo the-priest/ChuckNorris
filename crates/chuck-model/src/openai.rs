@@ -22,6 +22,21 @@ pub fn is_siliconflow(base: &str) -> bool {
     ["siliconflow.com", "siliconflow.cn"].iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
+/// How a service is told whether, and how much, to think.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dial {
+    /// `enable_thinking`, `thinking_budget`.
+    SiliconFlow,
+    /// `thinking: {type}`, `reasoning_effort` (low, high, max).
+    DeepSeek,
+    /// `reasoning: {enabled | max_tokens}`.
+    OpenRouter,
+    /// A server of one's own (vLLM, SGLang, llama.cpp): what the model's chat template reads.
+    Template,
+    /// It can't be told, or needs no telling.
+    None,
+}
+
 pub struct OpenAi {
     base: String,
     key: String,
@@ -66,6 +81,24 @@ impl OpenAi {
         if self.key.is_empty() { r } else { r.header("Authorization", &format!("Bearer {}", self.key)) }
     }
 
+    fn dial(&self, model: &str) -> Dial {
+        let h = host(&self.base);
+        let on = |d: &str| h == d || h.ends_with(&format!(".{d}"));
+        if self.siliconflow {
+            Dial::SiliconFlow
+        } else if on("deepseek.com") {
+            Dial::DeepSeek
+        } else if on("openrouter.ai") {
+            Dial::OpenRouter
+        } else if ["openai.com", "googleapis.com", "groq.com", "mistral.ai", "x.ai", "anthropic.com"].iter().any(|d| on(d)) {
+            Dial::None
+        } else if ["deepseek", "qwen", "glm", "kimi", "minimax"].iter().any(|m| model.to_lowercase().contains(m)) {
+            Dial::Template
+        } else {
+            Dial::None
+        }
+    }
+
     fn payload(&self, req: &ChatRequest, think_on: bool) -> Value {
         let has = |set: &Mutex<HashSet<String>>| set.lock().unwrap().contains(&req.model);
         let max = req.max_tokens.clamp(256, 32768)
@@ -84,11 +117,25 @@ impl OpenAi {
             p["tools"] = t.clone();
             p["tool_choice"] = json!("auto");
         }
-        if self.siliconflow && !has(&self.no_think_opts) {
-            if !think_on || req.reasoning.budget == 0 {
-                p["enable_thinking"] = json!(false);
-            } else {
-                p["thinking_budget"] = json!(req.reasoning.budget.max(128));
+        if !has(&self.no_think_opts) {
+            let budget = if think_on { req.reasoning.budget } else { 0 };
+            match self.dial(&req.model) {
+                Dial::SiliconFlow if budget == 0 => p["enable_thinking"] = json!(false),
+                Dial::SiliconFlow => p["thinking_budget"] = json!(budget.max(128)),
+                Dial::DeepSeek if budget == 0 => p["thinking"] = json!({"type": "disabled"}),
+                Dial::DeepSeek => {
+                    p["thinking"] = json!({"type": "enabled"});
+                    p["reasoning_effort"] = json!(match budget { 0..=2048 => "low", 2049..=8192 => "high", _ => "max" });
+                }
+                Dial::OpenRouter if budget == 0 => p["reasoning"] = json!({"enabled": false}),
+                Dial::OpenRouter => p["reasoning"] = json!({"max_tokens": budget.max(1024)}),
+                // (templates read one name or the other, and take both when they agree)
+                Dial::Template => p["chat_template_kwargs"] = json!({"thinking": budget > 0, "enable_thinking": budget > 0}),
+                Dial::None => {}
+            }
+            // DeepSeek thinks at the settings it was trained and measured with; cooler, a thought tends to go round in circles
+            if budget > 0 && p.get("temperature").is_some() && req.model.to_lowercase().contains("deepseek") {
+                (p["temperature"], p["top_p"]) = (json!(1.0), json!(0.95));
             }
         }
         p
@@ -137,8 +184,8 @@ impl OpenAi {
         if sent.get("tools").is_some() && (low.contains("tool") || low.contains("function")) {
             return drop(&self.no_tools, "tools");
         }
-        if (sent.get("thinking_budget").is_some() || sent.get("enable_thinking").is_some())
-            && (low.contains("thinking") || low.contains("reasoning"))
+        if ["thinking_budget", "enable_thinking", "thinking", "reasoning", "chat_template_kwargs"].iter().any(|k| sent.get(k).is_some())
+            && ["thinking", "reasoning", "chat_template"].iter().any(|w| low.contains(w))
         {
             return drop(&self.no_think_opts, "thinking");
         }
@@ -160,7 +207,7 @@ impl ChatModel for OpenAi {
                 },
                 |status, body, sink| matches!(status, 400 | 422)
                     && self.adapt(&sent.borrow(), &req.model, &body.to_lowercase(), sink),
-                |resp, sink| stream(resp, req, sink, think_on && self.siliconflow, self.stall, &cut));
+                |resp, sink| stream(resp, req, sink, think_on && self.dial(&req.model) != Dial::None, self.stall, &cut));
             match cut.get() {
                 Some(secs) if think_on => sink.notice(Notice::ThinkCut { secs }),
                 _ => return r,
@@ -343,5 +390,28 @@ mod tests {
         assert!(p.get("max_tokens").is_some() && p.get("temperature").is_some());
         assert!(p.get("enable_thinking").is_none() && p.get("thinking_budget").is_none(), "only SiliconFlow's: {p}");
         assert!(ask("https://api.siliconflow.com/v1").get("thinking_budget").is_some());
+    }
+
+    #[test]
+    fn thinking_is_switched_the_way_each_service_does_it() {
+        let ask = |base: &str, model: &str, budget: u32, on: bool| {
+            let mut req = ChatRequest::new(model, vec![json!({"role": "user", "content": "hi"})]);
+            req.reasoning.budget = budget;
+            OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req, on)
+        };
+        let v41 = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+        let p = ask("https://api.siliconflow.com/v1", v41, 0, true);
+        assert!(p["enable_thinking"] == json!(false) && p.get("top_p").is_none(), "{p}");
+        let p = ask("https://api.siliconflow.com/v1", v41, 4096, true);
+        assert!(p["thinking_budget"] == json!(4096) && p["temperature"] == json!(1.0) && p["top_p"] == json!(0.95), "{p}");
+        // stopped for thinking too long: asked again without
+        assert_eq!(ask("https://api.siliconflow.com/v1", v41, 4096, false)["enable_thinking"], json!(false));
+        assert_eq!(ask("https://api.deepseek.com/v1", "deepseek-flash", 0, true)["thinking"], json!({"type": "disabled"}));
+        let p = ask("https://api.deepseek.com/v1", "deepseek-flash", 6144, true);
+        assert!(p["thinking"]["type"] == json!("enabled") && p["reasoning_effort"] == json!("high"), "{p}");
+        assert_eq!(ask("https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash", 0, true)["reasoning"], json!({"enabled": false}));
+        assert_eq!(ask("http://192.168.1.4:8000/v1", v41, 0, true)["chat_template_kwargs"], json!({"thinking": false, "enable_thinking": false}));
+        let p = ask("http://192.168.1.4:8000/v1", "llama-4", 0, true);
+        assert!(["thinking", "reasoning", "chat_template_kwargs", "enable_thinking"].iter().all(|k| p.get(k).is_none()), "{p}");
     }
 }

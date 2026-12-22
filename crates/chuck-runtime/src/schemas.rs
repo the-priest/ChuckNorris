@@ -96,6 +96,8 @@ fn one(tag: &str) -> Option<Value> {
         "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
         "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one (optional)",
                           "optional action lines: click <x,y>, double <x,y>, right <x,y>, drag <x,y x,y>, type <text>, press <keys>, scroll <n>, wait <ms>", &[]),
+        "look" => block("look", "See a file as a person does: a picture, pages of a PDF, a Word document or slides, moments of a film.",
+                        "the file, and optionally its pages: `report.pdf 3-5`", "", &["arg"]),
         "bg" => block("bg", "Keep a program running: a server, a watcher, or (in a terminal) one that asks and answers.", "`start <name> [terminal]`, `send <name>`, \
                        `key <name> <enter|down|ctrl-c…>`, `wait <name> <what it should say> [for 5m]`, `log <name>`, `stop <name>` or `list`",
                       "the command (start), or what to type (send)", &["arg"]),

@@ -184,6 +184,18 @@ impl LeadRun<'_> {
             "push" | "pull" => self.copy(call.tag == "push", if arg.is_empty() { call.body.trim() } else { arg }),
             "check" => self.check(arg),
             "screen" => self.screen(arg, &call.body),
+            "look" => {
+                let made = call.body == crate::exec::MADE;
+                if made && !crate::papers::can_show(&self.ctx.cfg.models.main, std::path::Path::new(arg)) {
+                    return String::new();
+                }
+                let r = crate::papers::look(self.ctx, self.id, &self.root, arg);
+                self.looked |= r.0;
+                if made && !r.0 {
+                    return String::new();
+                }
+                r
+            }
             "bg" => self.bg(exec, arg, call.body.trim()),
             "plan" => self.plan(arg, &call.body),
             "draw" => self.draw(arg, call.body.trim()),
@@ -199,6 +211,10 @@ impl LeadRun<'_> {
             other => (false, "unknown".into(), format!("[{other}: not a tool here]")),
         };
         let what = if arg.is_empty() { call.body.lines().next().unwrap_or("").trim() } else { arg };
+        let what = match self.root.to_str() {
+            Some(r) if call.tag == "look" => what.strip_prefix(r).and_then(|w| w.strip_prefix('/')).unwrap_or(what),
+            _ => what,
+        };
         self.ctx.kernel.syscall(self.id, &call.tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
         self.ctx.events.emit(Event::Action { id: self.id, tool: call.tag.clone(), arg: clip(what, 200), ok, summary: clip(&summary, 300) });
         text

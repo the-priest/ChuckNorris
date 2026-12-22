@@ -5,7 +5,7 @@
 //! each time the user's yes, and is looked at before it's called done.
 //! Stuck, it starts over with what is known and another approach.
 
-use crate::agent::{Convo, Ctx};
+use crate::agent::{Convo, Ctx, USER_SPOKE};
 use crate::events::{Choice, Event, Outcome};
 use crate::exec::{Approve, AskSecret, Exec, Grant, Grants, LeadCall, Need, Sandbox, StepResult, LEAD_TAGS};
 use crate::prompts;
@@ -373,7 +373,7 @@ impl<'a> LeadRun<'a> {
             }
         }
         let said: Vec<String> = said.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-        (!said.is_empty()).then(|| format!("[the user, while you work — this takes priority over your plan where it \
+        (!said.is_empty()).then(|| format!("{USER_SPOKE} — this takes priority over your plan where it \
             conflicts: {}]", said.join(" / ")))
     }
     /// The real change to the folder since the job began, when measurable.
@@ -692,6 +692,11 @@ impl<'a> LeadRun<'a> {
         // thinking is where a job's time goes: it thinks to debug (after a turn that went wrong, or starting
         // over) and, with a budget set, to plan (the first turn); reading a result and carrying on needs none
         let (mut think_next, mut first_turn) = (true, true);
+        let plan = match ctx.cfg.reasoning.budget {
+            0 if self.resumed && ctx.cfg.think_to_plan => ctx.cfg.think_when_stuck,
+            0 if ctx.cfg.think_to_plan => worth_a_thought(&ask, self.whole),
+            n => n,
+        };
         let mut warned_term = false;
         let mut nudged = false;
         let mut gate_nudged = false;
@@ -724,8 +729,14 @@ impl<'a> LeadRun<'a> {
                 self.hand_over(&mut convo, &model);
             }
             convo.fit(room);
-            let reasoning = Some(chuck_model::Reasoning { budget: if self.think_hard > 0 { std::mem::take(&mut self.think_hard) } else if !think_next { 0 } else if ctx.cfg.reasoning.budget > 0 || first_turn {
-                ctx.cfg.reasoning.budget } else { ctx.cfg.think_when_stuck }, ..ctx.cfg.reasoning });
+            let budget = match (self.think_hard, think_next) {
+                (n, _) if n > 0 => std::mem::take(&mut self.think_hard),
+                (_, false) => 0,
+                _ if first_turn => plan,
+                _ if ctx.cfg.reasoning.budget > 0 => ctx.cfg.reasoning.budget,
+                _ => ctx.cfg.think_when_stuck,
+            };
+            let reasoning = Some(chuck_model::Reasoning { budget, ..ctx.cfg.reasoning });
             first_turn = false;
             let reply = match crate::agent::think_as(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
                 Ok(r) => r,
@@ -736,6 +747,7 @@ impl<'a> LeadRun<'a> {
             let reply = chuck_tools::normalize_calls(&reply, LEAD_TAGS).0;
             let reply = chuck_tools::without_made_up_turns(&reply).to_string();
             convo.assistant(&reply);
+            let reply = chuck_tools::refang(&reply);
             let said = chuck_tools::prose(&reply, LEAD_TAGS);
             if !said.trim().is_empty() {
                 ctx.events.emit(Event::Said { id: self.id, text: said.clone() });
@@ -831,6 +843,8 @@ impl<'a> LeadRun<'a> {
                 let g = self.gate.lock().unwrap();
                 !g.criteria.is_empty() && g.check_work().is_empty()
             };
+            // what Chuck itself says to it stands outside the results
+            let mut notes: Vec<String> = Vec::new();
             let mut gave_up: Option<String> = None;
             if r.acted() {
                 nudged = false; // it works again: a later announcement gets its nudge too
@@ -839,11 +853,11 @@ impl<'a> LeadRun<'a> {
                 if r.malformed {
                     // it meant to act: what it wrote is not an answer (the feedback says how to write it)
                 } else if said.trim().is_empty() {
-                    fb.push("[your reply was empty — answer the user, or carry on with the tools]".into());
+                    notes.push("[your reply was empty — answer the user, or carry on with the tools]".into());
                 } else if promised(&said) && !nudged && !self.scheduled {
                     // "Let me look at the project first." with no tool: not an answer — don't stop there
                     nudged = true;
-                    fb.push("[you said what you'd do next but used no tool, so nothing happened. Do it now with the \
+                    notes.push("[you said what you'd do next but used no tool, so nothing happened. Do it now with the \
                         tools — without repeating what you already said (the user has read it). If that reply was \
                         your whole answer, say so in one line.]".into());
                 } else if verified {
@@ -857,7 +871,7 @@ impl<'a> LeadRun<'a> {
                     // no criteria: an answer, or work on the computer (looked at before it's called done)
                     match self.finish_free(said.trim()) {
                         Ok(o) => return o,
-                        Err(not_yet) => fb.push(not_yet),
+                        Err(not_yet) => notes.push(not_yet),
                     }
                 } else if !self.mutated {
                     // the work was defined (criteria): only ```done```, which the gate checks, ends it —
@@ -866,11 +880,11 @@ impl<'a> LeadRun<'a> {
                         gave_up = Some(format!("Chuck stopped without finishing: {}", clip(said.trim(), 300)));
                     }
                     gate_nudged = true;
-                    fb.push("[the criteria are set, so this job ends only through ```done``` (the gate checks the \
+                    notes.push("[the criteria are set, so this job ends only through ```done``` (the gate checks the \
                         evidence). Carry on with the tools; if it can't be done, say exactly why and what you need — \
                         ```ask``` the user — rather than ending it in prose]".into());
                 } else {
-                    fb.push("[no tool calls. Files changed, so only ```done``` finishes this — verify the whole \
+                    notes.push("[no tool calls. Files changed, so only ```done``` finishes this — verify the whole \
                         result, then ```done``` + a summary; the gate tells you what is missing]".into());
                 }
             }
@@ -887,7 +901,7 @@ impl<'a> LeadRun<'a> {
                     gave_up = Some(format!("Chuck is stuck: {} times in a row it made no progress after \
                         being told to replan ({why})", progress.stalls()));
                 }
-                fb.push(format!("[you are going in circles ({why}). Replan: list what is still missing{} and the next \
+                notes.push(format!("[you are going in circles ({why}). Replan: list what is still missing{} and the next \
                     concrete step for it — a different one. An error you can't place: ```search``` its exact words]",
                     if self.gate.lock().unwrap().criteria.is_empty() { "" } else { " for each criterion" }));
             }
@@ -918,14 +932,31 @@ impl<'a> LeadRun<'a> {
                     .map(|(c, ev)| (c.id.to_string(), c.text, c.verify, ev)).collect() });
             }
             if !gate_line.is_empty() {
-                fb.push(gate_line);
+                notes.push(gate_line);
             }
-            convo.user(&if fb.is_empty() { "[done; go on]".to_string() } else { crate::make::hide(&self.keys, fb.join("\n\n")) });
+            if !fb.is_empty() {
+                notes.insert(0, crate::agent::tool_results(&crate::make::hide(&self.keys, fb.join("\n\n"))));
+            }
+            convo.user(&if notes.is_empty() { "[done; go on]".to_string() } else { notes.join("\n\n") });
             self.last_msgs = convo.msgs.clone();
             self.last_head = convo.head();
             self.autosave();
         }
         self.pause(&format!("used all {} steps", ctx.cfg.lead_steps))
+    }
+}
+
+/// How many tokens of thought a job is worth before its first step: none for
+/// a question or a quick thing (it would only be a wait), some for a job with
+/// parts to it, more for code, where a plan that holds saves whole rounds.
+fn worth_a_thought(ask: &str, whole: bool) -> u32 {
+    // (languages written without spaces: about two characters to a word)
+    let words = ask.split_whitespace().count().max(ask.chars().filter(|c| *c > '\u{2e80}').count() / 2);
+    match words {
+        0..=2 => 0,
+        3..=7 if whole => 0,
+        8..=24 if whole => 3072,
+        _ => 6144,
     }
 }
 
@@ -972,6 +1003,16 @@ mod tests {
         // a hyphen inside a label is not the separator
         let (_, o) = parse_ask("- single-file page :: one file\n- multi-file app :: split by job");
         assert_eq!(o[0].label, "single-file page");
+    }
+
+    #[test]
+    fn a_job_is_thought_about_when_that_pays() {
+        for quick in ["hi", "thanks!", "what's my IP?", "how full is my disk?", "open firefox"] {
+            assert_eq!(worth_a_thought(quick, true), 0, "{quick}");
+        }
+        assert!(worth_a_thought("sort my Downloads into folders by type and year, and tell me what is duplicated", true) > 0);
+        assert!(worth_a_thought("fix the failing tests", false) > worth_a_thought("sort my photos by year and month in Pictures please", true));
+        assert!(worth_a_thought("帮我把下载文件夹里的照片按年份整理好，并删除重复的", true) > 0, "a language without spaces");
     }
 
     #[test]

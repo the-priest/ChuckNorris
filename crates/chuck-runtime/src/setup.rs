@@ -125,17 +125,52 @@ pub fn set_access(s: &mut Settings, folder: Option<&Path>, access: Access) {
     s.set("folder_access", serde_json::Value::Object(map));
 }
 
-/// Once: thinking off and calls as text — the settings a faster Chuck starts
-/// from (a reasoning level saved before was the old default for most). Turning
-/// either back on in Settings sticks; this never runs twice.
+/// When Chuck thinks before it acts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thinking {
+    /// When it pays: to plan real work, and when something went wrong.
+    Smart,
+    Off,
+    /// At the start of every job and after something fails, up to so many tokens.
+    Always(u32),
+}
+
+pub fn thinking(s: &Settings) -> Thinking {
+    match s.map.get("reasoning_budget").and_then(|v| v.as_f64()) {
+        None => Thinking::Smart,
+        Some(v) if v < 1.0 => Thinking::Off,
+        Some(v) => Thinking::Always(v.min(32768.0) as u32),
+    }
+}
+
+pub fn set_thinking(s: &mut Settings, t: Thinking) {
+    match t {
+        Thinking::Smart => { s.map.remove("reasoning_budget"); }
+        Thinking::Off => s.set("reasoning_budget", 0.into()),
+        Thinking::Always(n) => s.set("reasoning_budget", n.into()),
+    }
+}
+
+/// Once each: calls as text (faster, and what works best with DeepSeek);
+/// then thinking where it pays, for those a faster Chuck had it turned off
+/// for. What is chosen in Settings afterwards sticks.
 pub fn migrate() {
     let mut s = Settings::load();
-    if s.map.contains_key("fast_v2") {
+    let (fast, smart) = (s.map.contains_key("fast_v2"), s.map.contains_key("smart_v3"));
+    if fast && smart {
         return;
     }
-    s.set("reasoning_budget", 0.into());
-    s.set("native_tools", false.into());
-    s.set("fast_v2", true.into());
+    if !fast {
+        s.set("native_tools", false.into());
+        s.set("fast_v2", true.into());
+        set_thinking(&mut s, Thinking::Smart);
+    }
+    if !smart {
+        if thinking(&s) == Thinking::Off {
+            set_thinking(&mut s, Thinking::Smart);
+        }
+        s.set("smart_v3", true.into());
+    }
     let _ = s.save();
 }
 
@@ -257,10 +292,11 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     // what gets in the agents' way is written down (always: it costs nothing), for it to be fixed
     chuck_store::snags::set_path(Some(chuck_store::snags::default_path()));
     cfg.reasoning = Reasoning {
-        budget: s.num("reasoning_budget", 0.0, 0.0, 32768.0) as u32,
+        budget: match thinking(s) { Thinking::Always(n) => n, _ => 0 },
         max_think_secs: s.num("max_think_seconds", 90.0, 0.0, 1800.0) as u32,
     };
-    // thinking off keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
+    cfg.think_to_plan = thinking(s) == Thinking::Smart;
+    // no thinking keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
     cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
     cfg.persist = s.map.get("keep_going").and_then(|v| v.as_bool()).unwrap_or(true);
     let mut usd = max_usd.unwrap_or_else(|| s.num("fleet_job_usd", 2.0, 0.01, 1000.0));

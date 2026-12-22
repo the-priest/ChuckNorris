@@ -1,6 +1,7 @@
 //! Settings, a page for each thing: the AI, jobs, devices, the web, the
 //! voice, more tools.
 
+use chuck_runtime::setup::Thinking;
 use super::*;
 use chuck_device::{as_name, kit, reach, Registry, Trust, HOW};
 use chuck_model::PROVIDERS;
@@ -102,13 +103,17 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         _ => fill("", &[]),
     }
     model_group.add(&model);
-    let levels = [("Off", 0.0), ("Light (1k)", 1024.0), ("Quick (2k)", 2048.0), ("Normal (4k)", 4096.0),
-                  ("Deep (8k)", 8192.0), ("Deeper (16k)", 16384.0), ("Max (32k)", 32768.0)];
+    let levels = [("When it helps", Thinking::Smart), ("Never", Thinking::Off), ("Every job, briefly", Thinking::Always(2048)),
+                  ("Every job", Thinking::Always(8192)), ("Every job, deeply", Thinking::Always(32768))];
     let names: Vec<&str> = levels.iter().map(|(n, _)| *n).collect();
     let rz = adw::ComboRow::builder().title("Thinks before working")
-        .subtitle("Off is fastest. On, it thinks at the start and after something fails").model(&gtk::StringList::new(&names)).build();
-    let cur = s.num("reasoning_budget", 0.0, 0.0, 32768.0);
-    rz.set_selected(levels.iter().position(|(_, v)| *v >= cur).unwrap_or(2) as u32);
+        .subtitle("When it helps: plans real work, and quick things stay quick").model(&gtk::StringList::new(&names)).build();
+    let cur = chuck_runtime::setup::thinking(s);
+    let at = levels.iter().position(|(_, l)| match (l, cur) {
+        (Thinking::Always(l), Thinking::Always(c)) => *l >= c,
+        (l, c) => *l == c,
+    });
+    rz.set_selected(at.unwrap_or(0) as u32);
     model_group.add(&rz);
     let stuck = adw::SwitchRow::builder().title("Think when something goes wrong")
         .subtitle("A failed step is thought through before the next one, even with thinking off")
@@ -189,7 +194,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
                 account::put(s, p.id, "model", m);
             }
         }
-        s.set("reasoning_budget", (levels[rz.selected() as usize].1 as i64).into());
+        chuck_runtime::setup::set_thinking(s, levels[rz.selected() as usize].1);
         s.set("think_when_stuck", stuck.is_active().into());
         s.set("max_think_seconds", (think.value() as i64).into());
         if stall.value() > 0.0 {

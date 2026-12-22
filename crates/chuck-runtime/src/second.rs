@@ -34,7 +34,7 @@ Reply with NO tool block: notes to yourself, complete enough to go on without as
 every wish they added on the way. What is done, with the exact paths, names, commands, addresses and values you still need. What you found out, and \
 what didn't work and why. What was decided. What is left, in order, and what you were in the middle of.]";
 
-const NOTES: &str = "\n\n[YOUR NOTES from the part of this conversation that no longer fits:]\n";
+pub(crate) const NOTES: &str = "\n\n[YOUR NOTES from the part of this conversation that no longer fits:]\n";
 
 impl Convo {
     /// Is it about to lose its oldest part?
@@ -50,8 +50,10 @@ impl Convo {
         while to < self.msgs.len() && self.msgs[to]["role"] != "assistant" {
             to += 1;
         }
-        self.msgs.drain(from..to);
-        let task = self.first.split(NOTES).next().unwrap_or("").to_string();
+        // (the notes of an earlier hand-over go; the task, and all the user said since, stay)
+        self.first = self.first.split(NOTES).next().unwrap_or("").to_string();
+        self.drop(from, to);
+        let task = std::mem::take(&mut self.first);
         self.first = format!("{task}{NOTES}{}", notes.trim());
         self.trimmed = 0;
         let head = self.head();

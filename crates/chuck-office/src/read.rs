@@ -1,0 +1,600 @@
+//! What an Office file says, as plain text: headings, lists and tables as
+//! Markdown, sheets by their cells, slides by their number.
+
+use crate::formula::{cell_ref, name_of};
+use crate::xml::{attr, bits, local, unesc, Bit};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Which files are read here.
+pub fn can(ext: &str) -> bool {
+    matches!(ext, "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xltx" | "pptx" | "pptm" | "ppsx" | "odt" | "ods" | "odp" | "ott" | "epub")
+}
+
+type Files = HashMap<String, Vec<u8>>;
+
+pub fn read(path: &Path) -> Result<String, String> {
+    let b = std::fs::read(path).map_err(|e| format!("couldn't open {}: {e}", path.display()))?;
+    text(&b, &crate::ext(path))
+}
+
+pub fn text(b: &[u8], ext: &str) -> Result<String, String> {
+    if b.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
+        return Err("it is locked with a password (or in the old Office format)".into());
+    }
+    let f: Files = crate::zip::unpack(b)?.into_iter().map(|e| (e.name, e.data)).collect();
+    let out = match ext {
+        "docx" | "docm" | "dotx" => docx(&f),
+        "xlsx" | "xlsm" | "xltx" => xlsx(&f),
+        "pptx" | "pptm" | "ppsx" => pptx(&f),
+        "epub" => epub(&f),
+        _ => odf(&f),
+    }?;
+    Ok(tidy(&out))
+}
+
+fn part(f: &Files, name: &str) -> Option<String> {
+    f.get(name).map(|b| String::from_utf8_lossy(b).into_owned())
+}
+
+fn tidy(s: &str) -> String {
+    let mut o = String::new();
+    let mut gap = 0;
+    for l in s.lines() {
+        let l = l.trim_end();
+        if l.is_empty() {
+            gap += 1;
+            continue;
+        }
+        if !o.is_empty() {
+            o.push_str(if gap > 0 { "\n\n" } else { "\n" });
+        }
+        gap = 0;
+        o.push_str(l);
+    }
+    o
+}
+
+/// A row of cells as a Markdown table's.
+fn row(cells: &[String]) -> String {
+    format!("| {} |\n", cells.iter().map(|c| c.trim().replace('\n', "<br>").replace('|', "\\|")).collect::<Vec<_>>().join(" | "))
+}
+
+fn table(rows: &[Vec<String>]) -> String {
+    let n = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut s = String::from("\n");
+    for (i, r) in rows.iter().enumerate() {
+        let mut r = r.clone();
+        r.resize(n, String::new());
+        s += &row(&r);
+        if i == 0 {
+            s += &format!("|{}\n", "---|".repeat(n));
+        }
+    }
+    s + "\n"
+}
+
+fn on(attrs: &str) -> bool {
+    !matches!(attr(attrs, "w:val").as_deref(), Some("0" | "false" | "none"))
+}
+
+fn docx(f: &Files) -> Result<String, String> {
+    let doc = part(f, "word/document.xml").ok_or("it isn't a Word document inside")?;
+    // which styles are headings, whatever they are called in this language
+    let mut level: HashMap<String, usize> = HashMap::new();
+    if let Some(st) = part(f, "word/styles.xml") {
+        let mut id = String::new();
+        for b in bits(&st) {
+            if let Bit::Open { name, attrs, .. } = b {
+                match name {
+                    "w:style" => id = attr(attrs, "w:styleId").unwrap_or_default(),
+                    "w:name" => match attr(attrs, "w:val").unwrap_or_default().to_lowercase().as_str() {
+                        "title" => drop(level.insert(id.clone(), 1)),
+                        n => if let Some(k) = n.strip_prefix("heading ").and_then(|k| k.parse::<usize>().ok()) { level.insert(id.clone(), k); },
+                    },
+                    _ => {}
+                }
+            }
+        }
+    }
+    // numbered or with a dot: by the list's own definition
+    let mut kinds: HashMap<(String, String), bool> = HashMap::new();
+    if let Some(n) = part(f, "word/numbering.xml") {
+        let (mut abs, mut lvl, mut num) = (String::new(), String::new(), String::new());
+        let mut by: HashMap<(String, String), bool> = HashMap::new();
+        let mut nums: Vec<(String, String)> = Vec::new();
+        for b in bits(&n) {
+            if let Bit::Open { name, attrs, .. } = b {
+                match name {
+                    "w:abstractNum" => abs = attr(attrs, "w:abstractNumId").unwrap_or_default(),
+                    "w:lvl" => lvl = attr(attrs, "w:ilvl").unwrap_or_default(),
+                    "w:numFmt" => { by.insert((abs.clone(), lvl.clone()), attr(attrs, "w:val").as_deref() != Some("bullet")); }
+                    "w:num" => num = attr(attrs, "w:numId").unwrap_or_default(),
+                    "w:abstractNumId" => nums.push((num.clone(), attr(attrs, "w:val").unwrap_or_default())),
+                    _ => {}
+                }
+            }
+        }
+        for (n, a) in nums {
+            kinds.extend(by.iter().filter(|(k, _)| k.0 == a).map(|(k, v)| ((n.clone(), k.1.clone()), *v)));
+        }
+    }
+    let links = rels(f, "word/_rels/document.xml.rels");
+    let extra = |name: &str, tag: &str| -> HashMap<String, String> {
+        let Some(x) = part(f, name) else { return HashMap::new() };
+        let (mut id, mut t, mut out) = (String::new(), String::new(), HashMap::new());
+        for b in bits(&x) {
+            match b {
+                Bit::Open { name, attrs, .. } if name == tag => (id, t) = (attr(attrs, "w:id").unwrap_or_default(), String::new()),
+                Bit::Text(s) => t += &unesc(s),
+                Bit::Close("w:p") => t.push(' '),
+                Bit::Close(n) if n == tag => { out.insert(id.clone(), t.trim().to_string()); }
+                _ => {}
+            }
+        }
+        out
+    };
+    let (notes, comments) = (extra("word/footnotes.xml", "w:footnote"), extra("word/comments.xml", "w:comment"));
+    let mut out = String::new();
+    // tables in tables: the innermost is written into the cell it is in
+    let mut tables: Vec<(Vec<Vec<String>>, String)> = Vec::new();
+    let (mut p, mut style, mut lvl, mut num) = (String::new(), String::new(), String::new(), String::new());
+    let (mut bold, mut italic, mut text, mut gone, mut in_run, mut code) = (false, false, false, 0, false, 0);
+    let mut link: Vec<String> = Vec::new();
+    let mut foot: Vec<String> = Vec::new();
+    let mut counts: HashMap<(String, usize), u32> = HashMap::new();
+    let mut said: Vec<String> = Vec::new();
+    for b in bits(&doc) {
+        match b {
+            Bit::Open { name, attrs, empty } => match name {
+                "w:p" if !empty => (p, style, lvl, num) = Default::default(),
+                "w:pStyle" => style = attr(attrs, "w:val").unwrap_or_default(),
+                "w:ilvl" => lvl = attr(attrs, "w:val").unwrap_or_default(),
+                "w:numId" => num = attr(attrs, "w:val").unwrap_or_default(),
+                "w:r" => (bold, italic, in_run) = (false, false, true),
+                "w:b" if in_run => bold = on(attrs),
+                "w:i" if in_run => italic = on(attrs),
+                "w:t" => text = !empty,
+                "w:tab" if in_run => p.push('\t'),
+                "w:br" | "w:cr" => if attr(attrs, "w:type").as_deref() != Some("page") { p.push('\n') },
+                // what was struck out in a tracked change isn't in the document
+                "w:del" | "w:moveFrom" if !empty => gone += 1,
+                "w:instrText" => code += !empty as i32,
+                "w:hyperlink" if !empty => {
+                    link.push(attr(attrs, "r:id").and_then(|i| links.get(&i).cloned()).unwrap_or_default());
+                    if link.last().is_some_and(|l| !l.is_empty()) {
+                        p.push('[');
+                    }
+                }
+                "w:footnoteReference" => if let Some(t) = attr(attrs, "w:id").and_then(|i| notes.get(&i)) {
+                    foot.push(t.clone());
+                    p += &format!("[^{}]", foot.len());
+                },
+                "w:commentReference" => if let Some(t) = attr(attrs, "w:id").and_then(|i| comments.get(&i)) { said.push(format!("(comment: {t})")) },
+                "wp:docPr" => p += &format!("[picture{}]", attr(attrs, "descr").filter(|d| !d.is_empty()).map(|d| format!(": {d}")).unwrap_or_default()),
+                "w:tbl" => tables.push((vec![], String::new())),
+                "w:tr" => if let Some(t) = tables.last_mut() { t.0.push(vec![]) },
+                _ => {}
+            },
+            Bit::Text(t) if text && gone == 0 && code == 0 => {
+                let t = unesc(t);
+                let head = level.contains_key(&style) || tables.last().is_some_and(|t| t.0.len() == 1);
+                let mark = if head || t.trim().is_empty() { "" } else { match (bold, italic) { (true, true) => "***", (true, _) => "**", (_, true) => "*", _ => "" } };
+                // (two runs set alike are one)
+                if !mark.is_empty() && p.ends_with(mark) && !p.ends_with(&format!(" {mark}")) && p.len() > mark.len() {
+                    p.truncate(p.len() - mark.len());
+                    p += &format!("{t}{mark}");
+                } else {
+                    let (a, b) = (t.len() - t.trim_start().len(), t.trim_end().len());
+                    if mark.is_empty() { p += &t } else { p += &format!("{}{mark}{}{mark}{}", &t[..a], &t[a..b], &t[b..]) }
+                }
+            }
+            Bit::Close(name) => match name {
+                "w:t" => text = false,
+                "w:r" => in_run = false,
+                "w:del" | "w:moveFrom" => gone -= 1,
+                "w:instrText" => code -= 1,
+                "w:hyperlink" => if let Some(u) = link.pop().filter(|u| !u.is_empty()) { p += &format!("]({u})") },
+                "w:p" => {
+                    let l: usize = lvl.parse().unwrap_or(0);
+                    let line = if let Some(k) = level.get(&style) {
+                        if p.trim().is_empty() { String::new() } else { format!("\n{} {}\n\n", "#".repeat(*k), p.trim()) }
+                    } else if !num.is_empty() && num != "0" {
+                        let mark = if kinds.get(&(num.clone(), l.to_string())).copied().unwrap_or(false) {
+                            counts.retain(|k, _| k.0 != num || k.1 <= l);
+                            let n = counts.entry((num.clone(), l)).or_insert(0);
+                            *n += 1;
+                            format!("{n}.")
+                        } else { "-".into() };
+                        format!("{}{mark} {}\n", "  ".repeat(l), p.trim())
+                    } else if p.trim().is_empty() { "\n".into() } else { format!("{p}\n\n") };
+                    match tables.last_mut() { Some(t) => t.1 += &format!("{}\n", p.trim()), None => out += &line }
+                    p.clear();
+                    for s in said.drain(..) {
+                        out += &format!("{s}\n\n");
+                    }
+                }
+                "w:tc" => if let Some(t) = tables.last_mut() {
+                    let c = std::mem::take(&mut t.1);
+                    if let Some(r) = t.0.last_mut() { r.push(c.trim().to_string()) }
+                },
+                "w:tbl" => if let Some((rows, _)) = tables.pop() {
+                    match tables.last_mut() {
+                        Some(t) => t.1 += &rows.iter().map(|r| r.join(" / ")).collect::<Vec<_>>().join("\n"),
+                        None => out += &table(&rows),
+                    }
+                },
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    for (i, t) in foot.iter().enumerate() {
+        out += &format!("\n[^{}]: {t}\n", i + 1);
+    }
+    Ok(out)
+}
+
+pub(crate) fn rels(f: &Files, name: &str) -> HashMap<String, String> {
+    part(f, name).map(|x| bits(&x).filter_map(|b| if let Bit::Open { attrs, .. } = b { Some((attr(attrs, "Id")?, attr(attrs, "Target")?)) } else { None }).collect()).unwrap_or_default()
+}
+
+pub(crate) struct Sheet {
+    pub name: String,
+    pub file: String,
+}
+
+pub(crate) fn sheets(f: &Files) -> Vec<Sheet> {
+    let links = rels(f, "xl/_rels/workbook.xml.rels");
+    part(f, "xl/workbook.xml").map(|x| bits(&x).filter_map(|b| match b {
+        Bit::Open { name, attrs, .. } if local(name) == "sheet" => {
+            let t = links.get(&attr(attrs, "r:id")?)?;
+            Some(Sheet { name: attr(attrs, "name")?, file: if let Some(t) = t.strip_prefix('/') { t.into() } else { format!("xl/{t}") } })
+        }
+        _ => None,
+    }).collect()).unwrap_or_default()
+}
+
+pub(crate) fn strings(f: &Files) -> Vec<String> {
+    let Some(x) = part(f, "xl/sharedStrings.xml") else { return vec![] };
+    let mut out: Vec<String> = Vec::new();
+    let (mut t, mut sound) = (false, false);
+    for b in bits(&x) {
+        match b {
+            Bit::Open { name, empty, .. } => match local(name) {
+                "si" => out.push(String::new()),
+                "t" => t = !empty,
+                "rPh" => sound = true,
+                _ => {}
+            },
+            Bit::Close(n) => match local(n) { "t" => t = false, "rPh" => sound = false, _ => {} },
+            Bit::Text(s) if t && !sound => if let Some(l) = out.last_mut() { *l += &unesc(s) },
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Which formats show a number as a date, a share or money.
+fn cell_formats(f: &Files) -> Vec<String> {
+    let Some(x) = part(f, "xl/styles.xml") else { return vec![] };
+    let mut own: HashMap<u32, String> = HashMap::new();
+    let (mut out, mut inside) = (Vec::new(), false);
+    for b in bits(&x) {
+        match b {
+            Bit::Open { name, attrs, .. } => match local(name) {
+                "numFmt" => if let (Some(i), Some(c)) = (attr(attrs, "numFmtId").and_then(|i| i.parse().ok()), attr(attrs, "formatCode")) { own.insert(i, c); },
+                "cellXfs" => inside = true,
+                "xf" if inside => {
+                    let i: u32 = attr(attrs, "numFmtId").and_then(|i| i.parse().ok()).unwrap_or(0);
+                    out.push(own.get(&i).cloned().unwrap_or_else(|| match i {
+                        14..=17 => "yyyy-mm-dd", 22 => "yyyy-mm-dd hh:mm", 18..=21 | 45..=47 => "hh:mm", 9 => "0%", 10 => "0.00%", 2 => "0.00", 3 => "#,##0", 4 => "#,##0.00", _ => "",
+                    }.to_string()));
+                }
+                _ => {}
+            },
+            Bit::Close(n) if local(n) == "cellXfs" => inside = false,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A number as its cell shows it.
+fn shown(v: f64, fmt: &str) -> String {
+    let bare: String = fmt.split('"').step_by(2).collect::<String>().to_lowercase();
+    let bare = bare.split(';').next().unwrap_or("").to_string();
+    let bare: String = bare.split('[').map(|p| p.split_once(']').map_or(p, |x| x.1)).collect();
+    if bare.contains('y') || bare.contains('d') && bare.contains('m') {
+        return crate::day(v, if bare.contains('h') { "yyyy-mm-dd hh:mm" } else { "yyyy-mm-dd" });
+    }
+    if bare.contains('h') && bare.contains('m') {
+        let m = ((v.fract()) * 1440.0).round() as i64;
+        return format!("{:02}:{:02}", v.floor() as i64 * 24 + m / 60, m % 60);
+    }
+    if bare.contains('%') {
+        return format!("{}%", crate::num::show((v * 1e6).round() / 1e4));
+    }
+    crate::num::show(v)
+}
+
+fn xlsx(f: &Files) -> Result<String, String> {
+    let sheets = sheets(f);
+    if sheets.is_empty() {
+        return Err("it isn't an Excel workbook inside".into());
+    }
+    let (strings, fmts) = (strings(f), cell_formats(f));
+    let mut out = String::new();
+    for s in &sheets {
+        let Some(x) = part(f, &s.file) else { continue };
+        let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+        let (mut at, mut kind, mut style, mut v, mut fx, mut into) = ((0, 0), String::new(), 0usize, String::new(), String::new(), ' ');
+        let mut next = (0, 0);
+        for b in bits(&x) {
+            match b {
+                Bit::Open { name, attrs, empty } => match local(name) {
+                    "row" => next = (attr(attrs, "r").and_then(|r| r.parse::<usize>().ok()).map_or(next.0, |r| r.saturating_sub(1)), 0),
+                    "c" => {
+                        at = attr(attrs, "r").and_then(|r| cell_ref(&r)).unwrap_or(next);
+                        next.1 = at.1 + 1;
+                        (kind, style, v, fx) = (attr(attrs, "t").unwrap_or_default(), attr(attrs, "s").and_then(|s| s.parse().ok()).unwrap_or(0), String::new(), String::new());
+                    }
+                    "v" | "t" if !empty => into = 'v',
+                    "f" if !empty => into = 'f',
+                    _ => {}
+                },
+                Bit::Text(t) => match into { 'v' => v += &unesc(t), 'f' => fx += &unesc(t), _ => {} },
+                Bit::Close(n) => match local(n) {
+                    "v" | "t" | "f" => into = ' ',
+                    "row" => next.0 += 1,
+                    "c" => {
+                        let t = match kind.as_str() {
+                            "s" => v.trim().parse::<usize>().ok().and_then(|i| strings.get(i).cloned()).unwrap_or_default(),
+                            "b" => if v == "1" { "TRUE" } else { "FALSE" }.into(),
+                            "" | "n" => v.parse::<f64>().map(|n| shown(n, fmts.get(style).map_or("", String::as_str))).unwrap_or(v.clone()),
+                            _ => v.clone(),
+                        };
+                        let t = if fx.is_empty() { t } else if t.is_empty() { format!("[={fx}]") } else { format!("{t} [={fx}]") };
+                        if !t.is_empty() {
+                            if rows.last().is_none_or(|r| r.0 != at.0) {
+                                rows.push((at.0, vec![]));
+                            }
+                            rows.last_mut().unwrap().1.push((at.1, t));
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        let cols = rows.iter().flat_map(|r| r.1.iter().map(|c| c.0 + 1)).max().unwrap_or(0);
+        if cols == 0 {
+            out += &format!("# {} (empty)\n\n", s.name);
+            continue;
+        }
+        out += &format!("# {} (A1:{})\n\n", s.name, name_of(rows.last().map_or(0, |r| r.0), cols - 1));
+        if cols <= 60 {
+            // letters across the top and numbers down the side, as on the screen
+            out += &row(&[String::new()].into_iter().chain((0..cols).map(crate::formula::col_name)).collect::<Vec<_>>());
+            out += &format!("|{}\n", "---|".repeat(cols + 1));
+            for (r, cells) in &rows {
+                let mut line = vec![String::new(); cols + 1];
+                line[0] = (r + 1).to_string();
+                cells.iter().for_each(|(c, t)| line[c + 1] = t.clone());
+                out += &row(&line);
+            }
+        } else {
+            for (r, cells) in &rows {
+                out += &format!("{}: {}\n", r + 1, cells.iter().map(|(c, t)| format!("{}={t}", name_of(*r, *c))).collect::<Vec<_>>().join(" | "));
+            }
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn pptx(f: &Files) -> Result<String, String> {
+    let links = rels(f, "ppt/_rels/presentation.xml.rels");
+    let main = part(f, "ppt/presentation.xml").ok_or("it isn't a PowerPoint file inside")?;
+    let order: Vec<String> = bits(&main).filter_map(|b| match b { Bit::Open { name: "p:sldId", attrs, .. } => links.get(&attr(attrs, "r:id")?).cloned(), _ => None }).collect();
+    let mut out = String::new();
+    for (i, t) in order.iter().enumerate() {
+        let file = if let Some(t) = t.strip_prefix('/') { t.to_string() } else { format!("ppt/{t}") };
+        out += &format!("\n## Slide {}\n\n{}\n", i + 1, part(f, &file).map(|x| slide(&x)).unwrap_or_default());
+        let own = rels(f, &file.replace("slides/", "slides/_rels/").replace(".xml", ".xml.rels"));
+        if let Some(n) = own.values().find(|t| t.contains("notesSlide")).and_then(|t| part(f, &format!("ppt/{}", t.trim_start_matches("../")))) {
+            let n = slide(&n);
+            let n: Vec<&str> = n.lines().filter(|l| !l.trim().is_empty() && l.trim().parse::<u32>().is_err()).collect();
+            if !n.is_empty() {
+                out += &format!("Notes: {}\n", n.join("\n"));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn slide(x: &str) -> String {
+    let (mut o, mut p, mut text, mut lvl, mut title, mut bullet) = (String::new(), String::new(), false, 0usize, false, false);
+    let mut rows: Option<Vec<Vec<String>>> = None;
+    let mut cell = String::new();
+    for b in bits(x) {
+        match b {
+            Bit::Open { name, attrs, empty } => match name {
+                "p:sp" => title = false,
+                "p:ph" => title = attr(attrs, "type").is_some_and(|t| t == "title" || t == "ctrTitle"),
+                "a:p" => (p, lvl, bullet) = Default::default(),
+                "a:pPr" => lvl = attr(attrs, "lvl").and_then(|l| l.parse().ok()).unwrap_or(0),
+                "a:buChar" | "a:buAutoNum" => bullet = true,
+                "a:t" => text = !empty,
+                "a:br" => p.push('\n'),
+                "a:tbl" => rows = Some(vec![]),
+                "a:tr" => if let Some(r) = &mut rows { r.push(vec![]) },
+                "a:tc" => cell.clear(),
+                "p:cNvPr" => if let Some(d) = attr(attrs, "descr").filter(|d| !d.is_empty()) { o += &format!("[picture: {d}]\n") },
+                _ => {}
+            },
+            Bit::Text(t) if text => p += &unesc(t),
+            Bit::Close(n) => match n {
+                "a:t" => text = false,
+                "a:p" if rows.is_some() => cell += &format!("{p}\n"),
+                "a:p" if !p.trim().is_empty() => o += &if title { format!("### {}\n\n", p.trim()) } else if bullet || lvl > 0 { format!("{}- {}\n", "  ".repeat(lvl), p.trim()) } else { format!("{}\n", p.trim()) },
+                "a:tc" => if let Some(r) = rows.as_mut().and_then(|r| r.last_mut()) { r.push(cell.trim().to_string()) },
+                "a:tbl" => if let Some(r) = rows.take() { o += &table(&r) },
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    o
+}
+
+/// LibreOffice's own formats.
+fn odf(f: &Files) -> Result<String, String> {
+    let x = part(f, "content.xml").ok_or("it isn't a document inside")?;
+    let (mut o, mut p, mut depth, mut lists) = (String::new(), String::new(), 0, 0usize);
+    let mut head = 0;
+    let mut rows: Option<Vec<Vec<String>>> = None;
+    let (mut cell, mut again, mut lines, mut skip) = (String::new(), 1usize, 1usize, 0);
+    for b in bits(&x) {
+        match b {
+            Bit::Open { name, attrs, empty } => match name {
+                "text:p" | "text:h" if !empty => {
+                    if depth == 0 { p.clear() }
+                    depth += 1;
+                    head = if name == "text:h" { attr(attrs, "text:outline-level").and_then(|l| l.parse().ok()).unwrap_or(1) } else { 0 };
+                }
+                "text:list" => lists += 1,
+                "text:s" => p += &" ".repeat(attr(attrs, "text:c").and_then(|c| c.parse().ok()).unwrap_or(1usize).min(40)),
+                "text:tab" => p.push('\t'),
+                "text:line-break" => p.push('\n'),
+                "office:annotation" | "text:tracked-changes" if !empty => skip += 1,
+                "draw:page" => o += &format!("\n## Slide {}\n\n", attr(attrs, "draw:name").unwrap_or_default().trim_start_matches("page")),
+                "table:table" => {
+                    if x.contains("office:spreadsheet") { o += &format!("\n# {}\n\n", attr(attrs, "table:name").unwrap_or_default()) }
+                    rows = Some(vec![]);
+                }
+                "table:table-row" => {
+                    lines = attr(attrs, "table:number-rows-repeated").and_then(|n| n.parse().ok()).unwrap_or(1);
+                    if let Some(r) = &mut rows { r.push(vec![]) }
+                }
+                "table:table-cell" | "table:covered-table-cell" => {
+                    again = attr(attrs, "table:number-columns-repeated").and_then(|n| n.parse().ok()).unwrap_or(1);
+                    cell = attr(attrs, "table:formula").map(|f| format!(" [{}]", f.trim_start_matches("of:"))).unwrap_or_default();
+                    if empty { fill(&mut rows, "", again) }
+                }
+                _ => {}
+            },
+            Bit::Text(t) if depth > 0 && skip == 0 => p += &unesc(t),
+            Bit::Close(n) => match n {
+                "text:p" | "text:h" => {
+                    depth -= 1;
+                    if depth == 0 && skip == 0 {
+                        if rows.is_some() { cell = if cell.starts_with(" [") { format!("{p}{cell}") } else if cell.is_empty() { p.clone() } else { format!("{cell}\n{p}") } }
+                        else if head > 0 { o += &format!("\n{} {}\n\n", "#".repeat(head), p.trim()) }
+                        else if lists > 0 { o += &format!("{}- {}\n", "  ".repeat(lists - 1), p.trim()) }
+                        else { o += &format!("{p}\n\n") }
+                    }
+                }
+                "text:list" => lists = lists.saturating_sub(1),
+                "office:annotation" | "text:tracked-changes" => skip -= 1,
+                "table:table-cell" | "table:covered-table-cell" => fill(&mut rows, &cell, again),
+                "table:table-row" => if let Some(r) = &mut rows {
+                    if let Some(l) = r.last_mut() { while l.last().is_some_and(|c| c.is_empty()) { l.pop(); } }
+                    let last = r.last().cloned().unwrap_or_default();
+                    if !last.is_empty() { (1..lines.min(500)).for_each(|_| r.push(last.clone())) }
+                },
+                "table:table" => if let Some(mut r) = rows.take() {
+                    while r.last().is_some_and(|l| l.is_empty()) { r.pop(); }
+                    if !r.is_empty() { o += &table(&r) }
+                },
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    Ok(o)
+}
+
+fn fill(rows: &mut Option<Vec<Vec<String>>>, cell: &str, n: usize) {
+    if let Some(r) = rows.as_mut().and_then(|r| r.last_mut()) {
+        // (the empty rest of a row is said to be a thousand cells)
+        (0..if cell.is_empty() { n.min(60) } else { n.min(1000) }).for_each(|_| r.push(cell.trim().to_string()));
+    }
+}
+
+fn epub(f: &Files) -> Result<String, String> {
+    let root = part(f, "META-INF/container.xml").and_then(|x| bits(&x).find_map(|b| if let Bit::Open { attrs, .. } = b { attr(attrs, "full-path") } else { None })).ok_or("it isn't a book inside")?;
+    let x = part(f, &root).ok_or("the book's contents are missing")?;
+    let dir = root.rsplit_once('/').map_or(String::new(), |d| format!("{}/", d.0));
+    let mut items: HashMap<String, String> = HashMap::new();
+    let mut order = Vec::new();
+    for b in bits(&x) {
+        if let Bit::Open { name, attrs, .. } = b {
+            match local(name) {
+                "item" => if let (Some(i), Some(h)) = (attr(attrs, "id"), attr(attrs, "href")) { items.insert(i, h); },
+                "itemref" => order.extend(attr(attrs, "idref")),
+                _ => {}
+            }
+        }
+    }
+    let mut o = String::new();
+    for i in order {
+        if let Some(p) = items.get(&i).and_then(|h| part(f, &format!("{dir}{}", h.replace("%20", " ")))) {
+            o += &page(&p);
+            o += "\n\n";
+        }
+    }
+    Ok(o)
+}
+
+/// A web page's words.
+fn page(x: &str) -> String {
+    let (mut o, mut skip) = (String::new(), 0);
+    for b in bits(x) {
+        match b {
+            Bit::Open { name, empty, .. } => match local(name).to_lowercase().as_str() {
+                "script" | "style" | "head" if !empty => skip += 1,
+                h @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => o += &format!("\n\n{} ", "#".repeat(h[1..].parse().unwrap_or(1))),
+                "li" => o += "\n- ",
+                "br" => o.push('\n'),
+                "p" | "div" | "tr" | "blockquote" => o += "\n\n",
+                "td" | "th" => o += " | ",
+                _ => {}
+            },
+            Bit::Close(n) => match local(n).to_lowercase().as_str() {
+                "script" | "style" | "head" => skip -= 1,
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" => o += "\n\n",
+                _ => {}
+            },
+            Bit::Text(t) if skip == 0 => {
+                let t = unesc(t);
+                let w = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                if t.starts_with(char::is_whitespace) && !o.ends_with(char::is_whitespace) { o.push(' ') }
+                o += &w;
+                if t.ends_with(char::is_whitespace) && !w.is_empty() { o.push(' ') }
+            }
+            _ => {}
+        }
+    }
+    o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let src = "# Plan\n\nHello **big *wide*** world, see [site](https://a.b/).\n\n## Steps\n\n1. one\n2. two\n   - deep\n\n| A | B |\n|---|---|\n| x \\| y | 2 |\n";
+        let (b, _) = crate::docx::make(&crate::md::parse(src), Path::new("."));
+        let t = text(&b, "docx").unwrap();
+        assert_eq!(t, "# Plan\n\nHello **big** ***wide*** world, see [site](https://a.b/).\n\n# Steps\n\n1. one\n2. two\n  - deep\n\n| A | B |\n|---|---|\n| x \\| y | 2 |", "{t}");
+        let (b, _) = crate::xlsx::make("# S & T\nday,sum\n2026-11-02,€5.50\n2026-11-03,€4.50\nTotal,=SUM(B2:B3)\n").unwrap();
+        let t = text(&b, "xlsx").unwrap();
+        assert!(t.starts_with("# S & T (A1:B4)") && t.contains("| 2 | 2026-11-02 | 5.5 |") && t.contains("| 4 | Total | 10 [=SUM(B2:B3)] |"), "{t}");
+        let (b, ..) = crate::pptx::make(&crate::md::parse("# Deck\n## One\n- a\n\nNotes: say it\n"), Path::new(".")).unwrap();
+        let t = text(&b, "pptx").unwrap();
+        assert!(t.contains("## Slide 2\n\n### One\n\n- a") && t.contains("Notes: say it"), "{t}");
+        assert!(text(b"not a zip", "docx").is_err() && text(&[], "xlsx").is_err());
+        assert_eq!((shown(46378.0, "m/d/yyyy"), shown(0.255, "0.0%"), shown(0.5, "h:mm"), shown(12.0, "\"day\" 0")), ("2026-12-22".into(), "25.5%".into(), "12:00".into(), "12".into()));
+    }
+}

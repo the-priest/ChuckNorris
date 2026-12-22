@@ -1,0 +1,330 @@
+//! What has to be done by a program that is on the computer: a PDF's words
+//! and pages (poppler), old Office files (LibreOffice), pictures of any kind
+//! and films (whichever converter is there).
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Run a program to its end (or `secs`); what it wrote.
+pub fn tool(cmd: &str, args: &[&str], secs: u64) -> Result<Vec<u8>, String> {
+    let out = scratch("out")?;
+    let err = scratch("err")?;
+    let file = |p: &Path| std::fs::File::create(p).map(Stdio::from).map_err(|e| e.to_string());
+    let r = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(file(&out)?).stderr(file(&err)?).spawn()
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("{cmd} isn't installed") } else { format!("{cmd}: {e}") })
+        .and_then(|mut c| {
+            let t0 = Instant::now();
+            loop {
+                match c.try_wait() {
+                    Ok(Some(s)) if s.success() => return std::fs::read(&out).map_err(|e| e.to_string()),
+                    Ok(Some(_)) => {
+                        let e = std::fs::read(&err).unwrap_or_default();
+                        return Err(format!("{cmd}: {}", crate::cut(String::from_utf8_lossy(&e).trim(), 300)));
+                    }
+                    Ok(None) if t0.elapsed() > Duration::from_secs(secs) => {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                        return Err(format!("{cmd} didn't finish in {secs} s"));
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(if t0.elapsed().as_millis() < 200 { 4 } else { 30 })),
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        });
+    let _ = std::fs::remove_file(out);
+    let _ = std::fs::remove_file(err);
+    r
+}
+
+/// A name of its own for something in between, in a folder nobody else reads.
+pub fn scratch(ext: &str) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let d = std::env::temp_dir().join(format!("chuck-paper-{}", std::process::id()));
+    if std::fs::DirBuilder::new().mode(0o700).create(&d).is_err() {
+        // (there already: only if it's really ours)
+        let me = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+        let m = std::fs::symlink_metadata(&d).map_err(|e| e.to_string())?;
+        if !m.is_dir() || m.uid() != me {
+            return Err(format!("{} belongs to somebody else", d.display()));
+        }
+    }
+    Ok(d.join(format!("{}.{ext}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))))
+}
+
+fn s(p: &Path) -> &str {
+    p.to_str().unwrap_or("")
+}
+
+pub const POPPLER: &str = "install poppler-utils (Arch: poppler)";
+
+/// A PDF's words, page by page; empty when it is only pictures of pages.
+pub fn pdf_text(p: &Path) -> Result<String, String> {
+    let b = tool("pdftotext", &["-layout", "-enc", "UTF-8", s(p), "-"], 60).map_err(|e| if e.contains("isn't installed") { format!("{e}: {POPPLER}") }
+        else if e.contains("Incorrect password") { "it is locked with a password".into() } else { e })?;
+    let t = String::from_utf8_lossy(&b);
+    let pages: Vec<&str> = t.trim_end_matches('\u{c}').split('\u{c}').collect();
+    let words: usize = pages.iter().map(|p| p.chars().filter(|c| c.is_alphanumeric()).count()).sum();
+    if words < 4 {
+        return Ok(String::new());
+    }
+    let mut o = String::new();
+    if words < 12 * pages.len() {
+        o += "(few words for its pages: what they show is seen with a look)\n";
+    }
+    for (i, p) in pages.iter().enumerate() {
+        if pages.len() > 1 {
+            o += &format!("— page {} of {} —\n", i + 1, pages.len());
+        }
+        let mut gap = false;
+        for l in p.lines().map(str::trim_end) {
+            if l.is_empty() {
+                gap = true;
+                continue;
+            }
+            if gap && !o.ends_with("—\n") {
+                o.push('\n');
+            }
+            gap = false;
+            o += l;
+            o.push('\n');
+        }
+    }
+    Ok(o)
+}
+
+/// The words of a scan, where a reader of pictures (tesseract) is installed.
+pub fn ocr(picture: &Path) -> Option<String> {
+    let b = tool("tesseract", &[s(picture), "-"], 60).ok()?;
+    Some(String::from_utf8_lossy(&b).trim().to_string()).filter(|t| t.len() > 3)
+}
+
+/// (pages, width, height in points)
+pub fn pdf_info(p: &Path) -> Result<(usize, f64, f64), String> {
+    let b = tool("pdfinfo", &[s(p)], 20).map_err(|e| if e.contains("isn't installed") { format!("{e}: {POPPLER}") } else { e })?;
+    let t = String::from_utf8_lossy(&b);
+    let line = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").trim().to_string();
+    let size = line("Page size:");
+    let mut n = size.split_whitespace().filter_map(|w| w.parse::<f64>().ok());
+    Ok((line("Pages:").parse().map_err(|_| "it isn't a PDF")?, n.next().unwrap_or(595.0), n.next().unwrap_or(842.0)))
+}
+
+/// One picture: width, height, and its bytes, red green blue.
+pub struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<u8>,
+}
+
+/// The plainest picture file there is (P6).
+fn ppm(b: &[u8]) -> Option<Image> {
+    let (mut i, mut n) = (2, Vec::new());
+    while n.len() < 3 {
+        while b.get(i)?.is_ascii_whitespace() {
+            i += 1;
+        }
+        if b[i] == b'#' {
+            while *b.get(i)? != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        let from = i;
+        while b.get(i)?.is_ascii_digit() {
+            i += 1;
+        }
+        n.push(std::str::from_utf8(&b[from..i]).ok()?.parse::<usize>().ok()?);
+    }
+    let (w, h) = (n[0], n[1]);
+    let rgb = b.get(i + 1..i + 1 + w.checked_mul(h)?.checked_mul(3)?)?.to_vec();
+    (b.starts_with(b"P6") && n[2] == 255).then_some(Image { w, h, rgb })
+}
+
+pub fn png(i: &Image) -> Vec<u8> {
+    use std::io::Write;
+    let mut raw = Vec::with_capacity((i.w * 3 + 1) * i.h);
+    for r in i.rgb.chunks(i.w * 3) {
+        raw.push(0);
+        raw.extend_from_slice(r);
+    }
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    let _ = z.write_all(&raw);
+    let mut o = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |k: &[u8], d: &[u8]| {
+        o.extend((d.len() as u32).to_be_bytes());
+        let mut c = flate2::Crc::new();
+        c.update(k);
+        c.update(d);
+        o.extend_from_slice(k);
+        o.extend_from_slice(d);
+        o.extend(c.sum().to_be_bytes());
+    };
+    let mut head = Vec::new();
+    head.extend((i.w as u32).to_be_bytes());
+    head.extend((i.h as u32).to_be_bytes());
+    head.extend([8, 2, 0, 0, 0]);
+    chunk(b"IHDR", &head);
+    chunk(b"IDAT", &z.finish().unwrap_or_default());
+    chunk(b"IEND", &[]);
+    o
+}
+
+/// The largest side of what is shown (a model reads no more).
+const SIDE: f64 = 1568.0;
+/// The most pages in one picture.
+pub const PAGES: usize = 12;
+
+/// How many across, for `n` pages of this shape.
+fn across(n: usize, w: f64, h: f64) -> usize {
+    (1..=n.max(1)).max_by(|a, b| {
+        let fit = |c: usize| {
+            let rows = n.div_ceil(c) as f64;
+            (SIDE / (c as f64 * w)).min(SIDE * 0.8 / (rows * h))
+        };
+        fit(*a).total_cmp(&fit(*b))
+    }).unwrap_or(1)
+}
+
+/// Pages `from..=to` of a PDF side by side, as one PNG; (picture, first, last, how many there are)
+pub fn pdf_look(p: &Path, from: usize, to: usize) -> Result<(Vec<u8>, usize, usize, usize), String> {
+    let (all, w, h) = pdf_info(p)?;
+    let from = from.clamp(1, all.max(1));
+    let to = to.clamp(from, all.max(1)).min(from + PAGES - 1);
+    let n = to - from + 1;
+    let cols = across(n, w, h);
+    let gap = 10;
+    let cell = (SIDE / cols as f64 - gap as f64).min((SIDE / n.div_ceil(cols) as f64) * w / h).max(120.0) as usize;
+    let out = scratch("pages")?;
+    tool("pdftoppm", &["-f", &from.to_string(), "-l", &to.to_string(), "-scale-to-x", &cell.to_string(), "-scale-to-y", "-1", s(p), s(&out)], 60)?;
+    let dir = out.parent().ok_or("no folder")?;
+    let own = format!("{}-", out.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&own))).collect();
+    files.sort();
+    let ims: Vec<Image> = files.iter().filter_map(|f| {
+        let i = std::fs::read(f).ok().and_then(|b| ppm(&b));
+        let _ = std::fs::remove_file(f);
+        i
+    }).collect();
+    if ims.is_empty() {
+        return Err("its pages couldn't be drawn".into());
+    }
+    Ok((png(&sheet(&ims, cols, gap)), from, to, all))
+}
+
+fn sheet(ims: &[Image], cols: usize, gap: usize) -> Image {
+    if let [one] = ims {
+        return Image { w: one.w, h: one.h, rgb: one.rgb.clone() };
+    }
+    let (cw, ch) = (ims.iter().map(|i| i.w).max().unwrap_or(1), ims.iter().map(|i| i.h).max().unwrap_or(1));
+    let (w, h) = (cols * (cw + gap) + gap, ims.len().div_ceil(cols) * (ch + gap) + gap);
+    let mut rgb = vec![0x70; w * h * 3];
+    for (k, i) in ims.iter().enumerate() {
+        let (x, y) = (gap + (k % cols) * (cw + gap), gap + (k / cols) * (ch + gap));
+        for r in 0..i.h {
+            let to = ((y + r) * w + x) * 3;
+            rgb[to..to + i.w * 3].copy_from_slice(&i.rgb[r * i.w * 3..(r + 1) * i.w * 3]);
+        }
+    }
+    Image { w, h, rgb }
+}
+
+/// Any Office file in another format, made by LibreOffice. (With a profile
+/// of its own: the user's, when it is open, would take the file and say nothing.)
+pub fn convert(p: &Path, to: &str) -> Result<PathBuf, String> {
+    let cmd = ["soffice", "libreoffice"].into_iter().find(|c| has(c)).ok_or("LibreOffice isn't installed")?;
+    let dir = scratch("dir")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let home = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).unwrap_or(std::env::temp_dir()).join("chuck/office");
+    // one at a time: two would share it
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let me = format!("-env:UserInstallation=file://{}", s(&home).replace(' ', "%20"));
+    tool(cmd, &[&me, "--headless", "--norestore", "--convert-to", to, "--outdir", s(&dir), s(p)], 120)?;
+    let made = std::fs::read_dir(&dir).ok().and_then(|mut d| d.next()).and_then(|e| e.ok()).map(|e| e.path());
+    made.ok_or_else(|| "LibreOffice couldn't open it".to_string())
+}
+
+pub fn has(cmd: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+}
+
+/// The words of a file in one of the old formats.
+pub fn old_text(p: &Path) -> Result<String, String> {
+    let ext = crate::ext(p);
+    let to = match ext.as_str() { "xls" | "xlt" => "xlsx", "ppt" | "pps" => "pptx", _ => "docx" };
+    let made = convert(p, to).map_err(|e| format!("a .{ext} is read by LibreOffice: {e}"))?;
+    let t = crate::read::read(&made);
+    let _ = std::fs::remove_dir_all(made.parent().unwrap_or(&made));
+    t
+}
+
+/// A picture of any kind as one a model can be shown: a PNG or JPEG that
+/// isn't huge. None: it is that already.
+pub fn small(p: &Path) -> Result<Option<Vec<u8>>, String> {
+    let b = std::fs::read(p).map_err(|e| format!("couldn't open {}: {e}", p.display()))?;
+    let known = crate::parts::picture(&b);
+    if known.is_some_and(|(k, w, h)| k != "gif" && b.len() < 1_500_000 && w.max(h) <= 2600) {
+        return Ok(None);
+    }
+    let out = scratch("png")?;
+    let (i, o) = (s(p), s(&out));
+    let side = "1568";
+    let fit = "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease";
+    let svg = crate::ext(p).starts_with("svg");
+    let tries: [(&str, Vec<&str>); 6] = [("rsvg-convert", vec!["-w", "1400", "-b", "white", "-o", o, i]), ("gdk-pixbuf-thumbnailer", vec!["-s", side, i, o]), ("ffmpeg", vec!["-v", "error", "-y", "-i", i, "-frames:v", "1", "-vf", fit, o]),
+        ("magick", vec![i, "-auto-orient", "-resize", "1568x1568>", o]), ("convert", vec![i, "-auto-orient", "-resize", "1568x1568>", o]), ("heif-convert", vec![i, o])];
+    let mut why = String::new();
+    for (cmd, args) in tries.iter().filter(|(c, _)| (svg || *c != "rsvg-convert") && has(c)) {
+        match tool(cmd, args, 40) {
+            Ok(_) => if let Ok(b) = std::fs::read(&out) {
+                let _ = std::fs::remove_file(&out);
+                if crate::parts::picture(&b).is_some() {
+                    return Ok(Some(b));
+                }
+            },
+            Err(e) => why = e,
+        }
+    }
+    let _ = std::fs::remove_file(&out);
+    if known.is_some() && b.len() < 7_000_000 {
+        return Ok(None);
+    }
+    Err(if why.is_empty() { "nothing here can open that kind of picture (install imagemagick or ffmpeg)".into() } else { why })
+}
+
+/// A film as one picture: twelve moments of it, in order; and how long it is.
+pub fn film(p: &Path) -> Result<(Vec<u8>, f64), String> {
+    let b = tool("ffprobe", &["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", s(p)], 20)?;
+    let secs: f64 = String::from_utf8_lossy(&b).trim().parse().unwrap_or(0.0);
+    let out = scratch("png")?;
+    let f = format!("fps={:.6},scale=384:-2,tile=4x3:padding=6", 12.0 / secs.max(0.5));
+    tool("ffmpeg", &["-v", "error", "-y", "-i", s(p), "-vf", &f, "-frames:v", "1", s(&out)], 90)?;
+    let b = std::fs::read(&out).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&out);
+    Ok((b?, secs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_put_together() {
+        let i = ppm(b"P6\n# made by hand\n2 1\n255\n\x01\x02\x03\x04\x05\x06").unwrap();
+        assert_eq!((i.w, i.h, i.rgb.len()), (2, 1, 6));
+        assert!(ppm(b"P6 9999999 9999999 255 x").is_none() && ppm(b"").is_none());
+        let s = sheet(&[i, Image { w: 1, h: 2, rgb: vec![9; 6] }], 2, 1);
+        assert_eq!((s.w, s.h, &s.rgb[(7 + 1) * 3..(7 + 1) * 3 + 6]), (7, 4, &[1u8, 2, 3, 4, 5, 6][..]));
+        let p = png(&s);
+        assert_eq!(crate::parts::picture(&p), Some(("png", 7, 4)));
+        assert_eq!((across(1, 595.0, 842.0), across(6, 595.0, 842.0), across(6, 960.0, 540.0), across(2, 595.0, 842.0)), (1, 3, 2, 2));
+    }
+
+    #[test]
+    fn a_program_that_isnt_there_or_hangs_is_said() {
+        assert!(tool("no-such-program", &[], 1).unwrap_err().contains("isn't installed"));
+        assert!(tool("sleep", &["5"], 0).unwrap_err().contains("didn't finish"));
+        assert_eq!(tool("echo", &["hi"], 5).unwrap(), b"hi\n");
+    }
+}

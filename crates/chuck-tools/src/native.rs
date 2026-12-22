@@ -616,6 +616,26 @@ mod tests {
     }
 
     #[test]
+    fn v41_calls_run_in_its_own_spelling() {
+        // DeepSeek's reference encoder for V4.1 writes the tags with a space, and calls the wrapper `calls`
+        for wrap in ["calls", "tool_calls"] {
+            let t = format!("Checking.\n\n<｜DSML｜ {wrap}>\n<｜DSML｜ invoke name=\"bash\">\n\
+                 <｜DSML｜ parameter name=\"command\" string=\"true\">pytest -q\necho \"杭州\"</｜DSML｜ parameter>\n\
+                 </｜DSML｜ invoke>\n<｜DSML｜ invoke name=\"read\">\n<｜DSML｜ parameter name=\"path\" string=\"true\">src/a.py</｜DSML｜ parameter>\n\
+                 </｜DSML｜ invoke>\n<｜DSML｜ invoke name=\"write\">\n<｜DSML｜ parameter name=\"path\" string=\"true\">b.md</｜DSML｜ parameter>\n\
+                 <｜DSML｜ parameter name=\"content\" string=\"true\"># B\n```sh\nls\n```\n</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ {wrap}><｜end▁of▁sentence｜>");
+            let (out, n) = normalize_calls(&t, WORKER);
+            assert_eq!(n, 3, "{out}");
+            let b = tool_blocks(&out, WORKER);
+            assert_eq!((b[0].tag.as_str(), b[0].body.as_str()), ("bash", "pytest -q\necho \"杭州\""), "{out}");
+            assert_eq!((b[1].tag.as_str(), b[1].arg.as_str()), ("read", "src/a.py"), "{out}");
+            assert_eq!((file_blocks(&out)[0].path.as_str(), file_blocks(&out)[0].body.as_str()), ("b.md", "# B\n```sh\nls\n```\n"), "{out}");
+            let said = crate::prose(&out, WORKER);
+            assert_eq!(said.trim(), "Checking.", "nothing of the format is left to be read: {said:?}");
+        }
+    }
+
+    #[test]
     fn other_native_formats_run_too() {
         let anth = "<function_calls>\n<invoke name=\"write_file\">\n<parameter name=\"path\">src/a.js</parameter>\n\
                     <parameter name=\"content\">const x = 1;\n```js\nexample\n```\n</parameter>\n</invoke>\n</function_calls>";

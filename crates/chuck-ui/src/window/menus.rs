@@ -3,6 +3,7 @@
 
 use super::*;
 use chuck_runtime::account;
+use chuck_runtime::setup::Thinking;
 use chuck_sandbox::Access;
 
 /// What Chuck may do, in words for a list: (the choice, its name, what it means).
@@ -224,17 +225,27 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
             col.append(&l);
         }
     }
-    let think = s.num("reasoning_budget", 0.0, 0.0, 32768.0) > 0.0;
-    let sh = shared.clone();
+    let now = setup::thinking(&s);
     col.append(&label("THINKING", &["menu-head"]));
-    col.append(&row("Think before working", "Slower and better on hard jobs. Off: only when something goes wrong", think, &pop, move || {
-        later(&sh, move |st, _| {
-            let mut s = Settings::load();
-            s.set("reasoning_budget", if think { 0 } else { 4096 }.into());
-            let _ = s.save();
-            st.refresh_header();
-        });
-    }));
+    for (t, name, what) in [
+        (Thinking::Smart, "When it helps", "Plans real work and thinks failures through; quick things stay quick"),
+        (Thinking::Always(8192), "Every job", "Slower. For hard work, whatever the question"),
+        (Thinking::Off, "Straight to work", "Fastest. Thinks only when something goes wrong"),
+    ] {
+        let on = std::mem::discriminant(&t) == std::mem::discriminant(&now);
+        let sh = shared.clone();
+        col.append(&row(name, what, on, &pop, move || {
+            later(&sh, move |st, _| {
+                let mut s = Settings::load();
+                // (a depth set in Settings stays as it is)
+                if !on {
+                    setup::set_thinking(&mut s, t);
+                    let _ = s.save();
+                }
+                st.refresh_header();
+            });
+        }));
+    }
     let sh = shared.clone();
     col.append(&row("Another service or key…", "", false, &pop, move || {
         let sh = sh.clone();

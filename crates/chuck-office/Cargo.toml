@@ -1,0 +1,11 @@
+[package]
+name = "chuck-office"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Word, Excel, PowerPoint and PDF: read, written and changed without any of them installed"
+
+[dependencies]
+base64 = "0.23"
+flate2 = "1.1"

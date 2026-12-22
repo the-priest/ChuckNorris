@@ -14,6 +14,28 @@ fn walk(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
         .filter(|e| e.file_type().is_file())
 }
 
+/// How long a search may go on before it says what it has.
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The files of a folder for a search; in a home or the whole system, what
+/// programs keep for themselves is left out (named, it is searched).
+fn files_of(base: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
+    let home = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == base);
+    let all = base == Path::new("/");
+    let base = base.to_path_buf();
+    walkdir::WalkDir::new(&base).follow_links(false).into_iter().filter_entry(move |e| {
+        if e.depth() == 0 || !e.file_type().is_dir() {
+            return true;
+        }
+        let n = e.file_name().to_string_lossy();
+        !(SKIP.contains(&n.as_ref()) || home && e.depth() == 1 && (n.starts_with('.') || n == "snap") || all && e.depth() == 1 && matches!(n.as_ref(), "proc" | "sys" | "dev" | "run" | "tmp"))
+    }).flatten().filter(|e| e.file_type().is_file())
+}
+
+fn cut_short(t0: std::time::Instant) -> &'static str {
+    if t0.elapsed() > LIMIT { "\n[it was stopped after 20 s, so there may be more: name a smaller folder]" } else { "" }
+}
+
 /// The folder's files at a glance, shallowest first (at most `max`, three
 /// folders deep; dependencies and build output left out), and how many more
 /// there are past those. Cheap on any folder: it stops looking at `max * 20`.
@@ -36,9 +58,19 @@ pub fn listing(root: &Path, max: usize) -> (Vec<String>, usize) {
 const BINARY_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "zip", "gz", "xz", "zst", "so",
     "o", "a", "bin", "pyc", "lock", "woff", "woff2", "ttf", "mp3", "mp4", "onnx", "wasm"];
 
+/// A document: its words are inside (Word, Excel, PowerPoint, PDF…).
+fn paper(p: &Path) -> bool {
+    let e = chuck_office::ext(p);
+    e == "pdf" || chuck_office::read::can(&e)
+}
+
+/// The largest document that is searched along with a folder.
+const PAPER_BYTES: u64 = 60 << 20;
+
 /// One file's matching lines (all of them: the caller keeps the first few).
 fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(p) else { return Vec::new() };
+    let text = if paper(p) { chuck_office::say(p).and_then(|t| t.ok()) } else { std::fs::read_to_string(p).ok() };
+    let Some(text) = text else { return Vec::new() };
     // most files don't match at all: one pass over the whole text says so, far faster than line by line
     // (`whole` is the pattern with ^ and $ at every line, as the line-by-line match reads them)
     if !whole.is_match(&text) {
@@ -104,12 +136,46 @@ pub fn grep_spec(arg: &str) -> (String, String) {
     (pat, place.trim_matches(|c| c == '"' || c == '\'').to_string())
 }
 
+/// What a ```glob``` was asked: (pattern, place), however it's written:
+/// `*.pdf ~/Documents`, `~/Documents/**/*.pdf`, `src`.
+pub fn glob_spec(arg: &str, there: impl Fn(&str) -> bool) -> (String, String) {
+    let q = |s: &str| s.trim().trim_matches(['"', '\'']).to_string();
+    let arg = arg.trim();
+    if let Some((p, s)) = arg.split_once(char::is_whitespace).filter(|(p, s)| p.contains(['*', '?', '{', '.']) && there(&q(s))) {
+        return (q(p), q(s));
+    }
+    let one = q(arg);
+    if !one.is_empty() && there(&one) {
+        return ("**/*".into(), one);
+    }
+    // the folders before the first wildcard are the place
+    if one.starts_with(['/', '~']) || one.starts_with("../") {
+        let cut = one.find(['*', '?', '[', '{']).unwrap_or(one.len());
+        if let Some(i) = one[..cut].rfind('/') {
+            return (one[i + 1..].to_string(), if i == 0 { "/".into() } else { one[..i].to_string() });
+        }
+    }
+    (one, String::new())
+}
+
 pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<String, String> {
+    let base = if sub.trim().is_empty() { root.to_path_buf() } else { crate::fs::safe(root, sub).map_err(|e| e.to_string())? };
+    grep_in(root, &base, pattern, max_hits)
+}
+
+/// The same in a file or folder anywhere; what is found is named as seen from
+/// `root` (in it, or by its full name), so it can be read by that name.
+pub fn grep_in(root: &Path, base: &Path, pattern: &str, max_hits: usize) -> Result<String, String> {
     let rx = regex::Regex::new(pattern).map_err(|e| format!("bad regex: {e}"))?;
     let whole = regex::RegexBuilder::new(pattern).multi_line(true).build().map_err(|e| format!("bad regex: {e}"))?;
-    let base = if sub.trim().is_empty() { root.to_path_buf() } else { crate::fs::safe(root, sub).map_err(|e| e.to_string())? };
+    let t0 = std::time::Instant::now();
     if base.is_file() {
-        let (mut rows, hits) = grep_named(&rx, root, &base, max_hits)?;
+        let (mut rows, hits) = if paper(base) {
+            let mut r = grep_file(&rx, &whole, root, base);
+            let n = r.len();
+            r.truncate(max_hits);
+            (r, n)
+        } else { grep_named(&rx, root, base, max_hits)? };
         if rows.is_empty() {
             return Ok(format!("no matches for /{pattern}/"));
         }
@@ -119,9 +185,12 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
         return Ok(rows.join("\n"));
     }
     let mut big = Vec::new();
-    let files: Vec<std::path::PathBuf> = walk(&base).filter(|e| {
-        if e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| BINARY_EXT.contains(&x.to_lowercase().as_str())) {
+    let files: Vec<std::path::PathBuf> = files_of(base).take_while(|_| t0.elapsed() < LIMIT).filter(|e| {
+        if e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| BINARY_EXT.contains(&x.to_lowercase().as_str())) && !paper(e.path()) {
             return false;
+        }
+        if paper(e.path()) {
+            return e.metadata().is_ok_and(|m| m.is_file() && m.len() <= PAPER_BYTES);
         }
         let small = e.metadata().is_ok_and(|m| m.len() <= crate::fs::MAX_FILE_BYTES as u64);
         if !small && e.metadata().is_ok_and(|m| m.is_file()) {
@@ -136,12 +205,17 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
     };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16).min(files.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let late = std::sync::atomic::AtomicUsize::new(0);
     let mut found: Vec<(usize, Vec<String>)> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads).map(|_| s.spawn(|| {
             let mut mine = Vec::new();
             loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(p) = files.get(i) else { break };
+                if t0.elapsed() > LIMIT {
+                    late.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
                 let rows = grep_file(&rx, &whole, root, p);
                 if !rows.is_empty() {
                     mine.push((i, rows));
@@ -151,6 +225,8 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
         })).collect();
         workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
     });
+    let late = late.into_inner();
+    let unread = if late == 0 { unread } else { format!("{unread}\n[stopped after 20 s: {late} files weren't searched; name a smaller folder]") };
     found.sort_by_key(|(i, _)| *i);
     let hits: usize = found.iter().map(|(_, r)| r.len()).sum();
     let mut rows: Vec<String> = found.into_iter().flat_map(|(_, r)| r).take(max_hits).collect();
@@ -165,22 +241,30 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
 
 /// Files matching a glob, relative to root.
 pub fn glob(root: &Path, pattern: &str, max: usize) -> Result<String, String> {
+    glob_in(root, root, pattern, max)
+}
+
+/// The same in a folder anywhere, named as [`grep_in`] names them.
+pub fn glob_in(root: &Path, base: &Path, pattern: &str, max: usize) -> Result<String, String> {
+    let pattern = pattern.trim().trim_matches(['"', '\'']);
+    let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
     let pat = if pattern.contains('/') || pattern.starts_with("**") { pattern.to_string() } else { format!("**/{pattern}") };
     let g = globset::Glob::new(&pat).map_err(|e| format!("bad glob: {e}"))?.compile_matcher();
-    let mut out: Vec<String> = walk(root).filter_map(|e| {
-        let rel = e.path().strip_prefix(root).ok()?.to_string_lossy().into_owned();
-        g.is_match(&rel).then_some(rel)
+    let t0 = std::time::Instant::now();
+    let mut out: Vec<String> = files_of(base).take_while(|_| t0.elapsed() < LIMIT).filter_map(|e| {
+        g.is_match(e.path().strip_prefix(base).ok()?).then(|| e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy().into_owned())
     }).collect();
+    let late = cut_short(t0);
     out.sort();
     let n = out.len();
     out.truncate(max);
     if n == 0 {
-        return Ok(format!("no files match {pattern}"));
+        return Ok(format!("no files match {pattern}{late}"));
     }
     if n > max {
         out.push(format!("… {} more", n - max));
     }
-    Ok(out.join("\n"))
+    Ok(out.join("\n") + late)
 }
 
 /// A hash of every file's path, size and mtime: equal before and after a
@@ -200,6 +284,15 @@ pub fn fingerprint(root: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_is_told_from_a_pattern() {
+        let there = |s: &str| ["src", "My Docs", "~/Documents", "/"].contains(&s);
+        let g = |a: &str| { let (p, w) = glob_spec(a, there); format!("{p} @ {w}") };
+        assert_eq!((g("*.rs"), g("*.rs src"), g("*.pdf \"My Docs\"")), ("*.rs @ ".into(), "*.rs @ src".into(), "*.pdf @ My Docs".into()));
+        assert_eq!((g("~/Documents/**/*.pdf"), g("src"), g("/*.txt"), g("src/**/*.rs")), ("**/*.pdf @ ~/Documents".into(), "**/* @ src".into(), "*.txt @ /".into(), "src/**/*.rs @ ".into()));
+        assert_eq!(g("my notes.txt"), "my notes.txt @ ");
+    }
 
     #[test]
     fn a_search_means_what_it_would_in_a_shell() {

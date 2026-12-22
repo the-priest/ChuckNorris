@@ -11,8 +11,8 @@
 #  was installed before (the old Python app included).
 #
 #  Installs GTK4 + libadwaita, a screenshot tool,
-#  polkit, pacman-contrib, pciutils, pkgfile, espeak-ng (voice) and yt-dlp
-#  (video), then the app, its icon, a launcher and a .desktop entry.
+#  polkit, pacman-contrib, pciutils, pkgfile, poppler (PDFs), espeak-ng (voice)
+#  and yt-dlp (video), then the app, its icon, a launcher and a .desktop entry.
 #  It thinks with the AI service you give it a key for (SiliconFlow first), or
 #  a model on this machine. It works on its own; what nothing could bring back
 #  (a disk wipe, a script piped into a shell) waits for your yes.
@@ -49,7 +49,7 @@ else
 step "installing GTK4 + tools (screenshot, polkit, cleanup, GPU, pkgfile, voice, video)"
 SESS="${XDG_SESSION_TYPE:-}"; DE="${XDG_CURRENT_DESKTOP:-}"
 if command -v pacman >/dev/null; then
-  PKGS="gcc pkgconf python gtk4 libadwaita adwaita-icon-theme polkit pciutils pacman-contrib pkgfile espeak-ng yt-dlp alsa-utils python-pip whois bind traceroute wget openbsd-netcat nodejs shellcheck ruff bubblewrap gtk3 dbus-glib libxt nss"
+  PKGS="gcc pkgconf python gtk4 libadwaita adwaita-icon-theme polkit pciutils pacman-contrib pkgfile espeak-ng poppler yt-dlp alsa-utils python-pip whois bind traceroute wget openbsd-netcat nodejs shellcheck ruff bubblewrap gtk3 dbus-glib libxt nss"
   if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
   case "$DE" in *KDE*|*kde*|*plasma*|*Plasma*) PKGS="$PKGS spectacle" ;; esac
   # shellcheck disable=SC2086
@@ -60,7 +60,7 @@ if command -v pacman >/dev/null; then
   sudo pkgfile --update 2>/dev/null || true
 elif command -v apt-get >/dev/null; then
   sudo apt-get update
-  PKGS="build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3-venv adwaita-icon-theme libgtk-4-1 libadwaita-1-0 policykit-1 pciutils espeak-ng yt-dlp whois dnsutils traceroute wget netcat-openbsd bubblewrap"
+  PKGS="build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3-venv adwaita-icon-theme libgtk-4-1 libadwaita-1-0 policykit-1 pciutils espeak-ng poppler-utils yt-dlp whois dnsutils traceroute wget netcat-openbsd bubblewrap"
   if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
   # shellcheck disable=SC2086
   sudo apt-get install -y $PKGS || die "apt install failed"
@@ -68,14 +68,14 @@ elif command -v apt-get >/dev/null; then
   sudo apt-get install -y libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 libnss3 >/dev/null 2>&1 \
     || info "some of Camoufox's libraries didn't install (libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2) — it may not start"
 elif command -v dnf >/dev/null; then
-  PKGS="gcc pkgconf-pkg-config gtk4-devel libadwaita-devel python3 gtk4 libadwaita adwaita-icon-theme polkit pciutils espeak-ng yt-dlp whois bind-utils traceroute wget nmap-ncat bubblewrap"
+  PKGS="gcc pkgconf-pkg-config gtk4-devel libadwaita-devel python3 gtk4 libadwaita adwaita-icon-theme polkit pciutils espeak-ng poppler-utils yt-dlp whois bind-utils traceroute wget nmap-ncat bubblewrap"
   if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
   # shellcheck disable=SC2086
   sudo dnf install -y $PKGS || die "dnf install failed"
   sudo dnf install -y gtk3 dbus-glib libXt alsa-lib nss >/dev/null 2>&1 \
     || info "some of Camoufox's libraries didn't install (gtk3 dbus-glib libXt alsa-lib) — it may not start"
 else
-  die "unknown package manager — install a C compiler, pkg-config, GTK4 + libadwaita (with headers), python3, bubblewrap, espeak-ng, yt-dlp, grim/scrot"
+  die "unknown package manager — install a C compiler, pkg-config, GTK4 + libadwaita (with headers), python3, bubblewrap, espeak-ng, poppler-utils, yt-dlp, grim/scrot"
 fi
 ok "dependencies ready"
 fi

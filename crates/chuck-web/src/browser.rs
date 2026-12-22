@@ -1128,6 +1128,20 @@ pub fn browse(target: &str, actions: &[String], o: &Options) -> Result<Report, S
     }
 }
 
+/// A page of this computer as a PDF.
+pub fn print(html: &Path, pdf: &Path, files: Files, offline: bool) -> Result<(), String> {
+    let mut o = Options::new(Engine::Chromium(find("auto")?));
+    o.files = files;
+    o.net = if offline { Net::Offline } else { Net::Any };
+    o.settle = Duration::from_millis(150);
+    o.screenshot = false;
+    let r = Session::start(&o)?.turn(html.to_str(), &["pdf".to_string()], &o, &mut |w| match w {
+        Want::Write(_) => Ok(Some(pdf.display().to_string())),
+        _ => Err("only a PDF is made here".into()),
+    })?;
+    if r.wrote.is_empty() { Err(r.steps.join("; ")) } else { Ok(()) }
+}
+
 /// A browser that stays open, and the page it's on.
 pub struct Session {
     page: Page,

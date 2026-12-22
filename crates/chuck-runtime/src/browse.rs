@@ -61,7 +61,7 @@ pub fn parse_target(first: &str) -> (String, (u32, u32)) {
 }
 
 /// Where screenshots of this run are kept (the UI shows them).
-fn shot_path(ctx: &Ctx) -> PathBuf {
+pub(crate) fn shot_path(ctx: &Ctx) -> PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = ctx.cfg.store.join("shots");
     let _ = std::fs::create_dir_all(&dir);
