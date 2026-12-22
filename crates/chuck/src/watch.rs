@@ -45,6 +45,7 @@ type Ended = (Daemon, String, DaemonReport);
 fn run() -> i32 {
     let Some(_only) = always::Turn::watcher() else { fail("it's running already (`chuck watch status`)") };
     crate::job::watch_signals();
+    println!("Watching: reminders, watchers and scheduled jobs run while this does (Ctrl-C ends it; `chuck watch on` starts it at every login).");
     let every = std::env::var("CHUCK_WATCH_SECONDS").ok().and_then(|n| n.parse().ok()).filter(|n| (1..=600).contains(n)).unwrap_or(20);
     let (tx, rx) = channel::<Ended>();
     let mut live: Vec<i64> = Vec::new();

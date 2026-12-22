@@ -194,6 +194,12 @@ mod tests {
         assert!(h[0].said.contains("cartridge was empty") && h[0].asked.contains("blank pages") && h[0].folder == "/home/x", "{h:?}");
         assert!(search(&t, "wireguard", 5)[0].said.contains("tunnel is up"));
         assert!(search(&t, "submarine", 5).is_empty());
+        // at the end of a sentence, inside a file's name, with an accent
+        keep(&d, Path::new("/home/y"), "20260103-000000", &say(&[("wo ist die Übersicht?", "In overview.py, beside the ledger.")]), "m");
+        let t = all(&d);
+        for w in ["ledger", "overview", "übersicht"] {
+            assert_eq!(search(&t, w, 5).first().map(|h| h.folder.clone()), Some("/home/y".to_string()), "{w}");
+        }
         let open = t.iter().find(|t| t.id == h[0].id).unwrap();
         assert_eq!((open.turns.len(), open.title().as_str()), (4, "the printer prints blank pages"));
         use std::os::unix::fs::PermissionsExt;

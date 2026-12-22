@@ -215,7 +215,7 @@ pub fn clean(text: &str) -> String {
     s = sub(rx!(r"(\*\*|__|~~)(.+?)\1"), &s, "$2");
     s = sub(rx!(r"(?<!\w)[*_](\S(?:.*?\S)?)[*_](?!\w)"), &s, "$1");
     s = say_inside(s);
-    s = s.replace('|', " ").replace('_', " ");
+    s = s.replace(['|', '_'], " ");
     s = sub(rx!(r"(?<!\w)[*#~`](?!\w)|[*`]+"), &s, " ");
     s = sub(rx!(r"[ \t]+(?=[.,!?;:)…])"), &s, "");
     s = sub(rx!(r"\([ \t]*\)|\[[ \t]*\]"), &s, "");

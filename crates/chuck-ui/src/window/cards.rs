@@ -522,7 +522,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     let why_line = first.next().map(|c| c.to_uppercase().collect::<String>() + first.as_str()).unwrap_or_default();
     body.append(&label(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?']) { "" } else { "." }), &["card-why"]));
     if !outside.is_empty() {
-        body.append(&label(&format!("It reaches: {}", outside.join(", ")), &["card-why"]));
+        body.append(&label(&format!("It reaches: {}", outside.iter().map(|p| super::menus::tilde(Path::new(p))).collect::<Vec<_>>().join(", ")), &["card-why"]));
     }
     let mut choices = vec![(foot_button(if critical { "Do it anyway" } else { "Yes, once" },
                                         if critical { "destructive-action" } else { "suggested-action" }, ""), "yes", "yes, once")];

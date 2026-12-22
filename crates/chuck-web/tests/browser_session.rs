@@ -121,7 +121,7 @@ fn a_form_is_filled_sent_and_answered() {
                 "select #size Huge".into(), "eval [who.value, document.querySelector('[type=email]').value, size.value, day.value, pw.value, terms.checked, cv.files[0].name].join('|')"
                     .replace("who.value", "document.querySelector('[name=who]').value").replace("size.value", "document.getElementById('size').value"),
                 "eval [...new Set(log)].join(' ')".into()];
-    let r = s.turn(None, &acts.to_vec(), &o, &mut asked).unwrap();
+    let r = s.turn(None, acts.as_ref(), &o, &mut asked).unwrap();
     let said = r.steps.join("\n");
     assert!(said.contains("Ada Lovelace|ada@example.org|m|2026-12-24|hunter22|true|cv.txt"), "{said}");
     assert!(said.contains("isn't a value for a date field") && said.contains("no option `Huge`; there are: Small | Medium | Large"), "{said}");

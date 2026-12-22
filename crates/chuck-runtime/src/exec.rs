@@ -22,6 +22,9 @@ pub struct LeadCall {
     pub body: String,
 }
 
+/// Web calls answered ahead of their turn: (tool, argument) → (what the call gave, ms).
+type Ready = std::collections::HashMap<(String, String), ((bool, String, String), f64)>;
+
 #[derive(Default, Debug)]
 pub struct StepResult {
     pub feedback: Vec<String>,
@@ -42,8 +45,8 @@ pub struct StepResult {
     pub looked: bool,
     /// What the user (or nobody being there) refused.
     pub refused: Vec<String>,
-    /// Web calls of this reply, asked all at once: (call, what came back, ms).
-    ready: std::collections::HashMap<(String, String), ((bool, String, String), f64)>,
+    /// Web calls of this reply, asked all at once.
+    ready: Ready,
 }
 
 /// Commands one reply may run (a model in a loop writes dozens; what they

@@ -134,7 +134,8 @@ struct Session {
 }
 
 fn now() -> String {
-    chuck_store::ledger::local_stamp("%Y%m%d-%H%M%S")
+    // (two begun in the same second are still two)
+    format!("{}-{}", chuck_store::ledger::local_stamp("%Y%m%d-%H%M%S"), std::process::id())
 }
 
 impl Session {

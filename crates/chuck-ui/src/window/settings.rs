@@ -17,8 +17,13 @@ fn side_button(text: &str) -> gtk::Button {
     b
 }
 
+/// Puts a page's values into the settings when the dialog closes.
+type Save = Box<dyn Fn(&mut Settings)>;
+/// Fills the list of models: the one chosen, and those there are.
+type Fill = Rc<dyn Fn(&str, &[String])>;
+
 /// The AI page. Returns what to do with it when Settings closes.
-fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn(&mut Settings)>) {
+fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let page = page("AI", "ai", "spark");
     let service = adw::PreferencesGroup::builder().title("Who thinks")
         .description("Your own account with one of these, or a model on this computer. What Chuck reads for a job goes to the \
@@ -73,7 +78,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn(&
     let model = adw::ComboRow::builder().title("Does the work").enable_search(true).build();
     model.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), gtk::Expression::NONE, "string")));
     let known: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let fill: Rc<dyn Fn(&str, &[String])> = {
+    let fill: Fill = {
         let (model, known, edited, which) = (model.clone(), known.clone(), edited.clone(), which.clone());
         Rc::new(move |best: &str, live: &[String]| {
             let picked = account::get(&edited.borrow(), PROVIDERS[which.selected() as usize].id, "model").unwrap_or_default();
@@ -198,7 +203,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn(&
 }
 
 /// What a job may do and spend.
-fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn(&mut Settings)>) {
+fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let page = page("Jobs", "jobs", "shield");
     let (folder, whole) = { let st = shared.borrow(); (st.folder.clone(), st.whole()) };
     let may = adw::PreferencesGroup::builder().title("Without asking, Chuck may")

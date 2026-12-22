@@ -171,7 +171,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     let more = lines.len().saturating_sub(MAX_ACTIONS);
     lines.truncate(MAX_ACTIONS);
     let Some(pref) = ctx.cfg.browser.as_deref() else {
-        return "[browse: the browser is turned off in Settings › Research]".into();
+        return "[browse: the browser is turned off in Settings › Web]".into();
     };
     let named = if target.is_empty() { "the open page".to_string() } else { target.clone() };
     let failed = |e: String| {
@@ -211,7 +211,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     let r = if matches!(o.engine, Engine::Camoufox(_)) {
         if target.is_empty() {
             Err("Camoufox opens a page afresh each time: give the address too, with every action from the start (or have the user choose \
-                 Automatic in Settings › Research)".into())
+                 Automatic in Settings › Web)".into())
         } else {
             browser::browse(&target, &lines, &o)
         }

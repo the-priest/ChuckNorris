@@ -51,6 +51,39 @@ pub fn hide(keys: &Keys, text: String) -> String {
     keys.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| v.len() >= 4).fold(text, |t, (n, v)| if t.contains(v.as_str()) { t.replace(v.as_str(), &format!("‹{n}›")) } else { t })
 }
 
+/// The same for text that comes a piece at a time: what could be the start of
+/// a key waits for the next piece.
+pub struct Veil<'a> {
+    keys: &'a Keys,
+    held: String,
+}
+
+impl Veil<'_> {
+    pub fn new(keys: &Keys) -> Veil<'_> {
+        Veil { keys, held: String::new() }
+    }
+
+    /// What can be shown now.
+    pub fn next(&mut self, chunk: &str) -> String {
+        self.held.push_str(chunk);
+        let text = hide(self.keys, std::mem::take(&mut self.held));
+        let from = {
+            let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+            keys.iter().filter(|(_, v)| v.len() >= 4).filter_map(|(_, v)| {
+                // the longest end of the text that a key begins with
+                v.char_indices().map(|(i, _)| i).rev().find(|n| *n > 0 && text.ends_with(&v[..*n]))
+            }).max().map_or(text.len(), |n| text.len() - n)
+        };
+        self.held = text[from..].to_string();
+        text[..from].to_string()
+    }
+
+    /// The end of it.
+    pub fn rest(self) -> String {
+        self.held
+    }
+}
+
 /// Fetch or keep what was drawn, as a picture file in `dir`.
 fn keep(ctx: &Ctx, d: Drawn, dir: &std::path::Path) -> Result<PathBuf, String> {
     match d {
@@ -181,6 +214,25 @@ mod tests {
         assert!(!reserved("GITHUB_TOKEN"));
         let keys: Keys = Arc::new(Mutex::new(vec![("API_KEY".to_string(), "s3cr3t-value".to_string()), ("X".into(), "ab".into())]));
         assert_eq!(hide(&keys, "auth: s3cr3t-value, about".into()), "auth: ‹API_KEY›, about");
+    }
+
+    #[test]
+    fn a_key_printed_in_pieces_is_hidden_and_nothing_else_is_lost() {
+        let keys: Keys = Arc::new(Mutex::new(vec![("API_KEY".into(), "s3cr3t-välue".to_string())]));
+        let text = "a s3cr s3cr3t-välue b s3cr3t-välues3cr3t-välue\nends in s3cr3t";
+        let want = "a s3cr ‹API_KEY› b ‹API_KEY›‹API_KEY›\nends in s3cr3t";
+        for n in 1..text.chars().count() {
+            let c: Vec<char> = text.chars().collect();
+            let mut v = Veil::new(&keys);
+            let mut out: String = c.chunks(n).map(|p| v.next(&p.iter().collect::<String>())).collect();
+            assert!(!out.contains("s3cr3t-v"), "{n}: {out}");
+            out.push_str(&v.rest());
+            assert_eq!(out, want, "in pieces of {n}");
+        }
+        // with no key, text goes straight through
+        let mut v = Keys::default();
+        let _ = &mut v;
+        assert_eq!(Veil::new(&v).next("as it is"), "as it is");
     }
 
     #[test]

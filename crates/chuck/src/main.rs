@@ -239,6 +239,7 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
 }
 
 fn main() {
+    chuck_runtime::keep_private();
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -342,7 +343,7 @@ fn main() {
         // no command, but words: that's the task
         Some(w) if w.contains(' ') || (args.len() > 1 && !w.starts_with('-')) => job::run_cmd(&args, false),
         Some(other) => {
-            eprintln!("chuck: unknown command `{other}`\n\n{HELP}");
+            eprintln!("chuck: there is no command `{other}`. `chuck help` lists them; to have it do something, put it in quotes: chuck \"clean up my Downloads\"");
             1
         }
     };

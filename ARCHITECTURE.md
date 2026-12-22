@@ -1,159 +1,149 @@
-# Chuck in Rust — architecture
+# How Chuck is put together
 
-Chuck is a Linux desktop coding agent in Rust. Two things are central and
-enforced in code:
+Chuck is an AI agent for Linux desktops, written in Rust. A model elsewhere (or on this machine) does the
+thinking. Everything it *does* happens here, in code that runs the tools, asks before what can't be taken
+back, records what happened, and decides whether a job is done.
 
-1. **One fast model does the whole job.** DeepSeek-V4.1-Flash writes the
-   criteria, the code and the checks, usually all in its first reply. Nothing
-   waits on hand-offs. (Chuck 18 started with a Lead and up to eight workers in
-   copies of the project; one model turned out faster, so the fleet is gone.)
-2. **Genuine Done.** A job can't be reported finished without written
-   acceptance criteria, recorded evidence for each one, and a verification run
-   after the last change.
+Three ideas hold it together:
 
-Remote models only think. The local Rust runtime runs tools, isolates
-commands, records evidence and enforces the gates.
+1. **One model does the whole job.** It has every tool and the whole conversation. Helpers can look into
+   several questions at once, but they only look, and report back.
+2. **Done is a fact, not an opinion.** A job in a project ends only through a gate that wants evidence for
+   each point, from after the last change.
+3. **It keeps going.** Being stuck, a full conversation, a dead connection and a restart each have an
+   answer other than giving up.
 
----
+## A job, from words to done (`chuck-runtime`)
 
-## 1. The models (SiliconFlow only)
+```
+ the user ──► lead.rs: the first message has the request, the machine, the project's files,
+                 │      standing rules, the facts and how-tos that fit
+                 ▼
+             agent.rs: one streamed reply, through the kernel (quota, budget, retries)
+                 │
+                 ▼
+             exec.rs: every tool call in the reply, in order
+                 │      guard ─► the user's yes, where one is needed ─► run ─► evidence
+                 ▼
+             what came of it goes back; the gate says what is still open
+                 │
+                 ├─ a check failed  ─► the next turn thinks before it acts
+                 ├─ stuck           ─► start over from what is known, another way (three times)
+                 └─ ```done```      ─► the gate: accepted, or exactly what is missing
+```
 
-All model traffic goes to SiliconFlow (`https://api.siliconflow.com/v1`, or
-the user's configured SiliconFlow base URL) with the key from Settings. The
-client refuses a base URL that isn't SiliconFlow unless the user explicitly
-overrides it.
-
-| Role | Model (intended id) |
+| Module | What it does |
 |---|---|
-| **Chuck**: talks to the user, writes acceptance criteria, builds, verifies, owns *done* (also Chat and the daemons) | `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
-| **Eyes**: describe screenshots — pages Chuck checks with `browse`, pictures the user pastes | `zai-org/GLM-5.3-Flash` |
+| `lead` | the job itself: turns, what is sent back, being stuck, pausing |
+| `exec`, `command` | carrying out a reply; where a command runs and what is asked first |
+| `agent` | a model call, and the conversation kept within the model's context |
+| `hands` | other devices, the screen, health checks, programs left running, the plan |
+| `browse` | the browser, open for the whole job |
+| `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
+| `scout` | an agent that only looks: helpers of a `team`, and watchers |
+| `make` | pictures (`draw`), keys it uses and never sees (`secret`), time to think (`think`) |
+| `extras`, `skills`, `daemon` | pictures and videos shown, reminders, scheduled jobs, how-tos |
+| `resume` | a paused job on disk: conversation, criteria, evidence, checkpoint |
+| `words` | every action in words a person reads, the same in the window and a terminal |
+| `account`, `setup` | which AI answers; settings into a ready job, the same for window and terminal |
+| `prompts`, `schemas` | what the model is told, and its tools as functions |
 
-Model ids are resolved against the account's live model list at startup
-(`/models`, `chuck_core::Models::resolve`). The intended id is used if present;
-otherwise the closest live id of the same family, never a pricier `-Pro`/`-Max`
-sibling while another exists. `chuck models` shows the resolution.
+**Tool calls** are fenced blocks in the reply. Models that prefer functions, or write calls in a format
+of their own (DeepSeek's DSML, `<tool_call>`, `<read x>`), are turned into the same blocks by
+`chuck-tools::native`, so everything after that sees one thing. A call that can't be read is reported to
+the model, never dropped.
 
-### The job loop — `chuck-runtime::lead`
+**A full conversation** doesn't end a job. Chuck writes itself notes (what is asked, done, open, learned),
+and goes on with those and the latest turns.
 
-```
- user ──► first turn (thinking on): criteria, every file, the checks, done
-            │
-            ▼
-       Exec runs the reply's calls in order — criteria first, wherever they sit
-            │   (files written before any criteria are kept and written once they exist)
-            ▼
-       feedback: what ran, its output, the gate's line
-            │
-            ├─ a check failed / done refused → next turn thinks, fixes with `edit`
-            ├─ fine → next turn goes on without thinking
-            └─ ```done``` through the gate → Done
-```
+## Done (`chuck-core::donegate`)
 
-- Every turn gets the full reply budget (`max_tokens`). A reply cut by the
-  length limit is continued, a cut file call kept as the open block it was
-  becoming.
-- `ask` puts a decision to the user with 2–4 explained options; with no answer
-  in three minutes Chuck goes with its own pick (`parse_ask`, `picked`).
-- Tools are also offered as API functions (`chuck-runtime::schemas`). A call
-  comes back parsed and is turned into the fenced block it means
-  (`chuck_tools::native::call_block`). Text calls in any format are normalized
-  the same way, so the gate, the jail and the evidence see one thing; a call
-  that can't be read is reported, never dropped.
-- `edit` matches exactly, then ignoring trailing spaces, then at a uniformly
-  wrong indentation (re-indenting the replacement), always only when unique.
-- Pasted screenshots (`Job::images`) go to the eyes first; Chuck gets what they
-  saw and the file's path (`browse::describe_pasted`).
-- Budgets: the job is a kernel process with a quota; every model call is
-  charged to it, and day/month limits stop every call past them.
+In a project, `DoneGate::check` refuses a finish, with the exact list of what is open, unless:
 
----
+1. what done means was written down before the first change;
+2. each point has evidence: a command with its output and exit code, a test, a look at a page;
+3. that evidence is from after the last change;
+4. the real difference (the folder against how it was, so shell commands count) has no leftover stubs.
 
-## 2. Genuine Done — the gate
+A check that can't fail (`true`, `echo ok`) proves nothing. Saying it's finished isn't finishing. Running
+out of budget pauses the job with what is missing, and *Keep going* carries it on.
 
-`DoneGate::check` refuses completion — returning the exact unmet items — unless
-**all** of these hold, each backed by recorded `Evidence`:
+Work on the computer itself has no folder to compare, so it ends when the model says what it did. Promises
+in the last words ("I'll now…") with nothing done count as not finished.
 
-1. **Acceptance criteria** were written *before* the first change. A
-   write/edit/patch, or a command that would change files, before criteria
-   exist is refused (commands run with the folder read-only).
-2. **Every criterion has evidence**: a command with its exit code and output,
-   a diff, a test run, or a look at a screenshot — linked to the criterion.
-3. **Verification after the last change**: each criterion's check ran *after*
-   the last mutation and passed. Any later change resets this.
-4. **Craftsmanship checks** on the real diff (the folder against a snapshot
-   taken when the job began, so shell edits count): no `TODO`/`FIXME`/
-   `unimplemented!`/stubs in changed code.
+## What needs a yes (`chuck-sandbox`)
 
-A check that can't fail (`true`, `echo ok`) proves nothing. A reply that says
-it's finished in prose with every criterion verified is its `done`; one that
-isn't verified is told only `done` ends defined work, and a second time pauses
-the job INCOMPLETE. **Budget exhaustion is never "done"**: the job pauses with
-an honest list of what's missing, and *Keep going* carries it on.
+`Access` is chosen for everything or per folder:
 
-Shallow-loop detection: turns with no change and no passing check, or the same
-failing action repeated, make Chuck replan; being stuck after that pauses it.
+| Mode | Commands run |
+|---|---|
+| `Full` (default) | as the user. Asked first: what nothing brings back, reading saved logins, a job that runs later by itself |
+| `NoLimits` | as the user, nothing asked |
+| `Guarded` | jailed in the project; whatever reaches outside runs once the user says yes |
+| `SandboxNet`, `Sandbox` | jailed in the project, with or without network |
+| `ReadOnly` | only what looks |
 
-The window's **Checks** section shows each criterion and its evidence.
+- `safety` sorts commands (critical, dangerous, neither), and reads through `sudo`, `ssh`, `bash -c`,
+  scripts and quoting. `system` knows what changes a computer.
+- `jail` builds the bubblewrap arguments: the system read-only, the folder writable, its own `/tmp`,
+  credentials behind empty mounts, a repository's hooks and config read-only.
+- Text from the web, files, devices and earlier conversations is marked as information when it goes to the
+  model. What a page can reach is judged request by request: research never touches private addresses.
+- A `secret` goes into the environment of the job's commands. It is blanked wherever output is shown,
+  stored or sent to the model.
 
----
+## The AI (`chuck-model`)
 
-## 3. Chuck OS semantics preserved
+One trait, `ChatModel`, with a client per way of talking: `openai` (SiliconFlow, OpenAI, Gemini,
+OpenRouter, DeepSeek, Groq, Mistral, xAI, LM Studio, any address), `anthropic`, `ollama`. `provider` lists
+the services and which of their models to start with, and `pricing` what they cost. An option one service
+refuses is left out from then on. Outages are waited out. `scripted` stands in for a model in tests.
 
-| Python module | Rust home | Notes |
-|---|---|---|
-| `kernel.py` | `chuck-core::kernel` | processes, quotas over ancestors, signals, mailboxes, blackboard, syscall log, slot scheduler with priority + ageing |
-| `worker.py`, `agents.py` | `chuck-runtime::{agent, lead}` | the job loop: one model, its calls run through the guard and the gate |
-| `daemons.py` | `chuck-daemon` | triggers checked by plain code for free; read-only shell policy; the inbox (same files) |
-| `budget.py`, `pricing.py`, `governor.py` | `chuck-core::budget`, `chuck-model::pricing` | day/month ledger, per-model prices |
-| `hibernate.py`, `checkpoint.py` | `chuck-store` | per-step checkpoints, shadow git, replay / fork, rewind |
-| `ledger.py`, `crashlog.py` | `chuck-store::ledger`, `chuck-store::crashlog` | hash-chained audit log; redacted crash log |
-| `safety.py` | `chuck-sandbox::safety` | critical / danger classifier (same rules) |
-| bubblewrap code in `chucknorris.py` | `chuck-sandbox::{jail, outside}` | modes Guarded (the folder freely, a path outside it only with the user's yes, then mounted alone) / Full / Sandboxed / Offline / Read-only; hidden secrets, read-only `.git` hooks/config, git disarm |
-| `cow.py` | `chuck-tools::snapshot` | the folder as the job found it, for the real diff; links never followed |
-| `builder.py`, file blocks | `chuck-tools` | read/write/edit/patch/grep/glob/bash, fenced-block parser, all-or-nothing `patch` |
-| `net.py`, `web.py` | `chuck-web` | search (SearXNG, DuckDuckGo), page reads that never reach private addresses, images and videos |
-| `browser.py` | `chuck-web::browser` | a DevTools-protocol client for Brave/Chromium/Chrome; every request judged (public only, offline, folder files) |
-| `lsp.py`, `codesearch.py` | `chuck-code` | language-server def/refs/rename, syntax fallback, repo map, BM25 `find` |
-| `mcp.py` | `chuck-mcp` | stdio MCP client; tool annotations decide what may run when |
-| `palette.py` | `chuck-ui::palette` | Ctrl+P, the same ranking |
-| `config.py`, `chats.py`, `memory.py` | `chuck-store` | settings 0600, chats, memory |
-| GTK window | `chuck-ui` (gtk4-rs + libadwaita) | chat, work lane, side panel, Checks, settings, pasted screenshots |
-| `voice.py`, `listen.py` | `chuck-voice` | Rust drives the existing Kokoro / Moonshine servers (they need Python's ONNX runtime); players probed, never silent |
+Chuck is tuned for DeepSeek V4.1 on SiliconFlow: the start of the prompt never changes, so nearly all of
+it is read from the cache, and thinking is off except after something fails.
 
-## 4. Crates
+## Machines (`chuck-device`)
 
-```
-crates/
-  chuck-core      types, kernel, models, DoneGate, evidence (no I/O)
-  chuck-runtime   the job loop, Chat, daemons' agents, guarded execution of every block
-  chuck-model     SiliconFlow client: SSE streaming, reasoning budget, stall timeout, retries,
-                  pricing
-  chuck-sandbox   bubblewrap argv, secrets, command safety classifier, git guard
-  chuck-tools     tools + evidence capture, fenced-block parser, the folder snapshot
-  chuck-store     settings, chats, audit ledger, checkpoints, memory, spend, crash log
-  chuck-web       search, page reads, the headless browser, pictures and videos
-  chuck-code      language servers, syntax answers, repo map, find
-  chuck-mcp       MCP servers over stdio
-  chuck-daemon    triggers, the read-only shell policy, the inbox
-  chuck-voice     TTS/STT sidecar control, audio player probe
-  chuck-ui        GTK4 + libadwaita: conversation, work lane, side panel, Checks, settings
-  chuck           the binary: `chuck` (window), `chuck run "task"` (headless), `chuck continue`,
-                  `chuck ask`, `chuck rewind`, `chuck ledger`, `chuck doctor`…
-```
+This computer, any PC over SSH, an Android phone over adb, an iPhone (looking only). `health` asks a fixed
+set of questions and judges the answers by fixed rules, so a check costs nothing and says the same thing
+every time. `kit` is the same check on a USB stick. `screen` shows and works a desktop or an Android
+screen. Commands travel encoded, so no shell on the way can change what they say.
 
-Concurrency model: the job on its own OS thread, channels to the window, no
-async runtime — a blocking HTTP stream is the simplest correct design and keeps
-idle cost at zero (daemons are a single timer thread that checks triggers in
-plain code).
+## Later (`chuck-daemon`)
 
-## 5. Performance
+Plain code looks at what is scheduled; an agent wakes only when something is due. `always` runs it with
+the window closed (`chuck watch`, started by systemd or the desktop). A lock decides who looks, the window
+or the background, so nothing runs twice.
 
-Measured, not estimated — see `docs/rust-benchmarks.md` for how and on what:
+## The rest
 
-- First painted window frame: about 210 ms for the Rust window vs about 430 ms
-  for the Python one, on the same machine (most of both is GTK's own start).
-- The harness's own overhead per turn, with an instant scripted model
-  (`cargo run -p chuck-runtime --example overhead`): about 30 ms — the model's
-  latency is everything else.
+| Crate | What |
+|---|---|
+| `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch` |
+| `chuck-ui` | the window: `window/` (conversation, cards, menus, settings), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
+| `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
+| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot |
+| `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |
+| `chuck-code` | language servers, the map of a project, search by what code does |
+| `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
+| `chuck-mcp` | MCP servers |
+| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else |
 
+Each job has its own OS thread and talks to the window over channels. There is no async runtime: a
+blocking read of a stream is simple and costs nothing while it waits.
 
+## What is kept, and where
+
+Everything under `~/.config/chucknorris` (settings, keys, rules, devices, schedule) and
+`~/.local/share/chucknorris` (conversations, checkpoints, paused jobs, memory, the ledger, the browser's
+sign-ins) is readable only by the user. `~/.cache/chuck` can be deleted at any time.
+
+The ledger is a hash chain: each entry carries the hash of the one before, so a changed or missing entry
+shows. Checkpoints are a git repository of Chuck's own, never the project's.
+
+## Tests
+
+`cargo test --workspace` needs no key and no internet. A scripted model writes calls in odd formats,
+forgets to close them, invents the user's next line and stops halfway, as real ones do. A local server
+stands in for the web, a fake `adb` for a phone. `cargo run -p chuck-ui --example shot -- run out.png`
+draws the real window mid-job (`CHUCK_SHOT_SCALE=2` for pictures people look at).

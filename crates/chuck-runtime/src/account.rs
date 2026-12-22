@@ -31,7 +31,7 @@ pub struct Account {
 /// Where a service's `field` (key, base, model, vision) is kept, for the
 /// one that has names of its own.
 fn legacy(id: &str, field: &str) -> Option<&'static str> {
-    (id == "siliconflow").then(|| match field {
+    (id == "siliconflow").then_some(match field {
         "key" => "siliconflow_api_key",
         "base" => "siliconflow_base_url",
         "model" => "fleet_deepseek_model",

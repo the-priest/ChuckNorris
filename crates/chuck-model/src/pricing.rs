@@ -147,7 +147,9 @@ impl Usage {
 pub fn fmt_usd(x: f64) -> String {
     // -0.0 (an empty sum) is zero dollars, not "$-0.0000"
     let x = if x == 0.0 { 0.0 } else { x };
-    if x < 0.01 {
+    if x == 0.0 {
+        "$0".into()
+    } else if x < 0.01 {
         format!("${x:.4}")
     } else if x < 0.1 {
         format!("${x:.3}")
@@ -196,8 +198,8 @@ mod tests {
         let w = Usage { prompt: 1000, written: 1000, ..Usage::default() };
         assert!((w.cost(Some((4.0, Some(0.2), 20.0))).unwrap() - 0.005).abs() < 1e-12, "a cache write costs a quarter more");
         assert_eq!(fmt_usd(0.0042), "$0.0042");
-        assert_eq!(fmt_usd(-0.0), "$0.0000");
-        assert_eq!(fmt_usd([0.0f64; 0].iter().sum::<f64>()), "$0.0000");
+        assert_eq!(fmt_usd(-0.0), "$0");
+        assert_eq!(fmt_usd([0.0f64; 0].iter().sum::<f64>()), "$0");
         assert_eq!(fmt_tokens(12_500), "12.5k");
     }
 }

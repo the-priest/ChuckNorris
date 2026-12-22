@@ -85,7 +85,7 @@ impl Palette {
                                ("headerbar_border_color", self.line), ("headerbar_backdrop_color", self.bg),
                                ("card_bg_color", self.surface), ("card_fg_color", self.body),
                                ("dialog_bg_color", if self.dark { self.surface } else { self.bg }), ("dialog_fg_color", self.body),
-                               ("popover_bg_color", if self.dark { self.surface } else { self.surface }), ("popover_fg_color", self.body),
+                               ("popover_bg_color", self.surface), ("popover_fg_color", self.body),
                                ("sidebar_bg_color", self.side), ("sidebar_fg_color", self.body), ("sidebar_backdrop_color", self.side),
                                ("accent_bg_color", self.accent), ("accent_fg_color", self.on_accent), ("accent_color", self.accent_hi)] {
             s.push_str(&format!("@define-color {theirs} {ours};\n"));

@@ -71,12 +71,13 @@ fn stop() -> &'static HashSet<&'static str> {
 /// Content words, in order of first appearance.
 fn ordered_tokens(text: &str) -> Vec<String> {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    let r = R.get_or_init(|| regex::Regex::new(r"[a-z0-9][a-z0-9_+.-]{1,}").unwrap());
+    let r = R.get_or_init(|| regex::Regex::new(r"[\p{L}\p{N}][\p{L}\p{N}_+.-]{1,}").unwrap());
     let low = text.to_lowercase();
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for m in r.find_iter(&low) {
-        let w = m.as_str();
+        // (the full stop is the sentence's, not the word's)
+        let w = m.as_str().trim_end_matches(['.', '-']);
         if !stop().contains(w) && w.chars().count() > 2 && seen.insert(w.to_string()) {
             out.push(w.to_string());
         }
@@ -92,7 +93,12 @@ fn tokens(text: &str) -> HashSet<String> {
 /// "install"; "trees" isn't cut to "tre").
 pub fn stems(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for mut t in tokens(text) {
+    let mut all = tokens(text);
+    // "hello.py" is found by "hello" too
+    let parts: Vec<String> = all.iter().filter(|t| t.contains(['.', '-', '_']))
+        .flat_map(|t| t.split(['.', '-', '_']).filter(|p| p.chars().count() > 2 && p.chars().any(char::is_alphabetic)).map(String::from).collect::<Vec<_>>()).collect();
+    all.extend(parts);
+    for mut t in all {
         let n = t.chars().count();
         let ends = |s: &str| t.ends_with(s);
         if n > 5 && ends("ing") {

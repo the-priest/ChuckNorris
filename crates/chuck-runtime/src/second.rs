@@ -104,7 +104,7 @@ impl LeadRun<'_> {
             return (true, "nothing".into(), format!("[recall: nothing about \"{what}\" in {} earlier conversations]", talks.len()));
         }
         let l: Vec<String> = hits.iter().map(|h| format!("#{} · {}{}\n  asked: {}\n  you said: {}", h.id, when(h.at), place(&h.folder), h.asked, h.said)).collect();
-        (true, format!("{} places", hits.len()), format!("RECALL \"{what}\"\n{}\n{DATA}", l.join("\n")))
+        (true, format!("{} conversation{}", hits.len(), if hits.len() == 1 { "" } else { "s" }), format!("RECALL \"{what}\"\n{}\n{DATA}", l.join("\n")))
     }
 
     /// ```review [what to look at]```: another agent, with none of this one's assumptions, looks for what is wrong.
@@ -153,7 +153,7 @@ impl LeadRun<'_> {
         let now = chuck_sandbox::now_secs() as i64;
         let label = |p: &chuck_store::Point| p.label.trim_start_matches("chuck: ").to_string();
         if what.is_empty() || what == "list" {
-            let l: Vec<String> = points.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({} s ago)", i + 1, label(p), (now - p.at as i64).max(0))).collect();
+            let l: Vec<String> = points.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({} s ago)", i + 1, label(p), (now - p.at).max(0))).collect();
             return (true, format!("{} points", points.len()), format!("POINTS OF THIS JOB, newest first (```undo <n>``` puts the folder back to one, ```undo start``` to the \
                 beginning, ```undo <file>``` one file):\n{}", l.join("\n")));
         }

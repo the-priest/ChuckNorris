@@ -122,6 +122,19 @@ pub fn default_store() -> PathBuf {
     cache.join("chuck").join("work")
 }
 
+/// What Chuck keeps is its user's alone: conversations, copies of projects to
+/// go back to, what commands printed. Closed to everyone else on the computer,
+/// also where an earlier Chuck left it open.
+pub fn keep_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let cache = default_store();
+    for d in [Some(chuck_store::ledger::data_dir()), cache.parent().map(PathBuf::from)].into_iter().flatten() {
+        if std::fs::create_dir_all(&d).is_ok() {
+            let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
 impl Default for RuntimeConfig {
     fn default() -> RuntimeConfig {
         RuntimeConfig {

@@ -423,7 +423,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             if st.is_lead(id) {
                 let model = st.models.get(&id).cloned().unwrap_or_default();
                 clear_live(st);
-                st.add(Entry::Lead { text: text.clone(), model });
+                // (said again word for word, with nothing done between: once is enough)
+                if !matches!(st.saved.entries.last(), Some(Entry::Lead { text: t, .. }) if t.trim() == text.trim()) {
+                    st.add(Entry::Lead { text: text.clone(), model });
+                }
                 st.save(); // a reply is never lost, even if the app is killed
             } else {
                 st.say("dim", format!("{who}: {}", one_line(&text, 200)));
@@ -609,6 +612,13 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         let took = st.running.as_ref().map_or(0, |r| r.started.elapsed().as_secs());
         let head = format!("{kind} · {} · {}", if took < 60 { format!("{} s", took.max(1)) } else if took < 3600 { format!("{} min", took / 60) }
             else { format!("{} h {} min", took / 3600, took % 3600 / 60) }, fmt_usd(report.usd));
+        // the summary is on the card: the same words right above it would be there twice
+        if matches!(st.saved.entries.last(), Some(Entry::Lead { text, .. }) if text.trim() == reply.trim()) {
+            st.saved.entries.pop();
+            if let Some(w) = st.ui.transcript.last_child() {
+                st.ui.transcript.remove(&w);
+            }
+        }
         let mut text = reply.clone();
         if report.checkpoint.is_some() {
             text.push_str("\n\n`/diff` shows every change, `/undo` puts it all back.");
@@ -958,6 +968,9 @@ fn save_shot(window: &adw::ApplicationWindow, path: &std::path::Path) -> Result<
     let paintable = gtk::WidgetPaintable::new(Some(window));
     let (w, h) = (window.width() as f64, window.height() as f64);
     let snap = gtk::Snapshot::new();
+    // CHUCK_SHOT_SCALE=2: for pictures people look at
+    let scale = std::env::var("CHUCK_SHOT_SCALE").ok().and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
+    snap.scale(scale, scale);
     paintable.snapshot(snap.upcast_ref::<gdk::Snapshot>(), w, h);
     let node = snap.to_node().ok_or("nothing to render")?;
     let renderer = window.native().and_then(|n| n.renderer()).ok_or("no renderer")?;

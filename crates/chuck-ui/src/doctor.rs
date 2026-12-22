@@ -69,9 +69,9 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     let spend = chuck_store::Spend::at(&chuck_store::Spend::default_path());
     let now = chuck_sandbox::now_secs();
     let (dl, ml) = (s.num("budget_day_usd", 0.0, 0.0, 1e5), s.num("budget_month_usd", 0.0, 0.0, 1e6));
-    let lim = |v: f64| if v > 0.0 { chuck_model::fmt_usd(v) } else { "no limit".into() };
+    let lim = |v: f64| if v > 0.0 { format!("your limit: {}", chuck_model::fmt_usd(v)) } else { "no limit".into() };
     out.push(c("Spending", if spend.over(dl, ml).is_some() { State::Fail } else { State::Ok },
-               format!("today {} of {} · this month {} of {}", chuck_model::fmt_usd(spend.today(now)), lim(dl),
+               format!("today {} ({}) · this month {} ({})", chuck_model::fmt_usd(spend.today(now)), lim(dl),
                        chuck_model::fmt_usd(spend.month(now)), lim(ml))));
     // the sandbox, for real
     match chuck_sandbox::bwrap() {
@@ -92,7 +92,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     let web = setup::web(&s);
     match web.search("linux kernel", 3) {
         Ok(h) => out.push(c("Web search", State::Ok, format!("{} results", h.len()))),
-        Err(e) => out.push(c("Web search", State::Warn, format!("{e} — set your own SearXNG in Settings › Research"))),
+        Err(e) => out.push(c("Web search", State::Warn, format!("{e} — set your own SearXNG in Settings › Web"))),
     }
     let pref = setup::browser_pref(&s);
     use chuck_web::browser::{pick, Purpose};
@@ -135,8 +135,9 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }).collect();
     out.push(c("Language servers", State::Ok, langs.join(" · ")));
     let reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
-    out.push(c("Daemons", State::Ok, format!("{} set up, {} on (they run while Chuck is open)", reg.items.len(),
-                                             reg.items.iter().filter(|d| d.enabled()).count())));
+    out.push(c("Reminders and jobs", State::Ok, format!("{} set up, {} on; they run {}", reg.items.len(),
+                                             reg.items.iter().filter(|d| d.enabled()).count(),
+                                             if chuck_daemon::always::is_on() { "from every login on" } else { "while Chuck is open (`chuck watch on`: always)" })));
     let mem = chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path());
     out.push(c("Memory", State::Ok, format!("{} facts", mem.all().len())));
     let data = chuck_store::ledger::data_dir();

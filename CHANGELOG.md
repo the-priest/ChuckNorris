@@ -1,6 +1,39 @@
 # Changelog
 
-## Unreleased — one fast model
+## Unreleased — an agent for the whole computer
+
+- **A new window.** Drawn around the gi, the black belt and the gold line of its icon. One box in the
+  middle that asks what needs doing; conversations and the computer's disk, memory and last check on the
+  left; what a job is doing on the right. Dark, light or the desktop's own, in five colours (Settings ›
+  Look). Every step is said in plain words, a running command shows what it prints, and its output is a
+  click away afterwards. Nobody pops up any more.
+- **Anything, not only code.** It works on the computer itself: it checks and repairs it, makes documents,
+  tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins.
+- **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick
+  for one with no network. `/check` and `chuck check` say what is wrong and what is fine, at no cost.
+- **It keeps going.** Stuck, it starts over from what it knows and tries another way. When a conversation
+  is full it writes itself notes and goes on. With `chuck watch on`, reminders, watchers and scheduled jobs
+  run with the window closed.
+- **It isn't held back.** Full access is how it starts: it asks only before what nothing could bring back,
+  before reading saved logins or typing a password or key into a website, and before setting up a job that
+  runs later by itself. *No limits* never asks. *Asks first* and *Look only* are there too.
+- **Any AI.** SiliconFlow with DeepSeek V4.1 is what it's tuned for. Claude, GPT, Gemini, OpenRouter,
+  DeepSeek, Groq, Mistral, Grok, Ollama, LM Studio or any address of your own work as well.
+- **More to work with.** Helpers that look into several things at once, a second look at its own work,
+  earlier conversations to look things up in, a way back to any point of a job, interactive programs in a
+  real terminal, pictures drawn from words, keys it can use and never sees, how-tos it saves for next time.
+- **The voice pauses where a sentence ends**, and no longer in the middle of one. Installing it again
+  brings an older voice up to date.
+- **The terminal** has it all: `chuck "what to do"`, `chuck chat`, `setup`, `check`, `fix`, `devices`,
+  `access`, `watch`.
+- **Faster:** less said to the model on every turn, nearly all of it from the cache, helpers and searches
+  side by side.
+- **Safer:** Chuck's folders are closed to other users of the computer (copies of projects weren't). A key
+  you typed is hidden in the output shown and kept, not only in what the AI reads.
+- Fixed: a word at the end of a sentence was never found again in memory or earlier conversations, and
+  words with accents were cut apart.
+
+## Earlier, unreleased — one fast model
 
 - **Fast like Basilisk.** Chuck now runs DeepSeek-V4.1-Flash the way Basilisk does: thinking off on
   every turn (in a tool loop it is where a job's time goes), and tool calls written as text rather

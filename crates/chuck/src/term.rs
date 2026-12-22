@@ -109,7 +109,7 @@ impl View {
                 let d = chuck_runtime::words::did(tool, arg, *ok, summary);
                 format!("  {mark} {} {}{}", d.verb, st.dim(&one_line(&d.what, 90)), match (ok, d.result.as_str()) {
                     (true, "") => String::new(),
-                    (true, r) => format!(" {}", st.dim(r)),
+                    (true, r) => format!(" {}", st.dim(&if r.starts_with(['+', '−', '-']) { r.to_string() } else { format!("· {r}") })),
                     (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
                 })
             }
@@ -350,7 +350,7 @@ mod tests {
         v.show(&Event::Finished(Outcome::Answered { text: "Use `rg -S`.".into() }));
         let s = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(!s.contains("+ chuck"), "{s}");
-        assert!(s.contains("✓ Searched the web for rg smart case 5 results"), "{s}");
+        assert!(s.contains("✓ Searched the web for rg smart case · 5 results"), "{s}");
         assert!(s.contains("1. find it\n    2. fix it") && s.contains("1 of 2 done · next: fix it"), "{s}");
         assert!(s.contains("? OK to do this?\n  sudo pacman -Syu\n  it changes the computer"), "{s}");
         assert!(s.contains("\nUse `rg -S`."));

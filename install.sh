@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  Chuck installer  —  desktop coding & system agent (Arch / CachyOS first)
+#  Chuck installer: an AI agent for your computer, and the ones around it
+#  (Arch / CachyOS first; Debian, Ubuntu and Fedora too)
 #
 #  One line:
 #    curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | bash
@@ -12,8 +13,9 @@
 #  Installs GTK4 + libadwaita, a screenshot tool,
 #  polkit, pacman-contrib, pciutils, pkgfile, espeak-ng (voice) and yt-dlp
 #  (video), then the app, its icon, a launcher and a .desktop entry.
-#  SiliconFlow backend (reuses Basilisk's key). Commands run on their own;
-#  CRITICAL ones (disk wipes, rm -rf /, curl|sh) wait for your tick.
+#  It thinks with the AI service you give it a key for (SiliconFlow first), or
+#  a model on this machine. It works on its own; what nothing could bring back
+#  (a disk wipe, a script piped into a shell) waits for your yes.
 # ============================================================================
 set -euo pipefail
 
@@ -175,7 +177,7 @@ elif curl -fsSL "https://codeload.github.com/${REPO}/tar.gz/${COMMIT:-refs/heads
 else
   die "couldn't download Chuck's source (https://codeload.github.com/${REPO}) — check the connection and run the installer again"
 fi
-cp -r "$RUST_SRC"/assets/* "${ASSET_DIR}/" 2>/dev/null || true
+cp "$RUST_SRC"/assets/chucknorris-icon*.png "${ASSET_DIR}/" 2>/dev/null || true
 ok "source ready${COMMIT:+ (${COMMIT:0:12})}"
 
 # Chuck: built from the source, into ~/.local/bin/chuck.
@@ -254,7 +256,7 @@ cat > "$LAUNCH" <<EOF
 # Chuck, installed from the ${BRANCH} branch. Re-run the installer to update.
 exec "${HOME}/.local/bin/chuck" "\$@"
 EOF
-COMMENT="One lead and a fleet of workers on SiliconFlow; work is done only when it is verified"
+COMMENT="An AI agent for your computer: ask for anything, it works until it is done"
 chmod +x "$LAUNCH"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
@@ -267,7 +269,7 @@ Icon=org.thepriest.chucknorris
 StartupWMClass=org.thepriest.chucknorris
 Terminal=false
 Categories=Utility;System;Development;
-Keywords=arch;cachyos;assistant;agent;code;fleet;
+Keywords=assistant;agent;ai;code;fix;repair;health;phone;
 StartupNotify=true
 EOF
 # the separate entry an earlier build of this branch added
@@ -302,6 +304,10 @@ for pid in $(pgrep -u "$(id -u)" -x chuck 2>/dev/null); do
   # a window is `chuck` with no arguments; `chuck run …` in a terminal is someone's job: left alone
   [ "$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | wc -l)" -le 1 ] && OLD_RUST="${OLD_RUST} ${pid}"
 done
+# reminders and scheduled jobs that run with the window closed: from the new build on
+if systemctl --user is-active --quiet chuck-watch.service 2>/dev/null; then
+  systemctl --user restart chuck-watch.service 2>/dev/null && info "background jobs now run in the new build"
+fi
 OLD_PY=""
 for pid in $(pgrep -u "$(id -u)" -f 'chucknorris\.py' 2>/dev/null); do
   # only a Python running chucknorris.py, not anything that mentions it
@@ -338,4 +344,4 @@ grep -q "${HOME}/.local/bin/chuck\"" "$LAUNCH" && grep -q "^Exec=${LAUNCH}$" "$D
 printf '\n%s%s installed (%s branch).%s  Open Chuck from your app menu, or run:  %schuck%s\n' \
   "$c1" "$("${HOME}/.local/bin/chuck" version)" "$BRANCH" "$c0" "$c2" "$c0"
 info "the app menu's Chuck and the chucknorris command both open it"
-info "add a SiliconFlow key in Settings (gear icon), or: chuck key"
+info "the first screen asks for an AI key; in a terminal: chuck setup"

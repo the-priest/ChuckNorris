@@ -288,7 +288,7 @@ fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
 fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     let h = home();
     let model = Arc::new(Scripted::new().replies([
-        "```secret DEMO_TOKEN\nto log in to the demo service\n```\n```bash\necho \"token=$DEMO_TOKEN\"; printf %s \"$DEMO_TOKEN\" | wc -c\n```\n\
+        "```secret DEMO_TOKEN\nto log in to the demo service\n```\n```bash\necho \"token=$DEMO_TOKEN\"; printf %s \"${DEMO_TOKEN:0:9}\"; sleep 0.3; echo \"${DEMO_TOKEN:9}\"; printf %s \"$DEMO_TOKEN\" | wc -c\n```\n\
          ```bash\necho \"$DEMO_TOKEN\" > ~/Documents/token.txt\n```\n```read ~/Documents/token.txt```\n```secret PATH\nx\n```",
         "Logged in."]));
     let (tx, rx) = channel();
@@ -298,8 +298,10 @@ fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     let rt = Runtime::new(model.clone(), RuntimeConfig { access: Access::Full, ..cfg("key") }, Events(Some(tx)));
     let t = std::thread::spawn(move || rt.run(job));
     let mut prompts = Vec::new();
+    let mut screen = String::new();
     for e in rx.iter() {
         match e {
+            Event::Output { chunk, .. } => screen.push_str(&chunk),
             Event::Secret { prompt, key, .. } => {
                 prompts.push(format!("{}: {prompt}", key.unwrap_or_default()));
                 atx.send("hunter2-hunter2".into()).unwrap();
@@ -313,8 +315,9 @@ fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     assert!(prompts[0].contains("DEMO_TOKEN: To log in to the demo service."), "{prompts:?}");
     let all = model.seen.lock().unwrap().iter().map(|r| r.messages.iter().map(|m| m["content"].to_string()).collect::<String>()).collect::<String>();
     assert!(!all.contains("hunter2"), "the key went to the AI");
+    assert!(!screen.contains("hunter2") && screen.contains("token=‹DEMO_TOKEN›\n‹DEMO_TOKEN›\n15"), "the key was shown: {screen}");
     let fb = said(&model.seen.lock().unwrap()[1]);
-    assert!(fb.contains("token=‹DEMO_TOKEN›\n15") && fb.matches("‹DEMO_TOKEN›").count() >= 2, "{fb}");
+    assert!(fb.contains("token=‹DEMO_TOKEN›\n‹DEMO_TOKEN›\n15") && fb.matches("‹DEMO_TOKEN›").count() >= 2, "{fb}");
     assert_eq!(std::fs::read_to_string(h.join("Documents/token.txt")).unwrap().trim(), "hunter2-hunter2", "the commands had it");
     std::fs::remove_file(h.join("Documents/token.txt")).unwrap();
 }

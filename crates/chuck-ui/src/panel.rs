@@ -60,8 +60,11 @@ fn icon(name: &str, classes: &[&str]) -> gtk::Image {
     i
 }
 
+/// A device: its name, what it is, and its last check (broken?, the verdict).
+pub type DeviceRow = (String, String, Option<(bool, String)>);
+
 fn money(x: f64) -> String {
-    if x < 0.00005 { "$0".into() } else { fmt_usd(x) }
+    fmt_usd(if x < 0.00005 { 0.0 } else { x })
 }
 
 fn plural(n: usize, one: &str) -> String {
@@ -205,10 +208,9 @@ impl Panel {
         }
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
         root.add_css_class("side-pane");
-        let p = Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
+        Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
                         gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory,
-                        running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false };
-        p
+                        running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
     /// A new job: what belonged to the last one goes.
@@ -265,7 +267,7 @@ impl Panel {
 
     /// This computer and what else Chuck can reach: (name, what it is, its
     /// last check: (nothing broken, what it found)).
-    pub fn set_devices(&self, rows: &[(String, String, Option<(bool, String)>)], notes: &[String], checking: &[String],
+    pub fn set_devices(&self, rows: &[DeviceRow], notes: &[String], checking: &[String],
                        on_check: Rc<dyn Fn(String)>, on_add: Rc<dyn Fn()>) {
         clear(&self.devices.body);
         self.devices.summary.set_label(&match rows.len() { 0 | 1 => "This computer".to_string(), n => format!("{} connected", n - 1) });

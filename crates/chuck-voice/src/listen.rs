@@ -63,7 +63,7 @@ pub fn recorders(custom: &str) -> Vec<Vec<String>> {
 
 pub fn status(custom: &str) -> String {
     if !ready() {
-        return "Not installed yet: Set up, or `chuck voice install`".into();
+        return "Not installed yet. `chuck voice install` gets it".into();
     }
     match recorders(custom).first() {
         Some(r) => format!("Moonshine, on this machine · microphone via {}", r[0]),

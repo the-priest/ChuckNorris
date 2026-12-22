@@ -470,9 +470,14 @@ impl Exec<'_> {
         let id = self.id;
         let ev = self.events.clone();
         let mut long = Long::new(self.outputs.as_deref(), self.shown());
+        // (what is printed is shown and kept: the user's keys aren't)
+        let mut veil = crate::make::Veil::new(&self.env);
         let mut on = |c: &str| {
             long.push(c);
-            ev.emit(Event::Output { id, chunk: c.to_string() });
+            let chunk = veil.next(c);
+            if !chunk.is_empty() {
+                ev.emit(Event::Output { id, chunk });
+            }
         };
         let mut o = RunOpts::new(self.root);
         // a server or a watcher in front never ends: it holds the agent a little while, never half an hour
@@ -484,6 +489,10 @@ impl Exec<'_> {
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
         let r = bash(script, o);
+        let rest = veil.rest();
+        if !rest.is_empty() {
+            ev.emit(Event::Output { id, chunk: rest });
+        }
         (r, long.done(&self.env))
     }
 
