@@ -72,6 +72,7 @@ fn body(blocks: &[Block], up: bool, dir: &Path, missing: &mut Vec<String>) -> St
                 o
             }
             Block::Table(t) => table(t),
+            Block::Figures(f) => format!("<div class=\"figures\">{}</div>", f.iter().map(|(n, w)| format!("<div><b>{}</b><span>{}</span></div>", esc(n), esc(w))).collect::<String>()),
             Block::Chart(c) => format!("<figure>{}</figure>", c.svg(640.0)),
             Block::Code(t) => format!("<pre>{}</pre>", esc(t)),
             Block::Quote(b) => format!("<blockquote>{}</blockquote>", body(b, up, dir, missing)),
@@ -147,6 +148,8 @@ p {{ margin: 0 0 .7em; orphans: 3; widows: 3; }} ul, ol {{ margin: 0 0 .8em; pad
 li.task {{ list-style: none; margin-left: -1.3em; }} .box {{ margin-right: .45em; }}
 a {{ color: #0563c1; }} code {{ font-family: Consolas, \"DejaVu Sans Mono\", \"Liberation Mono\", monospace; font-size: .88em; background: #f3f3f3; padding: .08em .3em; border-radius: 3px; }}
 pre {{ font: .84em/1.45 Consolas, \"DejaVu Sans Mono\", \"Liberation Mono\", monospace; background: #f5f6f8; padding: .8em 1em; border-radius: 5px; white-space: pre-wrap; margin: 0 0 1em; }}
+.figures {{ display: flex; flex-wrap: wrap; gap: 14px; margin: .4em 0 1.3em; break-inside: avoid; }} .figures div {{ flex: 1 1 22%; background: #f5f7fa; border-left: 3px solid var(--a); padding: .7em 1em; }}
+.figures b {{ display: block; font-size: 1.9em; line-height: 1.15; color: var(--a); }} .figures span {{ color: #5b6470; }}
 blockquote {{ margin: 0 0 1em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--a); color: #404a55; }} blockquote p:last-child {{ margin: 0; }}
 table {{ border-collapse: collapse; margin: .3em 0 1.2em; font-size: .92em; min-width: 55%; border-top: 1px solid var(--a); border-bottom: 1px solid #bfbfbf; }}
 th {{ background: var(--a); color: #{}; text-align: left; }} th, td {{ padding: .42em .75em; vertical-align: top; }} td {{ border-top: 1px solid #dfe3e8; }} tr {{ break-inside: avoid; }} tr:nth-child(even) td {{ background: #f6f8fa; }}

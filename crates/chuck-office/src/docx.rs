@@ -162,6 +162,7 @@ impl Out<'_> {
                 }
                 Block::List(items) => self.list(items),
                 Block::Table(t) => self.table(t) + &gap(blocks.get(i + 1)),
+                Block::Figures(f) => self.figures(f) + &gap(blocks.get(i + 1)),
                 Block::Chart(c) => {
                     self.charts += 1;
                     let n = self.charts;
@@ -219,6 +220,28 @@ impl Out<'_> {
             }
         }
         s
+    }
+
+    /// The numbers that matter, large, side by side.
+    fn figures(&mut self, f: &[(String, String)]) -> String {
+        let across = if f.len() > 4 { f.len().div_ceil(2) } else { f.len() };
+        let w = self.width / across as i64;
+        let accent = self.m.accent.clone();
+        let mut s = format!("<w:tbl><w:tblPr><w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:top w:w=\"120\" w:type=\"dxa\"/><w:left w:w=\"160\" w:type=\"dxa\"/><w:bottom w:w=\"120\" w:type=\"dxa\"/><w:right w:w=\"160\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>{}</w:tblGrid>",
+            w * across as i64, format!("<w:gridCol w:w=\"{w}\"/>").repeat(across));
+        for row in f.chunks(across) {
+            s += "<w:tr><w:trPr><w:cantSplit/></w:trPr>";
+            for c in 0..across {
+                let (n, what) = row.get(c).map_or(("", ""), |x| (x.0.as_str(), x.1.as_str()));
+                let size = if n.chars().count() > 9 { 36 } else { 48 };
+                let one = |t: &str| [Span { text: t.into(), ..Span::default() }];
+                s += &format!("<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/><w:tcBorders><w:left w:val=\"single\" w:sz=\"24\" w:space=\"0\" w:color=\"{}\"/></w:tcBorders></w:tcPr>{}{}</w:tc>", if n.is_empty() { "FFFFFF" } else { &accent },
+                    self.para("<w:pStyle w:val=\"TableText\"/><w:keepNext/>", &one(n), &format!("<w:b/><w:color w:val=\"{accent}\"/><w:sz w:val=\"{size}\"/>")),
+                    self.para("<w:pStyle w:val=\"TableText\"/>", &one(what), "<w:color w:val=\"5B6470\"/>"));
+            }
+            s += "</w:tr>";
+        }
+        s + "</w:tbl>"
     }
 
     fn table(&mut self, t: &Table) -> String {

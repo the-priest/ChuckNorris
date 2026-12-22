@@ -40,6 +40,8 @@ pub struct View {
     pub st: Style,
     pub verbose: bool,
     names: HashMap<AgentId, (String, Role)>,
+    /// The last words of the one that leads.
+    said: String,
     tokens: u64,
     usd: f64,
     prompt: u64,
@@ -55,7 +57,7 @@ fn one_line(s: &str, n: usize) -> String {
 
 impl View {
     pub fn new(color: bool, verbose: bool, out: Box<dyn Write>) -> View {
-        View { st: Style { color }, verbose, names: HashMap::new(), tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
+        View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
     }
 
     pub fn header(&mut self, text: &str) {
@@ -95,6 +97,7 @@ impl View {
             Event::Typing { .. } => return,
             Event::Said { id, text } => {
                 if self.is_lead(*id) {
+                    self.said = text.trim().to_string();
                     format!("\n{}", text.trim())
                 } else if self.verbose {
                     let who = self.who(*id);
@@ -246,6 +249,8 @@ impl View {
         };
         let spend = st.dim(&format!("{} tokens · {}{cache}", fmt_tokens(self.tokens), fmt_usd(self.usd)));
         match o {
+            // (the last thing it said was the summary: once is enough)
+            Outcome::Done { summary } if summary.trim() == self.said => format!("\n{}  {spend}", st.good(&st.bold("DONE"))),
             Outcome::Done { summary } => format!("\n{}  {spend}\n{}", st.good(&st.bold("DONE")), summary.trim()),
             Outcome::Answered { .. } => format!("\n{spend}"),
             Outcome::Paused { gaps } => {

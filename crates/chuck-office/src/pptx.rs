@@ -221,6 +221,47 @@ struct P {
     quote: bool,
 }
 
+fn size(p: &P, pt: f64) -> f64 {
+    if p.code { pt * 0.75 } else if p.level > 1 { pt * 0.88 } else { pt }
+}
+
+/// How tall they are at a size, in a width.
+fn need(ps: &[P], pt: f64, w: i64) -> f64 {
+    ps.iter().map(|p| lines(&crate::md::plain(&p.text), size(p, pt) * if p.code { 1.15 } else { 1.0 }, w - 260_000 * p.level as i64) * size(p, pt) * 1.2 + if p.code { 0.0 } else { pt * 0.42 }).sum::<f64>() * PT as f64
+}
+
+fn paras(blocks: &[&Block]) -> Vec<P> {
+    let mut ps: Vec<P> = Vec::new();
+    fn add(b: &Block, quote: bool, ps: &mut Vec<P>) {
+        let p = |text: Vec<Span>| P { level: 0, mark: String::new(), text, head: false, code: false, quote };
+        match b {
+            Block::Heading(_, t) => ps.push(P { head: true, ..p(t.clone()) }),
+            Block::Para(t, _) => ps.push(p(t.clone())),
+            Block::Code(t) => t.lines().for_each(|l| ps.push(P { code: true, ..p(vec![Span { text: l.into(), ..Span::default() }]) })),
+            Block::Quote(b) => b.iter().for_each(|b| add(b, true, ps)),
+            Block::List(items) => {
+                let mut n = [0u32; 10];
+                for it in items {
+                    let l = it.level.min(4);
+                    n[l + 1..].iter_mut().for_each(|x| *x = 0);
+                    let mark = match (it.task, it.number) {
+                        (Some(d), _) => if d { "☑" } else { "☐" }.to_string(),
+                        (_, Some(k)) => {
+                            n[l] = if n[l] == 0 { k } else { n[l] + 1 };
+                            format!("{}.", n[l])
+                        }
+                        _ => if l == 0 { "•" } else { "–" }.to_string(),
+                    };
+                    ps.push(P { level: l + 1, mark, ..p(it.text.clone()) });
+                }
+            }
+            _ => {}
+        }
+    }
+    blocks.iter().for_each(|b| add(b, false, &mut ps));
+    ps
+}
+
 impl Out<'_> {
     fn runs(&mut self, spans: &[Span], pt: f64, color: &str, bold: bool, code: bool) -> String {
         let mut s = String::new();
@@ -290,24 +331,54 @@ impl Out<'_> {
             top += 290_000;
         }
         let bottom = H - 620_000;
+        let gap = 420_000;
+        // the few numbers that matter stand above everything else
+        let mut rest: Vec<&Block> = Vec::new();
+        let alone = s.body.iter().all(|b| matches!(b, Block::Figures(_)));
+        for b in &s.body {
+            match b {
+                Block::Figures(f) => {
+                    let rows = f.len().div_ceil(4) as i64;
+                    let h = if alone { ((bottom - top) * 6 / 10 / rows).min(2_500_000) } else { 1_450_000 };
+                    o += &self.figures(f, EDGE, top, full, h);
+                    top += (h + 200_000) * rows + 130_000;
+                }
+                b => rest.push(b),
+            }
+        }
+        let seen = |b: &Block| matches!(b, Block::Table(_) | Block::Chart(_) | Block::Image { .. });
         // words on one side, what is to be looked at on the other
-        let (see, say): (Vec<&Block>, Vec<&Block>) = s.body.iter().partition(|b| matches!(b, Block::Table(_) | Block::Chart(_) | Block::Image { .. }));
+        let (see, say): (Vec<&Block>, Vec<&Block>) = rest.iter().partition(|b| seen(b));
         let wide_table = see.iter().any(|b| matches!(b, Block::Table(t) if t.align.len() > 4));
         let words: usize = say.iter().map(|b| words(b)).sum();
-        let beside = !see.is_empty() && !say.is_empty() && !wide_table && words > 60;
-        let gap = 420_000;
-        if beside {
+        if !see.is_empty() && !say.is_empty() && !wide_table && words > 60 {
             let left = (full - gap) * 46 / 100;
             o += &self.words(&say, EDGE, top, left, bottom - top, k);
             o += &self.sights(&see, EDGE + left + gap, top, full - gap - left, bottom - top);
         } else if see.is_empty() {
             o += &self.words(&say, EDGE, top, full, bottom - top, k);
         } else {
-            let h = if say.is_empty() { 0 } else { ((lines(&say.iter().map(|b| flat(b)).collect::<Vec<_>>().join("\n"), 18.0, full) * 18.0 * 1.35) as i64 * PT + 120_000).min((bottom - top) / 2) };
-            if h > 0 {
-                o += &self.words(&say, EDGE, top, full, h, k);
+            // one above the other, in the order they were written
+            let first = rest.iter().position(|b| seen(b)).unwrap_or(0);
+            let (before, after): (Vec<&Block>, Vec<&Block>) = (rest[..first].to_vec(), rest[first..].iter().copied().filter(|b| !seen(b)).collect());
+            let (above, below) = (paras(&before), paras(&after));
+            let space = bottom - top;
+            let tables = see.iter().all(|b| matches!(b, Block::Table(_)));
+            // (tables as tall as they are; a chart or a picture takes what is left)
+            let tall = |pt: f64| see.iter().map(|b| if let Block::Table(t) = b { (t.rows.len().max(1) as f64 * pt * 2.1) as i64 * PT } else { 0 }).max().unwrap_or(0);
+            let part = |ps: &[P], pt: f64| if ps.is_empty() { 0 } else { need(ps, pt, full) as i64 + 150_000 };
+            let pt = [26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 14.0].into_iter().find(|p| {
+                let t = part(&above, *p) + part(&below, *p);
+                if tables { t + tall(16.0) <= space } else { t <= space * 38 / 100 }
+            }).unwrap_or(12.0);
+            if pt < 14.0 {
+                self.full.push(k);
             }
-            o += &self.sights(&see, EDGE, top + h, full, bottom - top - h);
+            let (up, down) = (part(&above, pt), part(&below, pt));
+            let mid = if tables { tall(22.0).min(space - up - down) } else { space - up - down };
+            o += &self.say(&above, pt, 1.0, EDGE, top, full, up);
+            o += &self.sights(&see, EDGE, top + up, full, mid);
+            o += &self.say(&below, pt, 1.0, EDGE, top + up + mid + if tables { 200_000 } else { 100_000 }, full, down);
         }
         let foot = |me: &mut Self, t: &str, right: bool| {
             let r = me.runs(&[Span { text: t.into(), ..Span::default() }], 10.0, soft, false, false);
@@ -321,49 +392,28 @@ impl Out<'_> {
 
     /// The words of a slide in one box, as large as fits.
     fn words(&mut self, blocks: &[&Block], x: i64, y: i64, w: i64, h: i64, slide: usize) -> String {
-        let mut ps: Vec<P> = Vec::new();
-        fn add(b: &Block, quote: bool, ps: &mut Vec<P>) {
-            let p = |text: Vec<Span>| P { level: 0, mark: String::new(), text, head: false, code: false, quote };
-            match b {
-                Block::Heading(_, t) => ps.push(P { head: true, ..p(t.clone()) }),
-                Block::Para(t, _) => ps.push(p(t.clone())),
-                Block::Code(t) => t.lines().for_each(|l| ps.push(P { code: true, ..p(vec![Span { text: l.into(), ..Span::default() }]) })),
-                Block::Quote(b) => b.iter().for_each(|b| add(b, true, ps)),
-                Block::List(items) => {
-                    let mut n = [0u32; 10];
-                    for it in items {
-                        let l = it.level.min(4);
-                        n[l + 1..].iter_mut().for_each(|x| *x = 0);
-                        let mark = match (it.task, it.number) {
-                            (Some(d), _) => if d { "☑" } else { "☐" }.to_string(),
-                            (_, Some(k)) => {
-                                n[l] = if n[l] == 0 { k } else { n[l] + 1 };
-                                format!("{}.", n[l])
-                            }
-                            _ => if l == 0 { "•" } else { "–" }.to_string(),
-                        };
-                        ps.push(P { level: l + 1, mark, ..p(it.text.clone()) });
-                    }
-                }
-                _ => {}
-            }
-        }
-        blocks.iter().for_each(|b| add(b, false, &mut ps));
+        let ps = paras(blocks);
         if ps.is_empty() {
             return String::new();
         }
-        let size = |p: &P, pt: f64| if p.code { pt * 0.75 } else if p.level > 1 { pt * 0.88 } else { pt };
-        let need = |pt: f64| ps.iter().map(|p| lines(&crate::md::plain(&p.text), size(p, pt) * if p.code { 1.15 } else { 1.0 }, w - 260_000 * p.level as i64) * size(p, pt) * 1.2 + if p.code { 0.0 } else { pt * 0.42 }).sum::<f64>() * PT as f64;
         // a few words may be large and airy; what fills the slide is as large as fits
-        let few = [30.0, 28.0, 26.0].into_iter().find(|p| need(*p) <= h as f64 * 0.62);
-        let pt = few.or_else(|| [24.0, 22.0, 20.0, 18.0, 16.0, 14.0, 12.0].into_iter().find(|p| need(*p) <= h as f64)).unwrap_or(10.5);
-        let air = (h as f64 * 0.8 / need(pt)).clamp(1.0, 1.9);
+        let few = [30.0, 28.0, 26.0].into_iter().find(|p| need(&ps, *p, w) <= h as f64 * 0.72);
+        let pt = few.or_else(|| [24.0, 22.0, 20.0, 18.0, 16.0, 14.0, 12.0].into_iter().find(|p| need(&ps, *p, w) <= h as f64)).unwrap_or(10.5);
+        let air = (h as f64 * 0.8 / need(&ps, pt, w)).clamp(1.0, 1.9);
         if pt < 12.0 {
             self.full.push(slide);
         }
+        self.say(&ps, pt, air, x, y, w, h)
+    }
+
+    /// Paragraphs at a size.
+    fn say(&mut self, ps: &[P], pt: f64, air: f64, x: i64, y: i64, w: i64, h: i64) -> String {
+        if ps.is_empty() {
+            return String::new();
+        }
         let (ink, soft, accent) = (self.look.ink, self.look.soft, self.look.accent.clone());
         let mut s = String::new();
-        for p in &ps {
+        for p in ps {
             let r = self.runs(&p.text, size(p, pt), if p.quote { soft } else { ink }, p.head, p.code);
             let ind = (pt * if p.mark.ends_with('.') { 1.35 } else { 0.95 }) as i64 * PT;
             let (mar, bu) = if p.level == 0 { (String::new(), "<a:buNone/>".to_string()) } else {
@@ -374,6 +424,31 @@ impl Out<'_> {
             s += &format!("<a:p><a:pPr{mar} algn=\"l\"><a:lnSpc><a:spcPct val=\"100000\"/></a:lnSpc><a:spcAft><a:spcPts val=\"{}\"/></a:spcAft>{bu}</a:pPr>{r}</a:p>", if p.code { 0 } else { (pt * 42.0 * air) as i64 });
         }
         self.shape("Content", "<p:ph type=\"body\" idx=\"1\"/>", x, y, w, h, "t", None, &s)
+    }
+
+    /// Cards with a large number and what it is, up to four in a row.
+    fn figures(&mut self, f: &[(String, String)], x: i64, y: i64, w: i64, h: i64) -> String {
+        let (accent, soft, band) = (self.look.accent.clone(), self.look.soft, self.look.band);
+        let gap = 240_000;
+        let across = if f.len() > 4 { f.len().div_ceil(f.len().div_ceil(4)) } else { f.len().max(1) } as i64;
+        let cw = (w - gap * (across - 1)) / across;
+        let pad = 230_000;
+        let widest = f.iter().map(|x| x.0.chars().count()).max().unwrap_or(1).max(1) as f64;
+        let big = ((cw - 2 * pad) as f64 / PT as f64 / (widest * 0.56)).clamp(20.0, if h > 2_000_000 { 60.0 } else { 44.0 }).floor();
+        let small = [20.0, 18.0, 16.0, 14.0].into_iter().find(|p| f.iter().all(|x| lines(&x.1, *p, cw - 2 * pad) <= 2.0)).unwrap_or(12.0);
+        // (all begin at the same height, however long what they say is)
+        let most = f.iter().map(|x| lines(&x.1, small, cw - 2 * pad)).fold(1.0, f64::max);
+        let down = ((h - ((big * 1.22 + 3.0 + most * small * 1.22) * PT as f64) as i64) / 2).max(60_000);
+        let mut o = String::new();
+        for (i, (n, what)) in f.iter().enumerate() {
+            let (cx, cy) = (x + (cw + gap) * (i as i64 % across), y + (h + 200_000) * (i as i64 / across));
+            o += &self.shape("Card", "", cx, cy, cw, h, "ctr", Some(band), "");
+            o += &self.shape("Edge", "", cx, cy, 50_000, h, "ctr", Some(&accent), "");
+            let one = |t: &str| [Span { text: t.into(), ..Span::default() }];
+            let (a, b) = (self.runs(&one(n), big, &accent, true, false), self.runs(&one(what), small, soft, false, false));
+            o += &self.shape("Figure", "", cx + pad, cy + down, cw - 2 * pad, h - down, "t", None, &format!("<a:p><a:pPr algn=\"l\"><a:spcAft><a:spcPts val=\"300\"/></a:spcAft><a:buNone/></a:pPr>{a}</a:p><a:p><a:pPr algn=\"l\"><a:buNone/></a:pPr>{b}</a:p>"));
+        }
+        o
     }
 
     /// Tables, charts and pictures, side by side when there are several.
@@ -393,7 +468,7 @@ impl Out<'_> {
                     self.n_link += 1;
                     let (n, id, l) = (self.charts, self.id, self.n_link);
                     // (on a dark slide the chart keeps its own light card)
-                    self.files.push(Entry { name: format!("ppt/charts/chart{n}.xml"), data: c.office(None, &self.look.font).replace("sz=\"900\"", "sz=\"1200\"").replace("sz=\"1200\" b=\"1\"", "sz=\"1600\" b=\"1\"").into_bytes() });
+                    self.files.push(Entry { name: format!("ppt/charts/chart{n}.xml"), data: c.office(None, &self.look.font).replace("sz=\"1200\" b=\"1\"", "sz=\"1800\" b=\"1\"").replace("sz=\"900\"", "sz=\"1400\"").into_bytes() });
                     self.types += &format!("<Override PartName=\"/ppt/charts/chart{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/>");
                     self.links += &format!("<Relationship Id=\"rId{l}\" Type=\"{REL}/chart\" Target=\"../charts/chart{n}.xml\"/>");
                     format!("<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Chart {n}\" descr=\"{}\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cw}\" cy=\"{ch}\"/></p:xfrm><a:graphic>\
@@ -495,5 +570,22 @@ mod tests {
             assert_eq!(open, 0, "{}", x.name);
         }
         assert!(make(&crate::md::parse(""), Path::new(".")).is_err());
+    }
+
+    #[test]
+    fn a_slide_keeps_the_order_it_was_written_in() {
+        let src = "## A\nfigures: €1.84M revenue | 38% margin\n\n- before\n\n| a | b |\n|---|---|\n| x | 1 |\n\n- after\n";
+        let (b, _, said) = make(&crate::md::parse(src), Path::new(".")).unwrap();
+        assert!(said.is_empty(), "{said:?}");
+        let s = crate::zip::unpack(&b).unwrap().into_iter().find(|f| f.name == "ppt/slides/slide1.xml").map(|f| String::from_utf8(f.data).unwrap()).unwrap();
+        // from top to bottom
+        let at = |what: &str| {
+            let end = s.find(&format!("<a:t>{what}</a:t>")).unwrap_or_else(|| panic!("{what} isn't there"));
+            let y = s[..end].rfind("<a:off ").unwrap();
+            s[y..].split('"').nth(3).unwrap().parse::<i64>().unwrap()
+        };
+        let y: Vec<i64> = ["€1.84M", "before", "x", "after"].iter().map(|w| at(w)).collect();
+        assert!(y.windows(2).all(|w| w[0] < w[1]) && y[3] < H - 700_000, "{y:?}");
+        assert_eq!(at("€1.84M"), at("38%"));
     }
 }

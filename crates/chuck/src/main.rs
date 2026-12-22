@@ -258,6 +258,8 @@ fn main() {
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let verb = args.first().filter(|a| a.len() < 12 && a.chars().all(|c| c.is_ascii_lowercase()));
+    chuck_tools::call_myself(&verb.map_or("chuck".into(), |v| format!("chuck\0{v}")));
     let word = |i: usize| args.get(i).map(String::as_str);
     #[cfg(feature = "window")]
     let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();

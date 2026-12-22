@@ -86,6 +86,27 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
+const UNSAID: &str = r#"eval "unset CHUCK_RUN; $CHUCK_RUN""#;
+
+/// This program's own command line in the list of processes becomes `line`:
+/// what was asked of it is nobody else's business, and a command it runs
+/// that ends "everything about X" doesn't end it.
+pub fn call_myself(line: &str) {
+    let done = || -> Option<()> {
+        let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+        // (fields 48 and 49, counted after the name, which may have spaces)
+        let f: Vec<&str> = stat[stat.rfind(')')? + 2..].split(' ').collect();
+        let (from, to) = (f.get(45)?.parse::<u64>().ok()?, f.get(46)?.parse::<u64>().ok()?);
+        let room = usize::try_from(to.checked_sub(from)?).ok().filter(|n| (1..4 << 20).contains(n))?;
+        let mut b = vec![0u8; room];
+        let n = line.len().min(room - 1);
+        b[..n].copy_from_slice(&line.as_bytes()[..n]);
+        use std::os::unix::fs::FileExt;
+        std::fs::OpenOptions::new().write(true).open("/proc/self/mem").ok()?.write_all_at(&b, from).ok()
+    };
+    let _ = done();
+}
+
 pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let t0 = Instant::now();
     let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
@@ -98,7 +119,16 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         },
         None => argv,
     };
+    // the words of a command are no part of its shell's own line in the list of processes:
+    // `pkill -f server.py; python3 server.py &` would end the shell that runs it at the first step
+    let (argv, script) = match argv.iter().rposition(|a| a == cmd).filter(|i| *i > 0 && argv[i - 1] == "-c") {
+        Some(i) => (argv.iter().enumerate().map(|(k, a)| if k == i { UNSAID.to_string() } else { a.clone() }).collect(), Some(cmd)),
+        None => (argv, None),
+    };
     let mut c = Command::new(&argv[0]);
+    if let Some(s) = script {
+        c.env("CHUCK_RUN", s);
+    }
     if !o.theirs {
         tag(&mut c);
     }
@@ -648,6 +678,18 @@ mod tests {
         let t0 = Instant::now();
         assert!(bash("trap '' TERM; while :; do sleep 0.05; done", o).timed_out && t0.elapsed() < Duration::from_secs(3));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_command_can_end_everything_with_a_name_in_it_but_itself() {
+        let d = std::env::temp_dir();
+        let name = format!("chuck_srv_{}", std::process::id());
+        let r = bash(&format!("bash -c 'sleep 60; : {name}' & sleep 0.2\npkill -f {name}; echo \"ended $?\"\necho 'it goes on'; no_such_thing"), RunOpts::new(&d));
+        assert_eq!(r.exit, 127, "{}", r.output);
+        assert!(r.output.contains("ended 0") && r.output.contains("it goes on") && r.output.contains("bash: line 3: no_such_thing"), "{}", r.output);
+        // nothing of it is left in what the command sees
+        assert_eq!(bash("# a remark\nenv | grep -c CHUCK_RUN; cat <<'E'\n$x \"q\"\nE", RunOpts::new(&d)).output.trim(), "0\n$x \"q\"");
+        assert!(bash("if true; then", RunOpts::new(&d)).output.contains("syntax error"));
     }
 
     #[test]

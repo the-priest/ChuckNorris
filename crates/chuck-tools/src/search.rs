@@ -20,7 +20,16 @@ const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// The files of a folder for a search; in a home or the whole system, what
 /// programs keep for themselves is left out (named, it is searched).
 fn files_of(base: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
-    let home = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == base);
+    all_of(base, false).filter(|e| e.file_type().is_file())
+}
+
+fn is_home(base: &Path) -> bool {
+    std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == base)
+}
+
+/// Files and folders; `hidden`: a home's hidden folders too, but for what is only kept to be faster or was thrown away.
+fn all_of(base: &Path, hidden: bool) -> impl Iterator<Item = walkdir::DirEntry> {
+    let home = is_home(base);
     let all = base == Path::new("/");
     let base = base.to_path_buf();
     walkdir::WalkDir::new(&base).follow_links(false).sort_by_file_name().into_iter().filter_entry(move |e| {
@@ -28,8 +37,8 @@ fn files_of(base: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
             return true;
         }
         let n = e.file_name().to_string_lossy();
-        !(SKIP.contains(&n.as_ref()) || home && e.depth() == 1 && (n.starts_with('.') || n == "snap") || all && e.depth() == 1 && matches!(n.as_ref(), "proc" | "sys" | "dev" | "run" | "tmp"))
-    }).flatten().filter(|e| e.file_type().is_file())
+        !(SKIP.contains(&n.as_ref()) || home && e.depth() == 1 && (n.starts_with('.') && (!hidden || n == ".cache") || n == "snap") || hidden && n == "Trash" || all && e.depth() == 1 && matches!(n.as_ref(), "proc" | "sys" | "dev" | "run" | "tmp"))
+    }).flatten()
 }
 
 fn cut_short(t0: std::time::Instant) -> &'static str {
@@ -286,7 +295,9 @@ pub fn grep_over(root: &Path, bases: &[std::path::PathBuf], only: &[String], pat
     }
     let kind = if only.is_empty() { String::new() } else { format!(" in {}", only.join(", ")) };
     if rows.is_empty() {
-        return Ok(format!("no matches for /{pattern}/{kind}{notes}"));
+        // (never "it isn't there" about what wasn't looked at)
+        let hidden = if bases.iter().any(|b| is_home(b)) { "\n[hidden folders (~/.config, ~/.local, …) weren't searched: name one to look in it]" } else { "" };
+        return Ok(format!("no matches for /{pattern}/{kind}{notes}{hidden}"));
     }
     rows.truncate(max_hits);
     if hits > rows.len() {
@@ -370,11 +381,30 @@ pub fn glob_in(root: &Path, base: &Path, pattern: &str, max: usize) -> Result<St
     let pattern = pattern.trim().trim_matches(['"', '\'']);
     let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
     let pat = if pattern.contains('/') || pattern.starts_with("**") { pattern.to_string() } else { format!("**/{pattern}") };
-    let g = globset::Glob::new(&pat).map_err(|e| format!("bad glob: {e}"))?.compile_matcher();
+    // (`*` stays within a folder, `**` goes through them, as in a shell)
+    let made = |any_case: bool| globset::GlobBuilder::new(pat.trim_end_matches('/')).literal_separator(true).case_insensitive(any_case).build()
+        .map(|g| g.compile_matcher()).map_err(|e| format!("bad glob: {e}"));
+    // a folder may be what is looked for, unless everything is
+    let last = pat.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    let folders = !last.trim_matches('*').is_empty();
     let t0 = std::time::Instant::now();
-    let mut out: Vec<String> = files_of(base).take_while(|_| t0.elapsed() < LIMIT).filter_map(|e| {
-        g.is_match(e.path().strip_prefix(base).ok()?).then(|| e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy().into_owned())
-    }).collect();
+    let look = |g: &globset::GlobMatcher, hidden: bool| -> Vec<String> {
+        all_of(base, hidden).take_while(|_| t0.elapsed() < LIMIT).filter(|e| e.file_type().is_file() || folders && e.file_type().is_dir() && e.depth() > 0).filter_map(|e| {
+            g.is_match(e.path().strip_prefix(base).ok()?)
+                .then(|| format!("{}{}", e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy(), if e.file_type().is_dir() { "/" } else { "" }))
+        }).collect()
+    };
+    let (exact, loose) = (made(false)?, made(true)?);
+    let mut note = "";
+    let mut out = look(&exact, false);
+    if out.is_empty() {
+        // written another way, or in a hidden folder of the home (.config, .local, .steam…)
+        let home = is_home(base);
+        out = look(&loose, home);
+        if !out.is_empty() && !out.iter().any(|f| exact.is_match(f.trim_end_matches('/'))) {
+            note = "\n[capitals differ from the pattern]";
+        }
+    }
     let late = cut_short(t0);
     out.sort();
     let n = out.len();
@@ -385,7 +415,7 @@ pub fn glob_in(root: &Path, base: &Path, pattern: &str, max: usize) -> Result<St
     if n > max {
         out.push(format!("… {} more", n - max));
     }
-    Ok(out.join("\n") + late)
+    Ok(out.join("\n") + note + late)
 }
 
 /// A hash of every file's path, size and mtime: equal before and after a
@@ -499,5 +529,20 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(10));
         std::fs::write(d.join("src/b.py"), "x").unwrap();
         assert_ne!(f1, fingerprint(&d));
+    }
+
+    #[test]
+    fn names_are_found_as_in_a_shell_and_folders_too() {
+        let d = std::env::temp_dir().join(format!("chuck-names-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("GOG Games/Cuphead/Data")).unwrap();
+        for f in ["GOG Games/Cuphead/Cuphead.exe", "GOG Games/Cuphead/unins000.exe", "GOG Games/Cuphead/Data/a.bin"] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        assert_eq!(glob(&d, "**/Cuphead*.exe", 50).unwrap(), "GOG Games/Cuphead/Cuphead.exe");
+        assert_eq!(glob(&d, "Cuphead*", 50).unwrap(), "GOG Games/Cuphead/\nGOG Games/Cuphead/Cuphead.exe");
+        assert_eq!(glob(&d, "**/cuphead.EXE", 50).unwrap(), "GOG Games/Cuphead/Cuphead.exe\n[capitals differ from the pattern]");
+        assert_eq!(glob(&d, "**/*", 50).unwrap().lines().count(), 3);
+        assert_eq!(glob(&d, "**/nothing*", 50).unwrap(), "no files match **/nothing*");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

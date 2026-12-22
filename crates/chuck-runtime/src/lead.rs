@@ -919,7 +919,7 @@ impl<'a> LeadRun<'a> {
                 self.acted += got.computer;
                 match got.last_exit {
                     Some(0) => self.failed = None,
-                    Some(_) if got.computer > 0 || got.mutated || got.changes > 0 => {
+                    Some(_) if !got.looked && (got.computer > 0 || got.mutated || got.changes > 0) => {
                         self.failed = got.actions.iter().rev().find(|a| ["bash ", "sh ", "pc "].iter().any(|t| a.starts_with(t)))
                             .map(|a| a.split_once(' ').map_or("", |x| x.1).to_string());
                     }

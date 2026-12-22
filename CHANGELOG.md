@@ -12,7 +12,8 @@
   starts for you stays up after the job, with buttons to open and stop it.
 - **Real documents.** Word, Excel, PowerPoint and PDF files come out finished, with charts and formulas that
   are worked out, and Chuck looks at the pages before it calls them done. It changes a file you have without
-  losing how it looks. Nothing has to be installed for it.
+  losing how it looks. Nothing has to be installed for it. The few numbers that matter can stand large at
+  the top of a slide or a page.
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.
@@ -26,6 +27,10 @@
 - **It never hangs on a silent program.** What writes only into a log file can be stopped and has its time
   limit like anything else, gets a moment to save its work when it is stopped, and when it fails its log is
   read along.
+- **It finds what is there.** A file search that comes up empty looks again without regard to capitals and in
+  the hidden folders of your home, finds folders too, and never says "not there" about what it didn't look at.
+- **It doesn't trip over itself.** A command that ends "everything called X" no longer ends the shell that
+  runs it, and what you ask isn't readable in the list of processes.
 - **It reads failures well.** A port that is taken, a git without a name, a full disk, a command that isn't
   installed: the fact it needs comes along with the error. Tools from nvm, pyenv, cargo and your own `bin`
   are found from the menu, on a schedule and over SSH too.

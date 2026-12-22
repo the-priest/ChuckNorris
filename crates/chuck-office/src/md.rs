@@ -45,6 +45,8 @@ pub enum Block {
     List(Vec<Item>),
     Table(Table),
     Chart(crate::chart::Chart),
+    /// The few numbers that matter, large: each with what it is.
+    Figures(Vec<(String, String)>),
     Code(String),
     Quote(Vec<Block>),
     Image { path: String, alt: String },
@@ -257,6 +259,30 @@ fn starts_block(l: &str) -> bool {
     heading(l).is_some() || fence(l).is_some() || rule(l) || bullet(l).is_some() || l.trim_start().starts_with('>') || page_break(l) || chart_line(l).is_some()
 }
 
+/// `figures: €1.84M revenue in 2026 | 38% left after costs | 2.7× = online since June`
+fn figures(l: &str) -> Option<Vec<(String, String)>> {
+    let (k, rest) = l.trim().split_once(':')?;
+    if !matches!(k.trim_matches('*').to_lowercase().as_str(), "figures" | "numbers" | "key figures" | "key numbers" | "stats" | "kpi" | "kpis") || !rest.contains(['|', '=']) {
+        return None;
+    }
+    let clean = |t: &str| plain(&inline(t.trim().trim_matches('|').trim()));
+    let digit = |w: &str| w.chars().any(|c| c.is_ascii_digit());
+    let v: Vec<(String, String)> = rest.trim_start_matches('*').trim().trim_matches('|').split('|').map(clean).filter(|t| !t.is_empty()).map(|t| {
+        if let Some((a, b)) = t.split_once(" = ").or_else(|| t.split_once(": ")) {
+            return (a.trim().to_string(), b.trim().to_string());
+        }
+        // the number is what comes first: `€1.84 million revenue`, `4 of 5 customers`, `€ 25,000 campaign`
+        const WITH: [&str; 12] = ["million", "billion", "thousand", "mio", "mio.", "mrd.", "m", "k", "%", "×", "x", "percent"];
+        let words: Vec<&str> = t.split_whitespace().collect();
+        let mut n = words.iter().position(|w| digit(w)).filter(|i| *i < 2).map_or(1, |i| i + 1).min(words.len());
+        while words.get(n).is_some_and(|w| WITH.contains(&w.to_lowercase().as_str()) || w.chars().all(|c| !c.is_alphanumeric())) {
+            n += 1;
+        }
+        (words[..n].join(" "), words[n..].join(" "))
+    }).collect();
+    (!v.is_empty() && v.len() <= 8).then_some(v)
+}
+
 fn blocks(lines: &[&str]) -> Vec<Block> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -299,6 +325,9 @@ fn blocks(lines: &[&str]) -> Vec<Block> {
                 }
                 i = next;
             }
+        } else if let Some(f) = figures(l) {
+            out.push(Block::Figures(f));
+            i += 1;
         } else if let Some((t, next)) = table(lines, i) {
             out.push(Block::Table(t));
             i = next;
@@ -626,7 +655,7 @@ mod tests {
             | A | B |\n|---|--:|\n| x \\| y | 1 |\n| `a|b` |\n\n> said\n> twice\n\n```py\nprint(1)\n```\n---\n\\newpage\n![A cat](cat (1).png)\nchart: pie | Shares\n\n| k | v |\n|---|---|\n| a | 40% |\n| b | 60% |\n");
         assert_eq!((d.meta.title.as_str(), d.meta.accent.as_str(), d.meta.landscape), ("Plan", "AA3300", true));
         let k: Vec<&str> = d.blocks.iter().map(|b| match b {
-            Block::Heading(..) => "h", Block::Para(..) => "p", Block::List(_) => "l", Block::Table(_) => "t", Block::Chart(_) => "chart", Block::Code(_) => "code",
+            Block::Heading(..) => "h", Block::Para(..) => "p", Block::List(_) => "l", Block::Table(_) => "t", Block::Chart(_) => "chart", Block::Figures(_) => "fig", Block::Code(_) => "code",
             Block::Quote(_) => "q", Block::Image { .. } => "img", Block::Rule => "hr", Block::PageBreak => "pb" }).collect();
         assert_eq!(k, ["h", "p", "l", "t", "q", "code", "hr", "pb", "img", "chart"], "{:#?}", d.blocks);
         let Block::List(l) = &d.blocks[2] else { panic!() };
@@ -642,5 +671,15 @@ mod tests {
         for s in ["", "---", "---\n", "|", "|\n|-", "```", "- ", "> > >", "*", "**", "***", "[](", "![", "![](", "<", "`", "1.", "#", "#######", "é\\", "- a\n\n\n  b", "|a|\n|-|\n|", "chart: bar", "\\", "é_é_é"] {
             let _ = parse(s);
         }
+    }
+
+    #[test]
+    fn figures_are_a_number_and_what_it_is() {
+        let f = |l: &str| figures(l).unwrap().into_iter().map(|(a, b)| format!("{a}/{b}")).collect::<Vec<_>>().join(" ");
+        assert_eq!(f("figures: €1.84M revenue in 2026 | 38% left after costs | 2.7× = online since June"), "€1.84M/revenue in 2026 38%/left after costs 2.7×/online since June");
+        assert_eq!(f("**Numbers:** € 25,000 campaign | €1.8 million sales | about 3 people: hired"), "€ 25,000/campaign €1.8 million/sales about 3 people/hired");
+        assert!(figures("Numbers: 3 and 4").is_none() && figures("the figures: a | b").is_none());
+        let d = parse("## A\nfigures: 1 a | 2 b\n- x\n");
+        assert!(matches!(&d.blocks[1], Block::Figures(v) if v.len() == 2) && matches!(d.blocks[2], Block::List(_)));
     }
 }

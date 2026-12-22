@@ -166,6 +166,17 @@ const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>
 
 /// `mv … && ls …`: it changes something and shows how that turned out.
 fn ends_looking(cmd: &str) -> bool {
+    // a small script that reads and prints (`python3 - <<'E' … E`, `python3 -c '…'`) looks as well
+    static HERE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static WRITES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let here = HERE.get_or_init(|| regex::Regex::new(r#"(?s)\b(?:python3?|node|ruby|perl)\s+(?:-\s*)?<<-?\s*['"]?(\w+)['"]?\n(.*)\n(\w+)\s*$|^\s*(?:python3?|node|ruby|perl)\s+-[ce]\s+(.*)$"#).expect("valid regex"));
+    let writes = WRITES.get_or_init(|| regex::Regex::new(r#"(?i)[,=]\s*['"][wax]b?\+?['"]|write|remove|unlink|rename|replace\(|mkdir|rmtree|shutil|subprocess|system\(|exec|commit|insert|update|delete|post|dump\(|save|truncate|chmod|kill"#).expect("valid regex"));
+    if let Some(c) = here.captures(cmd.trim_end()) {
+        let body = c.get(4).or_else(|| c.get(2).filter(|_| c.get(1).map(|m| m.as_str()) == c.get(3).map(|m| m.as_str())));
+        if body.is_some_and(|b| b.as_str().contains("print") || b.as_str().contains("console.log") || b.as_str().contains("puts")) {
+            return !writes.is_match(cmd);
+        }
+    }
     let last = cmd.trim_end().rsplit(['\n', ';']).next().unwrap_or("").rsplit("&&").next().unwrap_or("").trim();
     !last.is_empty() && !proves_nothing(last) && chuck_daemon::read_only_problem(last, true).is_empty()
 }
@@ -432,7 +443,9 @@ impl Exec<'_> {
         if let Some(h) = (!r.ok()).then(|| crate::hints::hint(&cmd, &r.output, self.root)).flatten() {
             res.feedback.push(format!("[{h}]"));
         }
-        if r.ok() && (place == Place::Look || real && ends_looking(&cmd) && !r.output.trim().is_empty()) {
+        // (`command -v x` and `grep` end with 1 when there is nothing: that is an answer too)
+        let answered = r.ok() || r.exit == 1 && !r.output.trim().is_empty();
+        if answered && (place == Place::Look || real && ends_looking(&cmd) && !r.output.trim().is_empty()) {
             res.looked = true;
         }
         if place == Place::Project && !looking && !r.ok() && self.sandbox.bwrap && access == Access::Guarded && jailed_out(&r.output) {
@@ -639,6 +652,14 @@ impl Exec<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_script_that_reads_and_prints_looks() {
+        assert!(ends_looking("python3 - <<'E'\nimport json\nprint(json.load(open('games.json')))\nE"));
+        assert!(ends_looking("python3 -c 'print(open(\"a\").read())'") && ends_looking("cp a b; ls -la b"));
+        assert!(!ends_looking("python3 - <<'E'\nopen('a','w').write('x'); print('ok')\nE"));
+        assert!(!ends_looking("python3 - <<'E'\nprint(1)\nE\nsystemctl restart nginx") && !ends_looking("cp a b"));
+    }
 
     #[test]
     fn a_change_that_shows_its_result_was_looked_at() {
