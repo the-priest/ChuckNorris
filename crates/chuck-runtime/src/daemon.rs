@@ -90,7 +90,7 @@ impl Runtime {
                             d.brief.trim(), d.why,
                             if d.detail.is_empty() { String::new() } else { format!("\n{}", d.detail) },
                             chuck_store::ledger::local_stamp("%A %d %B %Y, %H:%M"), root.display());
-        let (status, report) = crate::scout::scout(&ctx, id, &root, chuck_daemon::PROMPT, &first, d.steps);
+        let (status, report) = crate::scout::scout(&ctx, id, &root, chuck_daemon::PROMPT, &first, d.steps, 0);
         let report = if report.trim().is_empty() { "(an empty report)".to_string() } else { report };
         self.kernel.exit(id, status, Some(report.lines().next().unwrap_or("").to_string()));
         self.events.emit(Event::AgentEnded { id, status: if status == 0 { "reported".into() } else { "stopped".into() } });

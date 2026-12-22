@@ -1,9 +1,11 @@
 //! Speaking: Kokoro (natural, kept warm in its own process), else Piper,
-//! else espeak-ng. A reply is cleaned, split into chunks, synthesised one or
-//! two chunks ahead of playback, and — for Kokoro — streamed into ONE player
-//! so there are no gaps between sentences. `stop()` silences it at once.
+//! else espeak-ng. A reply is cleaned, cut into pieces of whole sentences
+//! ([`clean::pieces`]), synthesised ahead of playback, and — for Kokoro —
+//! streamed into ONE player with the silence that belongs between them.
+//! Speech starts only once the rest can keep up with it, so it never runs dry
+//! in the middle of a sentence. `stop()` silences it at once.
 
-use crate::clean;
+use crate::clean::{self, Piece};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
@@ -184,7 +186,7 @@ impl Prefs {
             engine: Some(st("voice_engine")).filter(|e| !e.is_empty()).unwrap_or_else(|| "auto".into()).to_lowercase(),
             kokoro_voice: Some(st("kokoro_voice")).filter(|v| !v.is_empty()).unwrap_or_else(|| DEFAULT_KOKORO_VOICE.into()),
             speed: s.num("voice_speed", 1.0, 0.5, 2.0),
-            pitch: s.num("voice_pitch", 28.0, 0.0, 99.0) as i32,
+            pitch: s.num("voice_pitch", 45.0, 0.0, 99.0) as i32,
             piper_model: st("piper_model"),
             piper_bin: st("piper_bin"),
             player: st("voice_player"),
@@ -195,7 +197,7 @@ impl Prefs {
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { engine: "auto".into(), kokoro_voice: DEFAULT_KOKORO_VOICE.into(), speed: 1.0, pitch: 28,
+        Prefs { engine: "auto".into(), kokoro_voice: DEFAULT_KOKORO_VOICE.into(), speed: 1.0, pitch: 45,
                 piper_model: String::new(), piper_bin: String::new(), player: String::new(), max_chars: 20_000 }
     }
 }
@@ -233,6 +235,8 @@ struct Kokoro {
     proc: Lasting,
     lines: Receiver<String>,
     seq: u64,
+    /// It pauses between the sentences of one text (kokoro-onnx 0.6 on).
+    pauses: bool,
 }
 
 impl Kokoro {
@@ -253,12 +257,13 @@ impl Kokoro {
                 }
             }
         }).map_err(|e| e.to_string())?;
-        let mut k = Kokoro { proc, lines: rx, seq: 0 };
+        let mut k = Kokoro { proc, lines: rx, seq: 0, pauses: false };
         let first: Value = k.reply(Duration::from_secs(90))?;
         if first.get("ready").and_then(Value::as_bool) != Some(true) {
             k.proc.kill();
             return Err(first.get("error").and_then(Value::as_str).unwrap_or("Kokoro didn't start").to_string());
         }
+        k.pauses = first.get("pauses").and_then(Value::as_bool) == Some(true);
         Ok(k)
     }
 
@@ -279,7 +284,8 @@ impl Kokoro {
         self.seq += 1;
         let id = self.seq.to_string();
         let out = scratch.join(format!("k-{id}.pcm"));
-        let req = json!({"id": id, "text": text, "voice": voice, "speed": speed, "out": out});
+        let req = json!({"id": id, "text": text, "voice": voice, "speed": speed, "out": out,
+                         "sentence": clean::SENTENCE / speed.max(0.5), "comma": 0.12 / speed.max(0.5)});
         writeln!(self.proc.stdin, "{req}").and_then(|_| self.proc.stdin.flush()).map_err(|e| format!("Kokoro is gone ({e})"))?;
         loop {
             let m = self.reply(Duration::from_secs(120))?;
@@ -425,6 +431,40 @@ struct Inner {
     player: Option<Vec<String>>,
     bad_players: Vec<Vec<String>>,
     last_error: String,
+    /// Seconds this computer takes to make a second of speech, as last seen.
+    pace: Option<f64>,
+}
+
+/// How long `text` takes to say, about.
+fn seconds(text: &str, speed: f64) -> f64 {
+    0.3 + text.chars().count() as f64 / 15.0 / speed.max(0.5)
+}
+
+/// The first piece (`ready` seconds of speech) is made: how long to wait with
+/// it so that none of the `rest` comes late, when a second of speech takes
+/// `pace` seconds to make. On a slow computer that can't be helped entirely:
+/// after a few seconds it speaks, and what lateness is left falls between sentences.
+fn head_start(ready: f64, rest: &[Piece], pace: f64, speed: f64) -> f64 {
+    let (mut made, mut heard, mut wait) = (0.0f64, ready, 0.0f64);
+    for p in rest {
+        let long = seconds(&p.text, speed);
+        made += long * pace * 1.15;
+        wait = wait.max(made - heard);
+        heard += long + p.pause / speed.max(0.5);
+    }
+    wait.clamp(0.0, 5.0)
+}
+
+fn silence(seconds: f64) -> Vec<u8> {
+    vec![0u8; (KOKORO_RATE as f64 * seconds.clamp(0.0, 3.0)) as usize * 2]
+}
+
+/// `clean` cut at the end of a sentence, at most `most` characters.
+fn at_most(clean: String, most: usize) -> String {
+    let Some((end, _)) = clean.char_indices().nth(most) else { return clean };
+    let head = &clean[..end];
+    let cut = head.rfind(['.', '!', '?', '\n']).map_or(end, |i| i + 1);
+    head[..cut].to_string()
 }
 
 /// Chuck's voice. Cheap to clone; one per app.
@@ -544,7 +584,7 @@ impl Voice {
     /// Speak `text` in full; returns at once, with the speech's number for
     /// [`Voice::speaking`] (0: nothing to say). Anything already speaking stops.
     pub fn speak(&self, text: &str, p: &Prefs) -> u64 {
-        let clean: String = clean::clean(text).chars().take(p.max_chars).collect();
+        let clean = at_most(clean::clean(text), p.max_chars);
         if clean.is_empty() {
             return 0;
         }
@@ -554,7 +594,7 @@ impl Voice {
         let started = std::thread::Builder::new().name("speak".into()).spawn(move || {
             match me.engine_for(&p) {
                 Some("kokoro") => me.speak_kokoro(&clean, gen, &p),
-                Some(e) => me.speak_files(&clean, gen, &p, e),
+                Some(e) => me.speak_files(&clean::pieces(&clean, 240), gen, &p, e),
                 None => {}
             }
             me.ended.fetch_max(gen, Ordering::SeqCst);
@@ -571,46 +611,61 @@ impl Voice {
         d
     }
 
+    /// The warm Kokoro, started if it isn't. -> whether it pauses between sentences itself.
+    fn wake(&self) -> Result<bool, String> {
+        let mut i = self.inner.lock().unwrap();
+        if i.kokoro.as_mut().is_none_or(|k| !k.alive()) {
+            i.kokoro = Some(Kokoro::start()?);
+        }
+        Ok(i.kokoro.as_ref().unwrap().pauses)
+    }
+
     fn speak_kokoro(&self, clean: &str, gen: u64, p: &Prefs) {
-        let chunks = clean::chunks(clean, 420, Some(60));
         let current = || self.gen.load(Ordering::SeqCst) == gen;
+        let other = |p: &Prefs| if piper_bin(p).is_some() && piper_model(p).is_some() { "piper" } else { "espeak" };
         let Some(player) = (if p.player.is_empty() { self.player() } else { Some(p.player.split_whitespace().map(String::from).collect()) })
         else {
-            return self.speak_files(clean, gen, p, if piper_bin(p).is_some() && piper_model(p).is_some() { "piper" } else { "espeak" });
+            return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p));
         };
-        let (tx, rx) = sync_channel::<Option<Vec<u8>>>(2);
+        // one reply at a time has it
+        let turn = self.synth_lock.lock().unwrap();
+        let pauses = match self.wake() {
+            Ok(b) => b,
+            Err(e) => {
+                self.inner.lock().unwrap().last_error = e;
+                drop(turn);
+                return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p));
+            }
+        };
+        drop(turn);
+        // an engine that runs one sentence into the next gets them one by one
+        let pieces = clean::pieces(clean, if pauses { 220 } else { 0 });
+        let (tx, rx) = sync_channel::<Option<Vec<u8>>>(3);
         let me = self.clone();
-        let (voice, speed, chunks2) = (p.kokoro_voice.clone(), p.speed, chunks.clone());
+        let (voice, speed, texts) = (p.kokoro_voice.clone(), p.speed, pieces.iter().map(|p| p.text.clone()).collect::<Vec<_>>());
         let producer = std::thread::Builder::new().name("kokoro-synth".into()).spawn(move || {
             let _g = me.synth_lock.lock().unwrap();
             let scratch = Voice::scratch();
-            for ch in &chunks2 {
+            for text in &texts {
                 if me.gen.load(Ordering::SeqCst) != gen {
                     break;
                 }
-                let r = {
-                    let mut i = me.inner.lock().unwrap();
-                    if i.kokoro.as_mut().is_none_or(|k| !k.alive()) {
-                        match Kokoro::start() {
-                            Ok(k) => i.kokoro = Some(k),
-                            Err(e) => {
-                                i.last_error = e;
-                                drop(i);
-                                let _ = tx.send(None);
-                                return;
-                            }
-                        }
-                    }
-                    i.kokoro.as_mut().unwrap().synth(ch, &voice, speed, &scratch)
-                };
+                let t0 = Instant::now();
+                let r = me.wake().and_then(|_| me.inner.lock().unwrap().kokoro.as_mut().ok_or("Kokoro stopped")?.synth(text, &voice, speed, &scratch));
+                let mut i = me.inner.lock().unwrap();
                 match r {
                     Ok(pcm) => {
+                        let long = pcm.len() as f64 / 2.0 / KOKORO_RATE as f64;
+                        if long > 0.8 {
+                            let now = t0.elapsed().as_secs_f64() / long;
+                            i.pace = Some(i.pace.map_or(now, |was| was * 0.5 + now * 0.5));
+                        }
+                        drop(i);
                         if tx.send(Some(pcm)).is_err() {
                             break;
                         }
                     }
                     Err(e) => {
-                        let mut i = me.inner.lock().unwrap();
                         i.last_error = e;
                         i.kokoro = None;
                         // broken: the other voices speak for a few minutes
@@ -622,32 +677,57 @@ impl Voice {
                 }
             }
         });
-        let gap = vec![0u8; (KOKORO_RATE as f64 * 0.16) as usize * 2]; // a breath between chunks
         let mut stream = Stream { child: None };
-        let mut spoken = 0;
-        let mut broke = false;
-        while current() {
-            match rx.recv_timeout(Duration::from_secs(180)) {
-                Ok(Some(mut pcm)) => {
-                    pcm.extend_from_slice(&gap);
-                    if !stream.write(&player, &pcm, &current) {
-                        if current() {
-                            broke = true;
-                            let mut i = self.inner.lock().unwrap();
-                            i.player = None;
-                            i.bad_players.push(player.clone());
-                        }
-                        break;
-                    }
-                    spoken += 1;
-                }
-                Ok(None) => {
-                    broke = true;
-                    break;
-                }
-                Err(_) => break,
+        let mut made: std::collections::VecDeque<Vec<u8>> = Default::default();
+        // the next piece, waiting for it at most `most`; Err: there is none to come
+        let get = |made: &mut std::collections::VecDeque<Vec<u8>>, most: Duration| -> Result<bool, bool> {
+            match rx.recv_timeout(most) {
+                Ok(Some(pcm)) => { made.push_back(pcm); Ok(true) }
+                Ok(None) => Err(true),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(false),
+                Err(_) => Err(false),
             }
+        };
+        let (mut spoken, mut broke) = (0, false);
+        'all: while current() && spoken < pieces.len() {
+            let here = &pieces[spoken];
+            while made.is_empty() {
+                match get(&mut made, Duration::from_millis(200)) {
+                    Err(b) => { broke = b; break 'all }
+                    Ok(_) if !current() => break 'all,
+                    Ok(_) => {}
+                }
+            }
+            let pace = self.inner.lock().unwrap().pace.unwrap_or(0.5);
+            let long = made[0].len() as f64 / 2.0 / KOKORO_RATE as f64;
+            let rest = &pieces[spoken + 1..];
+            if spoken == 0 && !rest.is_empty() {
+                let until = Instant::now() + Duration::from_secs_f64(head_start(long + here.pause, rest, pace, speed));
+                while current() && Instant::now() < until && made.len() < pieces.len().min(4) {
+                    let left = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(200));
+                    if get(&mut made, left).is_err() {
+                        break; // told again below, once what is made has been said
+                    }
+                }
+            }
+            // half a sentence isn't said before its other half is (nearly) there
+            if here.mid && !rest.is_empty() && made.len() < 2 && seconds(&rest[0].text, speed) * pace * 1.3 > long {
+                while current() && made.len() < 2 && get(&mut made, Duration::from_millis(200)).is_ok() {}
+            }
+            let mut pcm = made.pop_front().unwrap();
+            pcm.extend_from_slice(&silence(here.pause / speed.max(0.5)));
+            if !stream.write(&player, &pcm, &current) {
+                if current() {
+                    broke = true;
+                    let mut i = self.inner.lock().unwrap();
+                    i.player = None;
+                    i.bad_players.push(player.clone());
+                }
+                break;
+            }
+            spoken += 1;
         }
+        broke |= spoken < pieces.len() && self.inner.lock().unwrap().kokoro_down_until.is_some_and(|t| Instant::now() < t);
         stream.finish(&current);
         drop(rx);
         if let Ok(h) = producer {
@@ -655,41 +735,41 @@ impl Voice {
         }
         if broke && current() {
             // Kokoro (or its player) broke: another voice reads the rest
-            let rest = chunks[spoken.min(chunks.len())..].join(" ");
-            if !rest.is_empty() {
-                let e = if piper_bin(p).is_some() && piper_model(p).is_some() { "piper" } else { "espeak" };
-                self.speak_files(&rest, gen, p, e);
-            }
+            self.speak_files(&pieces[spoken..], gen, p, other(p));
         }
     }
 
-    /// Piper or espeak-ng, a wav per chunk, two chunks ahead of playback.
-    fn speak_files(&self, clean: &str, gen: u64, p: &Prefs, engine: &str) {
-        let chunks = clean::chunks(clean, 260, None);
+    /// Piper or espeak-ng, a wav per piece, two ahead of playback.
+    fn speak_files(&self, pieces: &[Piece], gen: u64, p: &Prefs, engine: &str) {
         let current = || self.gen.load(Ordering::SeqCst) == gen;
-        let (tx, rx) = sync_channel::<Option<PathBuf>>(2);
-        let (p2, engine2) = (p.clone(), engine.to_string());
+        let (tx, rx) = sync_channel::<(Option<PathBuf>, f64)>(2);
+        let (p2, engine2, pieces) = (p.clone(), engine.to_string(), pieces.to_vec());
         let g = self.gen.clone();
         let producer = std::thread::Builder::new().name("synth".into()).spawn(move || {
             let scratch = Voice::scratch();
-            for (n, ch) in chunks.iter().enumerate() {
+            for (n, piece) in pieces.iter().enumerate() {
                 if g.load(Ordering::SeqCst) != gen {
                     break;
                 }
                 let out = scratch.join(format!("say-{gen}-{n}.wav"));
-                let ok = synth_file(ch, &out, &p2, &engine2);
-                if tx.send(ok.then_some(out)).is_err() {
+                let ok = synth_file(&piece.text, &out, &p2, &engine2);
+                if tx.send((ok.then_some(out), piece.pause)).is_err() {
                     break;
                 }
             }
         });
         while current() {
             match rx.recv_timeout(Duration::from_secs(120)) {
-                Ok(Some(wav)) => {
+                Ok((Some(wav), pause)) => {
                     play_wav(&wav, &current);
                     let _ = std::fs::remove_file(&wav);
+                    // starting the player again is part of the pause
+                    let until = Instant::now() + Duration::from_secs_f64((pause / p.speed.max(0.5) - 0.12).max(0.0));
+                    while current() && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
                 }
-                Ok(None) => continue, // one chunk failed: skip it, speak the rest
+                Ok((None, _)) => continue, // one piece failed: skip it, speak the rest
                 Err(_) => break,
             }
         }
@@ -734,7 +814,10 @@ fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str) -> bool {
             if (p.speed - 1.0).abs() > 0.01 {
                 argv.extend(["--length-scale".into(), format!("{:.3}", 1.0 / p.speed)]);
             }
-            if run(argv) {
+            // a full stop is a pause (a Piper that doesn't know the option says it its own way)
+            let mut paused = argv.clone();
+            paused.extend(["--sentence-silence".into(), format!("{:.2}", clean::SENTENCE / p.speed.max(0.5))]);
+            if run(paused) || run(argv) {
                 return true;
             }
         }
@@ -742,7 +825,7 @@ fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str) -> bool {
     if which("espeak-ng").is_some() {
         let rate = ((p.speed * 150.0) as i32).clamp(80, 400);
         return run(vec!["espeak-ng".into(), "-v".into(), "en-us".into(), "-p".into(), p.pitch.clamp(0, 99).to_string(),
-                        "-s".into(), rate.to_string(), "-g".into(), "3".into(), "-w".into(), out.display().to_string()]);
+                        "-s".into(), rate.to_string(), "-w".into(), out.display().to_string()]);
     }
     false
 }

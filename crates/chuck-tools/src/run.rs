@@ -41,6 +41,10 @@ pub struct RunOpts<'a> {
     pub on_chunk: Option<&'a mut dyn FnMut(&str)>,
     /// What the command reads from its input (None: nothing, at once).
     pub stdin: Option<String>,
+    /// What is typed into it while it runs; its input stays open until the sender is gone.
+    pub input: Option<mpsc::Receiver<Vec<u8>>>,
+    /// In a terminal of its own, for a program that wants one (a prompt, a REPL, an installer's questions).
+    pub terminal: bool,
     /// What it leaves running is the user's (an app it opened for them):
     /// quitting Chuck doesn't end it.
     pub theirs: bool,
@@ -49,8 +53,35 @@ pub struct RunOpts<'a> {
 impl<'a> RunOpts<'a> {
     pub fn new(cwd: &'a Path) -> RunOpts<'a> {
         RunOpts { cwd, timeout: Duration::from_secs(300), env: Vec::new(), wrap: None, stop: None, on_chunk: None,
-                  stdin: None, theirs: false }
+                  stdin: None, input: None, terminal: false, theirs: false }
     }
+}
+
+/// Gives the command a terminal of its own for input and output. -> our side of it.
+fn terminal(c: &mut Command) -> Option<std::fs::File> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let (mut ours, mut theirs) = (0, 0);
+    let size = libc::winsize { ws_row: 50, ws_col: 160, ws_xpixel: 0, ws_ypixel: 0 };
+    let (ours, theirs) = unsafe {
+        if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size) != 0 {
+            return None;
+        }
+        libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
+        libc::fcntl(theirs, libc::F_SETFD, libc::FD_CLOEXEC);
+        // what is typed isn't repeated in what it says (a password would be, too)
+        let mut t: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(theirs, &mut t) == 0 {
+            t.c_lflag &= !(libc::ECHO | libc::ECHONL);
+            t.c_oflag &= !libc::ONLCR;
+            libc::tcsetattr(theirs, libc::TCSANOW, &t);
+        }
+        (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+    };
+    c.stdin(Stdio::from(theirs.try_clone().ok()?)).stdout(Stdio::from(theirs.try_clone().ok()?)).stderr(Stdio::from(theirs));
+    for quiet in ["CI", "npm_config_yes", "PIP_NO_INPUT", "GIT_TERMINAL_PROMPT", "DEBIAN_FRONTEND"] {
+        c.env_remove(quiet); // its questions are wanted here
+    }
+    Some(ours)
 }
 
 pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
@@ -69,7 +100,8 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     if !o.theirs {
         tag(&mut c);
     }
-    c.args(&argv[1..]).current_dir(o.cwd).stdin(if o.stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped())
+    let fed = o.stdin.is_some() || o.input.is_some();
+    c.args(&argv[1..]).current_dir(o.cwd).stdin(if fed { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped())
         .env("CI", "1").env("PAGER", "cat").env("GIT_PAGER", "cat").env("TERM", "dumb")
         .env("DEBIAN_FRONTEND", "noninteractive")
         // nothing may wait for a person who isn't there: no editor (`git commit` without -m), no password or
@@ -80,13 +112,18 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     for (k, v) in &o.env {
         c.env(k, v);
     }
+    let tty = if o.terminal { terminal(&mut c) } else { None };
+    let own_tty = tty.is_some();
     use std::os::unix::process::CommandExt;
     // if Chuck itself dies (even SIGKILL), the command's shell dies with it
     unsafe {
-        c.pre_exec(|| {
+        c.pre_exec(move || {
             // a session of its own: its own process group (so it can be stopped whole), and no terminal —
             // a password prompt (sudo's, ssh's) fails at once instead of waiting on the user's terminal
             libc::setsid();
+            if own_tty {
+                libc::ioctl(0, libc::TIOCSCTTY, 0);
+            }
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });
@@ -96,19 +133,31 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         Err(e) => return RunResult { exit: 127, output: format!("couldn't start: {e}"), timed_out: false,
                                      stopped: false, ms: 0 },
     };
+    drop(c); // (it holds the program's side of its terminal open)
     let pgid = child.id() as i32;
     let _live = Live::register(pgid);
-    if let (Some(text), Some(mut pipe)) = (o.stdin.take(), child.stdin.take()) {
+    let to: Option<Box<dyn std::io::Write + Send>> = match &tty {
+        Some(t) => t.try_clone().ok().map(|f| Box::new(f) as _),
+        None => child.stdin.take().map(|p| Box::new(p) as _),
+    };
+    if let Some(mut to) = to.filter(|_| fed) {
+        let (first, more) = (o.stdin.take(), o.input.take());
         // (a command that ends without reading it: the write fails, which is fine)
         std::thread::spawn(move || {
-            use std::io::Write;
-            let _ = pipe.write_all(text.as_bytes());
+            if first.is_some_and(|t| to.write_all(t.as_bytes()).is_err()) {
+                return;
+            }
+            for b in more.into_iter().flatten() {
+                if to.write_all(&b).and_then(|()| to.flush()).is_err() {
+                    return;
+                }
+            }
         });
     }
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let mut readers = Vec::new();
     for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-                 child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)].into_iter().flatten() {
+                 child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>), tty.map(|t| Box::new(t) as Box<dyn Read + Send>)].into_iter().flatten() {
         let tx = tx.clone();
         readers.push(std::thread::spawn(move || {
             let mut pipe = pipe;

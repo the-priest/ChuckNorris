@@ -13,8 +13,12 @@ stays up. One JSON request per line on stdin:
 
 and one JSON reply per line on stdout: {"id": "7", "ok": true, "samples": N}
 or {"id": "7", "ok": false, "error": "..."}. The audio is written to "out" as
-raw 16-bit mono PCM at 24 kHz, ready to stream into a player with no gaps.
+raw 16-bit mono PCM at 24 kHz with no silence at its end: how long to pause
+after it is for whoever plays it to say. Between two sentences of one text it
+pauses as asked ("sentence", "comma", in seconds) where the engine can; "ready"
+says whether it does ("pauses").
 """
+import inspect
 import json
 import sys
 
@@ -52,6 +56,26 @@ def fit_inputs(engine, np, want_speed):
     return True
 
 
+def trimmed(np, audio, rate=24000):
+    """Without the silence at its ends (what is left there is a breath)."""
+    step = rate // 100
+    n = len(audio) // step
+    if n < 3:
+        return audio
+    loud = np.sqrt((audio[:n * step].reshape(n, step) ** 2).mean(1))
+    on = np.nonzero(loud > max(float(loud.max()) * 0.006, 1e-5))[0]
+    if not len(on):
+        return audio
+    a, b = max(0, on[0] - 2) * step, min(len(audio), (on[-1] + 4) * step)
+    audio = np.array(audio[a:b], dtype="float32")
+    fade = min(step, len(audio) // 2)               # no click at either end
+    if fade:
+        ramp = np.linspace(0.0, 1.0, fade, dtype="float32")
+        audio[:fade] *= ramp
+        audio[-fade:] *= ramp[::-1]
+    return audio
+
+
 def main():
     model, voices = sys.argv[1], sys.argv[2]
     try:
@@ -78,11 +102,12 @@ def main():
         styles[spec] = st
         return st
 
+    pauses = "sentence_pause" in inspect.signature(engine.create).parameters
     try:                                   # the first inference is the slow one: pay it now
         engine.create("Ready.", voice=style("am_michael"))
     except Exception:
         pass
-    print(json.dumps({"ready": True, "voices": sorted(engine.get_voices())}), flush=True)
+    print(json.dumps({"ready": True, "voices": sorted(engine.get_voices()), "pauses": pauses}), flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -91,9 +116,13 @@ def main():
         rid = req.get("id", "")
         try:
             speed_now[0] = min(2.0, max(0.5, float(req.get("speed") or 1.0)))
+            how = {}
+            if pauses:
+                how = {"sentence_pause": float(req.get("sentence") or 0.4), "clause_pause": float(req.get("comma") or 0.12)}
             audio, _sr = engine.create(req["text"], voice=style(req.get("voice") or "am_michael"),
                                        speed=speed_now[0],
-                                       lang=req.get("lang") or "en-us")
+                                       lang=req.get("lang") or "en-us", **how)
+            audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:
                 fh.write(pcm.tobytes())

@@ -49,6 +49,8 @@ pub struct LeadRun<'a> {
     pub first_checkpoint: Option<String>,
     /// The user's words while the job runs.
     pub steer: Option<Receiver<String>>,
+    /// What came in while something was waited for, not read yet.
+    pub(crate) heard: Mutex<Vec<String>>,
     /// Carrying on a paused job: where it stopped.
     pub resume: Option<crate::resume::Resume>,
     pub(crate) resumed: bool,
@@ -217,7 +219,7 @@ impl<'a> LeadRun<'a> {
         LeadRun { ctx, id, root: root.to_path_buf(), gate: Arc::new(Mutex::new(gate)),
                   answers: answers.map(|a| Arc::new(Mutex::new(a))), store, mutated: false,
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
-                  first_checkpoint: None, steer: None, resume: None, resumed: false, last_msgs: Vec::new(),
+                  first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false,
                   images: Vec::new(), asked_plan: false }
@@ -354,9 +356,16 @@ impl<'a> LeadRun<'a> {
             a.map(|a| a.trim_end_matches(['\n', '\r']).to_string())
         }))
     }
+    /// The user has said something since the last step: a wait ends for it.
+    pub(crate) fn spoken_to(&self) -> bool {
+        let mut heard = self.heard.lock().unwrap();
+        heard.extend(self.steer.iter().flat_map(|rx| rx.try_iter()));
+        !heard.is_empty()
+    }
     /// What the user typed since the last step, as the lead should read it.
     fn steering(&self) -> Option<String> {
-        let mut said: Vec<String> = self.steer.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        self.spoken_to();
+        let mut said: Vec<String> = std::mem::take(&mut *self.heard.lock().unwrap());
         // an answer that came after the Lead stopped waiting for it still counts
         if let Some(rx) = &self.answers {
             if let Ok(rx) = rx.try_lock() {
@@ -375,6 +384,10 @@ impl<'a> LeadRun<'a> {
         let label = format!("chuck: {label}");
         self.checkpoint_job = std::thread::Builder::new().name("chuck-checkpoint".into())
             .spawn(move || sh.snapshot(&label).map_err(|e| e.to_string())).ok();
+    }
+    /// (before a checkpoint is gone back to)
+    pub(crate) fn settle(&mut self) {
+        self.checkpointed();
     }
     fn checkpointed(&mut self) {
         let Some(j) = self.checkpoint_job.take() else { return };
@@ -397,7 +410,7 @@ impl<'a> LeadRun<'a> {
     }
     /// The real change to the folder since the job began: against the
     /// checkpoint it started from (a continued job's too), else the copy.
-    fn measure(&mut self) -> Option<(String, usize)> {
+    pub(crate) fn measure(&mut self) -> Option<(String, usize)> {
         self.checkpointed();
         if let (Some(sh), Some(cp)) = (&self.shadow, &self.first_checkpoint) {
             let d = sh.diff_since(cp, 400_000);
@@ -706,7 +719,11 @@ impl<'a> LeadRun<'a> {
                     _ => convo.user(&s),
                 }
             }
-            convo.fit(crate::agent::room(ctx, &model));
+            let room = crate::agent::room(ctx, &model);
+            if convo.crowded(room) {
+                self.hand_over(&mut convo, &model);
+            }
+            convo.fit(room);
             let reasoning = Some(chuck_model::Reasoning { budget: if self.think_hard > 0 { std::mem::take(&mut self.think_hard) } else if !think_next { 0 } else if ctx.cfg.reasoning.budget > 0 || first_turn {
                 ctx.cfg.reasoning.budget } else { ctx.cfg.think_when_stuck }, ..ctx.cfg.reasoning });
             first_turn = false;
@@ -788,6 +805,7 @@ impl<'a> LeadRun<'a> {
                         "ask" => self.ask(call),
                         "folder" => self.open_folder(call),
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
+                        "review" => self.review(call),
                         "team" => crate::scout::team(ctx, self.id, &self.root, call),
                         "done" => match self.done(call) {
                             Ok(o) => return o,

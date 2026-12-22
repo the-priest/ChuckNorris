@@ -38,6 +38,8 @@ fn home() -> &'static PathBuf {
             else echo \"$1\" >> \"$HOME/played.wav.log\"; fi\n");
         exe(&bin.join("espeak-ng"), "#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = -w ] && out=\"$2\"; shift; done\n\
             cat > /dev/null; head -c 200 /dev/zero > \"$out\"; echo spoken >> \"$HOME/espeak.log\"\n");
+        // (the listener is a stand-in too: it only wants to be told of one)
+        exe(&bin.join("arecord"), "#!/bin/sh\nexec sleep 30\n");
         std::env::set_var("HOME", &h);
         std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
         h
@@ -65,24 +67,28 @@ fn speaking_listening_and_stopping() {
     let p = Prefs::default();
     assert_eq!(voice.engine_for(&p), Some("kokoro"));
 
-    // Kokoro: every chunk, in order, into one player stream, with a breath between
-    let text = "Hello there. ".to_string() + &"This is a longer sentence that keeps the voice busy for a while. ".repeat(12);
-    let want_chunks = chuck_voice::clean::chunks(&chuck_voice::clean::clean(&text), 420, Some(60));
+    // Kokoro: every piece, in order, into one player stream, each with the silence that belongs after it
+    let text = "Hello there.\n\n".to_string() + &"This is a longer sentence that keeps the voice busy for a while. ".repeat(12);
+    let want = chuck_voice::clean::pieces(&chuck_voice::clean::clean(&text), 0);
+    assert_eq!(want.len(), 13);
     voice.speak(&text, &p);
     let raw = h.join("played.raw");
-    let gap = (24_000.0 * 0.16) as usize * 2;
-    let per = 4800 + gap;
-    assert!(wait_for(|| std::fs::metadata(&raw).is_ok_and(|m| m.len() as usize >= per * want_chunks.len()), 20),
-            "every chunk played");
+    let quiet = |s: f64| (24_000.0 * s) as usize * 2;
+    let probe = 2400 * 2; // 0.1 s of silence first: does the player work?
+    let whole = probe + want.iter().map(|w| 4800 + quiet(w.pause)).sum::<usize>();
+    assert!(wait_for(|| std::fs::metadata(&raw).is_ok_and(|m| m.len() as usize >= whole), 20), "every piece played");
     std::thread::sleep(Duration::from_millis(300));
     let pcm = std::fs::read(&raw).unwrap();
-    // the 0.1 s probe of silence comes first, then chunk 1, 2, 3… in order
-    let probe = 2400 * 2;
-    let firsts: Vec<u8> = (0..want_chunks.len()).map(|i| pcm[probe + i * per]).collect();
-    assert_eq!(firsts, (1..=want_chunks.len() as u8).collect::<Vec<_>>(), "in order, no chunk lost");
-    assert_eq!(pcm.len(), probe + per * want_chunks.len());
+    let mut at = probe;
+    for (i, w) in want.iter().enumerate() {
+        assert_eq!(pcm[at], i as u8 + 1, "in order, none lost");
+        assert!(pcm[at + 4800..at + 4800 + quiet(w.pause)].iter().all(|b| *b == 0), "then its pause");
+        at += 4800 + quiet(w.pause);
+    }
+    assert_eq!(pcm.len(), at);
+    assert!(want[0].pause > want[1].pause && want[1].pause > 0.3, "a paragraph's is the longer one: {want:?}");
     let log = std::fs::read_to_string(h.join("kokoro.log")).unwrap();
-    assert_eq!(log.lines().next(), Some("Hello there."), "a short first chunk: speech starts sooner");
+    assert_eq!(log.lines().next(), Some("Hello there."), "a short first piece: speech starts sooner");
     // a second reply uses the same warm Kokoro (loading the model costs seconds)
     voice.speak("And one more thing.", &p);
     assert!(wait_for(|| std::fs::read_to_string(h.join("kokoro.log")).unwrap_or_default().contains("And one more thing."), 20));
@@ -98,7 +104,7 @@ fn speaking_listening_and_stopping() {
     voice2.stop();
     std::thread::sleep(Duration::from_millis(1500));
     let played = std::fs::metadata(&raw).map(|m| m.len() as usize).unwrap_or(0);
-    assert!(played < probe + per * want_chunks.len() / 2, "stopped early: {played}");
+    assert!(played < whole / 2, "stopped early: {played}");
     std::env::remove_var("FAKE_SLOW");
 
     // a Kokoro that breaks mid-reply: another voice reads the rest

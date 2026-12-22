@@ -17,6 +17,7 @@ pub mod prompts;
 pub mod resume;
 pub mod schemas;
 pub mod scout;
+mod second;
 pub mod skills;
 
 /// Write a snag down and tell whoever watches (the panel's DEBUG section).
@@ -142,7 +143,7 @@ impl Default for RuntimeConfig {
             access: chuck_sandbox::Access::Full,
             bwrap: chuck_sandbox::bwrap().is_some(),
             store: default_store(),
-            slots: 8, // the Lead, its helpers, the eyes, a daemon
+            slots: 16, // the Lead, its helpers, the eyes, a daemon
             audit: None,
             spend: None,
             day_limit: 0.0,

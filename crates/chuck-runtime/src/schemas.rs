@@ -96,12 +96,17 @@ fn one(tag: &str) -> Option<Value> {
         "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
         "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one (optional)",
                           "optional action lines: click <x,y>, double <x,y>, right <x,y>, drag <x,y x,y>, type <text>, press <keys>, scroll <n>, wait <ms>", &[]),
-        "bg" => block("bg", "Keep a server or watcher running.", "`start <name>`, `log <name>`, `stop <name>` or `list`", "the command, for start", &["arg"]),
+        "bg" => block("bg", "Keep a program running: a server, a watcher, or (in a terminal) one that asks and answers.", "`start <name> [terminal]`, `send <name>`, \
+                       `key <name> <enter|down|ctrl-c…>`, `wait <name> <what it should say> [for 5m]`, `log <name>`, `stop <name>` or `list`",
+                      "the command (start), or what to type (send)", &["arg"]),
         "plan" => block("plan", "Show the user the steps of a big job and tick them off.", "`done <n>` (to tick)", "lines `- <step>` (to set)", &[]),
         "draw" => block("draw", "Make a picture from a description.", "the file to make and optionally its size, e.g. `logo.png 1024x1024`", "what's in it, in full", &["arg", "body"]),
         "secret" => block("secret", "Ask the user for a key or token your commands need; they get it as an environment variable, you never see it.",
                           "its name, e.g. `GITHUB_TOKEN`", "what it's for", &["arg", "body"]),
         "think" => block("think", "Think the next turn through (a hard design, a cause that isn't clear).", "", "what about", &["body"]),
+        "recall" => block("recall", "Look something up in earlier conversations with the user.", "words to look for, `#id` to open one, or nothing for the latest", "", &[]),
+        "review" => block("review", "A second pair of eyes on the work before it is done: another agent looks for what is wrong.", "", "what to look at most (optional)", &[]),
+        "undo" => block("undo", "Put the project back to an earlier point of this job.", "nothing (lists the points), `<n>`, `start`, or a file", "", &[]),
         "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),
         _ => return None,
     })

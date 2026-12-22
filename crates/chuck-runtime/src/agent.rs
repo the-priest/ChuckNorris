@@ -51,8 +51,8 @@ pub struct Convo {
     /// Characters of old output folded away to keep calls cheap.
     pub elided: usize,
     /// The task as given, kept apart so trimming notes never touch it.
-    first: String,
-    trimmed: usize,
+    pub(crate) first: String,
+    pub(crate) trimmed: usize,
     /// Where the task is: after the system prompt and any earlier turns of
     /// the conversation it continues. Nothing at or before it is trimmed.
     head: usize,
@@ -240,7 +240,7 @@ impl Convo {
         self.msgs.push(json!({"role": role, "content": text}));
     }
 
-    fn chars(&self) -> usize {
+    pub(crate) fn chars(&self) -> usize {
         self.msgs.iter().map(|m| m["content"].as_str().map_or(0, str::len)).sum()
     }
 

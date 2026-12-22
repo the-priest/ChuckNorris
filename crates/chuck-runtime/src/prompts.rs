@@ -25,6 +25,9 @@ RUN
 and files anywhere; `sudo` works (the user is asked; no password in the command)
 ```test <command> [for c1,c2]```             a check that must pass (exit 0)
 ```bg start <name>``` + command + ```  ```bg log <name>```  ```bg stop <name>```   servers and watchers that keep running
+```bg start <name> terminal``` + command + ```   an interactive program in a real terminal (python3, a debugger, ssh, an installer that asks); \
+```bg send <name> <text or $KEY>``` types into it (several lines in the body), ```bg key <name> down enter``` (ctrl-c, tab, esc…)
+```bg wait <name> <words it should say> [for 5m]```   wait for a server to be up or a long build to end (no words: until it ends), never by sleeping
 ```screen``` + optional lines (click <x,y>, double <x,y>, right <x,y>, move <x,y>, drag <x,y x,y>, type <text>, press <keys>, \
 scroll <n>, wait <ms>) + ```   see and use the user's desktop
 ```check```   a full health check of this computer (disk, memory, heat, services, updates, security, battery…)
@@ -41,6 +44,7 @@ every 2h, when disk / is above 90%, when a service fails, when ~/x changes)
 (never ask for one in words)
 ```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)
 ```think``` + what about + ```   the next turn is thought through: a hard design, a cause that isn't clear
+```recall <words>```   earlier conversations with the user (what was done about something before); ```recall #id``` opens one, ```recall``` lists the latest
 ```skill <name>``` read a saved how-to; ```skill save <name>``` + steps + ``` keep one you worked out, for next time";
 
 /// The tools that only make sense in a project.
@@ -48,6 +52,8 @@ pub const PROJECT_TOOLS: &str = "\
 IN A PROJECT
 ```map```  ```def <name>```  ```refs <name>```  ```find <what the code does>```  ```rename <old> <new>```   understand and change code
 ```patch``` + a unified diff + ```           all or nothing
+```undo```   the points of this job to go back to; ```undo <n>```, ```undo start```, ```undo <file>```: out of a dead end, start clean instead of patching patches
+```review``` + what to look at most + ```   a second pair of eyes looks for what is wrong: after a big or risky change, before ```done```
 ```criteria``` + lines `- <criterion> :: verify: <command>` + ```   what done means, each with its check
 ```done``` + a short summary for the user + ```   finish; checked against the criteria";
 

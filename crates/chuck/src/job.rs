@@ -129,6 +129,12 @@ struct Session {
     paused: Option<resume::Resume>,
     /// What undoes the last job: the project it worked in, and its checkpoint.
     undo: Option<(PathBuf, String)>,
+    /// When this conversation began: the name it is kept under.
+    begun: String,
+}
+
+fn now() -> String {
+    chuck_store::ledger::local_stamp("%Y%m%d-%H%M%S")
 }
 
 impl Session {
@@ -138,7 +144,7 @@ impl Session {
         Session { folder: a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display()))), max_usd: a.max_usd,
                   verbose: a.verbose, access: a.access, history: Vec::new(), keys: std::io::stdin().is_terminal().then(Keys::start),
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
-                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None }
+                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None, begun: now() }
     }
 
     /// One job, start to end. -> the exit status it means. Err: it couldn't start.
@@ -165,6 +171,7 @@ impl Session {
         }
         cfg.lsp = Some(self.lsp.clone());
         let place = if chuck_sandbox::whole_computer(&self.folder) { "this computer".to_string() } else { self.folder.display().to_string() };
+        let main = cfg.models.main.clone();
         let header = format!("{} · {place} ({}) · up to {}", term::short_model(&cfg.models.main), cfg.access.label(), chuck_model::fmt_usd(usd));
 
         let (tx, rx) = channel();
@@ -234,7 +241,7 @@ impl Session {
         let hint = |t: String| println!("{}", view.st.dim(&t));
         if let Some((folder, cp)) = &self.undo {
             hint(if self.chat { "/undo puts every file back".into() } else {
-                format!("undo all of it:  chuck rewind -C {} {}", folder.display(), &cp[..10]) });
+                format!("put {} back as it was:  chuck rewind -C {} {}", folder.file_name().unwrap_or_default().to_string_lossy(), folder.display(), &cp[..10]) });
         }
         self.paused = report.resume.clone();
         if self.paused.is_some() {
@@ -251,6 +258,9 @@ impl Session {
             self.history.push(("user".into(), ask.into()));
         }
         self.history.push(("lead".into(), said));
+        // found again by the window's Recent, and by Chuck itself (```recall```)
+        let turns: Vec<(bool, String)> = self.history.iter().map(|(who, t)| (who == "user", t.clone())).collect();
+        chuck_store::chats::keep(&chuck_store::ledger::data_dir(), &self.folder, &self.begun, &turns, &main);
         Ok(code)
     }
 
@@ -339,7 +349,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
             }
             "/new" | "/clear" => {
                 se.history.clear();
-                se.paused = None;
+                (se.paused, se.begun) = (None, now());
                 eprintln!("(a new conversation)");
                 continue;
             }

@@ -51,7 +51,7 @@ SETTINGS (the window has the same ones)
       ask        it shows you each change to the computer first
       look       nothing is changed
   chuck doctor                 check everything Chuck itself depends on
-  chuck voice [install]        speaking and listening
+  chuck voice [install|say …]  speaking and listening
   chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
   chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
   chuck ledger [N] · chuck update · chuck version
@@ -192,7 +192,7 @@ fn cmd_ledger(n: usize) -> i32 {
 }
 
 /// How the voice stands, or (`install`) set it up.
-fn cmd_voice(arg: Option<&str>) -> i32 {
+fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
     let s = Settings::load();
     let status = |s: &Settings| {
         println!("speaking   {}", chuck_voice::Voice::new().status(&chuck_voice::Prefs::from(s)));
@@ -223,7 +223,18 @@ fn cmd_voice(arg: Option<&str>) -> i32 {
             status(&s);
             i32::from(said.iter().any(|r| r.is_err()))
         }
-        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install)")),
+        Some("say") => {
+            let p = chuck_voice::Prefs::from(&s);
+            let voice = chuck_voice::Voice::new();
+            let text = if rest.is_empty() { std::io::read_to_string(std::io::stdin()).unwrap_or_default() } else { rest.join(" ") };
+            let n = voice.speak(&text, &p);
+            while voice.speaking(n) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            voice.shutdown();
+            0
+        }
+        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install, say <words>)")),
     }
 }
 
@@ -313,7 +324,7 @@ fn main() {
                 Err(e) => fail(&e),
             },
         },
-        Some("voice") => cmd_voice(args.get(1).map(String::as_str)),
+        Some("voice") => cmd_voice(args.get(1).map(String::as_str), args.get(2..).unwrap_or(&[])),
         Some("daemons") => cmd_daemons(&args[1..]),
         Some("watch") => watch::cmd(args.get(1).map(String::as_str)),
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),

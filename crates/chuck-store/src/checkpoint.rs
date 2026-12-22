@@ -283,6 +283,27 @@ impl Shadow {
             }).collect()
     }
 
+    /// One file as it was at `sha`. -> was it there then?
+    pub fn restore_file(&self, sha: &str, rel: &str) -> Result<bool, CheckpointError> {
+        self.git(&["cat-file", "-e", &format!("{sha}^{{commit}}")], true).map_err(|_| CheckpointError(format!("no checkpoint {sha}")))?;
+        self.snapshot("before rewind")?;
+        if !self.names(&["ls-tree", "-r", "--name-only", sha, "--", rel]).is_empty() {
+            self.unlock();
+            self.git(&["checkout", sha, "--", rel], true)?;
+            return Ok(true);
+        }
+        let (ignored, _) = self.manifest(sha);
+        if ignored.iter().any(|p| { let p = p.trim_end_matches('/'); rel == p || rel.starts_with(&format!("{p}/")) }) {
+            return Err(CheckpointError(format!("{rel} is ignored by the project (.gitignore), so no checkpoint has it")));
+        }
+        let p = self.work.join(rel);
+        if !p.is_file() {
+            return Err(CheckpointError(format!("{rel} is in no checkpoint of this job")));
+        }
+        std::fs::remove_file(&p).map_err(|e| CheckpointError(e.to_string()))?;
+        Ok(false)
+    }
+
     /// Make the folder what it was at `sha` → (the snapshot taken just
     /// before, so the rewind can be undone; the paths it changed). Files that
     /// were ignored then (a .env, a data folder) are never deleted; folders

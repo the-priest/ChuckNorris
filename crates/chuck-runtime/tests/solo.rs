@@ -46,7 +46,7 @@ fn a_whole_job_done_through_function_calls_alone() {
     let model = Arc::new(Scripted::new().respond(move |req| {
         let names: Vec<String> = req.tools.as_ref().expect("Chuck is offered its tools").as_array().unwrap()
             .iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
-        for gone in ["assign", "review", "submit", "cancel", "justify", "agent"] {
+        for gone in ["assign", "submit", "cancel", "justify", "agent"] {
             assert!(!names.contains(&gone.to_string()), "no fleet tools: {names:?}");
         }
         assert!(names.contains(&"done".into()) && names.contains(&"ask".into()), "{names:?}");

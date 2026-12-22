@@ -144,6 +144,9 @@ fn sha256(p: &Path) -> Option<String> {
 pub fn kokoro(say: &dyn Fn(&str)) -> Result<String, String> {
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure_venv(&venv(), &["kokoro-onnx"], "kokoro_onnx", say)?;
+    // one from before it paused between sentences is brought up to date where it can be
+    let _ = ensure_venv(&venv(), &["kokoro-onnx"],
+        "kokoro_onnx, inspect; assert 'sentence_pause' in inspect.signature(kokoro_onnx.Kokoro.create).parameters", say);
     let (model, voices) = kokoro_files();
     std::fs::create_dir_all(model.parent().unwrap_or(&model)).map_err(|e| e.to_string())?;
     for (dest, label) in [(&voices, "the voices"), (&model, "the voice model")] {

@@ -35,8 +35,70 @@ pub struct Held {
 struct Running {
     cmd: String,
     stop: Arc<AtomicBool>,
-    log: Arc<Mutex<String>>,
+    log: Arc<Mutex<Log>>,
     ended: Arc<Mutex<Option<i32>>>,
+    /// What it's typed (None once it no longer reads).
+    keys: std::sync::mpsc::Sender<Vec<u8>>,
+    /// Is it in a terminal (Enter is a return there)?
+    terminal: bool,
+    /// Where its output was when it was last typed to: what a wait looks from.
+    since: usize,
+}
+
+/// What it said, the oldest let go past a limit.
+#[derive(Default)]
+struct Log {
+    text: String,
+    /// How much was let go: positions count from the start.
+    gone: usize,
+}
+
+impl Log {
+    fn end(&self) -> usize {
+        self.gone + self.text.len()
+    }
+
+    /// What it said from there on.
+    fn from(&self, at: usize) -> String {
+        let mut i = at.saturating_sub(self.gone).min(self.text.len());
+        while !self.text.is_char_boundary(i) {
+            i -= 1;
+        }
+        chuck_tools::readable(&self.text[i..])
+    }
+
+    fn push(&mut self, c: &str) {
+        self.text.push_str(c);
+        if self.text.len() > LOG {
+            let mut cut = self.text.len() - LOG / 2;
+            while !self.text.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.text.drain(..cut);
+            self.gone += cut;
+        }
+    }
+}
+
+impl Running {
+    fn state(&self) -> String {
+        self.ended.lock().unwrap().map_or("running".to_string(), |x| format!("ended with {x}"))
+    }
+
+    /// Until it has said something new and gone quiet, or ended, or the time is up.
+    fn settle(&self, from: usize, quiet: Duration, most: Duration, stop: &AtomicBool) {
+        let (t0, mut last, mut at) = (Instant::now(), from, Instant::now());
+        while t0.elapsed() < most && !stop.load(Ordering::Relaxed) {
+            let end = self.log.lock().unwrap().end();
+            if end != last {
+                (last, at) = (end, Instant::now());
+            }
+            if self.ended.lock().unwrap().is_some() || (end > from && at.elapsed() >= quiet) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
 }
 
 impl Drop for Running {
@@ -45,8 +107,34 @@ impl Drop for Running {
     }
 }
 
+/// "ctrl-c", "enter", "down": what a terminal is sent for it.
+fn key_bytes(k: &str) -> Option<Vec<u8>> {
+    let k = k.to_ascii_lowercase();
+    if let Some(c) = k.strip_prefix("ctrl-").or(k.strip_prefix("ctrl+")).or(k.strip_prefix("^")) {
+        let c = c.bytes().next().filter(|_| c.len() == 1)?;
+        return c.is_ascii_alphabetic().then(|| vec![c - b'a' + 1]);
+    }
+    Some(match k.as_str() {
+        "enter" | "return" => b"\r".to_vec(),
+        "tab" => b"\t".to_vec(),
+        "esc" | "escape" => b"\x1b".to_vec(),
+        "space" => b" ".to_vec(),
+        "backspace" => b"\x7f".to_vec(),
+        "up" => b"\x1b[A".to_vec(),
+        "down" => b"\x1b[B".to_vec(),
+        "right" => b"\x1b[C".to_vec(),
+        "left" => b"\x1b[D".to_vec(),
+        "pageup" => b"\x1b[5~".to_vec(),
+        "pagedown" => b"\x1b[6~".to_vec(),
+        _ if k.chars().count() == 1 => k.into_bytes(),
+        _ => return None,
+    })
+}
+
 /// The most a running command's log keeps.
-const LOG: usize = 200_000;
+const LOG: usize = 1_000_000;
+/// How many may run at once.
+const RUNNING: usize = 16;
 
 /// Words of a line, quotes kept together.
 fn words(s: &str) -> Vec<String> {
@@ -102,6 +190,8 @@ impl LeadRun<'_> {
             "secret" => self.key(arg, call.body.trim()),
             "think" => self.ponder(format!("{arg} {}", call.body.trim()).trim()),
             "routine" => self.routine(format!("{arg} {}", call.body.trim()).trim()),
+            "recall" => self.recall(format!("{arg} {}", call.body.trim()).trim()),
+            "undo" => self.undo(self.id, if arg.is_empty() { call.body.trim() } else { arg }),
             "skill" => {
                 let (ok, t) = crate::skills::tool(&crate::skills::dir(), arg, &call.body);
                 (ok, clip(t.lines().next().unwrap_or(""), 120), t)
@@ -154,6 +244,10 @@ impl LeadRun<'_> {
             }
             crate::exec::Grant::Once => Ok(()),
         }
+    }
+
+    pub(crate) fn event(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
+        self.ctx.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: clip(arg, 200), ok, summary: clip(summary, 300) });
     }
 
     /// ```browse```: the page that's open, and what only the user can give it.
@@ -286,7 +380,7 @@ impl LeadRun<'_> {
             self.looked = false;
         }
         (r.ok(), format!("exit {}", r.exit), format!("ON {name} `{}` → exit {}{}\n{}\n{DATA}", clip(cmd, 200), r.exit,
-            if r.timed_out { " (timed out)" } else { "" }, clip_ends(&r.output, 12_000)))
+            if r.timed_out { " (timed out)" } else { "" }, clip_ends(&r.output, crate::lead::page_size(self.ctx.cfg.context_chars))))
     }
 
     fn root_on(&mut self, hands: &Hands) -> Result<Root, String> {
@@ -441,49 +535,59 @@ impl LeadRun<'_> {
     fn bg(&mut self, exec: &Exec, arg: &str, body: &str) -> (bool, String, String) {
         let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
         let w: Vec<&str> = arg.splitn(3, char::is_whitespace).collect();
-        let list = |h: &HashMap<String, Running>| h.iter().map(|(n, r)| format!("- {n}: `{}` {}", clip(&r.cmd, 100), match *r.ended.lock().unwrap() {
-            Some(x) => format!("(ended with {x})"), None => "(running)".into() })).collect::<Vec<_>>().join("\n");
-        match (w.first().copied().unwrap_or(""), w.get(1).copied().unwrap_or("")) {
+        let (verb, name, rest) = (w.first().copied().unwrap_or(""), w.get(1).copied().unwrap_or(""), w.get(2).copied().unwrap_or("").trim());
+        let list = |h: &HashMap<String, Running>| h.iter().map(|(n, r)| format!("- {n}: `{}` ({})", clip(&r.cmd, 100), r.state())).collect::<Vec<_>>().join("\n");
+        let page = crate::lead::page_size(self.ctx.cfg.context_chars);
+        if !name.is_empty() && matches!(verb, "log" | "send" | "key" | "wait") && !self.held.running.contains_key(name) {
+            return bad(format!("[bg: nothing called {name}]\n{}", list(&self.held.running)));
+        }
+        match (verb, name) {
             ("start", name) if !name.is_empty() => {
-                let cmd = if body.is_empty() { w.get(2).copied().unwrap_or("").trim() } else { body };
+                let (terminal, rest) = match rest.split_once(char::is_whitespace).unwrap_or((rest, "")) {
+                    ("terminal" | "tty" | "pty", more) => (true, more.trim()),
+                    _ => (false, rest),
+                };
+                let cmd = if body.is_empty() { rest } else { body };
                 if cmd.is_empty() {
                     return bad("[bg: write the command in the block]".into());
                 }
-                if self.held.running.len() >= 8 && !self.held.running.contains_key(name) {
-                    return bad(format!("[bg: 8 are running already; stop one:\n{}]", list(&self.held.running)));
+                if self.held.running.len() >= RUNNING && !self.held.running.contains_key(name) {
+                    // what has ended makes room
+                    self.held.running.retain(|_, r| r.ended.lock().unwrap().is_none());
+                    if self.held.running.len() >= RUNNING {
+                        return bad(format!("[bg: {RUNNING} are running already; stop one:\n{}]", list(&self.held.running)));
+                    }
                 }
                 let mut res = StepResult::default();
                 let (wrap, script, stdin) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
                 self.held.running.remove(name);
-                let r = Running { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default() };
+                let (keys, typed) = std::sync::mpsc::channel();
+                let r = Running { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys, terminal, since: 0 };
                 let (stop, log, ended, root, env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
                 let spawned = std::thread::Builder::new().name("chuck-bg".into()).spawn(move || {
-                    let mut on = |c: &str| {
-                        let mut l = log.lock().unwrap();
-                        l.push_str(c);
-                        if l.len() > LOG {
-                            let mut cut = l.len() - LOG / 2;
-                            while !l.is_char_boundary(cut) {
-                                cut += 1;
-                            }
-                            l.drain(..cut);
-                        }
-                    };
+                    let mut on = |c: &str| log.lock().unwrap().push(c);
                     let mut o = chuck_tools::RunOpts::new(&root);
-                    (o.timeout, o.env) = (Duration::from_secs(24 * 3600), env);
+                    (o.timeout, o.env, o.input, o.terminal) = (Duration::from_secs(24 * 3600), env, Some(typed), terminal);
                     (o.wrap, o.stdin, o.stop, o.on_chunk) = (wrap, stdin, Some(stop), Some(&mut on as &mut dyn FnMut(&str)));
-                    let x = chuck_tools::bash(&script, o).exit;
-                    *ended.lock().unwrap() = Some(x);
+                    let x = chuck_tools::bash(&script, o);
+                    if x.exit > 125 && log.lock().unwrap().text.is_empty() {
+                        log.lock().unwrap().push(&x.output); // it never ran: why
+                    }
+                    *ended.lock().unwrap() = Some(x.exit);
                 });
                 if spawned.is_err() {
                     return bad("[bg: it couldn't be started]".into());
                 }
                 // the first seconds say whether it came up
-                let t0 = Instant::now();
-                while t0.elapsed() < Duration::from_millis(2500) && r.ended.lock().unwrap().is_none() {
-                    std::thread::sleep(Duration::from_millis(50));
+                if terminal {
+                    r.settle(0, Duration::from_millis(500), Duration::from_secs(6), &self.ctx.stop);
+                } else {
+                    let t0 = Instant::now();
+                    while t0.elapsed() < Duration::from_millis(2500) && r.ended.lock().unwrap().is_none() {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
                 }
-                let (end, said) = (*r.ended.lock().unwrap(), clip_ends(&r.log.lock().unwrap(), 3000));
+                let (end, said) = (*r.ended.lock().unwrap(), clip_ends(&r.log.lock().unwrap().from(0), page / 2));
                 self.held.running.insert(name.into(), r);
                 self.acted += u32::from(self.whole);
                 match end {
@@ -491,21 +595,106 @@ impl LeadRun<'_> {
                     None => (true, "running".into(), format!("[bg {name}: running]\n{said}")),
                 }
             }
-            ("log", name) if !name.is_empty() => match self.held.running.get(name) {
-                Some(r) => {
-                    self.looked = true;
-                    let st = r.ended.lock().unwrap().map_or("running".to_string(), |x| format!("ended with {x}"));
-                    (true, st.clone(), format!("BG {name} ({st}):\n{}", clip_ends(&r.log.lock().unwrap(), 10_000)))
+            ("log", name) if !name.is_empty() => {
+                let r = &self.held.running[name];
+                let (st, said) = (r.state(), r.log.lock().unwrap().from(0));
+                self.looked = true;
+                (true, st.clone(), format!("BG {name} ({st}):\n{}", clip_ends(&said, page)))
+            }
+            ("send" | "key", name) if !name.is_empty() => {
+                let what = if body.is_empty() { rest } else { body };
+                let (terminal, state) = { let r = &self.held.running[name]; (r.terminal, r.state()) };
+                if state != "running" {
+                    return bad(format!("[bg {name}: it {state}, so nothing reads that]"));
                 }
-                None => bad(format!("[bg: nothing called {name}]\n{}", list(&self.held.running))),
-            },
+                let (bytes, shown) = if verb == "key" {
+                    let keys: Option<Vec<Vec<u8>>> = what.split_whitespace().map(key_bytes).collect();
+                    match keys.filter(|k| !k.is_empty()) {
+                        Some(k) => (k.concat(), what.to_string()),
+                        None => return bad("[bg key: enter, tab, esc, space, backspace, up, down, left, right, pageup, pagedown, ctrl-c, or one character]".into()),
+                    }
+                } else {
+                    // typed into a shell this is a command like any other
+                    if let Err(e) = self.may_type(what, &self.held.running[name].cmd.clone()) {
+                        return bad(e);
+                    }
+                    let key = what.strip_prefix('$').and_then(|n| self.keys.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()));
+                    let text = key.unwrap_or_else(|| what.to_string());
+                    let enter = if terminal { "\r" } else { "\n" };
+                    (format!("{}{enter}", text.replace('\n', enter)).into_bytes(), what.to_string())
+                };
+                let page = page / 2;
+                let stop = self.ctx.stop.clone();
+                let r = self.held.running.get_mut(name).expect("looked up above");
+                r.since = r.log.lock().unwrap().end();
+                if r.keys.send(bytes).is_err() {
+                    return bad(format!("[bg {name}: it no longer reads what is typed]"));
+                }
+                r.settle(r.since, Duration::from_millis(500), Duration::from_secs(10), &stop);
+                let (st, said) = (r.state(), r.log.lock().unwrap().from(r.since));
+                self.acted += 1;
+                (true, st.clone(), format!("BG {name} ({st}) after `{}`:\n{}", clip(&shown, 200), if said.trim().is_empty() {
+                    "(nothing yet: ```bg wait {name} <what it should say>``` waits for it)".replace("{name}", name) } else { clip_ends(&said, page) }))
+            }
+            ("wait", name) if !name.is_empty() => {
+                static LIMIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+                let what = if rest.is_empty() { body } else { rest };
+                let lim = LIMIT.get_or_init(|| regex::Regex::new(r"(?i)\s*\b(?:for|within|up to|max)\s+(\d+)\s*(s|sec|secs|seconds|m|min|mins|minutes|h|hours?)?\s*$").expect("valid regex"));
+                let (what, secs) = match lim.captures(what) {
+                    Some(c) => {
+                        let unit = match c.get(2).map_or("s", |m| m.as_str()).chars().next().map(|c| c.to_ascii_lowercase()) { Some('m') => 60, Some('h') => 3600, _ => 1 };
+                        (what[..c.get(0).map_or(0, |m| m.start())].trim(), c[1].parse::<u64>().unwrap_or(120).saturating_mul(unit))
+                    }
+                    None => (what.trim(), 120),
+                };
+                // (no pattern: until it ends)
+                let rx = if what.is_empty() { None } else {
+                    Some(regex::Regex::new(&format!("(?i){what}")).unwrap_or_else(|_| regex::Regex::new(&format!("(?i){}", regex::escape(what))).expect("escaped")))
+                };
+                let (r, t0) = (&self.held.running[name], Instant::now());
+                let most = Duration::from_secs(secs.clamp(1, 4 * 3600));
+                let mut line = None;
+                let ended = loop {
+                    let over = r.ended.lock().unwrap().is_some();
+                    let said = r.log.lock().unwrap().from(r.since);
+                    line = line.or_else(|| rx.as_ref().and_then(|x| said.lines().find(|l| x.is_match(l)).map(String::from)));
+                    if line.is_some() || over || t0.elapsed() > most || self.ctx.stop.load(Ordering::Relaxed) || self.spoken_to() {
+                        break over;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                };
+                let (st, said) = (r.state(), r.log.lock().unwrap().from(r.since));
+                let secs = t0.elapsed().as_secs();
+                let ok = line.is_some() || (ended && rx.is_none());
+                self.looked = true;
+                let head = match (&line, ended) {
+                    (Some(l), _) => format!("[bg {name} ({st}): after {secs} s it said: {}]", clip(l.trim(), 300)),
+                    (None, true) if rx.is_none() => format!("[bg {name}: it {st}]"),
+                    (None, true) => format!("[bg {name}: it {st} and never said `{what}`]"),
+                    _ => format!("[bg {name}: still running after {secs} s{}]", if rx.is_some() { format!(", and it hasn't said `{what}`") } else { String::new() }),
+                };
+                (ok, clip(head.trim_matches(['[', ']']), 160), format!("{head}\n{}", clip_ends(&said, page / 2)))
+            }
             ("stop", name) if !name.is_empty() => match self.held.running.remove(name) {
                 Some(_) => (true, "stopped".into(), format!("[bg {name}: stopped]")),
                 None => bad(format!("[bg: nothing called {name}]\n{}", list(&self.held.running))),
             },
             ("list" | "", _) => (true, format!("{} running", self.held.running.len()), format!("[bg]\n{}", list(&self.held.running))),
-            _ => bad("[bg: ```bg start <name>``` + the command, ```bg log <name>```, ```bg stop <name>```]".into()),
+            _ => bad("[bg: ```bg start <name> [terminal]``` + the command, ```bg send <name> <text>```, ```bg key <name> ctrl-c```, ```bg wait <name> \
+                <what it should say> [for 5m]```, ```bg log <name>```, ```bg stop <name>```]".into()),
         }
+    }
+
+    /// May this be typed into what's running? What only a yes allows as a command needs one here too.
+    fn may_type(&mut self, text: &str, into: &str) -> Result<(), String> {
+        let what = format!("{text}   (typed into `{}`)", clip(into, 80));
+        if chuck_sandbox::classify_command(text) == chuck_sandbox::Level::Critical {
+            self.allow(&what, "it can destroy data or the system beyond what a checkpoint brings back", Asks::Critical, "", "")?;
+        }
+        if secrets_named(text, &self.root).is_some() {
+            self.allow(&what, crate::exec::LOGINS, Asks::Logins, "logins", "your saved logins, for this job")?;
+        }
+        Ok(())
     }
 
     fn plan(&mut self, arg: &str, body: &str) -> (bool, String, String) {
