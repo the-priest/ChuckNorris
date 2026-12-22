@@ -645,7 +645,7 @@ impl LeadRun<'_> {
     fn may_type(&mut self, text: &str, into: &str) -> Result<(), String> {
         let what = format!("{text}   (typed into `{}`)", clip(into, 80));
         if chuck_sandbox::classify_command(text) == chuck_sandbox::Level::Critical {
-            self.allow(&what, "it can destroy data or the system beyond what a checkpoint brings back", Asks::Critical, "", "")?;
+            self.allow(&what, &chuck_sandbox::critical_why(text), Asks::Critical, "", "")?;
         }
         if secrets_named(text, &self.root).is_some() {
             self.allow(&what, crate::exec::LOGINS, Asks::Logins, "logins", "your saved logins, for this job")?;

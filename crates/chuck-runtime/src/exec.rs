@@ -708,7 +708,10 @@ impl<'a> Exec<'a> {
                 self.act(&b.tag, &ch.rel, true, &s);
                 res.feedback.push(format!("[{s}{}]{}{}", kept.map(|k| format!("; the file as it was is kept at {}", k.display())).unwrap_or_default(),
                     if said.is_empty() { "" } else { "\n" }, clip(&said, 6000)));
-                if b.tag == "write" && (!ext.starts_with("xls") && ext != "ods" || b.body.contains("chart:")) {
+                if !ext.starts_with("xls") && ext != "ods" || b.tag == "write" && b.body.contains("chart:") {
+                    // (changed several times in one reply: looked at once, as it is in the end)
+                    let at = ch.path.display().to_string();
+                    res.lead_calls.retain(|c| c.body != MADE || c.arg != at);
                     res.lead_calls.push(LeadCall { tag: "look".into(), arg: ch.path.display().to_string(), body: MADE.into() });
                 }
             }

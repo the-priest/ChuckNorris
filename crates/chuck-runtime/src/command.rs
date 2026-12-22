@@ -253,7 +253,7 @@ impl Exec<'_> {
         }
         let root = root_word(cmd).is_some();
         if classify_command(cmd) == Level::Critical {
-            let why = "it can destroy data or the system beyond what anything brings back";
+            let why = &chuck_sandbox::critical_why(cmd);
             return self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res).map(|_| ());
         }
         if secrets_named(cmd, self.root).is_some() {
@@ -503,7 +503,7 @@ impl Exec<'_> {
             }
             Place::Project => {
                 if classify_command(cmd) == Level::Critical && !access.no_limits() {
-                    let why = "it can destroy data or the system beyond what a checkpoint brings back";
+                    let why = &chuck_sandbox::critical_why(cmd);
                     self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res)
                         .map_err(|e| ("critical: not approved".to_string(), e))?;
                 } else if classify_command(cmd) == Level::Danger {

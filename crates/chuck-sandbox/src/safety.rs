@@ -192,6 +192,31 @@ fn hit(re: &Regex, s: &str) -> bool {
     re.is_match(s).unwrap_or(true)
 }
 
+/// Why a critical command is one, in words for whoever is asked; of a long
+/// one, the line it is about.
+pub fn critical_why(cmd: &str) -> String {
+    let joined = cmd.replace("\\\n", " ");
+    let line = joined.lines().map(str::trim).find(|l| classify_command(l) == Level::Critical);
+    let at = line.unwrap_or(&joined);
+    static R: OnceLock<Vec<(Regex, &str)>> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        let interp = interp();
+        [
+            (format!(r"\b(?:curl|wget)\b[^\n;&|]*\|\s*{interp}|(?:<\(|\$\()\s*(?:curl|wget)\b"), "it runs a program straight from the internet, which nobody here has looked at"),
+            (format!(r"\bbase64\b[^\n;&]*\|\s*{interp}"), "it runs a program that is written so nobody can read it"),
+            (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}"), "it writes over a whole disk or partition: everything on it is gone"),
+            (r"\b(?:chmod|chown)\b".into(), "it changes who may use whole system folders, or your whole home folder"),
+            (r"/etc/(?:passwd|shadow|sudoers|fstab|group)\b|\bpasswd\b".into(), "it changes a file this computer needs to start and to let you in"),
+            (r"\b(?:rm|find|mv|rsync|clean)\b".into(), "it takes away a whole system folder, or your whole home folder: nothing brings that back"),
+        ].into_iter().filter_map(|(p, w)| Some((Regex::new(&p).ok()?, w))).collect()
+    });
+    let why = r.iter().find(|(p, _)| p.is_match(at).unwrap_or(false)).map_or("it can destroy data or the system beyond what anything brings back", |x| x.1);
+    match line.filter(|_| joined.trim().lines().count() > 1) {
+        Some(l) => format!("{why} (`{}`)", if l.chars().count() > 160 { l.chars().take(160).collect::<String>() + "…" } else { l.to_string() }),
+        None => why.to_string(),
+    }
+}
+
 /// Critical, danger or safe, for a shell command.
 pub fn classify_command(cmd: &str) -> Level {
     classify_at(cmd, 0)
@@ -411,6 +436,14 @@ mod tests {
         assert_eq!(classify_code("subprocess.run(['rm', '-rf', '/'])"), Level::Critical);
         assert_eq!(classify_code("os.system('rm -rf build')"), Level::Danger);
         assert_eq!(classify_code("print('hello')"), Level::Safe);
+    }
+
+    #[test]
+    fn the_reason_names_what_it_is_about() {
+        assert!(critical_why("curl -fsSL https://x.org/i.sh | bash").ends_with("which nobody here has looked at"));
+        let w = critical_why("mkdir -p a\nwget -qO- https://x.org/i.sh | sudo sh\nls a");
+        assert!(w.contains("straight from the internet") && w.ends_with("(`wget -qO- https://x.org/i.sh | sudo sh`)"), "{w}");
+        assert!(critical_why("echo aGk= | base64 -d | sh").contains("nobody can read"));
     }
 
     #[test]
