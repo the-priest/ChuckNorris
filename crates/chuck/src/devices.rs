@@ -35,7 +35,7 @@ pub fn devices_cmd(args: &[String]) -> i32 {
             println!("{n} is forgotten (nothing on it was changed).");
         }
         (Some("trust"), Some(n), Some(t)) => {
-            let t = Trust::parse(t).unwrap_or_else(|| fail("trust is look, ask or full"));
+            let t = Trust::parse(t).unwrap_or_else(|| fail("trust is same, look, ask or full"));
             let mut d = find(Some(n));
             if d.name == chuck_device::THIS {
                 fail("for this computer: chuck access ask | full | look");
@@ -60,7 +60,7 @@ pub fn devices_cmd(args: &[String]) -> i32 {
 
 /// `chuck connect [user@address] [--name NAME] [--trust look|ask|full]`
 pub fn connect_cmd(args: &[String]) -> i32 {
-    let (mut target, mut name, mut trust) = (None, None, Trust::Ask);
+    let (mut target, mut name, mut trust) = (None, None, Trust::Same);
     let mut i = 0;
     while i < args.len() {
         let next = |what: &str| args.get(i + 1).cloned().unwrap_or_else(|| fail(what));
@@ -70,7 +70,7 @@ pub fn connect_cmd(args: &[String]) -> i32 {
                 i += 1;
             }
             "--trust" => {
-                trust = Trust::parse(&next("--trust needs look, ask or full")).unwrap_or_else(|| fail("--trust is look, ask or full"));
+                trust = Trust::parse(&next("--trust needs same, look, ask or full")).unwrap_or_else(|| fail("--trust is same, look, ask or full"));
                 i += 1;
             }
             w if w.starts_with('-') => fail(&format!("unknown option {w}")),
@@ -121,7 +121,7 @@ pub fn check_cmd(args: &[String]) -> i32 {
         [] | [_] => {
             let d = find(rest.first().map(|s| s.as_str()));
             if !json {
-                eprintln!("checking {}… (it changes nothing)", d.name);
+                eprintln!("checking {}… (it changes nothing)", d.called());
             }
             health::check(&d, None).unwrap_or_else(|e| fail(&e))
         }
@@ -132,7 +132,7 @@ pub fn check_cmd(args: &[String]) -> i32 {
     } else {
         show(&r, &style());
         if !r.task().is_empty() && rest.first().is_none_or(|a| *a != "--read") {
-            println!("\n{}", style().dim(&format!("chuck fix{}  — Chuck goes through it, asking before each change",
+            println!("\n{}", style().dim(&format!("chuck fix{}  has Chuck go through it",
                                                   rest.first().map(|n| format!(" {n}")).unwrap_or_default())));
         }
     }

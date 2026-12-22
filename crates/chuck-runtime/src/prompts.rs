@@ -30,6 +30,10 @@ PEOPLE AND MEMORY
 ```images <query>```  ```videos <query>```   show the user pictures or videos (you get titles, not the pictures)
 ```remind <when>: <what>```  ```daemon <when>: <what to look at and report>```   (when: in 20m, at 17:30, every day at 8:30, \
 every 2h, when disk / is above 90%, when a service fails, when ~/x changes)
+```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it \
+(never ask for one in words)
+```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)
+```think``` + what about + ```   the next turn is thought through: a hard design, a cause that isn't clear
 ```skill <name>``` read a saved how-to; ```skill save <name>``` + steps + ``` keep one you worked out, for next time";
 
 /// The tools that only make sense in a project.

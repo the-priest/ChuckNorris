@@ -137,6 +137,14 @@ impl Outcome {
     }
 }
 
+/// A picture a service made.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drawn {
+    /// Where to download it (for an hour or so).
+    Url(String),
+    Bytes(Vec<u8>),
+}
+
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ModelError {
     /// The account is out of money: only its owner can change that.
@@ -179,6 +187,12 @@ impl ModelError {
 /// The one way an agent thinks.
 pub trait ChatModel: Send + Sync {
     fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError>;
+
+    /// Make a picture from words, `size` pixels wide and high. `model`: the one
+    /// chosen in the settings (None: the service's best known). -> (the model that drew it, the picture)
+    fn draw(&self, _model: Option<&str>, _prompt: &str, _size: (u32, u32)) -> Result<(String, Drawn), ModelError> {
+        Err(ModelError::Declined("this AI service makes no pictures".into()))
+    }
 
     /// The models this key can use (to choose from, and to check the chosen one).
     fn list_models(&self) -> Result<Vec<String>, ModelError> {

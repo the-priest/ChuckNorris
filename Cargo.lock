@@ -209,6 +209,7 @@ dependencies = [
 name = "chuck-model"
 version = "18.0.0"
 dependencies = [
+ "base64",
  "chuck-core",
  "serde",
  "serde_json",

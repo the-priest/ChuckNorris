@@ -110,7 +110,7 @@ fn call(ctx: &Ctx, root: &Path, tag: &str, what: &str, body: &str) -> String {
         "map" if chuck_sandbox::whole_computer(root) => "[map is for a code project]".into(),
         "map" => chuck_code::repo_map(root, 12_000),
         "search" | "fetch" if ctx.cfg.access == chuck_sandbox::Access::Sandbox => "[refused: this job is offline (its access setting)]".into(),
-        "search" | "fetch" => research(ctx.cfg.web.as_deref(), ctx.cfg.sources, tag, what).2,
+        "search" | "fetch" => research(ctx.cfg.web.as_deref(), ctx.cfg.sources, 12_000, tag, what).2,
         _ => look(root, if body.is_empty() { what } else { body }, &ctx.stop),
     }
 }

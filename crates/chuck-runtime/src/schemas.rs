@@ -97,6 +97,10 @@ fn one(tag: &str) -> Option<Value> {
                           "optional action lines: click <x,y>, double <x,y>, right <x,y>, drag <x,y x,y>, type <text>, press <keys>, scroll <n>, wait <ms>", &[]),
         "bg" => block("bg", "Keep a server or watcher running.", "`start <name>`, `log <name>`, `stop <name>` or `list`", "the command, for start", &["arg"]),
         "plan" => block("plan", "Show the user the steps of a big job and tick them off.", "`done <n>` (to tick)", "lines `- <step>` (to set)", &[]),
+        "draw" => block("draw", "Make a picture from a description.", "the file to make and optionally its size, e.g. `logo.png 1024x1024`", "what's in it, in full", &["arg", "body"]),
+        "secret" => block("secret", "Ask the user for a key or token your commands need; they get it as an environment variable, you never see it.",
+                          "its name, e.g. `GITHUB_TOKEN`", "what it's for", &["arg", "body"]),
+        "think" => block("think", "Think the next turn through (a hard design, a cause that isn't clear).", "", "what about", &["body"]),
         "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),
         _ => return None,
     })

@@ -384,6 +384,31 @@ struct AgentSink<'a> {
 }
 
 /// The words of a reply still being written: no calls, and not the start of
+/// May another call be paid for? Err: the limit that's reached.
+pub fn within_limits(ctx: &Ctx, id: AgentId) -> Result<(), String> {
+    // the limits as they are now: one changed in Settings mid-job applies to the next call
+    let (day, month) = if ctx.cfg.live_limits {
+        let s = chuck_store::Settings::load();
+        (s.num("budget_day_usd", 0.0, 0.0, 100_000.0), s.num("budget_month_usd", 0.0, 0.0, 1_000_000.0))
+    } else {
+        (ctx.cfg.day_limit, ctx.cfg.month_limit)
+    };
+    if let Some(over) = ctx.cfg.spend.as_ref().and_then(|s| s.over(day, month)) {
+        return Err(format!("the {} spending limit ({}) is reached — only you can raise it, in Settings",
+                           if over.scope == "day" { "daily" } else { "monthly" }, chuck_model::fmt_usd(over.limit)));
+    }
+    ctx.kernel.over_quota(id).map_or(Ok(()), Err)
+}
+
+/// What a call cost, wherever it counts: the job, the day and month, the window.
+pub fn book(ctx: &Ctx, id: AgentId, usage: &Usage, usd: f64) {
+    ctx.kernel.charge(id, usage.prompt, usage.completion, usd);
+    if let Some(s) = &ctx.cfg.spend {
+        s.add(usd);
+    }
+    ctx.events.emit(Event::Usage { id, tokens: usage.prompt + usage.completion, usd, prompt: usage.prompt, cached: usage.cached });
+}
+
 /// one (a line of backticks, a model's own call markup) either.
 fn words_so_far(text: &str, tags: &[&str]) -> String {
     let cut = ["<｜", "<|", "<tool_call", "<function", "<invoke"].iter().filter_map(|m| text.find(m)).min().unwrap_or(text.len());
@@ -568,17 +593,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
     // how often the conversation was found too long for this model
     let mut shorter = 0;
     while round < 3 {
-        // the limits as they are now: one changed in Settings mid-job applies to the next call
-        let (day, month) = if ctx.cfg.live_limits {
-            let s = chuck_store::Settings::load();
-            (s.num("budget_day_usd", 0.0, 0.0, 100_000.0), s.num("budget_month_usd", 0.0, 0.0, 1_000_000.0))
-        } else {
-            (ctx.cfg.day_limit, ctx.cfg.month_limit)
-        };
-        if let Some(over) = ctx.cfg.spend.as_ref().and_then(|s| s.over(day, month)) {
-            return Err(Halt::Killed(format!("the {} spending limit ({}) is reached — only you can raise it, in \
-                Settings", if over.scope == "day" { "daily" } else { "monthly" }, chuck_model::fmt_usd(over.limit))));
-        }
+        within_limits(ctx, id).map_err(Halt::Killed)?;
         loop {
             if ctx.stop.load(Ordering::Relaxed) {
                 return Err(Halt::Stopped);
@@ -671,12 +686,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         };
         let usage = out.usage.unwrap_or_else(|| Usage::estimate(req.sent_chars(), out.text.len()));
         let usd = usage.cost(price_for(&out.model)).unwrap_or(0.0);
-        ctx.kernel.charge(id, usage.prompt, usage.completion, usd);
-        if let Some(s) = &ctx.cfg.spend {
-            s.add(usd);
-        }
-        ctx.events.emit(Event::Usage { id, tokens: usage.prompt + usage.completion, usd, prompt: usage.prompt,
-                                       cached: usage.cached });
+        book(ctx, id, &usage, usd);
         text.push_str(&out.text);
         // what it called, as the blocks they mean (one a text block already carries isn't run twice)
         let n = out.calls.len();

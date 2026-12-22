@@ -488,7 +488,7 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
     }
     if let Some(go) = go {
         if bad + warn > 0 {
-            let fix = foot_button("Fix it", "suggested-action", "Chuck goes through what's wrong, and asks before each change");
+            let fix = foot_button("Fix it", "suggested-action", "Chuck goes through what's wrong and repairs it");
             let (g, r2) = (go.clone(), r.clone());
             fix.connect_clicked(move |b| {
                 b.set_sensitive(false);

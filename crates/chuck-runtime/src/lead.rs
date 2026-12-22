@@ -76,6 +76,11 @@ pub struct LeadRun<'a> {
     pub(crate) refused: Vec<String>,
     /// Devices, screens, things left running, the plan.
     pub(crate) held: crate::hands::Held,
+    /// Keys the user typed for this job (name, value): in memory only.
+    pub(crate) keys: crate::make::Keys,
+    /// Pictures it made, and the thinking its next turn gets.
+    pub(crate) drawn: u32,
+    pub(crate) think_hard: u32,
     /// It was kept along the way (see `autosave`).
     pub saved: bool,
     /// Pictures the user gave with the request.
@@ -211,7 +216,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, steer: None, resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), saved: false,
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, saved: false,
                   images: Vec::new(), asked_plan: false }
     }
 
@@ -698,7 +703,7 @@ impl<'a> LeadRun<'a> {
                 }
             }
             convo.fit(crate::agent::room(ctx, &model));
-            let reasoning = Some(chuck_model::Reasoning { budget: if !think_next { 0 } else if ctx.cfg.reasoning.budget > 0 || first_turn {
+            let reasoning = Some(chuck_model::Reasoning { budget: if self.think_hard > 0 { std::mem::take(&mut self.think_hard) } else if !think_next { 0 } else if ctx.cfg.reasoning.budget > 0 || first_turn {
                 ctx.cfg.reasoning.budget } else { ctx.cfg.think_when_stuck }, ..ctx.cfg.reasoning });
             first_turn = false;
             let reply = match crate::agent::think_as(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
@@ -743,7 +748,8 @@ impl<'a> LeadRun<'a> {
                                   cmd_timeout: ctx.cfg.cmd_timeout,
                                   web: ctx.cfg.web.as_deref(), sources: ctx.cfg.sources,
                                   mcp: ctx.cfg.mcp.as_deref(), lsp: ctx.cfg.lsp.as_deref(),
-                                  memory: ctx.cfg.memory.as_deref(), grants: &grants };
+                                  memory: ctx.cfg.memory.as_deref(), grants: &grants, env: self.keys.clone(),
+                                  outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars) };
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
                         return crate::browse::browse(ctx, self.id, &self.root, &self.gate, call);
@@ -889,13 +895,19 @@ impl<'a> LeadRun<'a> {
             if !gate_line.is_empty() {
                 fb.push(gate_line);
             }
-            convo.user(&if fb.is_empty() { "[done; go on]".to_string() } else { fb.join("\n\n") });
+            convo.user(&if fb.is_empty() { "[done; go on]".to_string() } else { crate::make::hide(&self.keys, fb.join("\n\n")) });
             self.last_msgs = convo.msgs.clone();
             self.last_head = convo.head();
             self.autosave();
         }
         self.pause(&format!("used all {} steps", ctx.cfg.lead_steps))
     }
+}
+
+/// How much of a file, a page or an output comes back at once: more for a
+/// model that holds more (a million tokens: forty thousand characters).
+fn page_size(context_chars: usize) -> usize {
+    (context_chars / 30).clamp(6_000, 40_000)
 }
 
 /// The reply in parts, each ending with a ```folder``` call: what follows

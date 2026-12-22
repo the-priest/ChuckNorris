@@ -53,7 +53,9 @@ p_drives() { if have smartctl && have lsblk; then for d in $(lsblk -dno NAME,TYP
   grep -qE '\[[U]*_[U_]*\]' /proc/mdstat 2>/dev/null && echo "raid|degraded"; }
 p_net() {
   if have ip; then g=$(ip route show default 2>/dev/null | awk '{print $3; exit}'); echo "gateway|$g"; elif have route; then echo "gateway|$(route -n get default 2>/dev/null | awk '/gateway/{print $2}')"; fi
-  if have getent; then t 5 getent hosts example.com >/dev/null 2>&1 && echo "dns|ok" || echo "dns|no"; elif have dscacheutil; then t 5 dscacheutil -q host -a name example.com | grep -q address && echo "dns|ok" || echo "dns|no"; fi
+  # (behind a proxy names may not resolve, and everything works)
+  if [ -n "${https_proxy:-$HTTPS_PROXY}" ] && have curl && t 8 curl -sI -o /dev/null https://example.com; then echo "dns|ok"
+  elif have getent; then t 5 getent hosts example.com >/dev/null 2>&1 && echo "dns|ok" || echo "dns|no"; elif have dscacheutil; then t 5 dscacheutil -q host -a name example.com | grep -q address && echo "dns|ok" || echo "dns|no"; fi
   if have ss; then t 5 ss -Hltn 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127)' | sed 's/.*://' | sort -un | head -20 | sed 's/^/open|/'; fi
   if have timedatectl; then echo "clock|$(t 5 timedatectl show -p NTPSynchronized --value 2>/dev/null)"; fi; }
 p_security() {

@@ -268,6 +268,90 @@ fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
     let log = std::fs::read_to_string(h.join("phone.log")).unwrap();
     assert!(log.contains("pm uninstall com.bad.app") && !log.contains("settings put"), "{log}");
     assert!(!matches!(r.outcome, Outcome::Answered { .. }), "it did something: {:?}", r.outcome);
+
+    // with full access here it follows this computer, unless it was given a setting of its own
+    use chuck_device::{Registry, Trust};
+    let phone = Registry::load().all().into_iter().find(|d| d.name.contains("pixel")).expect("the phone");
+    for (trust, asks) in [(Trust::Same, 0), (Trust::Full, 0), (Trust::Ask, 1)] {
+        let mut reg = Registry::load();
+        reg.put(chuck_device::Device { trust, ..phone.clone() });
+        reg.save().unwrap();
+        let model = Arc::new(Scripted::new().replies(["```on phone\nsettings put system font_scale 1.3\n```", "Bigger."]));
+        let c = RuntimeConfig { access: Access::Full, ..cfg("trust") };
+        let (_, asked, _) = run(c, &model, "bigger letters on mum's phone", Some(vec!["y"]));
+        assert_eq!(asked.len(), asks, "{trust:?}: {asked:?}");
+    }
+    assert_eq!(std::fs::read_to_string(h.join("phone.log")).unwrap().matches("font_scale 1.3").count(), 3);
+}
+
+#[test]
+fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```secret DEMO_TOKEN\nto log in to the demo service\n```\n```bash\necho \"token=$DEMO_TOKEN\"; printf %s \"$DEMO_TOKEN\" | wc -c\n```\n\
+         ```bash\necho \"$DEMO_TOKEN\" > ~/Documents/token.txt\n```\n```read ~/Documents/token.txt```\n```secret PATH\nx\n```",
+        "Logged in."]));
+    let (tx, rx) = channel();
+    let (atx, arx) = channel();
+    let mut job = Job::new("log in", &h);
+    job.answers = Some(arx);
+    let rt = Runtime::new(model.clone(), RuntimeConfig { access: Access::Full, ..cfg("key") }, Events(Some(tx)));
+    let t = std::thread::spawn(move || rt.run(job));
+    let mut prompts = Vec::new();
+    for e in rx.iter() {
+        match e {
+            Event::Secret { prompt, .. } => {
+                prompts.push(prompt);
+                atx.send("hunter2-hunter2".into()).unwrap();
+            }
+            Event::Finished(_) => break,
+            _ => {}
+        }
+    }
+    t.join().unwrap();
+    assert_eq!(prompts.len(), 1, "asked once, and never for PATH: {prompts:?}");
+    assert!(prompts[0].contains("DEMO_TOKEN: to log in to the demo service."), "{prompts:?}");
+    let all = model.seen.lock().unwrap().iter().map(|r| r.messages.iter().map(|m| m["content"].to_string()).collect::<String>()).collect::<String>();
+    assert!(!all.contains("hunter2"), "the key went to the AI");
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(fb.contains("token=‹DEMO_TOKEN›\n15") && fb.matches("‹DEMO_TOKEN›").count() >= 2, "{fb}");
+    assert_eq!(std::fs::read_to_string(h.join("Documents/token.txt")).unwrap().trim(), "hunter2-hunter2", "the commands had it");
+    std::fs::remove_file(h.join("Documents/token.txt")).unwrap();
+}
+
+#[test]
+fn a_picture_is_drawn_shown_and_paid_for() {
+    let h = home();
+    let model = Arc::new(Scripted::new().replies([
+        "```draw ~/Documents/logo.png 512x512\na purple letter C\n```\n```bash\ntest -s ~/Documents/logo.png && echo there\n```\n```draw x.png\nrefuse this\n```",
+        "Drawn."]));
+    let (r, _, ev) = run(RuntimeConfig { access: Access::Full, ..cfg("draw") }, &model, "a logo", Some(vec![]));
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(fb.contains("[drew ") && fb.contains("there") && fb.contains("not that"), "{fb}");
+    assert!(ev.iter().any(|e| matches!(e, Event::Gallery { items, .. } if items.len() == 1)), "the user sees it");
+    assert!(r.usd >= 0.04, "{}", r.usd);
+    std::fs::remove_file(h.join("Documents/logo.png")).unwrap();
+}
+
+#[test]
+fn a_long_output_is_kept_whole_and_searched() {
+    home();
+    let model = Arc::new(Scripted::new().respond(|r| {
+        if r.messages.len() == 2 {
+            return "```bash\nseq -f \"line %.0f\" 1 20000\n```\n```think\nwhy line 7777\n```".into();
+        }
+        let last = r.messages.last().unwrap()["content"].as_str().unwrap().to_string();
+        if let Some(p) = last.split("```grep <pattern> ").nth(1).and_then(|t| t.split("```").next()) {
+            assert!(!last.contains("line 7777\n"), "the middle was cut");
+            assert!(r.reasoning.budget >= 8192, "it asked to think: {:?}", r.reasoning);
+            return format!("```grep 7777 {p}```");
+        }
+        assert!(last.contains("line 7777"), "{last}");
+        "Found.".into()
+    }));
+    let (r, asked, _) = run(cfg("long"), &model, "count", Some(vec![]));
+    assert!(matches!(&r.outcome, Outcome::Answered { text } if text == "Found.") || matches!(r.outcome, Outcome::Done { .. }), "{:?}", r.outcome);
+    assert!(asked.is_empty(), "its own output is its own to read: {asked:?}");
 }
 
 #[test]

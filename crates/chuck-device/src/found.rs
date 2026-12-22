@@ -53,7 +53,7 @@ pub fn parse_adb(out: &str) -> (Vec<Device>, Vec<(String, String)>) {
         match state {
             "device" => {
                 let name = if model.is_empty() { "phone".to_string() } else { as_name(&model) };
-                ready.push(Device { name, link: Link::Adb { serial: serial.into() }, os: Os::Android, trust: Trust::Ask,
+                ready.push(Device { name, link: Link::Adb { serial: serial.into() }, os: Os::Android, trust: Trust::Same,
                                     about: model, shell: "sh".into(), fish: false });
             }
             "unauthorized" => waiting.push((serial.into(), "unlock it and accept the USB debugging prompt on its screen".into())),

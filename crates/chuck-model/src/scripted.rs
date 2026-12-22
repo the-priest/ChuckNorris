@@ -81,6 +81,15 @@ pub fn shape_problem(req: &ChatRequest) -> Option<String> {
 }
 
 impl ChatModel for Scripted {
+    /// A tiny real picture, whatever was asked for.
+    fn draw(&self, model: Option<&str>, prompt: &str, _: (u32, u32)) -> Result<(String, crate::Drawn), ModelError> {
+        if prompt.contains("refuse") {
+            return Err(ModelError::Declined("not that".into()));
+        }
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+        Ok((model.unwrap_or("painter").to_string(), crate::Drawn::Bytes(PNG.to_vec())))
+    }
+
     fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError> {
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).push(req.clone());
         if let Some(p) = shape_problem(req) {

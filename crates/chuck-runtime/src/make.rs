@@ -1,0 +1,177 @@
+//! Three things an agent needs and a shell doesn't give: a picture made
+//! from words (```draw```), a key of the user's it can use and never sees
+//! (```secret```), and time to think (```think```).
+
+use crate::agent::Ctx;
+use crate::events::Event;
+use crate::lead::LeadRun;
+use chuck_core::evidence::clip;
+use chuck_model::Drawn;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+/// What a picture is booked at: services say nothing about its price in the
+/// reply, and most charge less than this.
+pub const PICTURE_USD: f64 = 0.04;
+/// Pictures one job may make.
+const PICTURES: u32 = 60;
+/// Thinking for a turn the agent asked to think, at least.
+const THINK: u32 = 8192;
+
+/// Names a key can't have: they'd change what every command does.
+fn reserved(name: &str) -> bool {
+    name.starts_with("LD_") || name.starts_with("CHUCK_") || matches!(name, "PATH" | "HOME" | "SHELL" | "USER" | "IFS" | "ENV" | "BASH_ENV"
+        | "PWD" | "TMPDIR" | "TERM" | "DISPLAY" | "PYTHONPATH" | "PYTHONSTARTUP" | "NODE_OPTIONS" | "GIT_SSH_COMMAND" | "PROMPT_COMMAND")
+}
+
+/// The size asked for ("1024x768"), kept to what services make.
+fn size(word: &str) -> Option<(u32, u32)> {
+    let (w, h) = word.split_once(['x', 'X', '×'])?;
+    let side = |s: &str| s.parse::<u32>().ok().map(|n| n.clamp(256, 2048) / 16 * 16);
+    Some((side(w)?, side(h)?))
+}
+
+/// Keys the user typed for this job, by name: in memory only, and there for
+/// the next command of the same reply.
+pub type Keys = Arc<Mutex<Vec<(String, String)>>>;
+
+/// Text with each of the user's keys replaced by its name.
+pub fn hide(keys: &Keys, text: String) -> String {
+    keys.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| v.len() >= 4).fold(text, |t, (n, v)| if t.contains(v.as_str()) { t.replace(v.as_str(), &format!("‹{n}›")) } else { t })
+}
+
+/// Fetch or keep what was drawn, as a picture file in `dir`.
+fn keep(ctx: &Ctx, d: Drawn, dir: &std::path::Path) -> Result<PathBuf, String> {
+    match d {
+        Drawn::Url(u) => ctx.cfg.web.as_deref().ok_or("the web isn't available in this run, so the picture can't be downloaded")?
+            .download_image(&u, dir),
+        Drawn::Bytes(b) => {
+            let kind = chuck_web::media::image_kind(&b).ok_or("what came back isn't a picture")?;
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            let path = dir.join(format!("drawn-{}-{:x}.{kind}", std::process::id(),
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)));
+            std::fs::write(&path, b).map_err(|e| e.to_string())?;
+            Ok(path)
+        }
+    }
+}
+
+impl LeadRun<'_> {
+    /// ```draw <file> [WxH]``` + what's in the picture.
+    pub(crate) fn draw(&mut self, arg: &str, body: &str) -> (bool, String, String) {
+        let bad = |t: String| (false, clip(&t, 160), format!("[draw: {t}]"));
+        let mut words: Vec<&str> = arg.split_whitespace().collect();
+        let wanted = words.last().and_then(|w| size(w));
+        if wanted.is_some() {
+            words.pop();
+        }
+        let file = words.join(" ");
+        if file.is_empty() || body.is_empty() {
+            return bad("say where and what: ```draw logo.png 1024x1024``` + a full description of the picture + ```".into());
+        }
+        let ctx = self.ctx;
+        if ctx.cfg.access == chuck_sandbox::Access::ReadOnly {
+            return bad("this is set to look only: no files are made".into());
+        }
+        if self.drawn >= PICTURES {
+            return bad(format!("this job made {PICTURES} pictures already: that's the most one makes"));
+        }
+        let Some(to) = chuck_sandbox::resolve(&file, &self.root).or_else(|| Some(self.root.join(&file)))
+            .filter(|p| p.starts_with(&self.root) || ctx.cfg.access.full()) else {
+            return bad(format!("{file} is outside the folder: name a file in it"));
+        };
+        if to.exists() || chuck_sandbox::secret_path(&to) {
+            return bad(format!("{} exists already: choose another name", to.display()));
+        }
+        // within the money: the day's and the month's limits, and the job's
+        if let Err(over) = crate::agent::within_limits(ctx, self.id) {
+            return bad(over);
+        }
+        let (model, drawn) = match ctx.model.draw(ctx.cfg.image_model.as_deref(), body, wanted.unwrap_or((1024, 1024))) {
+            Ok(x) => x,
+            Err(e) => return bad(e.to_string()),
+        };
+        self.drawn += 1;
+        crate::agent::book(ctx, self.id, &chuck_model::Usage::default(), PICTURE_USD);
+        let made = keep(ctx, drawn, &ctx.cfg.store.join("media")).and_then(|p| {
+            // named as what it is: a .png that holds a JPEG opens nowhere
+            let to = match (p.extension(), to.extension()) {
+                (Some(real), Some(said)) if real != said && !(real == "jpg" && said == "jpeg") => to.with_extension(real),
+                (Some(real), None) => to.with_extension(real),
+                _ => to.clone(),
+            };
+            if let Some(d) = to.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            std::fs::copy(&p, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            Ok((p, to))
+        });
+        let (shown, to) = match made { Ok(x) => x, Err(e) => return bad(format!("it was drawn, but couldn't be kept: {e}")) };
+        ctx.events.emit(Event::Gallery { query: clip(body.lines().next().unwrap_or(""), 80), items: vec![crate::Picture {
+            path: shown, src: String::new(), page: String::new(), title: clip(body.lines().next().unwrap_or(""), 120) }] });
+        self.changed_file();
+        (true, format!("drew {}", to.display()), format!("[drew {} with {model}; the user sees it. ```read {}``` shows it to you]",
+                                                          to.display(), to.display()))
+    }
+
+    /// ```secret NAME``` + why: the user types a key; commands have it as
+    /// `$NAME`, and whatever they print has its name in place of it.
+    pub(crate) fn key(&mut self, arg: &str, body: &str) -> (bool, String, String) {
+        let bad = |t: &str| (false, clip(t, 160), format!("[secret: {t}]"));
+        let (name, rest) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
+        let why = if body.is_empty() { rest.trim() } else { body };
+        let good = name.len() <= 60 && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') && !reserved(name);
+        if !good {
+            return bad("name it like an environment variable, e.g. ```secret GITHUB_TOKEN``` + what it's for + ```");
+        }
+        if self.keys.lock().unwrap().iter().any(|(n, _)| n == name) {
+            return (true, format!("${name} is there"), format!("[secret: ${name} is already there for your commands]"));
+        }
+        let Some(ask) = self.secret_asker() else {
+            return bad("nobody is here to type it: do what can be done without it, and say what is needed");
+        };
+        let typed = ask(&format!("Chuck needs {name}{}{} It's kept for this job only, for its commands. The AI never sees it.",
+                                 if why.is_empty() { "" } else { ": " }, if why.is_empty() { ".".into() } else {
+                                     let w = clip(why, 300); if w.ends_with(['.', '!', '?']) { w } else { format!("{w}.") } }));
+        match typed.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+            Some(v) => {
+                self.keys.lock().unwrap().push((name.into(), v));
+                (true, format!("${name} given"), format!("[secret: your commands now have it as ${name}. You never see it; don't print it or \
+                    write it into a file that is shared]"))
+            }
+            None => {
+                self.refused.push(format!("the key {name}"));
+                bad("the user didn't give it: find a way without it, or explain why it's needed")
+            }
+        }
+    }
+
+    /// ```think``` + what about: the next turn is thought through.
+    pub(crate) fn ponder(&mut self, what: &str) -> (bool, String, String) {
+        self.think_hard = THINK.max(self.ctx.cfg.reasoning.budget);
+        (true, clip(what.lines().next().unwrap_or("before going on"), 120), format!("[think it through now, then act: {}]", clip(what, 2000)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_named_safely_and_never_come_back() {
+        for bad in ["PATH", "LD_PRELOAD", "BASH_ENV", "CHUCK_X"] {
+            assert!(reserved(bad), "{bad}");
+        }
+        assert!(!reserved("GITHUB_TOKEN"));
+        let keys: Keys = Arc::new(Mutex::new(vec![("API_KEY".to_string(), "s3cr3t-value".to_string()), ("X".into(), "ab".into())]));
+        assert_eq!(hide(&keys, "auth: s3cr3t-value, about".into()), "auth: ‹API_KEY›, about");
+    }
+
+    #[test]
+    fn a_size_is_read_and_kept_within_reason() {
+        assert_eq!(size("1024x768"), Some((1024, 768)));
+        assert_eq!(size("99999x10"), Some((2048, 256)));
+        assert_eq!((size("logo.png"), size("x")), (None, None));
+    }
+}

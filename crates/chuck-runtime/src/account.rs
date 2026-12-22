@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// What to do when there is no one to ask.
-pub const NOT_CONNECTED: &str = "Chuck isn't connected to an AI yet. Run `chuck setup` (or open Settings in the \
-    window): paste an API key from Anthropic, OpenAI, Google, OpenRouter, DeepSeek, SiliconFlow…, or run a free model on \
-    this computer with Ollama (https://ollama.com)";
+pub const NOT_CONNECTED: &str = "Chuck isn't connected to an AI yet. Run `chuck setup` (or open its window) \
+    and paste an API key: SiliconFlow (DeepSeek V4.1, very cheap: https://cloud.siliconflow.com/account/ak), Claude, OpenAI, \
+    Google, OpenRouter, DeepSeek…, or run a free model on this computer with Ollama (https://ollama.com)";
 
 /// A service, ready to be asked.
 #[derive(Clone, Debug, PartialEq)]

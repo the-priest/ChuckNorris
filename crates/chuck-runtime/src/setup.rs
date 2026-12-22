@@ -285,6 +285,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.cmd_timeout = std::time::Duration::from_secs_f64(s.num("command_timeout", 1800.0, 30.0, 86_400.0));
     cfg.web = Some(Arc::new(web(s)));
     cfg.browser = Some(browser_pref(s));
+    cfg.image_model = s.str("image_model").map(str::trim).filter(|m| !m.is_empty()).map(String::from);
     cfg.resume_dir = Some(crate::resume::default_dir());
     cfg.memory = Some(Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())));
     cfg.sources = s.num("research_sources", 6.0, 1.0, 10.0) as usize;

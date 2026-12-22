@@ -5,7 +5,7 @@
 
 use crate::net::{self, each_line, no_nul, Reply, Said, StreamErr};
 use crate::pricing::Usage;
-use crate::{ChatModel, ChatRequest, ModelError, Notice, Outcome, Sink};
+use crate::{ChatModel, ChatRequest, Drawn, ModelError, Notice, Outcome, Sink};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,9 +182,46 @@ impl ChatModel for OpenAi {
         ids(self.get(&format!("{}/models{q}", self.base)).call().map_err(net::net_err)?, "data", "id")
     }
 
+    fn draw(&self, model: Option<&str>, prompt: &str, (w, h): (u32, u32)) -> Result<(String, Drawn), ModelError> {
+        let model = match model {
+            Some(m) => m.to_string(),
+            None => {
+                let q = if self.siliconflow { "?type=image&sub_type=text-to-image" } else { "" };
+                painter(&ids(self.get(&format!("{}/models{q}", self.base)).call().map_err(net::net_err)?, "data", "id")?)
+                    .ok_or_else(|| ModelError::Declined("this AI service lists no model that makes pictures".into()))?
+            }
+        };
+        let mut p = json!({"model": model, "prompt": prompt});
+        p[if self.siliconflow { "image_size" } else { "size" }] = json!(format!("{w}x{h}"));
+        let mut r = self.agent.post(&format!("{}/images/generations", self.base)).header("Content-Type", "application/json");
+        if !self.key.is_empty() {
+            r = r.header("Authorization", &format!("Bearer {}", self.key));
+        }
+        let v = crate::anthropic::whole(r.send(&serde_json::to_vec(&p).unwrap_or_default()[..]).map_err(net::net_err)?)?;
+        // SiliconFlow: {"images": [{"url"}]}; OpenAI: {"data": [{"url" | "b64_json"}]}
+        let first = [&v["images"][0], &v["data"][0]].into_iter().find(|x| x.is_object());
+        let drawn = first.and_then(|x| x["url"].as_str().map(|u| Drawn::Url(u.to_string())).or_else(|| {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.decode(x["b64_json"].as_str()?).ok().map(Drawn::Bytes)
+        }));
+        drawn.map(|d| (model, d)).ok_or_else(|| ModelError::Declined("the service answered without a picture".into()))
+    }
+
     fn base(&self) -> &str {
         &self.base
     }
+}
+
+/// Who draws: the best of the text-to-image models an account lists, the
+/// quick and cheap ones that follow a description well first.
+fn painter(ids: &[String]) -> Option<String> {
+    const BEST: &[&str] = &["z-image", "qwen-image", "gpt-image", "flux.2", "flux.1-schnell", "flux", "imagen", "kolors", "stable-diffusion", "dall-e"];
+    let draws = |m: &&String| {
+        let l = m.to_lowercase();
+        // those that change a picture you give them aren't it
+        !["edit", "kontext", "fill", "inpaint", "redux", "canny", "depth"].iter().any(|w| l.contains(w))
+    };
+    BEST.iter().find_map(|b| ids.iter().filter(draws).find(|m| m.to_lowercase().contains(b))).cloned()
 }
 
 /// The model ids in a list reply: `{"<list>": [{"<field>": id}]}`.

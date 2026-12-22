@@ -72,10 +72,12 @@ impl Os {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Trust {
+    /// As on this computer, whatever its access is set to.
+    #[default]
+    Same,
     /// Looks, never changes.
     Look,
     /// Looks freely; every change is shown first and waits for a yes.
-    #[default]
     Ask,
     /// Changes freely; only what can't be undone still asks.
     Full,
@@ -86,6 +88,7 @@ impl Trust {
         match s.trim().to_lowercase().as_str() {
             "look" | "read" | "readonly" | "read-only" => Some(Trust::Look),
             "ask" => Some(Trust::Ask),
+            "same" | "default" => Some(Trust::Same),
             "full" | "trust" | "free" => Some(Trust::Full),
             _ => None,
         }
@@ -93,6 +96,7 @@ impl Trust {
 
     pub fn label(self) -> &'static str {
         match self {
+            Trust::Same => "the same access as here",
             Trust::Look => "looks only",
             Trust::Ask => "asks before each change",
             Trust::Full => "changes freely (asks only for what can't be undone)",
@@ -101,6 +105,7 @@ impl Trust {
 
     pub fn word(self) -> &'static str {
         match self {
+            Trust::Same => "same",
             Trust::Look => "look",
             Trust::Ask => "ask",
             Trust::Full => "full",
@@ -133,17 +138,17 @@ pub struct Device {
 impl Device {
     pub fn this() -> Device {
         let os = if cfg!(target_os = "macos") { Os::Mac } else { Os::Linux };
-        Device { name: THIS.into(), link: Link::Local, os, trust: Trust::Ask, about: "this computer".into(),
+        Device { name: THIS.into(), link: Link::Local, os, trust: Trust::Same, about: "this computer".into(),
                  shell: "bash".into(), fish: false }
     }
 
     pub fn ssh(name: &str, target: &str, port: Option<u16>, os: Os) -> Device {
         Device { name: name.into(), link: Link::Ssh { target: target.into(), port, options: Vec::new() }, os,
-                 trust: Trust::Ask, about: String::new(), shell: sh(), fish: false }
+                 trust: Trust::Same, about: String::new(), shell: sh(), fish: false }
     }
 
     pub fn adb(name: &str, serial: &str, about: &str) -> Device {
-        Device { name: name.into(), link: Link::Adb { serial: serial.into() }, os: Os::Android, trust: Trust::Ask,
+        Device { name: name.into(), link: Link::Adb { serial: serial.into() }, os: Os::Android, trust: Trust::Same,
                  about: about.into(), shell: sh(), fish: false }
     }
 
@@ -159,10 +164,16 @@ impl Device {
         }
     }
 
+    /// What to call it in a sentence.
+    pub fn called(&self) -> &str {
+        if self.name == THIS { "this computer" } else { &self.name }
+    }
+
     /// One line for a list or a prompt.
     pub fn line(&self) -> String {
-        format!("{} — {}{}, {}; {}", self.name, self.os.label(),
-                if self.about.is_empty() { String::new() } else { format!(" ({})", self.about) }, self.via(), self.trust.label())
+        format!("{} — {}{}, {}{}", self.name, self.os.label(),
+                if self.about.is_empty() { String::new() } else { format!(" ({})", self.about) }, self.via(),
+                if self.name == THIS { String::new() } else { format!("; {}", self.trust.label()) })
     }
 
     /// A request about it, as the agent hears it.
@@ -390,7 +401,7 @@ mod tests {
             {"name":"ok","link":{"ssh":{"target":"h"}},"os":"windows"}]"#).unwrap();
         let r = Registry::at(&p);
         assert_eq!(r.items.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["ok"]);
-        assert_eq!(r.items[0].trust, Trust::Ask, "a device asks before changes unless told otherwise");
+        assert_eq!(r.items[0].trust, Trust::Same, "as on this computer, unless told otherwise");
         let _ = std::fs::remove_file(&p);
     }
 }

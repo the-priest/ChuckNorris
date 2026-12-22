@@ -39,6 +39,18 @@ fn handle(mut c: TcpStream, seen: Seen) {
     }
     let mut body = vec![0; len];
     r.read_exact(&mut body).unwrap();
+    if first.starts_with("GET /v1/models?type=image&sub_type=text-to-image") {
+        let b = r#"{"data":[{"id":"Qwen/Qwen-Image-Edit"},{"id":"Tongyi-MAI/Z-Image-Turbo"},{"id":"black-forest-labs/FLUX.1-dev"}]}"#;
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}", b.len());
+        return;
+    }
+    if first.starts_with("POST /v1/images/generations") {
+        let v: Value = serde_json::from_slice(&body).unwrap();
+        let b = if v["prompt"] == "as bytes" { r#"{"data":[{"b64_json":"iVBORw0KGgo="}]}"# } else { r#"{"images":[{"url":"https://x.org/a.png"}],"seed":1}"# };
+        seen.lock().unwrap().push(v);
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}", b.len());
+        return;
+    }
     if first.starts_with("GET /v1/models") {
         let b = r#"{"data":[{"id":"deepseek-ai/DeepSeek-V4.1-Flash"},{"id":"zai-org/GLM-5.3-Flash"}]}"#;
         let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}", b.len());
@@ -287,6 +299,19 @@ fn lists_the_accounts_models() {
     let (base, _) = serve();
     let ids = client(&base, 10).list_models().unwrap();
     assert_eq!(ids, vec!["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash"]);
+}
+
+#[test]
+fn a_picture_is_made_by_the_best_model_the_account_lists() {
+    use chuck_model::Drawn;
+    let (base, seen) = serve();
+    let m = client(&base, 10);
+    let (who, d) = m.draw(None, "a cat", (1024, 768)).unwrap();
+    assert_eq!((who.as_str(), d), ("Tongyi-MAI/Z-Image-Turbo", Drawn::Url("https://x.org/a.png".into())));
+    let (who, d) = m.draw(Some("mine"), "as bytes", (512, 512)).unwrap();
+    assert_eq!((who.as_str(), d), ("mine", Drawn::Bytes(b"\x89PNG\r\n\x1a\n".to_vec())));
+    let s = seen.lock().unwrap();
+    assert_eq!(s[0], json!({"model": "Tongyi-MAI/Z-Image-Turbo", "prompt": "a cat", "image_size": "1024x768"}));
 }
 
 /// One request's head and body off a kept-alive connection (None: it closed).

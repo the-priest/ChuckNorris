@@ -12,6 +12,7 @@ pub mod exec;
 pub mod extras;
 pub mod hands;
 pub mod lead;
+mod make;
 pub mod prompts;
 pub mod resume;
 pub mod schemas;
@@ -102,6 +103,8 @@ pub struct RuntimeConfig {
     /// Stuck, or given up in words, a job starts over from what is known
     /// with another approach, instead of pausing.
     pub persist: bool,
+    /// The model that draws (None: the best the account lists).
+    pub image_model: Option<String>,
     /// Tokens of thinking for a turn after something went wrong, even with
     /// thinking off otherwise (0: none).
     pub think_when_stuck: u32,
@@ -154,6 +157,7 @@ impl Default for RuntimeConfig {
             browser: None,
             resume_dir: None,
             persist: false,
+            image_model: None,
             think_when_stuck: 0,
         }
     }

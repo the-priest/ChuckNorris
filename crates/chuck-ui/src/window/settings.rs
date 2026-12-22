@@ -291,14 +291,14 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                     .subtitle(md::escape(&if here { "What it may do here is under Jobs".to_string() } else {
                         format!("{} · {}", if d.about.is_empty() { d.os.label() } else { &d.about }, d.via()) })).build();
                 if !here {
-                    let trust = gtk::DropDown::from_strings(&["Only looks", "Asks first", "Full access"]);
+                    let trust = gtk::DropDown::from_strings(&["As this computer", "Only looks", "Asks first", "Full access"]);
                     trust.set_valign(gtk::Align::Center);
-                    trust.set_selected(match d.trust { Trust::Look => 0, Trust::Ask => 1, Trust::Full => 2 });
+                    trust.set_selected(match d.trust { Trust::Same => 0, Trust::Look => 1, Trust::Ask => 2, Trust::Full => 3 });
                     let dev = d.clone();
                     let sh = shared.clone();
                     trust.connect_selected_notify(move |t| {
                         let mut d = dev.clone();
-                        d.trust = [Trust::Look, Trust::Ask, Trust::Full][(t.selected() as usize).min(2)];
+                        d.trust = [Trust::Same, Trust::Look, Trust::Ask, Trust::Full][(t.selected() as usize).min(3)];
                         let mut reg = Registry::load();
                         reg.put(d);
                         let _ = reg.save();

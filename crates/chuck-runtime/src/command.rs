@@ -17,7 +17,7 @@ use chuck_sandbox::{about_the_computer, bwrap, classify_command, git_disarm, now
     Jail, Level};
 use chuck_tools::{bash, fingerprint, RunOpts, Wrap};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// What the user is asked before something happens.
@@ -87,6 +87,47 @@ pub struct Grants {
     /// What this job made itself: its own to change.
     pub made: Vec<PathBuf>,
     how: Option<Root>,
+}
+
+/// A command's output as it comes, kept in a file once it's more than is
+/// handed back: the middle of a long log is where the cause often is.
+struct Long {
+    dir: Option<PathBuf>,
+    page: usize,
+    so_far: String,
+    full: bool,
+}
+
+/// The most of one output that is kept.
+const KEPT: usize = 20 << 20;
+
+impl Long {
+    fn new(dir: Option<&Path>, page: usize) -> Long {
+        Long { dir: dir.map(Path::to_path_buf), page, so_far: String::new(), full: false }
+    }
+
+    fn push(&mut self, chunk: &str) {
+        if self.dir.is_some() && !self.full {
+            self.full = self.so_far.len() + chunk.len() > KEPT;
+            if !self.full {
+                self.so_far.push_str(chunk);
+            }
+        }
+    }
+
+    /// Its file, if it was too long. The user's keys aren't written there.
+    fn done(self, keys: &crate::make::Keys) -> Option<PathBuf> {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        let dir = self.dir.filter(|_| self.so_far.len() > self.page)?;
+        std::fs::create_dir_all(&dir).ok()?;
+        let p = dir.join(format!("output-{}.txt", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let mut text = crate::make::hide(keys, self.so_far);
+        if self.full {
+            text.push_str("\n… (the rest was too much to keep) …\n");
+        }
+        std::fs::write(&p, text).ok()?;
+        Some(p)
+    }
 }
 
 /// Where a command runs.
@@ -327,7 +368,8 @@ impl Exec<'_> {
         };
         let script = if real { opened(&cmd).unwrap_or(script) } else { script };
         let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
-        let r = self.run_cmd(&cmd, &script, wrap, stdin, real);
+        let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, real);
+        r.output = crate::make::hide(&self.env, r.output);
         let files_changed = watch && fingerprint(self.root) != before;
         let changed = files_changed || real && self.whole;
         res.last_exit = Some(r.exit);
@@ -350,7 +392,7 @@ impl Exec<'_> {
             res.feedback.push("[ran read-only: the access setting lets commands look, never change]".into());
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
-        self.weigh(tag, &cmd, linked, &r, changed, files_changed, res);
+        self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
         if place == Place::Look && r.ok() {
             res.looked = true;
         }
@@ -422,10 +464,16 @@ impl Exec<'_> {
         }
     }
 
-    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, theirs: bool) -> chuck_tools::RunResult {
+    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, theirs: bool)
+        -> (chuck_tools::RunResult, Option<PathBuf>)
+    {
         let id = self.id;
         let ev = self.events.clone();
-        let mut on = move |c: &str| ev.emit(Event::Output { id, chunk: c.to_string() });
+        let mut long = Long::new(self.outputs.as_deref(), self.shown());
+        let mut on = |c: &str| {
+            long.push(c);
+            ev.emit(Event::Output { id, chunk: c.to_string() });
+        };
         let mut o = RunOpts::new(self.root);
         // a server or a watcher in front never ends: it holds the agent a little while, never half an hour
         o.timeout = if chuck_tools::run::serves(cmd) { self.cmd_timeout.min(chuck_tools::run::SERVER_WAIT) } else { self.cmd_timeout };
@@ -434,14 +482,21 @@ impl Exec<'_> {
         o.on_chunk = Some(&mut on);
         o.stdin = stdin;
         o.theirs = theirs;
-        bash(script, o)
+        o.env = self.env.lock().unwrap().clone();
+        let r = bash(script, o);
+        (r, long.done(&self.env))
+    }
+
+    /// How much of a command's output is handed back (all of it is kept, see [`Long`]).
+    fn shown(&self) -> usize {
+        (self.page / 2).max(6_000)
     }
 
     /// What a command that ran counts as: a verification of some criteria,
     /// or a plain command; and what the agent reads back.
     #[allow(clippy::too_many_arguments)]
-    fn weigh(&self, tag: &str, cmd: &str, linked: Vec<CriterionId>, r: &chuck_tools::RunResult, changed: bool, files_changed: bool,
-             res: &mut StepResult)
+    fn weigh(&self, tag: &str, cmd: &str, linked: Vec<CriterionId>, r: &chuck_tools::RunResult, whole: Option<PathBuf>, changed: bool,
+             files_changed: bool, res: &mut StepResult)
     {
         let mut g = self.gate.lock().unwrap();
         let explicit = !linked.is_empty();
@@ -477,7 +532,11 @@ impl Exec<'_> {
                            if files_changed { " · files changed" } else { "" });
         self.act(tag, cmd, r.ok(), &head);
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
-                                  clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else { out }));
+                                  clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else {
+                                      chuck_core::evidence::clip_ends(&r.output, self.shown()) }));
+        if let Some(p) = whole {
+            res.feedback.push(format!("[all of that output: ```read {0}``` (a page at a time) or ```grep <pattern> {0}```]", p.display()));
+        }
         if hollow {
             res.feedback.push(format!("[`{}` can't fail, so it proves nothing and doesn't count as a test — \
                 run the real tests, build, linter or the program itself]", clip(cmd, 80)));
