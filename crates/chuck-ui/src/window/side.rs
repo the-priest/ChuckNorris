@@ -90,6 +90,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             }
             let open = st.file == item.path;
             if chat::delete(&item).is_ok() {
+                st.programs.remove(&item.path); // (what it left running ends with it)
                 st.away.retain(|t| t.file != item.path || t.running.is_some());
                 if open {
                     st.saved = Saved::fresh();
@@ -165,6 +166,27 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
     st.save();
     refresh_checkpoints(&st, shared);
     refresh_chats(&st, shared);
+}
+
+/// What jobs left running, in the panel: this conversation's first.
+pub(super) fn refresh_programs(st: &State, shared: &Shared) {
+    let mut rows: Vec<crate::panel::Left> = st.programs.iter().flat_map(|(talk, all)| {
+        all.running().into_iter().map(|(name, p)| crate::panel::Left { talk: talk.clone(), name, cmd: p.cmd.clone(), address: p.address(), here: *talk == st.file })
+    }).collect();
+    rows.sort_by(|a, b| b.here.cmp(&a.here).then_with(|| a.name.cmp(&b.name)));
+    let w = Rc::downgrade(shared);
+    let on_stop: Rc<dyn Fn(&crate::panel::Left)> = Rc::new(move |r| {
+        let (Some(sh), r) = (w.upgrade(), r.clone()) else { return };
+        glib::idle_add_local_once(move || {
+            let st = sh.borrow();
+            if let Some(p) = st.programs.get(&r.talk) {
+                p.stop(&r.name);
+            }
+            refresh_programs(&st, &sh);
+        });
+    });
+    let win = st.panel.root.clone();
+    st.panel.set_programs(rows, Rc::new(move |a| crate::media::open_uri(a, &win)), on_stop);
 }
 
 /// The daemons and the inbox, in the panel.

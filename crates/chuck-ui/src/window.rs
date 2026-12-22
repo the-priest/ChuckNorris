@@ -215,6 +215,8 @@ struct State {
     mcp: Arc<chuck_mcp::Manager>,
     /// Language servers: started on first use, ended with the window.
     lsp: Arc<chuck_code::Manager>,
+    /// What jobs left running (a server), by conversation: up until it is stopped or the window closes.
+    programs: HashMap<PathBuf, chuck_runtime::programs::Programs>,
     /// Daemons and reminders, and the reports they filed.
     daemons: chuck_daemon::Registry,
     inbox: chuck_daemon::Inbox,
@@ -677,6 +679,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     let done = matches!(report.outcome, Outcome::Done { .. });
     st.panel.job_finished();
     st.panel.tick();
+    refresh_programs(st, shared);
     refresh_daemons(st, shared);
     st.saved.progress.finished = done;
     st.saved.history.push(("lead".into(), reply));
@@ -789,6 +792,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     let mut job = Job::new(ask, &folder);
     job.history = st.saved.history.clone();
     job.thread = st.saved.id.clone();
+    job.programs = st.programs.entry(st.file.clone()).or_insert_with(chuck_runtime::programs::Programs::kept).clone();
     job.images = images;
     if let Some((r, extra)) = resume {
         job.ask = extra;
@@ -937,8 +941,11 @@ fn tick(shared: &Shared) {
         st.last_ps = ps;
     }
     // the vital signs, every five seconds while they can be seen
-    if st.ticks % 10 == 0 && st.ui.vitals.root.is_mapped() {
+    if st.ticks.is_multiple_of(10) && st.ui.vitals.root.is_mapped() {
         st.ui.vitals.show(&crate::vitals::read());
+    }
+    if st.ticks.is_multiple_of(2) {
+        refresh_programs(&st, shared);
     }
     if st.running.is_none() && st.ticks % 20 != 1 {
         return; // nothing is being spent
@@ -1443,6 +1450,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
+        programs: HashMap::new(),
         daemons: chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()),
         inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(), turn: None,
         daemon_check: None, devices: vec![chuck_device::Device::this()], device_notes: Vec::new(), device_news: None,

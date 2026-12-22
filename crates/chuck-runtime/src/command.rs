@@ -164,6 +164,12 @@ fn opened(cmd: &str) -> Option<String> {
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
     password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
 
+/// `mv … && ls …`: it changes something and shows how that turned out.
+fn ends_looking(cmd: &str) -> bool {
+    let last = cmd.trim_end().rsplit(['\n', ';']).next().unwrap_or("").rsplit("&&").next().unwrap_or("").trim();
+    !last.is_empty() && !proves_nothing(last) && chuck_daemon::read_only_problem(last, true).is_empty()
+}
+
 impl Exec<'_> {
     /// Only looks, whatever it names?
     fn looks(&self, cmd: &str) -> bool {
@@ -394,7 +400,7 @@ impl Exec<'_> {
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
-        if place == Place::Look && r.ok() {
+        if r.ok() && (place == Place::Look || real && ends_looking(&cmd) && !r.output.trim().is_empty()) {
             res.looked = true;
         }
         if place == Place::Project && !looking && !r.ok() && self.sandbox.bwrap && access == Access::Guarded && jailed_out(&r.output) {
@@ -530,10 +536,17 @@ impl Exec<'_> {
             EvidenceKind::Command { cmd: checked.clone(), exit: r.exit, output: out.clone() }
         };
         let verified = is_check && !hollow && r.ok();
+        // on the whole computer nothing tells whether a command changed something; a criterion's own check is there to look
+        let own = is_check && g.criteria.iter().any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked));
+        let changed = changed && (files_changed || !own);
+        let shows = !hollow && (is_check || explicit);
+        if changed && shows {
+            g.changed_by_a_check();
+        }
         if explicit && !hollow {
-            g.record_linked(self.id, criteria, kind, changed);
+            g.record_linked(self.id, criteria, kind, changed && !shows);
         } else {
-            g.record(self.id, if hollow { Vec::new() } else { criteria }, kind, changed);
+            g.record(self.id, if hollow { Vec::new() } else { criteria }, kind, changed && !shows);
         }
         drop(g);
         res.mutated |= changed;
@@ -607,6 +620,16 @@ impl Exec<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_that_shows_its_result_was_looked_at() {
+        for c in ["mv a b && ls -la", "python3 sort.py --go\ncd ~/Pictures && find . -type f | sort", "sudo systemctl restart nginx; systemctl is-active nginx"] {
+            assert!(ends_looking(c), "{c}");
+        }
+        for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x"] {
+            assert!(!ends_looking(c), "{c}");
+        }
+    }
 
     #[test]
     fn what_opens_an_app_stays_open_and_nothing_else_is_touched() {

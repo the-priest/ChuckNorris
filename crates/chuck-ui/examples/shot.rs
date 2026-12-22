@@ -152,6 +152,14 @@ fn main() {
              ```search int() ValueError invalid literal</parameter>\n\nuser: your not even trying\n\nlead: You're right.".to_string(),
             format!("`int('')` raises **ValueError**: an empty string isn't an integer literal \
              ([Built-in Functions]({base}/docs/functions)).")])),
+        // a server it leaves running, in the panel
+        "server" => {
+            std::fs::write(proj.join("index.html"), "<h1>Workouts</h1>").unwrap();
+            Arc::new(Scripted::new().replies([
+                "```bg start workouts\necho Workouts: http://localhost:8642; python3 -m http.server 8642 --bind 127.0.0.1\n```",
+                "Your workout tracker is running: open **http://localhost:8642**.\n\nType the exercise, weight and reps and press Add. Pick an exercise under \
+                 Progress to see your heaviest weight and its curve over time."]))
+        }
         "browse" => {
             std::fs::write(proj.join("index.html"), "<!doctype html><title>Todo</title><style>body{font:16px sans-serif;\
                 margin:40px;background:#f6f6fb}h1{color:#5b3fd6}</style><h1>Todo</h1><input id=t placeholder='New task'>\
@@ -221,6 +229,7 @@ fn main() {
         "welcome" | "setup" | "daemons" | "palette" | "wave" => None,
         "computer" => Some("My laptop is slow and nearly out of space. Sort it out.".to_string()),
         "health" => Some("/check".to_string()),
+        "server" => Some("make me a little web app to track my workouts".to_string()),
         "several" => Some("Speed up the parser and prove it".to_string()),
         "confirm" => Some("Clean the build output".to_string()),
         "outside" => Some("Use the logo from my design-assets folder".to_string()),
@@ -245,6 +254,7 @@ fn main() {
         "wave" => 1150,
         "midrun" => 1500,
         "several" => 5200,
+        "server" => 5000,
         "daemons" => 6000,
         "browse" => 9000,
         "longcmd" => 600_000,

@@ -30,7 +30,9 @@ fn main() {
             (Some(0), _) => "```test test -s a.txt```\n```done\nAlpha is finished: a.txt is there.\n```".into(),
             (Some(1), 0) => "```ask\nBeta wants to know: which colour?\n- red\n- blue\n```".into(),
             (Some(1), _) => format!("Beta heard {}.", if all.contains("blue please") { "blue" } else { "nothing" }),
-            _ => "Gamma says hello.".into(),
+            // it leaves something running, which is still there while alpha is on the screen
+            (_, 0) => "```bg start web\necho up on http://127.0.0.1:9/; while :; do date +%s%N > ~/tick; sleep 0.1; done\n```".into(),
+            _ => format!("Gamma says hello{}", if all.contains("stays up after this job") { "." } else { ", and was told something else" }),
         }
     });
     let then = [(700, "new"), (900, "say job beta: paint it"), (1900, "new"), (2100, "say job gamma: say hello"), (3000, "open beta"),
@@ -55,6 +57,12 @@ fn main() {
     assert!(Path::new(&proj).join("a.txt").exists());
     let ids: std::collections::HashSet<_> = chats.iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
     assert!(ids.len() == 3 && !ids.contains(""), "{ids:?}");
+    // gamma was done two seconds before the end; what it started went on until the window closed, and no longer
+    let tick = || std::fs::read_to_string(home.join("tick")).unwrap_or_default();
+    let last: u128 = tick().trim().parse().expect("it ran");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(now - last < 1_500_000_000 && tick().trim() == last.to_string(), "{} ms before the end", (now - last) / 1_000_000);
     let left = std::fs::read_dir(home.join(".local/share/chucknorris/resume")).map(|d| d.count()).unwrap_or(0);
     assert_eq!(left, 0, "nothing is left to carry on");
     if let Some(keep) = std::env::var_os("CHUCK_TALKS_SHOT") {

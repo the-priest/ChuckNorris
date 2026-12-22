@@ -78,6 +78,8 @@ pub struct LeadRun<'a> {
     pub(crate) refused: Vec<String>,
     /// Devices, screens, things left running, the plan.
     pub(crate) held: crate::hands::Held,
+    /// Programs left running: the conversation's, or only this job's.
+    pub(crate) programs: crate::programs::Programs,
     /// Keys the user typed for this job (name, value): in memory only.
     pub(crate) keys: crate::make::Keys,
     /// Pictures it made, and the thinking its next turn gets.
@@ -225,7 +227,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0 }
     }
 
@@ -706,6 +708,7 @@ impl<'a> LeadRun<'a> {
         // what's in the folder, up front: the first reply builds instead of spending a round trip on `ls`
         system.push_str("\n\n");
         system.push_str(&if self.whole { prompts::home_view(&self.root) } else { prompts::folder_view(&self.root) });
+        let first = &format!("{first}{}", self.programs.still());
         let mut convo = Convo::with_history(&system, history, first);
         if let Some(r) = self.resume.take() {
             // carry on where it stopped: same conversation, criteria, evidence and starting checkpoint

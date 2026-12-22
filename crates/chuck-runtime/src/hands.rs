@@ -7,13 +7,14 @@ use crate::exec::{Exec, LeadCall, Need, StepResult};
 use crate::lead::LeadRun;
 use chuck_core::evidence::{clip, clip_ends};
 use chuck_device::reach::{Hands, Root};
+use crate::programs::Program;
 use chuck_device::screen::{self, Shot};
 use chuck_device::{health, look, Device, Link, Registry, Trust};
 use chuck_sandbox::{secret_path, secrets_named, Access};
 use chuck_web::browser::Want;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,87 +25,10 @@ pub struct Held {
     roots: HashMap<String, Root>,
     /// The last picture of each screen: what points mean.
     shots: HashMap<String, Shot>,
-    /// Commands left running, by name.
-    running: HashMap<String, Running>,
     /// The browsers it has open.
     pub web: crate::browse::Open,
     /// The plan: each step, and whether it's done.
     pub plan: Vec<(String, bool)>,
-}
-
-struct Running {
-    cmd: String,
-    stop: Arc<AtomicBool>,
-    log: Arc<Mutex<Log>>,
-    ended: Arc<Mutex<Option<i32>>>,
-    /// What it's typed (None once it no longer reads).
-    keys: std::sync::mpsc::Sender<Vec<u8>>,
-    /// Is it in a terminal (Enter is a return there)?
-    terminal: bool,
-    /// Where its output was when it was last typed to: what a wait looks from.
-    since: usize,
-}
-
-/// What it said, the oldest let go past a limit.
-#[derive(Default)]
-struct Log {
-    text: String,
-    /// How much was let go: positions count from the start.
-    gone: usize,
-}
-
-impl Log {
-    fn end(&self) -> usize {
-        self.gone + self.text.len()
-    }
-
-    /// What it said from there on.
-    fn from(&self, at: usize) -> String {
-        let mut i = at.saturating_sub(self.gone).min(self.text.len());
-        while !self.text.is_char_boundary(i) {
-            i -= 1;
-        }
-        chuck_tools::readable(&self.text[i..])
-    }
-
-    fn push(&mut self, c: &str) {
-        self.text.push_str(c);
-        if self.text.len() > LOG {
-            let mut cut = self.text.len() - LOG / 2;
-            while !self.text.is_char_boundary(cut) {
-                cut += 1;
-            }
-            self.text.drain(..cut);
-            self.gone += cut;
-        }
-    }
-}
-
-impl Running {
-    fn state(&self) -> String {
-        self.ended.lock().unwrap().map_or("running".to_string(), |x| format!("ended with {x}"))
-    }
-
-    /// Until it has said something new and gone quiet, or ended, or the time is up.
-    fn settle(&self, from: usize, quiet: Duration, most: Duration, stop: &AtomicBool) {
-        let (t0, mut last, mut at) = (Instant::now(), from, Instant::now());
-        while t0.elapsed() < most && !stop.load(Ordering::Relaxed) {
-            let end = self.log.lock().unwrap().end();
-            if end != last {
-                (last, at) = (end, Instant::now());
-            }
-            if self.ended.lock().unwrap().is_some() || (end > from && at.elapsed() >= quiet) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
 }
 
 /// "ctrl-c", "enter", "down": what a terminal is sent for it.
@@ -130,11 +54,6 @@ fn key_bytes(k: &str) -> Option<Vec<u8>> {
         _ => return None,
     })
 }
-
-/// The most a running command's log keeps.
-const LOG: usize = 1_000_000;
-/// How many may run at once.
-const RUNNING: usize = 16;
 
 /// Words of a line, quotes kept together.
 fn words(s: &str) -> Vec<String> {
@@ -552,10 +471,11 @@ impl LeadRun<'_> {
         let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
         let w: Vec<&str> = arg.splitn(3, char::is_whitespace).collect();
         let (verb, name, rest) = (w.first().copied().unwrap_or(""), w.get(1).copied().unwrap_or(""), w.get(2).copied().unwrap_or("").trim());
-        let list = |h: &HashMap<String, Running>| h.iter().map(|(n, r)| format!("- {n}: `{}` ({})", clip(&r.cmd, 100), r.state())).collect::<Vec<_>>().join("\n");
         let page = crate::lead::page_size(self.ctx.cfg.context_chars);
-        if !name.is_empty() && matches!(verb, "log" | "send" | "key" | "wait") && !self.held.running.contains_key(name) {
-            return bad(format!("[bg: nothing called {name}]\n{}", list(&self.held.running)));
+        let known = self.programs.get(name);
+        let missing = || bad(format!("[bg: nothing called {name}]\n{}", self.programs.list()));
+        if !name.is_empty() && matches!(verb, "log" | "send" | "key" | "wait") && known.is_none() {
+            return missing();
         }
         match (verb, name) {
             ("start", name) if !name.is_empty() => {
@@ -567,18 +487,14 @@ impl LeadRun<'_> {
                 if cmd.is_empty() {
                     return bad("[bg: write the command in the block]".into());
                 }
-                if self.held.running.len() >= RUNNING && !self.held.running.contains_key(name) {
-                    // what has ended makes room
-                    self.held.running.retain(|_, r| r.ended.lock().unwrap().is_none());
-                    if self.held.running.len() >= RUNNING {
-                        return bad(format!("[bg: {RUNNING} are running already; stop one:\n{}]", list(&self.held.running)));
-                    }
+                if !self.programs.room(name) {
+                    return bad(format!("[bg: {} are running already; stop one:\n{}]", crate::programs::MOST, self.programs.list()));
                 }
                 let mut res = StepResult::default();
                 let (wrap, script, stdin) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
-                self.held.running.remove(name);
+                self.programs.stop(name);
                 let (keys, typed) = std::sync::mpsc::channel();
-                let r = Running { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys, terminal, since: 0 };
+                let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), terminal, since: Default::default() };
                 let (stop, log, ended, root, env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
                 let spawned = std::thread::Builder::new().name("chuck-bg".into()).spawn(move || {
                     let mut on = |c: &str| log.lock().unwrap().push(c);
@@ -598,28 +514,35 @@ impl LeadRun<'_> {
                 if terminal {
                     r.settle(0, Duration::from_millis(500), Duration::from_secs(6), &self.ctx.stop);
                 } else {
-                    let t0 = Instant::now();
-                    while t0.elapsed() < Duration::from_millis(2500) && r.ended.lock().unwrap().is_none() {
+                    let (t0, mut said) = (Instant::now(), (0, Instant::now()));
+                    while t0.elapsed() < Duration::from_millis(2500) && r.running() {
                         std::thread::sleep(Duration::from_millis(50));
+                        let end = r.log.lock().unwrap().end();
+                        if end != said.0 {
+                            said = (end, Instant::now());
+                        } else if end > 0 && said.1.elapsed() > Duration::from_millis(500) && r.address().is_some() {
+                            break; // it says where it is, and went on running
+                        }
                     }
                 }
                 let (end, said) = (*r.ended.lock().unwrap(), clip_ends(&r.log.lock().unwrap().from(0), page / 2));
-                self.held.running.insert(name.into(), r);
+                self.programs.add(name, r);
                 self.acted += u32::from(self.whole);
                 match end {
                     Some(x) => (x == 0, format!("ended with {x}"), format!("[bg {name}: it ended at once, with {x}]\n{said}")),
-                    None => (true, "running".into(), format!("[bg {name}: running]\n{said}")),
+                    None => (true, "running".into(), format!("[bg {name}: running. {}]\n{said}", self.programs.lasts())),
                 }
             }
-            ("log", name) if !name.is_empty() => {
-                let r = &self.held.running[name];
+            ("log", _) if known.is_some() => {
+                let Some(r) = known else { return missing() };
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(0));
                 self.looked = true;
                 (true, st.clone(), format!("BG {name} ({st}):\n{}", clip_ends(&said, page)))
             }
-            ("send" | "key", name) if !name.is_empty() => {
+            ("send" | "key", _) if known.is_some() => {
+                let Some(r) = known else { return missing() };
                 let what = if body.is_empty() { rest } else { body };
-                let (terminal, state) = { let r = &self.held.running[name]; (r.terminal, r.state()) };
+                let (terminal, state) = (r.terminal, r.state());
                 if state != "running" {
                     return bad(format!("[bg {name}: it {state}, so nothing reads that]"));
                 }
@@ -631,7 +554,7 @@ impl LeadRun<'_> {
                     }
                 } else {
                     // typed into a shell this is a command like any other
-                    if let Err(e) = self.may_type(what, &self.held.running[name].cmd.clone()) {
+                    if let Err(e) = self.may_type(what, &r.cmd) {
                         return bad(e);
                     }
                     let key = what.strip_prefix('$').and_then(|n| self.keys.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()));
@@ -641,18 +564,20 @@ impl LeadRun<'_> {
                 };
                 let page = page / 2;
                 let stop = self.ctx.stop.clone();
-                let r = self.held.running.get_mut(name).expect("looked up above");
-                r.since = r.log.lock().unwrap().end();
-                if r.keys.send(bytes).is_err() {
+                let since = r.log.lock().unwrap().end();
+                r.since.store(since, Ordering::Relaxed);
+                if r.keys.lock().unwrap().send(bytes).is_err() {
                     return bad(format!("[bg {name}: it no longer reads what is typed]"));
                 }
-                r.settle(r.since, Duration::from_millis(500), Duration::from_secs(10), &stop);
-                let (st, said) = (r.state(), r.log.lock().unwrap().from(r.since));
+                r.settle(since, Duration::from_millis(500), Duration::from_secs(10), &stop);
+                let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
                 self.acted += 1;
                 (true, st.clone(), format!("BG {name} ({st}) after `{}`:\n{}", clip(&shown, 200), if said.trim().is_empty() {
                     "(nothing yet: ```bg wait {name} <what it should say>``` waits for it)".replace("{name}", name) } else { clip_ends(&said, page) }))
             }
-            ("wait", name) if !name.is_empty() => {
+            ("wait", _) if known.is_some() => {
+                let Some(r) = known else { return missing() };
+                let since = r.since.load(Ordering::Relaxed);
                 static LIMIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
                 let what = if rest.is_empty() { body } else { rest };
                 let lim = LIMIT.get_or_init(|| regex::Regex::new(r"(?i)\s*\b(?:for|within|up to|max)\s+(\d+)\s*(s|sec|secs|seconds|m|min|mins|minutes|h|hours?)?\s*$").expect("valid regex"));
@@ -667,19 +592,19 @@ impl LeadRun<'_> {
                 let rx = if what.is_empty() { None } else {
                     Some(regex::Regex::new(&format!("(?i){what}")).unwrap_or_else(|_| regex::Regex::new(&format!("(?i){}", regex::escape(what))).expect("escaped")))
                 };
-                let (r, t0) = (&self.held.running[name], Instant::now());
+                let t0 = Instant::now();
                 let most = Duration::from_secs(secs.clamp(1, 4 * 3600));
                 let mut line = None;
                 let ended = loop {
-                    let over = r.ended.lock().unwrap().is_some();
-                    let said = r.log.lock().unwrap().from(r.since);
+                    let over = !r.running();
+                    let said = r.log.lock().unwrap().from(since);
                     line = line.or_else(|| rx.as_ref().and_then(|x| said.lines().find(|l| x.is_match(l)).map(String::from)));
                     if line.is_some() || over || t0.elapsed() > most || self.ctx.stop.load(Ordering::Relaxed) || self.spoken_to() {
                         break over;
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 };
-                let (st, said) = (r.state(), r.log.lock().unwrap().from(r.since));
+                let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
                 let secs = t0.elapsed().as_secs();
                 let ok = line.is_some() || (ended && rx.is_none());
                 self.looked = true;
@@ -691,11 +616,8 @@ impl LeadRun<'_> {
                 };
                 (ok, clip(head.trim_matches(['[', ']']), 160), format!("{head}\n{}", clip_ends(&said, page / 2)))
             }
-            ("stop", name) if !name.is_empty() => match self.held.running.remove(name) {
-                Some(_) => (true, "stopped".into(), format!("[bg {name}: stopped]")),
-                None => bad(format!("[bg: nothing called {name}]\n{}", list(&self.held.running))),
-            },
-            ("list" | "", _) => (true, format!("{} running", self.held.running.len()), format!("[bg]\n{}", list(&self.held.running))),
+            ("stop", name) if !name.is_empty() => if self.programs.stop(name) { (true, "stopped".into(), format!("[bg {name}: stopped]")) } else { missing() },
+            ("list" | "", _) => (true, format!("{} running", self.programs.running().len()), format!("[bg]\n{}", self.programs.list())),
             _ => bad("[bg: ```bg start <name> [terminal]``` + the command, ```bg send <name> <text>```, ```bg key <name> ctrl-c```, ```bg wait <name> \
                 <what it should say> [for 5m]```, ```bg log <name>```, ```bg stop <name>```]".into()),
         }

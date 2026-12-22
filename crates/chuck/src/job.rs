@@ -2,6 +2,7 @@
 
 use crate::term;
 use crate::tty::{echo, fail, is_tty, Keys, To};
+use chuck_runtime::programs::Programs;
 use chuck_runtime::{resume, setup, Event, Events, Job, Outcome, Runtime};
 use chuck_sandbox::Access;
 use chuck_store::Settings;
@@ -131,6 +132,8 @@ struct Session {
     undo: Option<(PathBuf, String)>,
     /// When this conversation began: the name it is kept under.
     begun: String,
+    /// What its jobs left running (a server).
+    programs: Programs,
 }
 
 fn now() -> String {
@@ -145,7 +148,9 @@ impl Session {
         Session { folder: a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display()))), max_usd: a.max_usd,
                   verbose: a.verbose, access: a.access, history: Vec::new(), keys: std::io::stdin().is_terminal().then(Keys::start),
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
-                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None, begun: now() }
+                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None, begun: now(),
+                  // somebody at the terminal: a server it starts is there for them to open
+                  programs: if chat || is_tty() && std::io::stdout().is_terminal() { Programs::kept() } else { Programs::default() } }
     }
 
     /// One job, start to end. -> the exit status it means. Err: it couldn't start.
@@ -179,6 +184,7 @@ impl Session {
         let rt = Runtime::new(model, cfg, Events(Some(tx)));
         let mut job = Job::new(ask, &self.folder);
         job.images = images;
+        job.programs = self.programs.clone();
         job.history = if resume.is_some() { Vec::new() } else { self.history.clone() };
         if let Some(r) = resume {
             eprintln!("chuck: carrying on \"{}\" ({} so far, paused: {})", chuck_core::evidence::clip(&r.ask, 80),
@@ -237,7 +243,10 @@ impl Session {
         if let Some(k) = &self.keys {
             k.over();
         }
-        chuck_tools::kill_all();
+        // (a chat's programs and what they started stay, as in the window; the rest ends with the session)
+        if !self.chat && self.programs.running().is_empty() {
+            chuck_tools::kill_all();
+        }
         self.undo = report.checkpoint.clone().filter(|_| !matches!(report.outcome, Outcome::Answered { .. })).map(|cp| (report.folder.clone(), cp));
         let hint = |t: String| println!("{}", view.st.dim(&t));
         if let Some((folder, cp)) = &self.undo {
@@ -295,6 +304,18 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
     let resume = cont.then(|| resume::load(&se.folder).unwrap_or_else(|| fail(&format!(
         "no paused job in {}: a finished job, or one never started here, has nothing to carry on", se.folder.display()))));
     let code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
+    // a server it started for you is up until you've had enough of it
+    let up = se.programs.running();
+    if !up.is_empty() && se.keys.is_some() {
+        for (name, p) in &up {
+            println!("\n{name} is running{}", p.address().map(|a| format!(": {a}")).unwrap_or_default());
+        }
+        println!("Ctrl-C ends {}", if up.len() == 1 { "it" } else { "them" });
+        INTERRUPTS.store(0, Ordering::SeqCst);
+        while INTERRUPTS.load(Ordering::SeqCst) == 0 && !ENDING.load(Ordering::SeqCst) && !se.programs.running().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
     se.end();
     code
 }
@@ -350,8 +371,9 @@ pub fn chat_cmd(args: &[String]) -> i32 {
             }
             "/new" | "/clear" => {
                 se.history.clear();
+                let up = std::mem::replace(&mut se.programs, Programs::kept()).running();
                 (se.paused, se.begun) = (None, now());
-                eprintln!("(a new conversation)");
+                eprintln!("(a new conversation{})", up.iter().enumerate().map(|(i, (n, _))| format!("{}{n}", if i == 0 { "; stopped: " } else { ", " })).collect::<String>());
                 continue;
             }
             "/check" => {

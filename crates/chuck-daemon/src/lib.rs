@@ -262,27 +262,25 @@ impl Registry {
 
 /// "<when>: <what>" -> (trigger, what). Err: how to write it.
 pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
-    let (when, what) = arg.split_once(':').filter(|(w, _)| !w.trim().is_empty())
-        // "at 17:30: call the bank" — the first colon may be the time's
-        .map(|(w, rest)| {
-            if regex::Regex::new(r"\d{1,2}$").unwrap().is_match(w.trim())
-                && rest.chars().take(2).all(|c| c.is_ascii_digit())
-            {
-                let (mm, more) = rest.split_at(2);
-                match more.split_once(':') {
-                    Some((tail, what)) => (format!("{w}:{mm}{tail}"), what.to_string()),
-                    None => (w.to_string(), rest.to_string()),
-                }
-            } else {
-                (w.to_string(), rest.to_string())
-            }
-        })
-        .ok_or("write it as <when>: <what>, e.g. `every day at 9: check the disk`")?;
+    let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
+    let mut quoted = false;
+    // the first colon that isn't a time's ("at 17:30: call the bank") or a command's
+    let colon = arg.char_indices().find(|(i, c)| {
+        quoted ^= *c == '`';
+        *c == ':' && !quoted && *i > 0 && !(arg[..*i].ends_with(|c: char| c.is_ascii_digit()) && digits(&arg[i + 1..]) == 2)
+    }).map(|(i, _)| i);
+    let (first, rest) = arg.split_once('\n').unwrap_or((arg, ""));
+    let (when, what) = match colon {
+        // the time on a line of its own needs no colon
+        _ if !rest.trim().is_empty() && parse_when(first, now).is_ok() => (first, rest),
+        Some(i) => (&arg[..i], &arg[i + 1..]),
+        None => return Err("write it as <when>: <what>, e.g. `every day at 9: check the disk`".into()),
+    };
     let what = what.trim();
     if what.is_empty() {
         return Err("say what, after the colon".into());
     }
-    let trig = parse_when(&when, now)?;
+    let trig = parse_when(when, now)?;
     if let Some(c) = when::command(&trig) {
         let why = read_only_problem(c, chuck_sandbox::bwrap().is_none());
         if !why.is_empty() {
@@ -415,6 +413,8 @@ mod tests {
         assert_eq!(split_spec("at 17:30: call the bank", now).unwrap().1, "call the bank");
         assert_eq!(describe(&split_spec("at 17:30: call the bank", now).unwrap().0), "at Tue 10 Mar 17:30");
         assert_eq!(split_spec("in 20m: take the pizza out", now).unwrap(), (json!({"at": now + 1200.0}), "take the pizza out".into()));
+        assert_eq!(split_spec("every sunday at 19:00: tidy up: Downloads", now).unwrap(), (json!({"daily": "19:00", "on": ["sun"]}), "tidy up: Downloads".into()));
+        assert_eq!(split_spec("every sunday at 19:00\ntidy up:\n- Downloads", now).unwrap(), (json!({"daily": "19:00", "on": ["sun"]}), "tidy up:\n- Downloads".into()));
         assert!(split_spec("whenever: x", now).unwrap_err().contains("say when"));
         assert!(split_spec("when `rm -rf ~/x` changes: y", now).unwrap_err().contains("must only look"));
         assert!(split_spec("every 1h", now).is_err());

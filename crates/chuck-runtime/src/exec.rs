@@ -1219,9 +1219,20 @@ impl<'a> Exec<'a> {
     /// rather than have the agent spend a reply on asking for it. (Twice at
     /// most: what one of them builds can count as a change after another.)
     pub fn prove(&self) -> StepResult {
+        let res = self.prove_all();
+        self.gate.lock().unwrap().settling = false;
+        res
+    }
+
+    fn prove_all(&self) -> StepResult {
         let mut res = StepResult::default();
-        for _ in 0..2 {
-            let Some(owed) = self.gate.lock().unwrap().owed() else { break };
+        for again in [false, true] {
+            let owed = {
+                let mut g = self.gate.lock().unwrap();
+                g.settling = again;
+                g.owed()
+            };
+            let Some(owed) = owed else { break };
             res.feedback.clear();
             let mut failed = 0;
             for (ids, cmd) in owed {

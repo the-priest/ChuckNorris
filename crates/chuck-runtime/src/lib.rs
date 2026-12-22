@@ -16,6 +16,7 @@ pub mod hands;
 pub mod lead;
 mod make;
 pub mod papers;
+pub mod programs;
 pub mod prompts;
 pub mod resume;
 pub mod schemas;
@@ -209,12 +210,15 @@ pub struct Job {
     /// Screenshots the user pasted with the request (PNG files): the vision
     /// model describes each before the work starts.
     pub images: Vec<PathBuf>,
+    /// Where the programs it leaves running are kept ([`programs::Programs::kept`]:
+    /// past this job).
+    pub programs: programs::Programs,
 }
 
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {
         Job { ask: ask.into(), folder: folder.as_ref().to_path_buf(), thread: String::new(), history: Vec::new(), answers: None, steer: None,
-              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new() }
+              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new(), programs: Default::default() }
     }
 }
 
@@ -364,6 +368,7 @@ impl Runtime {
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);
         run.steer = job.steer;
         run.thread = job.thread;
+        run.programs = job.programs;
         run.resume = job.resume;
         run.first = first.clone();
         run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));

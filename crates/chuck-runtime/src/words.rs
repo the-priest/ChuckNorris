@@ -23,7 +23,9 @@ fn change(summary: &str) -> Option<(String, String)> {
     let rest = ["created ", "changed ", "appended to ", "wrote "].iter().find_map(|p| summary.strip_prefix(p))?;
     let (path, count) = rest.rsplit_once(" (").unwrap_or((rest, ""));
     let count = count.trim_end_matches(')').replace(" -", " −");
-    Some((path.trim().to_string(), count.trim_end_matches(" −0").to_string()))
+    // (a document has no lines to count, and a file written again as it was has none new)
+    let count = if matches!(count.as_str(), "+0 −0" | "+0") { "" } else { count.trim_end_matches(" −0") };
+    Some((path.trim().to_string(), count.to_string()))
 }
 
 /// An action (as [`crate::Event::Action`] tells it) in words.

@@ -6,7 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-core = { version = "18.0.0", path = "../chuck-core" }
 chuck-office = { version = "18.0.0", path = "../chuck-office" }
 globset = "0.4.19"
 libc = "0.2.191"

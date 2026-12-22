@@ -11,7 +11,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn open_uri(uri: &str, w: &impl IsA<gtk::Widget>) {
+pub(crate) fn open_uri(uri: &str, w: &impl IsA<gtk::Widget>) {
     let win = w.root().and_downcast::<gtk::Window>();
     gtk::UriLauncher::new(uri).launch(win.as_ref(), None::<&gio::Cancellable>, |_| {});
 }

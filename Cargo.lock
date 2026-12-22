@@ -162,8 +162,6 @@ version = "18.0.0"
 dependencies = [
  "regex",
  "serde",
- "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -210,7 +208,6 @@ name = "chuck-model"
 version = "18.0.0"
 dependencies = [
  "base64",
- "chuck-core",
  "serde",
  "serde_json",
  "thiserror",
@@ -278,7 +275,6 @@ dependencies = [
 name = "chuck-tools"
 version = "18.0.0"
 dependencies = [
- "chuck-core",
  "chuck-office",
  "globset",
  "libc",

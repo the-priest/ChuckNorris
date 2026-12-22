@@ -1,5 +1,7 @@
 //! `chuck` — Chuck from a terminal (see HELP).
 
+#![allow(clippy::type_complexity)]
+
 mod connect;
 mod devices;
 mod job;

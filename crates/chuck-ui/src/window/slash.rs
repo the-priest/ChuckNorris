@@ -10,7 +10,7 @@ const HELP: &str = "\
 - `/access`: what Chuck may do without asking · `/model`: which AI thinks · `/connect`: your key
 - `/continue [what to add]`: carry on a job that paused, exactly where it stopped
 - `/undo`: put the project back to before the last job · `/diff`: every change it made
-- `/remind <when>: <what>`: a reminder (in 20m, at 17:30, tomorrow at 9am, every day at 8:30)
+- `/remind <when>: <what>`: a reminder (in 20m, at 17:30, friday at 15:00, every day at 8:30, every sunday at 19:00)
 - `/job <when>: <what>`: a job done by itself then (every day at 8: sort my Downloads)
 - `/daemon <when>: <what>`: something to look at when it happens (every 2h, when a service fails, \
 when disk / is above 90%, when ~/src changes); it only looks, and reports to the Inbox

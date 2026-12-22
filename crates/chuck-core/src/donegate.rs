@@ -179,6 +179,10 @@ pub struct DoneGate {
     /// user's yes, so criteria aren't required first. Set anyway, they hold.
     #[serde(default)]
     pub free: bool,
+    /// Every check is being run once more, one after the other: what they
+    /// leave behind themselves (a cache, a report) is no change of the work.
+    #[serde(skip)]
+    pub settling: bool,
 }
 
 /// A unified diff split per file: (file, section), in order.
@@ -214,7 +218,7 @@ impl DoneGate {
         DoneGate {
             ask: ask.into(), scale, phase: Phase::Intake, criteria: Vec::new(),
             criteria_accepted: false, plan: Vec::new(), plan_done: Vec::new(), evidence: Vec::new(), seq: 0,
-            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false, free: false,
+            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false, free: false, settling: false,
         }
     }
 
@@ -307,6 +311,18 @@ impl DoneGate {
             self.phase = Phase::Verifying;
         }
         seq
+    }
+
+    /// A check that changed something as it ran (it built, it formatted): what
+    /// was shown before it no longer counts, what it shows itself does.
+    pub fn changed_by_a_check(&mut self) {
+        if !self.settling {
+            self.last_mutation = self.next_seq();
+            self.observed = None;
+            if !matches!(self.phase, Phase::Done | Phase::Paused { .. }) {
+                self.phase = Phase::Working;
+            }
+        }
     }
 
     /// Record a run the agent linked to these criteria itself (`for c1`):
@@ -681,6 +697,26 @@ mod tests {
         assert!(matches!(g.check_work()[0], Unmet::VerifyCommandNotRun(..)));
         g.record(W, vec![CriterionId(1)], EvidenceKind::Command { cmd: "./app  --help".into(), exit: 0, output: "usage".into() }, false);
         assert!(g.check_work().is_empty());
+    }
+
+    #[test]
+    fn a_check_that_leaves_something_behind_still_counts() {
+        let mut g = DoneGate::new("fix it", Scale::Small);
+        g.set_criteria(Role::Lead, vec![("a".into(), Some("make".into())), ("b".into(), Some("pytest".into()))]);
+        g.record(W, vec![CriterionId(1), CriterionId(2)], diff(4, "a = "), true);
+        let run = |g: &mut DoneGate, c: u16, cmd: &str| {
+            g.changed_by_a_check();
+            g.record(W, vec![CriterionId(c)], EvidenceKind::Test { cmd: cmd.into(), exit: 0, passed: Some(1), failed: Some(0), output: String::new() }, false);
+        };
+        run(&mut g, 1, "make");
+        assert!(!g.owed().unwrap().iter().any(|(_, c)| c == "make"), "its own change came before what it shows");
+        run(&mut g, 2, "pytest");
+        assert_eq!(g.owed().unwrap().len(), 1, "what make showed was before pytest changed something");
+        // all of them once more, one after the other: that settles it
+        g.settling = true;
+        run(&mut g, 1, "make");
+        run(&mut g, 2, "pytest");
+        assert!(g.check_work().is_empty(), "{:?}", g.check_work());
     }
 
     #[test]

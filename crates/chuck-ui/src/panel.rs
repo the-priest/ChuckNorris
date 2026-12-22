@@ -145,6 +145,18 @@ fn expander(head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
     e
 }
 
+/// A program a job left running, and what to do about it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Left {
+    /// The conversation it belongs to.
+    pub talk: std::path::PathBuf,
+    pub name: String,
+    pub cmd: String,
+    pub address: Option<String>,
+    /// It belongs to the conversation on the screen.
+    pub here: bool,
+}
+
 pub struct Panel {
     pub root: gtk::ScrolledWindow,
     plan: Section,
@@ -163,6 +175,9 @@ pub struct Panel {
     inbox: Section,
     daemons: Section,
     memory: Section,
+    programs: Section,
+    /// What it shows now (it is looked at every second, and drawn when it changed).
+    programs_shown: std::cell::RefCell<Vec<Left>>,
     // what's shown
     running: HashMap<AgentId, Cmd>,
     recent: VecDeque<Cmd>,
@@ -199,17 +214,19 @@ impl Panel {
         let daemons = mk("daemons", "Reminders and jobs");
         let memory = mk("memory", "What it remembers");
 
-        for s in [&plan, &gate, &commands, &research, &devices, &inbox, &daemons, &spend, &checkpoints, &memory] {
+        // (always open: it is about something that goes on now)
+        let programs = Section::new("programs", "Still running", true, Rc::new(|_, _| {}));
+        for s in [&plan, &programs, &gate, &commands, &research, &devices, &inbox, &daemons, &spend, &checkpoints, &memory] {
             side.append(&s.root);
         }
         // nothing to show yet: out of sight (each appears with its first content)
-        for s in [&plan, &gate, &commands, &research, &checkpoints, &inbox, &daemons, &memory] {
+        for s in [&plan, &programs, &gate, &commands, &research, &checkpoints, &inbox, &daemons, &memory] {
             s.root.set_visible(false);
         }
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
         root.add_css_class("side-pane");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory,
+                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -578,6 +595,47 @@ impl Panel {
             b.connect_clicked(move |_| on_read());
             self.inbox.body.append(&b);
         }
+    }
+
+    /// Programs that jobs left running: open them, stop them.
+    pub fn set_programs(&self, rows: Vec<Left>, on_open: Rc<dyn Fn(&str)>, on_stop: Rc<dyn Fn(&Left)>) {
+        if *self.programs_shown.borrow() == rows {
+            return;
+        }
+        clear(&self.programs.body);
+        self.programs.root.set_visible(!rows.is_empty());
+        self.programs.summary.set_label(&if rows.len() > 1 { rows.len().to_string() } else { String::new() });
+        for r in &rows {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            row.add_css_class("panel-row");
+            let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            col.set_hexpand(true);
+            let name = label(&r.name, &["panel-text"]);
+            name.set_tooltip_text(Some(&r.cmd));
+            col.append(&name);
+            let what = r.address.as_deref().map(|a| a.split_once("://").map_or(a, |x| x.1).trim_end_matches('/')).unwrap_or(&r.cmd);
+            let meta = label(&format!("{}{}", one_line(what, 60), if r.here { "" } else { " · another conversation" }), &["panel-meta"]);
+            meta.set_wrap(false);
+            meta.set_ellipsize(pango::EllipsizeMode::End);
+            col.append(&meta);
+            row.append(&col);
+            let button = |text: &str, tip: &str| {
+                let b = gtk::Button::with_label(text);
+                b.add_css_class("pill-sm");
+                b.set_valign(gtk::Align::Center);
+                b.set_tooltip_text(Some(tip));
+                row.append(&b);
+                b
+            };
+            if let Some(a) = r.address.clone() {
+                let cb = on_open.clone();
+                button("Open", &a.clone()).connect_clicked(move |_| cb(&a));
+            }
+            let (r2, cb) = (r.clone(), on_stop.clone());
+            button("Stop", "End this program").connect_clicked(move |_| cb(&r2));
+            self.programs.body.append(&row);
+        }
+        *self.programs_shown.borrow_mut() = rows;
     }
 
     /// The daemons and reminders: what wakes each, how often it has, and

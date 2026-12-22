@@ -482,6 +482,13 @@ mod tests {
     use super::*;
     use chuck_tools::{bash, RunOpts};
 
+    /// One of these makes `~/.ssh` for a moment, and a jail that is being
+    /// built finds it gone: one at a time.
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("chuck-jail-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -509,6 +516,7 @@ mod tests {
 
     #[test]
     fn a_jail_writes_only_its_folder_and_only_when_allowed() {
+        let _one = alone();
         if bwrap().is_none() {
             eprintln!("bubblewrap not installed: skipped");
             return;
@@ -528,6 +536,7 @@ mod tests {
 
     #[test]
     fn credentials_are_hidden_inside() {
+        let _one = alone();
         if bwrap().is_none() {
             return;
         }
@@ -552,6 +561,7 @@ mod tests {
 
     #[test]
     fn git_hooks_are_read_only_inside_and_new_ones_are_disarmed() {
+        let _one = alone();
         let d = tmp("git");
         std::fs::create_dir_all(d.join(".git/hooks")).unwrap();
         std::fs::write(d.join(".git/config"), "[core]\n\tbare = false\n").unwrap();

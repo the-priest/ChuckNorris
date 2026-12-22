@@ -1318,7 +1318,7 @@ impl Session {
         let text = page.evaluate(o.text_js.as_deref().unwrap_or("document.body ? document.body.innerText : ''")).ok()
             .and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
         // (a look as the last thing is the look at how it ended)
-        let ended = looks.len() > 0 && steps.last().is_some_and(|s| s.starts_with("look: picture"));
+        let ended = !looks.is_empty() && steps.last().is_some_and(|s| s.starts_with("look: picture"));
         let shot = if ended {
             looks.pop()
         } else if o.screenshot {

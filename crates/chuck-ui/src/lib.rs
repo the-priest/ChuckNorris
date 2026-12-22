@@ -1,6 +1,8 @@
 //! chuck-ui — the GTK4 window: talk to Chuck, watch it work, see its checks
 //! pass.
 
+#![allow(clippy::type_complexity)] // callbacks: `Rc<dyn Fn(…)>`
+
 mod chat;
 mod glyphs;
 mod icons;

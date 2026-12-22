@@ -272,6 +272,10 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
             return String::new();
         }
     }
+    // (`command -v x` only says where x is)
+    if prog == "command" && matches!(args.first().map(String::as_str), Some("-v" | "-V")) {
+        return String::new();
+    }
     if RUNS_OTHERS.contains(&prog.as_str()) {
         return format!("{prog} runs other commands; run the command itself");
     }
@@ -403,7 +407,7 @@ mod tests {
         }
         for c in ["systemctl status nginx", "systemctl list-units --state=failed",
                   "journalctl -p 3 -b --no-pager 2>&1 | tail -50", "git log -5 --oneline", "du -sh ~/x | sort -h",
-                  "ip -s link"] {
+                  "ip -s link", "command -v gio trash-put; df -h ~ | tail -1"] {
             assert_eq!(read_only_problem(c, true), "", "strict: {c}");
         }
     }

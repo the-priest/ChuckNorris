@@ -392,10 +392,43 @@ fn a_plan_is_watched_and_a_server_keeps_running() {
     let c = RuntimeConfig { access: Access::Full, ..cfg("bg") };
     let r = Runtime::new(model.clone(), c, Events(Some(tx))).run(Job::new("does it tick?", &dir));
     let seen = model.seen.lock().unwrap();
-    assert!(said(&seen[1]).contains("[bg tick: running]") && said(&seen[1]).contains("1 of 2 done"), "{}", said(&seen[1]));
+    assert!(said(&seen[1]).contains("[bg tick: running.") && said(&seen[1]).contains("1 of 2 done"), "{}", said(&seen[1]));
     assert!(said(&seen[2]).contains("tick 5") && said(&seen[2]).contains("[bg tick: stopped]"), "{}", said(&seen[2]));
     assert!(said(&seen[3]).contains("2. ask it"), "a step left open is asked about once: {}", said(&seen[3]));
     assert!(matches!(r.outcome, Outcome::Answered { .. } | Outcome::Done { .. }), "{:?}", r.outcome);
     let plans: Vec<usize> = rx.try_iter().filter_map(|e| match e { Event::Plan { steps } => Some(steps.iter().filter(|s| s.1).count()), _ => None }).collect();
     assert_eq!(plans, [0, 1, 2]);
+}
+
+/// In the home nothing tells whether a command changed something, so each
+/// counts as if it had: the criteria's own checks must not undo each other.
+#[test]
+fn a_job_in_the_home_with_checks_of_its_own_can_finish() {
+    let model = Arc::new(Scripted::new().replies([
+        "```criteria\n- it adds :: verify: python3 ~/adder/test.py\n- it compiles :: verify: python3 -m py_compile ~/adder/adder.py\n```\n\
+         ```write ~/adder/adder.py\ndef add(a, b):\n    return a + b\n```\n\
+         ```write ~/adder/test.py\nimport time\nfrom pathlib import Path\n\nfrom adder import add\n\nassert add(2, 3) == 5\n\
+         Path(__file__).with_name(\"report.txt\").write_text(str(time.time_ns()))\n```\n```done\nIt adds.\n```",
+        "It was refused.",
+    ]));
+    let cfg = RuntimeConfig { access: Access::Full, ..cfg("homechecks") };
+    let (report, asked, all) = run(cfg, &model, "write me an adder", Some(vec![]));
+    assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?} {all:?}", report.outcome);
+    assert!(model.calls() == 1 && asked.is_empty(), "{} {asked:?}", model.calls());
+}
+
+/// The same in a project, where the files are looked at: a check that writes
+/// a new report every time it runs doesn't keep the others from counting.
+#[test]
+fn a_check_that_writes_a_report_each_time_can_finish() {
+    let dir = home().join("reporting");
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```criteria\n- one :: verify: python3 t.py one\n- two :: verify: python3 t.py two\n```\n\
+         ```write t.py\nimport sys\nimport time\n\nopen(sys.argv[1] + \".txt\", \"w\").write(str(time.time_ns()))\n```\n```done\nBoth work.\n```",
+        "It was refused.",
+    ]));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { access: Access::Full, ..cfg("reports") }, Events(None));
+    let report = rt.run(Job::new("write the reports", &dir));
+    assert!(matches!(report.outcome, Outcome::Done { .. }) && model.calls() == 1, "{:?}", report.outcome);
 }
