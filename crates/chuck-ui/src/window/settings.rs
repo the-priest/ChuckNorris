@@ -202,7 +202,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn
     let page = page("Jobs", "jobs", "shield");
     let (folder, whole) = { let st = shared.borrow(); (st.folder.clone(), st.whole()) };
     let may = adw::PreferencesGroup::builder().title("Without asking, Chuck may")
-        .description("With No limits, nothing is asked: a mistake can wipe a disk. The others ask before what nothing could bring back.").build();
+        .description("Full access works without asking, except before what nothing could bring back. No limits asks nothing at all: a mistake can wipe a disk.").build();
     let combo = |title: &str, sub: &str, now: chuck_sandbox::Access| {
         let list: Vec<&(chuck_sandbox::Access, &str, &str)> = ACCESS.iter()
             .filter(|a| a.0 == now || !matches!(a.0, chuck_sandbox::Access::Sandbox | chuck_sandbox::Access::SandboxNet)
@@ -213,7 +213,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn
         (c, list.into_iter().map(|a| a.0).collect::<Vec<_>>())
     };
     let everywhere = s.str("access").map_or(chuck_sandbox::Access::DEFAULT, chuck_sandbox::Access::parse);
-    let (all, all_list) = combo("Everywhere", "Full access works without asking. Asks first shows you every change before it's made", everywhere);
+    let (all, all_list) = combo("Everywhere", "This computer, and every project without its own setting", everywhere);
     may.add(&all);
     let (own, own_list) = combo("In this project", &tilde(&folder), setup::access_of(s, &folder));
     own.set_visible(!whole);
@@ -450,7 +450,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
 
     let web = page("Web", "web", "search");
     let research = adw::PreferencesGroup::builder().title("Research")
-        .description("How agents search the web and read pages.").build();
+        .description("Where Chuck searches the web, and how it reads pages.").build();
     let searx = adw::EntryRow::builder().title("Your own SearXNG (asked first; optional)")
         .text(s.str("searx_url").unwrap_or("")).build();
     let proxy = adw::EntryRow::builder().title("Proxy for web reads (optional, e.g. socks5://127.0.0.1:9050)")
@@ -579,8 +579,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let mcp = shared.borrow().mcp.clone();
     let mcp_group = adw::PreferencesGroup::builder().title("MCP servers")
         .description(format!("More tools for Chuck (mail, calendars, databases…) from Model Context Protocol servers, set up in {} (the \
-            format Claude Desktop uses). One that may change things asks you first unless its server has \"trust\": true.",
-            chuck_mcp::config_path().display())).build();
+            format Claude Desktop uses). With Full access you're asked only before a tool that says it destroys something; \
+            with Asks first, before any that may change things. A server with \"trust\": true never asks.",
+            tilde(&chuck_mcp::config_path()))).build();
     let status_box = gtk::ListBox::new();
     status_box.add_css_class("boxed-list");
     status_box.set_selection_mode(gtk::SelectionMode::None);

@@ -51,7 +51,8 @@ pub enum Event {
     Confirm { id: AgentId, command: String, why: String, outside: Vec<String>, critical: bool, always: String },
     /// A password is needed (sudo's): typed hidden, answered like a question,
     /// never shown, logged or sent to the model.
-    Secret { id: AgentId, prompt: String },
+    /// (`key`: the name of the key or token it is, else a password for sudo.)
+    Secret { id: AgentId, prompt: String, key: Option<String> },
     /// The job works in this project from now on.
     Folder { path: std::path::PathBuf },
     /// The steps the agent means to take, and which are done.

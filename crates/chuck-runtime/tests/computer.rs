@@ -300,8 +300,8 @@ fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     let mut prompts = Vec::new();
     for e in rx.iter() {
         match e {
-            Event::Secret { prompt, .. } => {
-                prompts.push(prompt);
+            Event::Secret { prompt, key, .. } => {
+                prompts.push(format!("{}: {prompt}", key.unwrap_or_default()));
                 atx.send("hunter2-hunter2".into()).unwrap();
             }
             Event::Finished(_) => break,
@@ -310,7 +310,7 @@ fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     }
     t.join().unwrap();
     assert_eq!(prompts.len(), 1, "asked once, and never for PATH: {prompts:?}");
-    assert!(prompts[0].contains("DEMO_TOKEN: to log in to the demo service."), "{prompts:?}");
+    assert!(prompts[0].contains("DEMO_TOKEN: To log in to the demo service."), "{prompts:?}");
     let all = model.seen.lock().unwrap().iter().map(|r| r.messages.iter().map(|m| m["content"].to_string()).collect::<String>()).collect::<String>();
     assert!(!all.contains("hunter2"), "the key went to the AI");
     let fb = said(&model.seen.lock().unwrap()[1]);

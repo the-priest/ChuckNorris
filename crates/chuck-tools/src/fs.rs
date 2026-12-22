@@ -432,6 +432,9 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     if !meta.is_file() {
         return Err(FsError::Refused(format!("{path} isn't a regular file")));
     }
+    if meta.len() > 200 << 20 {
+        return Err(FsError::Refused(format!("{path} is {} MB: grep in it, or take the part you need with a command (tail, sed -n)", meta.len() >> 20)));
+    }
     let bytes = fs::read(&p).map_err(|e| FsError::Failed(e.to_string()))?;
     if bytes[..bytes.len().min(4096)].contains(&0) {
         return Err(FsError::Refused(format!("{path} is a binary file")));

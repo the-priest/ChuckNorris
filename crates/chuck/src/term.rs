@@ -162,11 +162,11 @@ impl View {
                 }
                 self.last_gate = Some(key);
                 let st = &self.st;
-                if unmet.is_empty() {
-                    st.dim(&format!("  gate: {phase} — nothing missing"))
-                } else {
-                    st.dim(&format!("  gate: {phase} — {} open: {}", unmet.len(), one_line(&unmet.join("; "), 120)))
+                // (before there's anything to check, there's nothing to say)
+                if unmet.is_empty() || unmet.iter().any(|u| u.starts_with("no acceptance criteria")) {
+                    return;
                 }
+                st.dim(&format!("  still to check: {}", one_line(&unmet.join("; "), 120)))
             }
             Event::Running { id, cmd, .. } => {
                 if !self.verbose {
@@ -190,6 +190,8 @@ impl View {
                 }
             }
             Event::Health { report } => format!("\n{}", health(report, st)),
+            Event::Secret { prompt, key: Some(k), .. } => format!("\n{} {}\n  {}", st.bold(&format!("🔑 {k} needed:")), prompt.trim(),
+                st.dim("paste it here: it isn't shown (empty: go on without it)")),
             Event::Secret { prompt, .. } => format!("\n{} {}\n  {}", st.bold("🔒 Password needed:"), prompt.trim(),
                 st.dim("typed here it goes to that program only: not shown, not kept, never sent to the AI (empty: don't)")),
             Event::Notice { text, .. } => st.warn(&format!("  ! {text}")),

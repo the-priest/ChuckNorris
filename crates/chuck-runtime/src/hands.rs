@@ -78,6 +78,8 @@ enum Asks {
     Logins,
     /// Nothing brings back what it can destroy.
     Critical,
+    /// It has a job run by itself later.
+    Schedule,
 }
 
 impl LeadRun<'_> {
@@ -96,6 +98,7 @@ impl LeadRun<'_> {
             "draw" => self.draw(arg, call.body.trim()),
             "secret" => self.key(arg, call.body.trim()),
             "think" => self.ponder(format!("{arg} {}", call.body.trim()).trim()),
+            "routine" => self.routine(format!("{arg} {}", call.body.trim()).trim()),
             "skill" => {
                 let (ok, t) = crate::skills::tool(&crate::skills::dir(), arg, &call.body);
                 (ok, clip(t.lines().next().unwrap_or(""), 120), t)
@@ -108,10 +111,10 @@ impl LeadRun<'_> {
         text
     }
 
-    /// It made or changed a file itself.
-    pub(crate) fn changed_file(&mut self) {
+    /// It made a file itself, and saw to it that it's what it should be.
+    pub(crate) fn made_file(&mut self) {
         self.acted += 1;
-        self.looked = false;
+        self.looked = true;
     }
 
     /// The user's yes for something, unless this job has it. `key`: what
@@ -152,14 +155,13 @@ impl LeadRun<'_> {
 
     /// ```routine <when>: <task>```: a job that runs by itself later, with
     /// nobody there. That is the user's to say yes to, once.
-    pub(crate) fn routine(&mut self, call: &LeadCall) -> String {
-        let what = format!("{} {}", call.arg.trim(), call.body.trim());
-        if let Err(e) = chuck_daemon::split_spec(what.trim(), chuck_daemon::now()) {
-            return format!("[routine not set: {e}]");
+    fn routine(&mut self, what: &str) -> (bool, String, String) {
+        if let Err(e) = chuck_daemon::split_spec(what, chuck_daemon::now()) {
+            return (false, clip(&e, 160), format!("[routine not set: {e}]"));
         }
-        match self.allow(what.trim(), "schedule this job: it will run by itself, with the access this computer's jobs have", Asks::Critical, "", "") {
-            Ok(()) => crate::extras::extra(self.ctx, self.id, call),
-            Err(e) => e,
+        match self.allow(what, "it will run by itself at those times, with the access this computer's jobs have", Asks::Schedule, "", "") {
+            Ok(()) => crate::extras::schedule(self.ctx, "routine", what),
+            Err(e) => (false, "not scheduled: it needs your yes".into(), e),
         }
     }
 
@@ -200,7 +202,7 @@ impl LeadRun<'_> {
             }
             let kind = if look::critical(&dev, cmd) { Asks::Critical } else if secret { Asks::Logins } else { Asks::Change(dev.trust) };
             let (why, key, always) = match kind {
-                Asks::Critical => (format!("on {name}: it can destroy what nothing brings back"), String::new(), String::new()),
+                Asks::Critical | Asks::Schedule => (format!("on {name}: it can destroy what nothing brings back"), String::new(), String::new()),
                 Asks::Logins => (format!("on {name}: {}", crate::exec::LOGINS), "logins".into(), "your saved logins, for this job".into()),
                 Asks::Change(_) => (format!("it can change {name} ({})", dev.os.label()), format!("on:{name}"),
                                     format!("every command of this job on {name}")),
@@ -240,7 +242,7 @@ impl LeadRun<'_> {
             self.held.roots.insert(name, r.clone());
             return Ok(r);
         }
-        let Some(ask) = self.secret_asker() else {
+        let Some(ask) = self.secret_asker(None) else {
             return Err(format!("[not run: sudo on {name} wants its password and nobody is here to type it]"));
         };
         let p = ask(&format!("Your password on {name}, to run this as administrator there (it goes to sudo, never to the AI):")).filter(|p| !p.is_empty())

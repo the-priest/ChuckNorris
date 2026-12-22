@@ -120,6 +120,11 @@ fn main() {
                 floor and a red console error reads \"TypeError: grid[y] is undefined\"."])
             .for_model(chuck_core::MAIN_MODEL, ["The pieces fall through because the collision check reads `grid[y]` \
                 past the last row — `y` reaches 20 on a 20-row board. Clamping the check to `y < ROWS` fixes it."])),
+        // a key only the user has, and a picture made
+        "secret" => Arc::new(Scripted::new().replies([
+            "Your site needs your Cloudflare token to go online.\n```secret CLOUDFLARE_TOKEN\nto put the site online with wrangler\n```"])),
+        "drawn" => Arc::new(Scripted::new().replies([
+            "```draw logo.png 1024x1024\nA flat purple logo: a friendly robot head in a rounded square\n```", "Here's your logo, saved as `logo.png`."])),
         // a question with explained options, waiting for the user
         "ask" => Arc::new(Scripted::new().replies([
             "Before I build it, one choice that's yours:\n```ask\nHow should the game be laid out?\n\
@@ -212,6 +217,8 @@ fn main() {
         "pasted" => Some("why do the pieces fall through?".to_string()),
         "ask" => Some("make me a tetris".to_string()),
         "attach" => None,
+        "secret" => Some("Put my site online".to_string()),
+        "drawn" => Some("Make me a logo".to_string()),
         "writing" => Some("make me a tetris in tetris.html".to_string()),
         "table" => Some("Which small local model should I run?".to_string()),
         "pictures" => Some("Show me red pandas".to_string()),

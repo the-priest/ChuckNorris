@@ -40,7 +40,7 @@ pub fn extra(ctx: &Ctx, id: AgentId, call: &LeadCall) -> String {
 }
 
 /// ```remind```, ```daemon``` and ```routine```: checked, then handed to whoever keeps them.
-fn schedule(ctx: &Ctx, tag: &str, spec: &str) -> (bool, String, String) {
+pub(crate) fn schedule(ctx: &Ctx, tag: &str, spec: &str) -> (bool, String, String) {
     match chuck_daemon::split_spec(spec, chuck_daemon::now()) {
         Ok((when, what)) => {
             let (kind, set) = match tag { "remind" => ("remind", "reminder set,"), "routine" => ("job", "job scheduled,"), _ => ("report", "watcher set,") };

@@ -178,6 +178,7 @@ headerbar { background-color: @bg; border-bottom: 1px solid @line; box-shadow: n
 .micbtn.mic-on { color: @accent_hi; background-color: @accent_bg; }
 .micbtn.mic-speech { color: @ink; background-color: alpha(@accent, 0.45); }
 .inbox-new { color: @ink; font-weight: 600; font-size: 12.5px; }
+.has-news { background-color: @accent_bg; box-shadow: inset 0 -2px 0 0 @accent_hi; }
 .badge-new { color: @accent_hi; font-weight: 600; }
 .research-ok { color: @accent_hi; -gtk-icon-size: 13px; }
 .research-fail { color: @warn; -gtk-icon-size: 13px; }

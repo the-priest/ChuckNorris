@@ -49,16 +49,91 @@ fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> 
         .map(|(i, line)| format!("{rel}:{}:{}", i + 1, line.chars().take(220).collect::<String>())).collect()
 }
 
+/// The same for one file asked for by name, whatever its size (a log of
+/// gigabytes) and encoding: read line by line. -> (the first `keep`, how many there are)
+fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(Vec<String>, usize), String> {
+    use std::io::BufRead;
+    let f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let rel = p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let (mut r, mut line, mut rows, mut hits) = (std::io::BufReader::with_capacity(1 << 16, f), Vec::new(), Vec::new(), 0);
+    for n in 1.. {
+        line.clear();
+        if r.read_until(b'\n', &mut line).map_err(|e| format!("{}: {e}", p.display()))? == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end_matches(['\n', '\r']);
+        if rx.is_match(text) {
+            hits += 1;
+            if rows.len() < keep {
+                rows.push(format!("{rel}:{n}:{}", text.chars().take(220).collect::<String>()));
+            }
+        }
+    }
+    Ok((rows, hits))
+}
+
 /// `path:line:text` for each match of `pattern`, at most `max_hits`. Files
 /// are searched on every core; the results come in the walk's order.
+/// What a ```grep``` was asked, however it's written: (pattern, place). A
+/// quoted pattern is what's in the quotes, and the shell's own flags
+/// (`-rn`, `-i`) mean what they do there.
+pub fn grep_spec(arg: &str) -> (String, String) {
+    let mut arg = arg.trim();
+    let (mut fold, mut word) = (false, false);
+    while let Some((flag, rest)) = arg.split_once(char::is_whitespace)
+        .filter(|(f, _)| f.len() > 1 && f.starts_with('-') && f[1..].chars().all(|c| "rRnHiEwsI".contains(c)))
+    {
+        fold |= flag.contains('i');
+        word |= flag.contains('w');
+        arg = rest.trim_start();
+    }
+    let quoted = arg.chars().next().filter(|q| matches!(q, '"' | '\'')).and_then(|q| {
+        let end = arg[1..].char_indices().filter(|(i, c)| *c == q && !arg[1..][..*i].ends_with('\\'))
+            .map(|(i, _)| i + 1).find(|e| arg[e + 1..].chars().next().is_none_or(char::is_whitespace))?;
+        Some((arg[1..end].replace(&format!("\\{q}"), &q.to_string()), arg[end + 1..].trim().to_string())).filter(|(p, _)| !p.is_empty())
+    });
+    let (mut pat, place) = quoted.unwrap_or_else(|| arg.rsplit_once(char::is_whitespace).map_or((arg.to_string(), String::new()),
+                                                                                          |(p, s)| (p.trim().to_string(), s.to_string())));
+    if word {
+        pat = format!(r"\b(?:{pat})\b");
+    }
+    if fold {
+        pat = format!("(?i){pat}");
+    }
+    (pat, place.trim_matches(|c| c == '"' || c == '\'').to_string())
+}
+
 pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<String, String> {
     let rx = regex::Regex::new(pattern).map_err(|e| format!("bad regex: {e}"))?;
     let whole = regex::RegexBuilder::new(pattern).multi_line(true).build().map_err(|e| format!("bad regex: {e}"))?;
     let base = if sub.trim().is_empty() { root.to_path_buf() } else { crate::fs::safe(root, sub).map_err(|e| e.to_string())? };
+    if base.is_file() {
+        let (mut rows, hits) = grep_named(&rx, root, &base, max_hits)?;
+        if rows.is_empty() {
+            return Ok(format!("no matches for /{pattern}/"));
+        }
+        if hits > rows.len() {
+            rows.push(format!("… {} more matches (narrow the pattern)", hits - rows.len()));
+        }
+        return Ok(rows.join("\n"));
+    }
+    let mut big = Vec::new();
     let files: Vec<std::path::PathBuf> = walk(&base).filter(|e| {
-        !e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| BINARY_EXT.contains(&x.to_lowercase().as_str()))
-            && e.metadata().is_ok_and(|m| m.len() <= crate::fs::MAX_FILE_BYTES as u64)
+        if e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| BINARY_EXT.contains(&x.to_lowercase().as_str())) {
+            return false;
+        }
+        let small = e.metadata().is_ok_and(|m| m.len() <= crate::fs::MAX_FILE_BYTES as u64);
+        if !small && e.metadata().is_ok_and(|m| m.is_file()) {
+            big.push(e.path().strip_prefix(root).unwrap_or(e.path()).display().to_string());
+        }
+        small
     }).map(|e| e.into_path()).collect();
+    // never "no matches" about a file that wasn't looked in
+    let unread = if big.is_empty() { String::new() } else {
+        format!("\n[not searched, over {} MB: {}{} — name one to search it]", crate::fs::MAX_FILE_BYTES >> 20, big[..big.len().min(5)].join(", "),
+                if big.len() > 5 { format!(" and {} more", big.len() - 5) } else { String::new() })
+    };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16).min(files.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut found: Vec<(usize, Vec<String>)> = std::thread::scope(|s| {
@@ -80,12 +155,12 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
     let hits: usize = found.iter().map(|(_, r)| r.len()).sum();
     let mut rows: Vec<String> = found.into_iter().flat_map(|(_, r)| r).take(max_hits).collect();
     if rows.is_empty() {
-        return Ok(format!("no matches for /{pattern}/"));
+        return Ok(format!("no matches for /{pattern}/{unread}"));
     }
     if hits > rows.len() {
         rows.push(format!("… {} more matches (narrow the pattern or the path)", hits - rows.len()));
     }
-    Ok(rows.join("\n"))
+    Ok(rows.join("\n") + &unread)
 }
 
 /// Files matching a glob, relative to root.
@@ -125,6 +200,34 @@ pub fn fingerprint(root: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_means_what_it_would_in_a_shell() {
+        let s = |a: &str| { let (p, w) = grep_spec(a); format!("{p} @ {w}") };
+        assert_eq!(s(r#""DISK ERROR" ~/big.log"#), "DISK ERROR @ ~/big.log");
+        assert_eq!(s("fn \\w+ src"), "fn \\w+ @ src");
+        assert_eq!(s("TODO"), "TODO @ ");
+        assert_eq!(s("-rni 'it is' \"My Documents\""), "(?i)it is @ My Documents");
+        assert_eq!(s("-w log src/a.rs"), r"\b(?:log)\b @ src/a.rs");
+        // a quote that only starts a word stays what it is
+        assert_eq!(s(r#""name": package.json"#), r#""name": @ package.json"#);
+        assert_eq!(s("->next src"), "->next @ src");
+    }
+
+    #[test]
+    fn a_big_file_is_searched_when_named_and_never_silently_skipped() {
+        let d = std::env::temp_dir().join(format!("chuck-bigsearch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut b = b"caf\xe9 line\n".repeat(300_000);
+        b.extend(b"the needle\n");
+        std::fs::write(d.join("big.log"), b).unwrap();
+        std::fs::write(d.join("a.txt"), "hay\n").unwrap();
+        assert_eq!(grep(&d, "needle", "big.log", 80).unwrap(), "big.log:300001:the needle");
+        let all = grep(&d, "needle", "", 80).unwrap();
+        assert!(all.starts_with("no matches") && all.contains("not searched, over 2 MB: big.log"), "{all}");
+        assert!(grep(&d, "line", "big.log", 3).unwrap().ends_with("… 299997 more matches (narrow the pattern)"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn grep_glob_fingerprint() {

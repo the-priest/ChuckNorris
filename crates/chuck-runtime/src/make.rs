@@ -24,6 +24,17 @@ fn reserved(name: &str) -> bool {
         | "PWD" | "TMPDIR" | "TERM" | "DISPLAY" | "PYTHONPATH" | "PYTHONSTARTUP" | "NODE_OPTIONS" | "GIT_SSH_COMMAND" | "PROMPT_COMMAND")
 }
 
+/// `p`, or `p-2`, `p-3`… when there is one: what's there is never drawn over.
+fn unused(p: PathBuf) -> PathBuf {
+    let (stem, ext) = (p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p.extension().unwrap_or_default().to_string_lossy().into_owned());
+    std::iter::once(p.clone()).chain((2..).map(|n| p.with_file_name(format!("{stem}-{n}.{ext}")))).find(|q| q.symlink_metadata().is_err()).unwrap_or(p)
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
 /// The size asked for ("1024x768"), kept to what services make.
 fn size(word: &str) -> Option<(u32, u32)> {
     let (w, h) = word.split_once(['x', 'X', '×'])?;
@@ -80,8 +91,8 @@ impl LeadRun<'_> {
             .filter(|p| p.starts_with(&self.root) || ctx.cfg.access.full()) else {
             return bad(format!("{file} is outside the folder: name a file in it"));
         };
-        if to.exists() || chuck_sandbox::secret_path(&to) {
-            return bad(format!("{} exists already: choose another name", to.display()));
+        if chuck_sandbox::secret_path(&to) {
+            return bad(format!("{file}: not among saved logins"));
         }
         // within the money: the day's and the month's limits, and the job's
         if let Err(over) = crate::agent::within_limits(ctx, self.id) {
@@ -100,6 +111,7 @@ impl LeadRun<'_> {
                 (Some(real), None) => to.with_extension(real),
                 _ => to.clone(),
             };
+            let to = unused(to);
             if let Some(d) = to.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -109,8 +121,9 @@ impl LeadRun<'_> {
         let (shown, to) = match made { Ok(x) => x, Err(e) => return bad(format!("it was drawn, but couldn't be kept: {e}")) };
         ctx.events.emit(Event::Gallery { query: clip(body.lines().next().unwrap_or(""), 80), items: vec![crate::Picture {
             path: shown, src: String::new(), page: String::new(), title: clip(body.lines().next().unwrap_or(""), 120) }] });
-        self.changed_file();
-        (true, format!("drew {}", to.display()), format!("[drew {} with {model}; the user sees it. ```read {}``` shows it to you]",
+        self.made_file();
+        let short = to.strip_prefix(&self.root).unwrap_or(&to).display().to_string();
+        (true, format!("made {short}"), format!("[drew {} with {model}; the user sees it. ```read {}``` shows it to you]",
                                                           to.display(), to.display()))
     }
 
@@ -128,12 +141,14 @@ impl LeadRun<'_> {
         if self.keys.lock().unwrap().iter().any(|(n, _)| n == name) {
             return (true, format!("${name} is there"), format!("[secret: ${name} is already there for your commands]"));
         }
-        let Some(ask) = self.secret_asker() else {
+        let Some(ask) = self.secret_asker(Some(name)) else {
             return bad("nobody is here to type it: do what can be done without it, and say what is needed");
         };
-        let typed = ask(&format!("Chuck needs {name}{}{} It's kept for this job only, for its commands. The AI never sees it.",
-                                 if why.is_empty() { "" } else { ": " }, if why.is_empty() { ".".into() } else {
-                                     let w = clip(why, 300); if w.ends_with(['.', '!', '?']) { w } else { format!("{w}.") } }));
+        let typed = ask(&format!("{}It's kept for this job only, for its commands. The AI never sees it.", match clip(why, 300) {
+            w if w.is_empty() => w,
+            w if w.ends_with(['.', '!', '?']) => format!("{} ", capital(&w)),
+            w => format!("{}. ", capital(&w)),
+        }));
         match typed.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
             Some(v) => {
                 self.keys.lock().unwrap().push((name.into(), v));
@@ -166,6 +181,17 @@ mod tests {
         assert!(!reserved("GITHUB_TOKEN"));
         let keys: Keys = Arc::new(Mutex::new(vec![("API_KEY".to_string(), "s3cr3t-value".to_string()), ("X".into(), "ab".into())]));
         assert_eq!(hide(&keys, "auth: s3cr3t-value, about".into()), "auth: ‹API_KEY›, about");
+    }
+
+    #[test]
+    fn a_new_picture_never_replaces_one() {
+        let d = std::env::temp_dir().join(format!("chuck-unused-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(unused(d.join("a.png")), d.join("a.png"));
+        std::fs::write(d.join("a.png"), "x").unwrap();
+        std::fs::write(d.join("a-2.png"), "x").unwrap();
+        assert_eq!(unused(d.join("a.png")), d.join("a-3.png"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

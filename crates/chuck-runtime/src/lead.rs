@@ -338,13 +338,14 @@ impl<'a> LeadRun<'a> {
     }
 
     /// Asking for the password sudo wants: typed hidden, straight to sudo.
-    pub(crate) fn secret_asker(&self) -> Option<AskSecret> {
+    pub(crate) fn secret_asker(&self, key: Option<&str>) -> Option<AskSecret> {
+        let key = key.map(String::from);
         let rx = self.answers.clone()?;
         let (events, stop, kernel, id) = (self.ctx.events.clone(), self.ctx.stop.clone(), self.ctx.kernel.clone(), self.id);
         Some(Arc::new(move |prompt: &str| {
             forget_typed(&rx);
-            events.emit(Event::Secret { id, prompt: prompt.to_string() });
-            kernel.block(id, "waiting for your password");
+            events.emit(Event::Secret { id, prompt: prompt.to_string(), key: key.clone() });
+            kernel.block(id, if key.is_some() { "waiting for your key" } else { "waiting for your password" });
             let a = wait_answer(&rx, &stop, &kernel, id, None);
             kernel.unblock(id);
             a.map(|a| a.trim_end_matches(['\n', '\r']).to_string())
@@ -743,7 +744,7 @@ impl<'a> LeadRun<'a> {
                 let (root_dir, job_gate, grants) = (self.root.clone(), self.gate.clone(), self.grants.clone());
                 let exec = Exec { id: self.id, role: Role::Lead, kernel: &ctx.kernel, root: &root_dir, gate: &job_gate,
                                   sandbox: Sandbox { access: ctx.cfg.access, bwrap: ctx.cfg.bwrap },
-                                  whole: self.whole, approve: self.approver(), secret: self.secret_asker(), audit: ctx.cfg.audit.clone().map(|l| (l, "lead".into())),
+                                  whole: self.whole, approve: self.approver(), secret: self.secret_asker(None), audit: ctx.cfg.audit.clone().map(|l| (l, "lead".into())),
                                   stop: ctx.stop.clone(), events: &ctx.events,
                                   cmd_timeout: ctx.cfg.cmd_timeout,
                                   web: ctx.cfg.web.as_deref(), sources: ctx.cfg.sources,
@@ -784,7 +785,6 @@ impl<'a> LeadRun<'a> {
                         "ask" => self.ask(call),
                         "folder" => self.open_folder(call),
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
-                        "routine" => self.routine(call),
                         "team" => crate::scout::team(ctx, self.id, &self.root, call),
                         "done" => match self.done(call) {
                             Ok(o) => return o,

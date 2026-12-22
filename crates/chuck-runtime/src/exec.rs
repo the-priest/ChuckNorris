@@ -57,7 +57,8 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 
 /// Calls the lead runs itself, but where the reply put them: what is copied
 /// to a phone is written first, a server is up before its page is opened.
-const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill", "browse", "draw", "secret", "think"];
+const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill", "browse", "draw", "secret", "think",
+                         "routine"];
 
 /// How the lead runs one of them. Returns what the model reads.
 pub type Now<'a> = &'a mut dyn FnMut(&LeadCall, &mut StepResult) -> String;
@@ -711,8 +712,8 @@ impl<'a> Exec<'a> {
                 // the file a read names, however its range is written (as read_page reads it)
                 let target = if tag == "read" { chuck_tools::fs::page_spec(self.root, target).0 } else { target };
                 // outside the folder: asked first (in "ask outside" mode), then read from where it is
-                let spot = if tag == "glob" { arg.split_whitespace().last().unwrap_or("") } else if tag == "grep" {
-                    arg.rsplit_once(char::is_whitespace).map_or("", |(_, s)| s) } else { target };
+                let (pat, place) = chuck_tools::grep_spec(arg);
+                let spot = if tag == "glob" { arg.split_whitespace().last().unwrap_or("") } else if tag == "grep" { &place } else { target };
                 let named = chuck_sandbox::resolve(spot, self.root);
                 // logins inside the folder it works in (outside it, `tool_outside` asks)
                 if chuck_tools::safe(self.root, spot).ok().filter(|_| !spot.is_empty()).or_else(|| named.clone().filter(|p| p.starts_with(self.root)))
@@ -740,6 +741,7 @@ impl<'a> Exec<'a> {
                     }
                 };
                 let t0 = Instant::now();
+                let hits = (self.page / 130).clamp(80, 300);
                 let out = match (tag, &outside) {
                     ("read", Some(abs)) => {
                         let spec = if arg.is_empty() { t.body.trim() } else { arg };
@@ -754,26 +756,26 @@ impl<'a> Exec<'a> {
                         }
                     }
                     ("grep", Some(abs)) => {
-                        let pat = arg.rsplit_once(char::is_whitespace).map_or(arg, |(p, _)| p);
-                        if abs.is_dir() { chuck_tools::grep(abs, pat.trim(), "", 80) } else {
-                            chuck_tools::grep(abs.parent().unwrap_or(abs), pat.trim(),
-                                &abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), 80)
+                        if abs.is_dir() { chuck_tools::grep(abs, &pat, "", hits) } else {
+                            chuck_tools::grep(abs.parent().unwrap_or(abs), &pat,
+                                &abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), hits)
                         }
                     }
                     ("glob", Some(abs)) => {
                         let pat = arg.split_whitespace().next().filter(|p| *p != spot).unwrap_or("**/*");
-                        chuck_tools::glob(abs, pat, 200)
+                        chuck_tools::glob(abs, pat, hits * 2)
                     }
                     ("read", None) => chuck_tools::read_page(self.root, if arg.is_empty() { t.body.trim() } else { arg }, self.page)
                         .map_err(|e| e.to_string()),
                     ("grep", _) => {
-                        let (pat, sub) = match arg.rsplit_once(char::is_whitespace) {
-                            Some((p, s)) if !s.contains(['*', '(', '[', '\\', '|']) && self.root.join(s).exists() => (p, s),
-                            _ => (arg, ""),
-                        };
-                        chuck_tools::grep(self.root, pat.trim(), sub, 80)
+                        if place.is_empty() || (!place.contains(['*', '(', '[', '\\', '|']) && self.root.join(&place).exists()) {
+                            chuck_tools::grep(self.root, &pat, &place, hits)
+                        } else {
+                            // (its last word wasn't a place: a pattern of several words)
+                            chuck_tools::grep(self.root, arg, "", hits)
+                        }
                     }
-                    _ => chuck_tools::glob(self.root, arg, 200),
+                    _ => chuck_tools::glob(self.root, arg, hits * 2),
                 };
                 let (ok, text) = match out {
                     // a search of a wide folder never shows what is in the logins it holds

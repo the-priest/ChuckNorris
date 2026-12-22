@@ -21,7 +21,7 @@ pub fn find(name: Option<&str>) -> Device {
     })
 }
 
-/// `chuck devices [remove NAME | trust NAME look|ask|full]`
+/// `chuck devices [remove NAME | trust NAME same|look|ask|full]`
 pub fn devices_cmd(args: &[String]) -> i32 {
     let mut reg = Registry::load();
     let word = |i: usize| args.get(i).map(String::as_str);
@@ -46,7 +46,7 @@ pub fn devices_cmd(args: &[String]) -> i32 {
             reg.save().unwrap_or_else(|e| fail(&e.to_string()));
             return 0;
         }
-        _ => fail("chuck devices [remove NAME | trust NAME look|ask|full]"),
+        _ => fail("chuck devices [remove NAME | trust NAME same|look|ask|full]"),
     }
     for d in reg.all() {
         println!("{}", d.line());
@@ -58,7 +58,7 @@ pub fn devices_cmd(args: &[String]) -> i32 {
     0
 }
 
-/// `chuck connect [user@address] [--name NAME] [--trust look|ask|full]`
+/// `chuck connect [user@address] [--name NAME] [--trust same|look|ask|full]`
 pub fn connect_cmd(args: &[String]) -> i32 {
     let (mut target, mut name, mut trust) = (None, None, Trust::Same);
     let mut i = 0;

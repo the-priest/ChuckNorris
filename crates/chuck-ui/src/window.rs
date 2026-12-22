@@ -511,7 +511,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Ask { question, options, .. } => ask(st, shared, question, options),
         Event::Confirm { command, why, outside, critical, always, .. } => confirm(st, shared, command, why, outside, critical, always),
-        Event::Secret { prompt, .. } => secret(st, &prompt),
+        Event::Secret { prompt, key, .. } => secret(st, &prompt, key.as_deref()),
         Event::Schedule { kind, when, what } => {
             let folder = if kind == "remind" { String::new() } else { st.folder.display().to_string() };
             let d = st.daemons.add("", when, &what, &folder, &kind, 150_000);

@@ -94,10 +94,9 @@ fn call(ctx: &Ctx, root: &Path, tag: &str, what: &str, body: &str) -> String {
             }
         }
         "grep" | "glob" => {
-            let (pat, sub) = match what.rsplit_once(char::is_whitespace) {
-                Some((p, s)) if chuck_sandbox::resolve(s, root).unwrap_or_else(|| root.join(s)).exists() => (p.trim(), s),
-                _ => (what, ""),
-            };
+            let (p, s) = chuck_tools::grep_spec(what);
+            let (pat, sub) = if !s.is_empty() && chuck_sandbox::resolve(&s, root).unwrap_or_else(|| root.join(&s)).exists() { (p.as_str(), s.as_str()) }
+                else if s.is_empty() { (p.as_str(), "") } else { (what, "") };
             if sub.is_empty() && chuck_sandbox::whole_computer(root) {
                 return format!("[{tag}: say which folder to look in: ```{tag} <pattern> ~/Documents```]");
             }

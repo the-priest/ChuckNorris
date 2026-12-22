@@ -26,15 +26,14 @@ YOUR MACHINES
   chuck check [NAME]           what is wrong with a computer or phone, and what is fine (no AI, no cost)
   chuck fix [NAME] [\"what\"]    check it, then fix it
   chuck devices                every machine Chuck can reach: this one, saved ones, phones on USB
-  chuck connect user@address [--name NAME] [--trust look|ask|full]    add a PC over SSH (alone: how to)
+  chuck connect user@address [--name NAME] [--trust same|look|ask|full]    add a PC over SSH (alone: how to)
   chuck on NAME \"what to do\"   do it there
   chuck kit DIR                the checker on a USB stick, for a PC with no network;
                                chuck check --read FILE reads what it found
 JOBS
   chuck run [options] \"what to do\"
     -C, --dir DIR     the folder to work in (default: where you are; your home is the whole computer)
-    -y, --full        this time, don't ask before changes (what can't be undone still asks)
-    --look            this time, only look
+    --full, --ask, --look, --no-limits    this time, whatever `chuck access` says
     -i, --image FILE  show it a picture (again for more)
     --max-usd N       the most this job may spend
     -v, --verbose     show every command's output
@@ -46,10 +45,16 @@ JOBS
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
   chuck key [SERVICE]          save an API key
-  chuck access [ask | full | look | sandbox] [-C DIR]    what Chuck may do without asking
+  chuck access [full | no-limits | ask | look] [-C DIR]    what Chuck may do without asking:
+      full       everything; it asks only before what nothing brings back (how it starts)
+      no-limits  everything, never asking: a mistake can wipe a disk
+      ask        it shows you each change to the computer first
+      look       nothing is changed
   chuck doctor                 check everything Chuck itself depends on
   chuck voice [install]        speaking and listening
-  chuck daemons [rm N | pause N | resume N] · chuck inbox [read] · chuck ledger [N] · chuck update · chuck version
+  chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
+  chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
+  chuck ledger [N] · chuck update · chuck version
 
 EXIT STATUS
   0 done or answered (check: nothing broken) · 2 not finished, with what is missing · 1 failed (check: something is broken)";

@@ -178,6 +178,10 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     let live: Vec<i64> = st.daemon_live.keys().copied().collect();
     st.panel.set_daemons(&st.daemons.items, &live, on_toggle, on_remove);
     st.panel.set_inbox(&st.inbox.items, on_read);
+    // seen from the button when the panel is closed
+    let new = st.inbox.unread();
+    if new > 0 { st.ui.side_btn.add_css_class("has-news") } else { st.ui.side_btn.remove_css_class("has-news") }
+    st.ui.side_btn.set_tooltip_text(Some(&if new > 0 { format!("Side panel: {new} new in the inbox") } else { "Side panel".to_string() }));
 }
 
 pub(super) fn notify(st: &State, id: &str, title: &str, body: &str) {
@@ -235,6 +239,7 @@ pub(super) fn daemon_poll(st: &mut State, shared: &Shared) {
         let Some(l) = st.daemon_live.remove(&id) else { continue };
         if let Some(head) = chuck_runtime::daemon::filed(&mut st.inbox, &l.daemon, &l.why, &r) {
             notify(st, &format!("chuck-daemon-{id}"), &format!("Chuck: {}", l.daemon.name()), &head);
+            st.show_panel();
         }
         changed = true;
     }

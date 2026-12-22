@@ -346,16 +346,17 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
 }
 
 /// The password sudo wants: hidden, straight to sudo, kept nowhere.
-pub(super) fn secret(st: &mut State, prompt: &str) {
-    attention(st, "Chuck needs your password", prompt);
-    let (c, body, foot) = card("YOUR PASSWORD", "ask-card");
+pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
+    attention(st, if key.is_some() { "Chuck needs a key of yours" } else { "Chuck needs your password" }, prompt);
+    let (c, body, foot) = card(&key.map_or("YOUR PASSWORD".to_string(), |k| format!("YOUR KEY · {k}")), "ask-card");
     body.append(&label(prompt, &["prose"]));
-    let entry = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text("Password").build();
-    let (ok, no) = (foot_button("Continue", "suggested-action", ""), foot_button("Not now", "", "The command isn't run"));
+    let entry = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text(if key.is_some() { "Paste it here" } else { "Password" }).build();
+    let (ok, no) = (foot_button("Continue", "suggested-action", ""), foot_button("Not now", "", if key.is_some() { "It looks for a way without it" } else { "The command isn't run" }));
     foot.append(&entry);
     foot.append(&ok);
     foot.append(&no);
     let tx = st.running.as_ref().map(|r| r.answers.clone());
+    let given = if key.is_some() { "Given to this job's commands. It isn't kept after." } else { "Given to sudo for this job. It isn't kept." };
     let give: Rc<dyn Fn(bool)> = {
         let (entry, foot) = (entry.clone(), foot.clone());
         Rc::new(move |yes| {
@@ -368,7 +369,7 @@ pub(super) fn secret(st: &mut State, prompt: &str) {
                 let _ = tx.send(word);
             }
             let f = foot.clone();
-            glib::idle_add_local_once(move || answered(&f, if yes { "Given to sudo for this job. It isn't kept." } else { "Not given." }));
+            glib::idle_add_local_once(move || answered(&f, if yes { given } else { "Not given." }));
         })
     };
     let g = give.clone();
