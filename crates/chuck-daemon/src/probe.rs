@@ -38,6 +38,20 @@ pub fn tree_signature(path: &str, limit: usize) -> String {
     format!("{newest}:{n}:{size}")
 }
 
+/// The computer's own battery under `dir`: how full (0 to 100), on the charger?
+pub fn battery(dir: &Path) -> Option<(f64, bool)> {
+    let read = |p: &Path, f: &str| std::fs::read_to_string(p.join(f)).ok().map(|s| s.trim().to_string());
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        // (a mouse or a headset has a battery too: `scope` says so)
+        if read(&p, "type").as_deref() == Some("Battery") && read(&p, "scope").as_deref() != Some("Device") {
+            let full = read(&p, "capacity")?.parse::<f64>().ok()?;
+            return Some((full.clamp(0.0, 100.0), read(&p, "status").is_some_and(|s| s != "Discharging")));
+        }
+    }
+    None
+}
+
 impl Probe for SystemProbe {
     fn signature(&self, path: &str) -> String {
         tree_signature(path, 20_000)
@@ -66,6 +80,14 @@ impl Probe for SystemProbe {
         let used = (s.f_blocks - s.f_bfree) as f64;
         let avail = s.f_bavail as f64;
         (used + avail > 0.0).then(|| 100.0 * used / (used + avail))
+    }
+
+    fn battery(&self) -> Option<(f64, bool)> {
+        battery(Path::new("/sys/class/power_supply"))
+    }
+
+    fn boot(&self) -> String {
+        std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
     }
 
     fn run(&self, cmd: &str) -> String {

@@ -37,16 +37,7 @@ fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
 }
 
 fn battery(dir: &std::path::Path) -> Option<(f64, bool)> {
-    let read = |p: &std::path::Path, f: &str| std::fs::read_to_string(p.join(f)).ok().map(|s| s.trim().to_string());
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        // (a mouse or a headset has a battery too: `scope` says so)
-        if read(&p, "type").as_deref() == Some("Battery") && read(&p, "scope").as_deref() != Some("Device") {
-            let full = read(&p, "capacity")?.parse::<f64>().ok()? / 100.0;
-            return Some((full.clamp(0.0, 1.0), read(&p, "status").is_some_and(|s| s != "Discharging")));
-        }
-    }
-    None
+    chuck_daemon::battery(dir).map(|(full, charging)| (full / 100.0, charging))
 }
 
 pub fn read() -> Signs {

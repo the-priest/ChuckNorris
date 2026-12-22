@@ -16,6 +16,7 @@ pub mod when;
 
 pub use shell::read_only_problem;
 pub use when::{check, describe, detail, parse_when, Probe};
+pub use probe::battery;
 
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -92,8 +93,11 @@ impl Daemon {
     pub fn enabled(&self) -> bool {
         self.0.get("enabled").and_then(Value::as_bool).unwrap_or(true)
     }
+    /// When it last ran. A new one counts from when it was set: "every day
+    /// at 9", said at 15:00, is for tomorrow, not for the 9 o'clock it missed.
     pub fn last_run(&self) -> f64 {
-        self.0.get("last_run").and_then(Value::as_f64).unwrap_or(0.0)
+        let at = |k: &str| self.0.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        at("last_run").max(at("created"))
     }
     pub fn runs(&self) -> u64 {
         self.0.get("runs").and_then(Value::as_u64).unwrap_or(0)

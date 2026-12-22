@@ -37,6 +37,11 @@
   are found from the menu, on a schedule and over SSH too.
 - **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick
   for one with no network. `/check` and `chuck check` say what is wrong and what is fine, at no cost.
+- **Say when, the way you say it.** Every second Friday, the last Friday of the month, every quarter, every
+  year on 24 December: for reminders, watchers and jobs. `chuck remind "friday at 9: call the bank"` sets
+  one from a terminal, with no AI.
+- **It says what is dangerous.** Before something that can't be undone, the question names the danger and the
+  line it is in, however long the command.
 - **It keeps going.** Stuck, it starts over from what it knows and tries another way. When a conversation
   is full it writes itself notes and goes on. With `chuck watch on`, reminders, watchers and scheduled jobs
   run with the window closed.

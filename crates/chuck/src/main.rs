@@ -55,6 +55,7 @@ SETTINGS (the window has the same ones)
   chuck doctor                 check everything Chuck itself depends on
   chuck voice [install|say …]  speaking and listening
   chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
+  chuck remind 'friday at 9: call the bank'    a reminder; needs no AI
   chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
   chuck ledger [N] · chuck update · chuck version
 
@@ -126,6 +127,18 @@ fn cmd_rewind(args: &[String]) -> i32 {
         }
         Err(e) => fail(&e.to_string()),
     }
+}
+
+/// `chuck remind <when>: <what>`: kept as it is, no AI asked
+fn cmd_remind(spec: &str) -> i32 {
+    let (when, what) = chuck_daemon::split_spec(spec, chuck_daemon::now()).unwrap_or_else(|e| fail(&e));
+    let mut reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
+    let d = reg.add("", when, &what, "", "remind", 150_000);
+    println!("Reminder {} set, {}: {what}", d.id(), chuck_daemon::describe(d.when()));
+    if !chuck_daemon::always::is_on() {
+        println!("It comes while the Chuck window is open; `chuck watch on` makes it come always.");
+    }
+    0
 }
 
 /// `chuck daemons [rm N | pause N | resume N]`
@@ -344,6 +357,7 @@ fn main() {
             },
         },
         Some("voice") => cmd_voice(args.get(1).map(String::as_str), args.get(2..).unwrap_or(&[])),
+        Some("remind") => cmd_remind(&args[1..].join(" ")),
         Some("daemons") => cmd_daemons(&args[1..]),
         Some("watch") => watch::cmd(args.get(1).map(String::as_str)),
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),
