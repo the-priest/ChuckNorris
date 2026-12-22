@@ -150,6 +150,19 @@ impl LeadRun<'_> {
         }
     }
 
+    /// ```routine <when>: <task>```: a job that runs by itself later, with
+    /// nobody there. That is the user's to say yes to, once.
+    pub(crate) fn routine(&mut self, call: &LeadCall) -> String {
+        let what = format!("{} {}", call.arg.trim(), call.body.trim());
+        if let Err(e) = chuck_daemon::split_spec(what.trim(), chuck_daemon::now()) {
+            return format!("[routine not set: {e}]");
+        }
+        match self.allow(what.trim(), "schedule this job: it will run by itself, with the access this computer's jobs have", Asks::Critical, "", "") {
+            Ok(()) => crate::extras::extra(self.ctx, self.id, call),
+            Err(e) => e,
+        }
+    }
+
     fn device(&self, name: &str) -> Result<Device, String> {
         if matches!(self.ctx.cfg.access, Access::Sandbox | Access::SandboxNet) {
             return Err("[refused: this job is kept inside its folder (its access setting)]".into());

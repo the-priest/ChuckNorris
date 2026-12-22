@@ -784,6 +784,7 @@ impl<'a> LeadRun<'a> {
                         "ask" => self.ask(call),
                         "folder" => self.open_folder(call),
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
+                        "routine" => self.routine(call),
                         "team" => crate::scout::team(ctx, self.id, &self.root, call),
                         "done" => match self.done(call) {
                             Ok(o) => return o,

@@ -535,7 +535,7 @@ impl Panel {
             self.inbox.summary.remove_css_class("badge-new");
         }
         if items.is_empty() {
-            self.inbox.body.append(&label("Daemons' reports and your reminders land here.", &["panel-dim"]));
+            self.inbox.body.append(&label("What watchers and scheduled jobs report, and your reminders, land here.", &["panel-dim"]));
             return;
         }
         let now = chuck_daemon::now();
@@ -578,11 +578,11 @@ impl Panel {
         self.daemons.summary.set_label(&match (items.len(), live.len()) {
             (0, _) => "none".into(),
             (n, 0) => format!("{on} of {n} on"),
-            (_, l) => format!("{l} looking now"),
+            (_, l) => format!("{l} at it now"),
         });
         if items.is_empty() {
-            self.daemons.body.append(&label("Type /remind in 20m: check the oven, or /daemon every day at 9: \
-                check the disk and the failed services. Or just ask. They run while Chuck is open.", &["panel-dim"]));
+            self.daemons.body.append(&label("Ask for one: remind me in 20 minutes to check the oven; \
+                every morning at 8, sort my Downloads.", &["panel-dim"]));
             return;
         }
         for d in items {
@@ -595,10 +595,9 @@ impl Panel {
             name.set_wrap(false);
             name.set_tooltip_text(Some(d.brief()));
             col.append(&name);
-            let kind = if d.kind() == "remind" { "reminder" } else { "daemon" };
-            let state = if live.contains(&d.id()) { " · looking now".to_string() } else if !d.enabled() { " · paused".into() }
+            let state = if live.contains(&d.id()) { " · at it now".to_string() } else if !d.enabled() { " · paused".into() }
                 else if d.runs() > 0 { format!(" · ran {}×", d.runs()) } else { String::new() };
-            col.append(&label(&format!("{kind} · {}{state}", chuck_daemon::describe(d.when())), &["panel-meta"]));
+            col.append(&label(&format!("{} · {}{state}", d.sort(), chuck_daemon::describe(d.when())), &["panel-meta"]));
             row.append(&col);
             let t = gtk::Button::from_icon_name(if d.enabled() { "chuck-pause-symbolic" } else { "chuck-play-symbolic" });
             t.add_css_class("flat");

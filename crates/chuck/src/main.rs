@@ -5,6 +5,7 @@ mod devices;
 mod job;
 mod term;
 mod tty;
+mod watch;
 
 use chuck_store::{Ledger, Settings};
 use std::io::{IsTerminal, Write};
@@ -126,32 +127,24 @@ fn cmd_daemons(args: &[String]) -> i32 {
     if let (Some(verb), Some(id)) = (args.first(), args.get(1).and_then(|n| n.parse::<i64>().ok())) {
         let ok = match verb.as_str() {
             "rm" | "remove" => reg.remove(id),
-            "pause" | "resume" => match reg.get_mut(id) {
-                Some(d) => {
-                    d.set("enabled", (verb == "resume").into());
-                    if verb == "resume" {
-                        d.set("last_run", chuck_daemon::now().into());
-                    }
-                    reg.save();
-                    true
-                }
-                None => false,
-            },
+            "pause" | "resume" => reg.enable(id, verb == "resume"),
             _ => fail("chuck daemons [rm N | pause N | resume N]"),
         };
         if !ok {
-            fail(&format!("no daemon {id}"));
+            fail(&format!("there is no {id} here"));
         }
     }
     if reg.items.is_empty() {
-        println!("No daemons or reminders. In the window: /daemon every day at 9: check the disk, or ask for one.");
+        println!("No reminders, watchers or scheduled jobs. Ask for one: chuck \"remind me at 17:30 to call the bank\", \
+                  \"every morning at 8, sort my Downloads folder\".");
         return 0;
     }
     for d in &reg.items {
-        println!("{:>3}  {:<8} {:<34} {}{}", d.id(), if d.kind() == "remind" { "reminder" } else { "daemon" },
+        println!("{:>3}  {:<8} {:<34} {}{}", d.id(), d.sort(),
                  chuck_daemon::describe(d.when()), d.name(), if d.enabled() { String::new() } else { "  (paused)".into() });
     }
-    println!("\nThey run while the Chuck window is open: reports go to `chuck inbox`.");
+    println!("\nReports go to `chuck inbox`. {}", if chuck_daemon::always::is_on() { "They run in the background, from login on." } else {
+        "They run while the Chuck window is open; `chuck watch on` runs them always." });
     0
 }
 
@@ -317,6 +310,7 @@ fn main() {
         },
         Some("voice") => cmd_voice(args.get(1).map(String::as_str)),
         Some("daemons") => cmd_daemons(&args[1..]),
+        Some("watch") => watch::cmd(args.get(1).map(String::as_str)),
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),
         Some("ledger") => cmd_ledger(args.get(1).and_then(|n| n.parse().ok()).unwrap_or(15)),
         Some("version" | "--version" | "-V") => {

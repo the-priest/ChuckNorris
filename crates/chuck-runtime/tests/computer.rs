@@ -334,6 +334,18 @@ fn a_picture_is_drawn_shown_and_paid_for() {
 }
 
 #[test]
+fn a_job_is_scheduled_only_with_a_yes() {
+    home();
+    let reply = ["```routine every day at 8: sort my Downloads folder```\n```routine sometime: x```", "Set."];
+    for (access, says, asks, set) in [(Access::Full, "yes", 1, 1), (Access::Full, "no", 1, 0), (Access::NoLimits, "no", 0, 1)] {
+        let model = Arc::new(Scripted::new().replies(reply).replies(["ok", "ok"]));
+        let (_, asked, ev) = run(RuntimeConfig { access, ..cfg("routine") }, &model, "every morning", Some(vec![says]));
+        let made = ev.iter().filter(|e| matches!(e, Event::Schedule { kind, what, .. } if kind == "job" && what == "sort my Downloads folder")).count();
+        assert_eq!((asked.len(), made), (asks, set), "{access:?} {says}: {asked:?}");
+    }
+}
+
+#[test]
 fn a_long_output_is_kept_whole_and_searched() {
     home();
     let model = Arc::new(Scripted::new().respond(|r| {

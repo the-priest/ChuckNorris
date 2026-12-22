@@ -30,6 +30,7 @@ PEOPLE AND MEMORY
 ```images <query>```  ```videos <query>```   show the user pictures or videos (you get titles, not the pictures)
 ```remind <when>: <what>```  ```daemon <when>: <what to look at and report>```   (when: in 20m, at 17:30, every day at 8:30, \
 every 2h, when disk / is above 90%, when a service fails, when ~/x changes)
+```routine <when>: <the whole task>```   a job that is DONE then by itself, nobody there (a daemon only looks)
 ```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it \
 (never ask for one in words)
 ```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)

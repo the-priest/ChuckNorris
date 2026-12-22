@@ -84,6 +84,7 @@ fn one(tag: &str) -> Option<Value> {
         "forget" => block("forget", "Drop remembered facts that match.", "what", "", &["arg"]),
         "remind" => block("remind", "Remind the user.", "`<when>: <what>`", "", &["arg"]),
         "daemon" => block("daemon", "Keep an eye on something and report.", "`<when>: <what to look at>`", "", &["arg"]),
+        "routine" => block("routine", "Schedule a whole job: it's done then by itself, with nobody there.", "`<when>: <the task, in full>`", "", &["arg"]),
         "pc" => f("pc", "Run shell commands on the real computer: software, services, devices, files anywhere; sudo works (the user is asked).",
                   json!({"command": s("the commands")}), &["command"]),
         "folder" => block("folder", "Open a project folder (made if new) and work in it from now on.", "its path", "", &["arg"]),

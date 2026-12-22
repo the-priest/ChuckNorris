@@ -66,7 +66,7 @@ pub enum Event {
     Snag { id: AgentId, who: String, kind: String, text: String },
     /// A command started (it ends with an Action for the same agent).
     Running { id: AgentId, tool: String, cmd: String },
-    /// A reminder ("remind") or a daemon ("report") to keep —
+    /// A reminder ("remind"), a daemon ("report") or a scheduled job ("job") to keep —
     /// already checked, for whoever holds the daemons to add.
     Schedule { kind: String, when: serde_json::Value, what: String },
     /// The lead looked at a page in the browser.

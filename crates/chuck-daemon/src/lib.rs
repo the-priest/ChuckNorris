@@ -3,10 +3,13 @@
 //! while it sleeps — its trigger is checked by plain code, and only when it
 //! fires is an agent woken, with a quota, to look and report. Reports land
 //! in the inbox. Reminders are daemons that wake nobody: they just tell you.
+//! A scheduled job (`kind: "job"`) does its whole task, with the access and
+//! the budget any job has.
 //!
-//! The daemons and the inbox are the Python app's own files, so both see
-//! the same ones. Daemons run only while Chuck is open.
+//! They run while the window is open, and with it closed once `chuck watch`
+//! is on (see [`always`]).
 
+pub mod always;
 pub mod probe;
 pub mod shell;
 pub mod when;
@@ -75,6 +78,11 @@ impl Daemon {
     }
     /// "report" (look and report), "remind" (just tell the user), "act" (the
     /// Python app's: here it looks and proposes, as a report).
+    /// What sort it is, in a word.
+    pub fn sort(&self) -> &'static str {
+        match self.kind() { "remind" => "reminder", "job" => "job", _ => "watcher" }
+    }
+
     pub fn kind(&self) -> &str {
         self.0.get("kind").and_then(Value::as_str).unwrap_or("report")
     }
@@ -96,6 +104,31 @@ impl Daemon {
     pub fn set(&mut self, k: &str, v: Value) {
         self.0.insert(k.into(), v);
     }
+}
+
+/// A trigger to look at, and what looking at it said.
+pub struct Spec {
+    pub id: i64,
+    pub when: Value,
+    pub state: Value,
+    pub last: f64,
+}
+
+pub struct Look {
+    pub id: i64,
+    pub due: bool,
+    pub why: String,
+    pub state: Value,
+}
+
+/// Look at every trigger: the clock, a folder, the disk, a command (slow:
+/// not on a window's own thread). Nothing is spent.
+pub fn look(specs: Vec<Spec>) -> Vec<Look> {
+    let now = now();
+    specs.into_iter().map(|s| {
+        let (due, why, state) = check(&s.when, &s.state, s.last, now, &probe::SystemProbe);
+        Look { id: s.id, due, why, state }
+    }).collect()
 }
 
 /// The daemons, on disk (they outlive restarts).
@@ -125,6 +158,71 @@ impl Registry {
         Registry { path: path.to_path_buf(), items, next_id }
     }
 
+    /// As it is on disk now: a terminal or the background service may have changed it.
+    pub fn refresh(&mut self) {
+        *self = Registry::load(&self.path);
+    }
+
+    /// Change one, as it is on disk now. False: it's gone.
+    pub fn change(&mut self, id: i64, f: impl FnOnce(&mut Daemon)) -> bool {
+        self.refresh();
+        let Some(d) = self.get_mut(id) else { return false };
+        f(d);
+        self.save();
+        true
+    }
+
+    /// Pause or resume one. Resumed, it doesn't fire at once for the time it was paused.
+    pub fn enable(&mut self, id: i64, on: bool) -> bool {
+        self.change(id, |d| {
+            d.set("enabled", on.into());
+            if on {
+                d.set("last_run", now().into());
+            }
+        })
+    }
+
+    /// One fired: counted, and a one-time reminder is done. -> it (None: it's gone).
+    pub fn fired(&mut self, id: i64) -> Option<Daemon> {
+        self.change(id, |d| {
+            d.set("last_run", now().into());
+            d.set("runs", (d.runs() + 1).into());
+        });
+        let d = self.get(id).cloned()?;
+        if d.kind() == "remind" && d.when().get("at").is_some() {
+            self.remove(id);
+        }
+        Some(d)
+    }
+
+    /// What to look at now: all that are on, but those in `live`; with
+    /// `broke` (over a spending limit) only reminders, which cost nothing.
+    pub fn specs(&self, live: &[i64], broke: bool) -> Vec<Spec> {
+        self.items.iter().filter(|d| d.enabled() && !live.contains(&d.id()) && (!broke || d.kind() == "remind"))
+            .map(|d| Spec { id: d.id(), when: d.when().clone(), state: d.state().clone(), last: d.last_run() }).collect()
+    }
+
+    /// What was seen, kept. -> those that are due, and why.
+    pub fn seen(&mut self, looks: Vec<Look>) -> Vec<(i64, String)> {
+        self.refresh();
+        let mut changed = false;
+        let mut due = Vec::new();
+        for l in looks {
+            let Some(d) = self.get_mut(l.id).filter(|d| d.enabled()) else { continue };
+            if d.state() != &l.state {
+                d.set("state", l.state);
+                changed = true;
+            }
+            if l.due {
+                due.push((l.id, l.why));
+            }
+        }
+        if changed {
+            self.save();
+        }
+        due
+    }
+
     pub fn save(&self) {
         write_json(&self.path, &json!({"next_id": self.next_id,
                                         "items": self.items.iter().map(|d| Value::Object(d.0.clone())).collect::<Vec<_>>()}));
@@ -133,6 +231,7 @@ impl Registry {
     /// A new daemon. Ids are never reused: a deleted daemon's run can't
     /// report under a new one's name.
     pub fn add(&mut self, name: &str, when: Value, brief: &str, folder: &str, kind: &str, quota: u64) -> Daemon {
+        self.refresh();
         let id = self.next_id;
         self.next_id += 1;
         let name = if name.trim().is_empty() { brief.lines().next().unwrap_or("") } else { name };
@@ -153,6 +252,7 @@ impl Registry {
     }
 
     pub fn remove(&mut self, id: i64) -> bool {
+        self.refresh();
         let n = self.items.len();
         self.items.retain(|d| d.id() != id);
         self.save();
@@ -211,7 +311,27 @@ impl Inbox {
         Inbox { path: path.to_path_buf(), items, keep }
     }
 
+    /// As it is on disk now. True: something was new.
+    pub fn refresh(&mut self) -> bool {
+        let new = Inbox::load(&self.path, self.keep);
+        let differs = new.items != self.items;
+        self.items = new.items;
+        differs
+    }
+
+    /// File what a reminder, a watcher or a job said. `quietly`: as read already.
+    pub fn file(&mut self, d: &Daemon, why: &str, report: &str, extra: Value, quietly: bool) {
+        let mut e = extra.as_object().cloned().unwrap_or_default();
+        e.insert("daemon_id".into(), d.id().into());
+        if quietly {
+            e.insert("unread".into(), false.into());
+        }
+        let name = if d.kind() == "remind" { "reminder" } else { d.name() };
+        self.add(name, why, report, e);
+    }
+
     pub fn add(&mut self, daemon: &str, why: &str, report: &str, extra: Map<String, Value>) -> i64 {
+        self.refresh();
         let id = self.items.iter().filter_map(|i| i.get("id").and_then(Value::as_i64)).max().unwrap_or(0) + 1;
         let mut it = json!({"id": id, "daemon": daemon, "why": why, "report": report, "pid": null, "time": now(),
                             "unread": true}).as_object().unwrap().clone();
@@ -230,6 +350,7 @@ impl Inbox {
     }
 
     pub fn mark_read(&mut self) {
+        self.refresh();
         for i in &mut self.items {
             i.insert("unread".into(), json!(false));
         }

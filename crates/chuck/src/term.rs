@@ -230,8 +230,8 @@ impl View {
                 let who = self.who(*id);
                 st.dim(&format!("  − {who} {status}"))
             }
-            Event::Schedule { kind, when, what } => format!("{} {}: {}", st.bold(if kind == "remind" { "⏰ reminder set," }
-                else { "◎ daemon set," }), chuck_daemon::describe(when), what),
+            Event::Schedule { kind, when, what } => format!("{} {}: {}", st.bold(match kind.as_str() { "remind" => "⏰ reminder set,",
+                "job" => "◎ job scheduled,", _ => "◎ watcher set," }), chuck_daemon::describe(when), what),
             Event::Finished(o) => self.ending(o),
         };
         self.line(text);

@@ -11,6 +11,7 @@ const HELP: &str = "\
 - `/continue [what to add]`: carry on a job that paused, exactly where it stopped
 - `/undo`: put the project back to before the last job · `/diff`: every change it made
 - `/remind <when>: <what>`: a reminder (in 20m, at 17:30, tomorrow at 9am, every day at 8:30)
+- `/job <when>: <what>`: a job done by itself then (every day at 8: sort my Downloads)
 - `/daemon <when>: <what>`: something to look at when it happens (every 2h, when a service fails, \
 when disk / is above 90%, when ~/src changes); it only looks, and reports to the Inbox
 - `/doctor`: does everything Chuck needs work? · `/update` · `/restart`
@@ -61,7 +62,7 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
         "/access" => later(|sh| { let b = sh.borrow().ui.access_btn.clone(); b.popup(); }),
         "/model" | "/models" => later(|sh| { let b = sh.borrow().ui.model_btn.clone(); b.popup(); }),
         "/folder" | "/open" => later(|sh| { let b = sh.borrow().ui.scope_btn.clone(); b.popup(); }),
-        "/remind" | "/daemon" => {
+        "/remind" | "/daemon" | "/job" => {
             remind(st, shared, cmd, arg);
             Slash::Done
         }
@@ -69,20 +70,29 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
     }
 }
 
-/// A reminder, or something for a daemon to look at.
+/// What to know when the background service is off.
+pub(super) fn only_open() -> &'static str {
+    if chuck_daemon::always::is_on() { "" } else {
+        "\n\nThis works while Chuck's window is open. To have it always, turn on Settings → Jobs → Keep working in the background."
+    }
+}
+
+/// A reminder, something for a watcher to look at, or a job to do later.
 fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
-    let kind = if cmd == "/remind" { "remind" } else { "report" };
+    let kind = match cmd { "/remind" => "remind", "/job" => "job", _ => "report" };
     let card = match chuck_daemon::split_spec(arg, chuck_daemon::now()) {
         Ok((when, what)) => {
             let folder = if kind == "remind" { String::new() } else { st.folder.display().to_string() };
             let d = st.daemons.add("", when, &what, &folder, kind, 150_000);
-            let say = if kind == "remind" {
-                format!("I'll remind you {}: {what}", chuck_daemon::describe(d.when()))
-            } else {
-                format!("I'll look {}: {what}\n\nIt costs nothing while it waits. When it wakes it only looks, and files a \
-                    report in the Inbox on the right. It runs while Chuck is open.", chuck_daemon::describe(d.when()))
+            let when = chuck_daemon::describe(d.when());
+            let (title, say) = match kind {
+                "remind" => ("REMINDER SET", format!("I'll remind you {when}: {what}")),
+                "job" => ("JOB SCHEDULED", format!("I'll do it {when}: {what}\n\nNobody has to be here. What it did lands in the Inbox on \
+                    the right, and what needs your yes is left for you.")),
+                _ => ("WATCHER SET", format!("I'll look {when}: {what}\n\nIt costs nothing while it waits. When it wakes it only looks, \
+                    and files a report in the Inbox on the right.")),
             };
-            Entry::Card { kind: if kind == "remind" { "REMINDER SET".into() } else { "DAEMON SET".into() }, class: "ask-card".into(), text: say }
+            Entry::Card { kind: title.into(), class: "ask-card".into(), text: format!("{say}{}", only_open()) }
         }
         Err(e) => Entry::Card { kind: "NOT SET".into(), class: "gap-card".into(), text: format!("{e}\n\nFor example: \
             `{cmd} in 20m: check the oven`, `{cmd} every day at 9: check the disk`, `{cmd} when a service fails: find out why`.") },

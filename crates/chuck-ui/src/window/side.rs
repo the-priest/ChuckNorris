@@ -137,15 +137,8 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
         let sh2 = sh.clone();
         glib::idle_add_local_once(move || {
             let mut st = sh2.borrow_mut();
-            if let Some(d) = st.daemons.get_mut(id) {
-                let on = !d.enabled();
-                d.set("enabled", on.into());
-                if on {
-                    // resuming doesn't fire it at once for the time it was paused
-                    d.set("last_run", chuck_daemon::now().into());
-                }
-            }
-            st.daemons.save();
+            let on = st.daemons.get(id).is_some_and(|d| !d.enabled());
+            st.daemons.enable(id, on);
             refresh_daemons(&st, &sh2);
         });
     });
@@ -154,8 +147,8 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
         let sh2 = sh.clone();
         glib::idle_add_local_once(move || {
             let mut st = sh2.borrow_mut();
-            if let Some((stop, _, _)) = st.daemon_live.get(&id) {
-                stop.store(true, Ordering::SeqCst);
+            if let Some(l) = st.daemon_live.get(&id) {
+                l.stop.store(true, Ordering::SeqCst);
             }
             st.daemons.remove(id);
             refresh_daemons(&st, &sh2);
@@ -198,147 +191,91 @@ pub(super) fn notify(st: &State, id: &str, title: &str, body: &str) {
 /// (the clock, a folder, the disk, a command); nothing is spent unless one fires.
 pub(super) fn daemon_tick(shared: &Shared) {
     let mut st = shared.borrow_mut();
+    // what a terminal or the background service changed since
+    if st.inbox.refresh() {
+        refresh_daemons(&st, shared);
+    }
+    if st.turn.is_none() {
+        // `chuck watch` looks while no window is open; from now on this one does
+        st.turn = chuck_daemon::always::Turn::take();
+        if st.turn.is_none() {
+            return;
+        }
+    }
     let s = Settings::load();
     if st.daemon_check.is_some() || s.map.get("daemons_paused").and_then(|v| v.as_bool()) == Some(true) {
         return;
     }
     let spend = chuck_store::Spend::at(&chuck_store::Spend::default_path());
-    // over a spending limit: only reminders (they cost nothing)
     let broke = spend.over(s.num("budget_day_usd", 0.0, 0.0, 1e5), s.num("budget_month_usd", 0.0, 0.0, 1e6)).is_some();
-    let specs: Vec<(i64, serde_json::Value, serde_json::Value, f64)> = st.daemons.items.iter()
-        .filter(|d| d.enabled() && !st.daemon_live.contains_key(&d.id()) && (!broke || d.kind() == "remind"))
-        .map(|d| (d.id(), d.when().clone(), d.state().clone(), d.last_run())).collect();
+    st.daemons.refresh();
+    let live: Vec<i64> = st.daemon_live.keys().copied().collect();
+    let specs = st.daemons.specs(&live, broke);
     if specs.is_empty() {
         return;
     }
     let (tx, rx) = channel();
     st.daemon_check = Some(rx);
-    std::thread::Builder::new().name("daemon-check".into()).spawn(move || {
-        let now = chuck_daemon::now();
-        let probe = chuck_daemon::probe::SystemProbe;
-        let out = specs.into_iter().map(|(id, when, state, last)| {
-            let (due, why, st) = chuck_daemon::check(&when, &state, last, now, &probe);
-            (id, due, why, st)
-        }).collect();
-        let _ = tx.send(out);
-    }).ok();
+    std::thread::Builder::new().name("daemon-check".into()).spawn(move || { let _ = tx.send(chuck_daemon::look(specs)); }).ok();
 }
 
 /// Twice a second: trigger results in, reports in.
 pub(super) fn daemon_poll(st: &mut State, shared: &Shared) {
     let mut changed = false;
-    if let Some(results) = st.daemon_check.as_ref().and_then(|rx| rx.try_recv().ok()) {
+    if let Some(looks) = st.daemon_check.as_ref().and_then(|rx| rx.try_recv().ok()) {
         st.daemon_check = None;
-        let now = chuck_daemon::now();
-        let mut due = Vec::new();
-        for (id, fire, why, state) in results {
-            let Some(d) = st.daemons.get_mut(id) else { continue };
-            if !d.enabled() {
-                continue;
-            }
-            if d.state() != &state {
-                d.set("state", state);
-                changed = true;
-            }
-            if fire {
-                due.push((id, why));
-            }
-        }
-        for (id, why) in due {
-            wake(st, id, &why, now);
+        for (id, why) in st.daemons.seen(looks) {
+            wake(st, id, &why);
             changed = true;
         }
-        if changed {
-            st.daemons.save();
+    }
+    let done: Vec<(i64, chuck_runtime::daemon::DaemonReport)> = st.daemon_live.iter()
+        .filter_map(|(id, l)| l.report.try_recv().ok().map(|r| (*id, r))).collect();
+    for (id, r) in done {
+        let Some(l) = st.daemon_live.remove(&id) else { continue };
+        if let Some(head) = chuck_runtime::daemon::filed(&mut st.inbox, &l.daemon, &l.why, &r) {
+            notify(st, &format!("chuck-daemon-{id}"), &format!("Chuck: {}", l.daemon.name()), &head);
         }
+        changed = true;
     }
-    let arrived: Vec<(i64, chuck_runtime::daemon::DaemonReport)> = st.daemon_live.iter()
-        .filter_map(|(id, (_, rx, _))| rx.try_recv().ok().map(|r| (*id, r))).collect();
-    let done: Vec<i64> = arrived.into_iter()
-        .map(|(id, r)| {
-            let why = st.daemon_live.get(&id).map(|x| x.2.clone()).unwrap_or_default();
-            let name = st.daemons.get(id).map(|d| d.name().to_string()).unwrap_or_else(|| format!("daemon {id}"));
-            let mut extra = serde_json::Map::new();
-            extra.insert("daemon_id".into(), id.into());
-            extra.insert("status".into(), r.status.into());
-            extra.insert("tokens".into(), r.tokens.into());
-            extra.insert("usd".into(), r.usd.into());
-            let quiet = r.status == 0 && chuck_daemon::quiet(&r.report);
-            st.inbox.add(&name, &why, &r.report, extra);
-            if quiet {
-                // nothing wrong: filed, not announced
-                if let Some(last) = st.inbox.items.last_mut() {
-                    last.insert("unread".into(), false.into());
-                }
-                st.inbox.save();
-            } else {
-                let head = r.report.trim().lines().next().unwrap_or("(no report)").chars().take(160).collect::<String>();
-                notify(st, &format!("chuck-daemon-{id}"), &format!("Chuck daemon: {name}"), &head);
-            }
-            id
-        }).collect();
-    for id in &done {
-        st.daemon_live.remove(id);
-    }
-    if changed || !done.is_empty() {
+    if changed {
         refresh_daemons(st, shared);
     }
 }
 
-/// A daemon fired: a reminder tells you; a daemon wakes an agent that looks
-/// and reports (as its own kernel process, with its own quota).
-pub(super) fn wake(st: &mut State, id: i64, why: &str, now: f64) {
-    let Some(d) = st.daemons.get_mut(id) else { return };
-    d.set("last_run", now.into());
-    let runs = d.runs() + 1;
-    d.set("runs", runs.into());
-    let d = d.clone();
+/// One fired: a reminder tells you; a watcher wakes an agent that looks and
+/// reports (as its own kernel process, with its own quota); a scheduled job
+/// is done.
+pub(super) fn wake(st: &mut State, id: i64, why: &str) {
+    let Some(d) = st.daemons.fired(id) else { return };
     if d.kind() == "remind" {
         let text = d.brief().trim().to_string();
-        let mut extra = serde_json::Map::new();
-        extra.insert("daemon_id".into(), id.into());
-        extra.insert("status".into(), 0.into());
-        st.inbox.add("reminder", &chuck_daemon::describe(d.when()), &text, extra);
+        st.inbox.file(&d, &chuck_daemon::describe(d.when()), &text, serde_json::json!({"status": 0}), false);
         st.add(Entry::Card { kind: "⏰ REMINDER".into(), class: "ask-card".into(), text: text.clone() });
         speak(st, &format!("Reminder: {text}"));
         st.save();
         notify(st, &format!("chuck-remind-{id}"), "Reminder", &text);
-        if d.when().get("at").is_some() {
-            st.daemons.remove(id); // a one-time reminder is done
-        }
         return;
     }
-    let folder = PathBuf::from(d.folder());
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-    let root = if folder.is_dir() { folder } else { home };
     let settings = Settings::load();
+    let run = chuck_runtime::daemon::DaemonRun::of(&d, why, &settings);
     let made = match &st.opts.model {
         Some(m) => Ok((m.clone(), chuck_runtime::RuntimeConfig { web: st.opts.web.clone(), ..Default::default() })),
-        None => setup::from_settings(&settings, &root, None).map(|s| (s.model, s.cfg)),
+        None => setup::from_settings(&settings, &run.folder, None).map(|s| (s.model, s.cfg)),
     };
-    let (model, cfg) = match made {
+    let (model, mut cfg) = match made {
         Ok(x) => x,
-        Err(e) => {
-            let mut extra = serde_json::Map::new();
-            extra.insert("daemon_id".into(), id.into());
-            extra.insert("status".into(), 1.into());
-            st.inbox.add(d.name(), why, &format!("(couldn't start: {e})"), extra);
-            return;
-        }
+        Err(e) => return st.inbox.file(&d, why, &format!("(couldn't start: {e})"), serde_json::json!({"status": 1}), false),
     };
-    let stop = Arc::new(AtomicBool::new(false));
+    if run.acts && st.mcp.configured() {
+        cfg.mcp = Some(st.mcp.clone());
+    }
     let (tx, rx) = channel();
-    let run = chuck_runtime::daemon::DaemonRun {
-        name: d.name().to_string(), brief: d.brief().to_string(), why: why.to_string(),
-        detail: chuck_daemon::detail(d.when(), d.state()), folder: root, tokens: d.quota(),
-        minutes: settings.num("daemon_minutes", 15.0, 1.0, 240.0) as u64,
-        steps: settings.num("daemon_steps", 20.0, 3.0, 100.0) as usize, stop: stop.clone(),
-    };
+    let stop = run.stop.clone();
     std::thread::Builder::new().name(format!("daemon-{id}")).spawn(move || {
-        let rt = Runtime::new(model, cfg, Events::none());
-        let _ = tx.send(rt.daemon(run));
+        let _ = tx.send(Runtime::new(model, cfg, Events::none()).daemon(run));
     }).ok();
-    st.daemon_live.insert(id, (stop, rx, why.to_string()));
+    st.daemon_live.insert(id, Live { stop, report: rx, why: why.to_string(), daemon: d });
 }
 
 

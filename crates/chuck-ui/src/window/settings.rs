@@ -229,6 +229,26 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Box<dyn Fn
         .subtitle("With another one, as often as it takes. Needs a daily limit, which it never passes")
         .active(s.map.get("fleet_auto_continue").and_then(|v| v.as_bool()) == Some(true)).build();
     on.add(&auto);
+    let always = adw::SwitchRow::builder().title("Keep working in the background")
+        .subtitle("Reminders, watchers and scheduled jobs run from login on, with the window closed")
+        .active(chuck_daemon::always::is_on()).build();
+    always.connect_active_notify(|r| {
+        // (systemd can take a second: not on the window's own thread)
+        let (tx, rx) = channel();
+        let on = r.is_active();
+        std::thread::spawn(move || { let _ = tx.send(if on { chuck_daemon::always::on().map(|_| ()) } else { chuck_daemon::always::off() }); });
+        let r = r.clone();
+        glib::timeout_add_local(Duration::from_millis(100), move || match rx.try_recv() {
+            Ok(Ok(())) => glib::ControlFlow::Break,
+            Ok(Err(e)) => {
+                r.set_subtitle(&md::escape(&format!("That didn't work: {e}")));
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(_) => glib::ControlFlow::Break,
+        });
+    });
+    on.add(&always);
     let cmd_min = adw::SpinRow::with_range(1.0, 1440.0, 5.0);
     cmd_min.set_title("Longest one command may run (minutes)");
     cmd_min.set_value((s.num("command_timeout", 1800.0, 30.0, 86_400.0) / 60.0).round());

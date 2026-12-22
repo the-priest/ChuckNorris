@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
     "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "bg", "plan", "skill",
-    "draw", "secret", "think", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+    "draw", "secret", "think", "routine", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
 pub struct LeadCall {

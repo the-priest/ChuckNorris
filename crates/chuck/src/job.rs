@@ -32,7 +32,7 @@ extern "C" fn on_signal(sig: libc::c_int) {
 
 /// Ctrl-C, a closed terminal, a logout: the job stops and every command it
 /// started ends.
-fn watch_signals() {
+pub fn watch_signals() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         unsafe {
@@ -212,10 +212,13 @@ impl Session {
                     "type yes to run it, anything else to refuse >".to_string()
                 } else if always.is_empty() { "y: yes · n: no >".into() } else { format!("y: yes, once · a: yes, for this job ({always}) · n: no >") })),
                 Event::Schedule { kind, when, what } => {
-                    // kept for the window, which runs them while it's open
+                    // kept for the window or `chuck watch`, which run them
                     let reg = daemons.get_or_insert_with(|| chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()));
                     let f = if kind == "remind" { String::new() } else { self.folder.display().to_string() };
                     reg.add("", when.clone(), what, &f, kind, 150_000);
+                    if !chuck_daemon::always::is_on() {
+                        println!("  {}", view.st.dim("runs while the Chuck window is open; `chuck watch on` runs it always"));
+                    }
                 }
                 Event::Finished(_) => break,
                 _ => {}

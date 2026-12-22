@@ -14,7 +14,7 @@ fn run(dir: &std::path::Path, model: Arc<Scripted>, tokens: u64) -> chuck_runtim
     let rt = Runtime::new(model, RuntimeConfig { store: dir.join(".store"), ..RuntimeConfig::default() }, Events::none());
     rt.daemon(DaemonRun { name: "nginx watch".into(), brief: "find out why nginx failed and propose a fix".into(),
                           why: "failed: nginx.service".into(), detail: "Failed units now: nginx.service".into(),
-                          folder: dir.to_path_buf(), tokens, minutes: 5, steps: 6, stop: Arc::new(AtomicBool::new(false)) })
+                          folder: dir.to_path_buf(), tokens, minutes: 5, steps: 6, stop: Arc::new(AtomicBool::new(false)), acts: false })
 }
 
 #[test]
@@ -74,4 +74,19 @@ fn a_daemon_whose_call_is_malformed_is_told_and_its_report_is_the_real_one() {
     assert!(last_user(&seen[1]).contains("NOT run"), "{}", last_user(&seen[1]));
     assert!(last_user(&seen[2]).contains("Mounted on"), "the call in its own format ran: {}", last_user(&seen[2]));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_scheduled_job_does_its_task_and_says_what_it_did() {
+    let root = std::env::temp_dir().join(format!("chuck-sched-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let m = Arc::new(Scripted::new().replies(["```bash\necho sorted > done.txt && cat done.txt\n```", "All sorted.", "All sorted.", "All sorted."]));
+    let cfg = RuntimeConfig { store: root.join("store"), ..Default::default() };
+    let rt = Runtime::new(m.clone(), cfg, chuck_runtime::Events::none());
+    let r = rt.daemon(DaemonRun { name: "sort".into(), brief: "sort the folder".into(), why: "it is 08:00".into(), detail: String::new(),
+        folder: root.clone(), tokens: 1000, minutes: 1, steps: 5, stop: Default::default(), acts: true });
+    assert_eq!(std::fs::read_to_string(root.join("done.txt")).unwrap(), "sorted\n", "it did it: {}", r.report);
+    let first = m.seen.lock().unwrap()[0].messages.iter().map(|x| x["content"].to_string()).collect::<String>();
+    assert!(first.contains("Nobody is watching") && first.contains("it is 08:00"));
+    let _ = std::fs::remove_dir_all(&root);
 }

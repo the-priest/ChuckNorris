@@ -39,12 +39,12 @@ pub fn extra(ctx: &Ctx, id: AgentId, call: &LeadCall) -> String {
     text
 }
 
-/// ```remind``` and ```daemon```: checked, then handed to whoever keeps them.
+/// ```remind```, ```daemon``` and ```routine```: checked, then handed to whoever keeps them.
 fn schedule(ctx: &Ctx, tag: &str, spec: &str) -> (bool, String, String) {
     match chuck_daemon::split_spec(spec, chuck_daemon::now()) {
         Ok((when, what)) => {
-            let kind = if tag == "remind" { "remind" } else { "report" };
-            let said = format!("{} {}: {}", if kind == "remind" { "reminder set," } else { "daemon set," },
+            let (kind, set) = match tag { "remind" => ("remind", "reminder set,"), "routine" => ("job", "job scheduled,"), _ => ("report", "watcher set,") };
+            let said = format!("{set} {}: {}",
                                chuck_daemon::describe(&when), what);
             ctx.events.emit(Event::Schedule { kind: kind.into(), when, what });
             (true, said.clone(), format!("[{said}]"))

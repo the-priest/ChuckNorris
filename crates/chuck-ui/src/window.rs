@@ -189,9 +189,11 @@ struct State {
     daemons: chuck_daemon::Registry,
     inbox: chuck_daemon::Inbox,
     /// Daemons looking right now: their Stop, where their report arrives, why they woke.
-    daemon_live: HashMap<i64, (Arc<AtomicBool>, Receiver<chuck_runtime::daemon::DaemonReport>, String)>,
+    daemon_live: HashMap<i64, Live>,
+    /// It's this window that looks at what is due (else `chuck watch` does).
+    turn: Option<chuck_daemon::always::Turn>,
     /// A trigger check in flight (it runs off the main thread).
-    daemon_check: Option<Receiver<Vec<Checked>>>,
+    daemon_check: Option<Receiver<Vec<chuck_daemon::Look>>>,
     /// This computer, and the phones and PCs it can reach now.
     devices: Vec<chuck_device::Device>,
     device_notes: Vec<String>,
@@ -223,8 +225,13 @@ struct State {
 }
 
 type Shared = Rc<RefCell<State>>;
-/// A daemon's trigger, looked at: (id, due, why, its new state).
-type Checked = (i64, bool, String, serde_json::Value);
+/// A watcher or a scheduled job at work.
+struct Live {
+    stop: Arc<AtomicBool>,
+    report: Receiver<chuck_runtime::daemon::DaemonReport>,
+    why: String,
+    daemon: chuck_daemon::Daemon,
+}
 
 fn label(text: &str, classes: &[&str]) -> gtk::Label {
     let text = crate::shown(text);
@@ -507,7 +514,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Secret { prompt, .. } => secret(st, &prompt),
         Event::Schedule { kind, when, what } => {
             let folder = if kind == "remind" { String::new() } else { st.folder.display().to_string() };
-            st.daemons.add("", when, &what, &folder, &kind, 150_000);
+            let d = st.daemons.add("", when, &what, &folder, &kind, 150_000);
+            let title = match d.sort() { "reminder" => "REMINDER SET", "job" => "JOB SCHEDULED", _ => "WATCHER SET" };
+            st.add(Entry::Card { kind: title.into(), class: "ask-card".into(),
+                                 text: format!("{}: {what}{}", chuck_daemon::describe(d.when()), slash::only_open()) });
             refresh_daemons(st, shared);
         }
         // written down for Chuck to be improved (chuck_store::snags), not shown
@@ -887,8 +897,8 @@ fn shut_down(shared: &Shared) {
         }
     }
     st.save();
-    for (stop, _, _) in st.daemon_live.values() {
-        stop.store(true, Ordering::SeqCst);
+    for l in st.daemon_live.values() {
+        l.stop.store(true, Ordering::SeqCst);
     }
     st.mcp.stop_all();
     st.lsp.stop_all();
@@ -958,6 +968,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("What Chuck may do without asking", "Computer", "access permission full sandbox yes confirm", "", run("/access")),
         it("Remind me of something", "Computer", "alarm timer later reminder", "", type_in("/remind in 20m: ")),
         it("Watch something and report", "Computer", "daemon monitor trigger", "", type_in("/daemon every 2h: ")),
+        it("Schedule a job", "Computer", "cron routine every day automatic later", "", type_in("/job every day at 8: ")),
         it("Work in a folder", "Project", "folder open directory code", "", with(pick_folder)),
         it("Work on the whole computer", "Project", "home leave folder", "", with(|sh| sh.borrow_mut().work_in(chuck_sandbox::jail::home(), sh))),
         it("Undo the last job", "Project", "rewind revert checkpoint", "", run("/undo")),
@@ -1282,7 +1293,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         daemons: chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()),
-        inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(),
+        inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(), turn: None,
         daemon_check: None, devices: vec![chuck_device::Device::this()], device_notes: Vec::new(), device_news: None,
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None,
