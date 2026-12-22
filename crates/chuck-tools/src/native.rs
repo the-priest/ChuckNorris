@@ -159,6 +159,9 @@ fn block(tag: &str, p: &Params) -> Option<String> {
         }
         "write" | "append" => {
             let path = p.get(&["path", "file", "file_path", "filepath", "filename", "target_file"])?;
+            if let Some(from) = p.get(&["from", "from_file", "source"]).filter(|f| tag == "write" && !f.trim().is_empty()) {
+                return Some(one(&format!("{} from {}", path.trim(), from.trim())));
+            }
             // no content given: not an empty file by accident (the agent hears the call didn't run)
             let content = p.get(&["content", "contents", "text", "body", "data", "file_content", "code", "file_text"])?;
             let f = fence_for(&content);

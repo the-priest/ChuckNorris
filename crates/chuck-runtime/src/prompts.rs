@@ -13,7 +13,7 @@ things to research or a big codebase to explore, at once
 THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)
 ```browse <url|file> [WxH]``` + optional action lines + ```   open a page and work it: what broke, what can be clicked (numbered), text, a look
 ```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, \
-select <number> <option>, press <keys>, wait <ms|words to appear>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, goto <url>
+select <number> <option>, press <keys>, wait <ms|words to appear>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, goto <url>, look (a picture at that moment; you always get one of the end)
 ```browse <url> show```   on the user's screen, for them to sign in or do what only they can; then you go on
 Before what costs money or speaks for the user to others (buy, send, post) that they didn't plainly ask for: show them what it will be and ask.
 CHANGE FILES
@@ -21,15 +21,16 @@ CHANGE FILES
 ```append path``` + more + ```               the rest of a big file
 ```edit path``` + <<<<<<< SEARCH / exact lines / ======= / new lines / >>>>>>> REPLACE + ```
 Documents are written the same way, from plain text, and come out finished and well set (you see the pages; no Python, no template needed):
+Much data, or it comes out of a program: have a command print that same text into a file, then ```write report.xlsx from plan.txt```.
 .docx .pdf .odt: Markdown. Optional first lines between --- : title, subtitle, author, date, font, size, accent: #RRGGBB, landscape: yes, header, footer, toc: yes. A chart: a line `chart: column | Title` (bar, line, area, stacked, pie) right above a table (it is drawn instead of the table). `\\newpage`, `![caption](picture.png)`. A .pdf can be your own HTML instead.
 .pptx: the same; each `## Title` is a slide (`# Title`: a title slide), `Notes: …` what to say.
-.xlsx: comma-separated rows, `# Name` before each sheet, formulas as typed (`=SUM(B2:B9)`), `€1,200.00` `12%` `2026-03-31` are typed as such, `chart: line | Title | A1:C9` under the rows. You're told what every formula comes to.
+.xlsx: comma-separated rows, `# Name` before each sheet, formulas as typed (`=SUM(B2:B9)`), `€1,200.00` `12%` `2026-03-31` are typed as such, `chart: line | Title | A1:C9` under the rows (each column a series; `| rows` at the end: each row). You're told what every formula comes to.
 ```edit``` changes one that exists and keeps its look: SEARCH/REPLACE its words, or for .xlsx lines like `B7 = 42`, `Costs!C3 = =SUM(C1:C2)`.
 RUN
 ```bash``` + commands + ```                  shell commands
 ```pc``` + commands + ```                    the same, on the real computer: software, services, devices, the user's logins \
 and files anywhere; `sudo` works (the user is asked; no password in the command)
-```test <command> [for c1,c2]```             a check that must pass (exit 0)
+```test <command> [for c1,c2]```             a check that must pass (exit 0), when you want its result before ```done```
 ```bg start <name>``` + command + ```  ```bg log <name>```  ```bg stop <name>```   servers and watchers that keep running
 ```bg start <name> terminal``` + command + ```   an interactive program in a real terminal (python3, a debugger, ssh, an installer that asks); \
 ```bg send <name> <text or $KEY>``` types into it (several lines in the body), ```bg key <name> down enter``` (ctrl-c, tab, esc…)
@@ -63,7 +64,7 @@ IN A PROJECT
 ```undo```   the points of this job to go back to; ```undo <n>```, ```undo start```, ```undo <file>```: out of a dead end, start clean instead of patching patches
 ```review``` + what to look at most + ```   a second pair of eyes looks for what is wrong: after a big or risky change, before ```done```
 ```criteria``` + lines `- <criterion> :: verify: <command>` + ```   what done means, each with its check
-```done``` + a short summary for the user + ```   finish; checked against the criteria";
+```done``` + a short summary for the user + ```   finish: every criterion's command is run, and one that fails comes back to you";
 
 /// Debug mode's ask, at the end of any agent's prompt.
 pub const DEBUG: &str = "\
@@ -225,7 +226,7 @@ exactly why.
 
 SOFTWARE
 - In your first reply, in this order: ```criteria``` (one to three, each with a quick verify command about exactly what was asked), every \
-file written whole, each criterion's check with ```test```, then ```done```. One reply, finished, when the job is that size.
+file written whole, then ```done```, which runs each criterion's command itself. One reply, finished, when the job is that size.
 - Complete and polished, never a stub: real logic, edge cases and input handled, nothing left as a TODO. The language, files and layout \
 the user asked for, else what a good engineer would choose for that size of work. In an existing project, its structure and style.
 - Something failed: read why, fix the cause with ```edit``` on the lines at fault (not by writing a big file again: that takes minutes), \

@@ -46,9 +46,47 @@ fn size(word: &str) -> Option<(u32, u32)> {
 /// the next command of the same reply.
 pub type Keys = Arc<Mutex<Vec<(String, String)>>>;
 
-/// Text with each of the user's keys replaced by its name.
+/// Tokens and passwords Chuck itself was started with (`GITHUB_TOKEN`, …): the
+/// commands it runs have them, and the AI service never needs to.
+fn inherited() -> &'static [(String, String)] {
+    static OURS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    OURS.get_or_init(|| std::env::vars().filter(|(n, v)| secret_var(n, v)).collect())
+}
+
+/// Is this variable a secret by its name, and by its look one that can be told
+/// from ordinary text?
+fn secret_var(name: &str, value: &str) -> bool {
+    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let rx = RX.get_or_init(|| regex::Regex::new(r"(?i)(^|_)(TOKEN|SECRET|PASSW(OR)?D|PASSPHRASE|API_?KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_?KEY|CREDENTIALS?)(_|$)|(APIKEY|TOKEN|SECRET)$").expect("valid regex"));
+    rx.is_match(name) && value.len() >= 12 && !value.contains(char::is_whitespace)
+        && !value.starts_with(['/', '~', '.']) && !value.contains("://") && value.chars().any(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
+}
+
+/// What is never shown: the user's keys of this job, and the inherited ones.
+/// (The longest first: one may hold another.)
+fn hidden(keys: &Keys) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = keys.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| v.len() >= 4).cloned().collect();
+    all.extend(inherited().iter().cloned());
+    all.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    all
+}
+
+/// Text with each secret replaced by its name.
 pub fn hide(keys: &Keys, text: String) -> String {
-    keys.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| v.len() >= 4).fold(text, |t, (n, v)| if t.contains(v.as_str()) { t.replace(v.as_str(), &format!("‹{n}›")) } else { t })
+    hide_these(&hidden(keys), text)
+}
+
+fn hide_these(all: &[(String, String)], text: String) -> String {
+    all.iter().fold(text, |t, (n, v)| if t.contains(v.as_str()) { t.replace(v.as_str(), &format!("‹{n}›")) } else { t })
+}
+
+/// The other way, for what is written to a file: a file read with `‹NAME›` in
+/// it and written again keeps the secret it had.
+pub fn unhide(keys: &Keys, text: &str) -> String {
+    if !text.contains('‹') {
+        return text.to_string();
+    }
+    hidden(keys).iter().fold(text.to_string(), |t, (n, v)| t.replace(&format!("‹{n}›"), v))
 }
 
 /// The same for text that comes a piece at a time: what could be the start of
@@ -66,10 +104,10 @@ impl Veil<'_> {
     /// What can be shown now.
     pub fn next(&mut self, chunk: &str) -> String {
         self.held.push_str(chunk);
-        let text = hide(self.keys, std::mem::take(&mut self.held));
+        let all = hidden(self.keys);
+        let text = hide_these(&all, std::mem::take(&mut self.held));
         let from = {
-            let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-            keys.iter().filter(|(_, v)| v.len() >= 4).filter_map(|(_, v)| {
+            all.iter().filter_map(|(_, v)| {
                 // the longest end of the text that a key begins with
                 v.char_indices().map(|(i, _)| i).rev().find(|n| *n > 0 && text.ends_with(&v[..*n]))
             }).max().map_or(text.len(), |n| text.len() - n)

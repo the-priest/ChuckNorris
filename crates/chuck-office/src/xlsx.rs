@@ -12,7 +12,8 @@ struct Sheet {
     name: String,
     rows: Vec<Vec<String>>,
     comma: bool,
-    charts: Vec<(Kind, String, String)>,
+    /// (kind, title, range, a series is a row)
+    charts: Vec<(Kind, String, String, bool)>,
 }
 
 /// Rows of a CSV text, quotes minded.
@@ -91,7 +92,7 @@ fn keep_formulas(line: &str, sep: char) -> String {
 }
 
 fn sheets(src: &str) -> Vec<Sheet> {
-    let mut out: Vec<(String, Vec<&str>, Vec<(Kind, String, String)>)> = Vec::new();
+    let mut out: Vec<(String, Vec<&str>, Vec<(Kind, String, String, bool)>)> = Vec::new();
     for l in src.lines() {
         let t = l.trim();
         let name = t.strip_prefix("# ").or(t.strip_prefix("## ")).or(t.strip_prefix("### ")).or(t.strip_prefix("sheet: ")).or(t.strip_prefix("Sheet: "));
@@ -109,7 +110,8 @@ fn sheets(src: &str) -> Vec<Sheet> {
         if let Some(r) = t.strip_prefix("chart:") {
             let p: Vec<&str> = r.split('|').map(str::trim).collect();
             if let Some(k) = Kind::parse(p[0]) {
-                s.2.push((k, p.get(1).unwrap_or(&"").to_string(), p.get(2).unwrap_or(&"").to_string()));
+                let (by, p): (Vec<&str>, Vec<&str>) = p.into_iter().partition(|w| crate::chart::by_rows(w));
+                s.2.push((k, p.get(1).unwrap_or(&"").to_string(), p.get(2).unwrap_or(&"").to_string(), !by.is_empty()));
                 continue;
             }
         }
@@ -353,6 +355,7 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
         let numeric: Vec<bool> = (0..cols).map(|c| (1..s.rows.len()).any(|r| matches!(book.value(n, r, c), Some(Value::Num(_))) && !shown[n].get(&(r, c)).is_some_and(|f| f.contains("yy")))).collect();
         let mut widths = vec![6.0f64; cols];
         let (mut data, mut view) = (String::new(), String::new());
+        let mut told = crate::formula::Told::default();
         for (r, row) in s.rows.iter().enumerate() {
             data.push_str(&format!("<row r=\"{}\">", r + 1));
             let total = is_total(row);
@@ -396,7 +399,7 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
                     }
                     _ => format!("<c r=\"{at}\" s=\"{st}\">{f}</c>"),
                 });
-                line.push(if f.is_empty() { seen } else { format!("{seen} [{raw}]") });
+                line.push(if f.is_empty() { seen } else { format!("{seen} {}", told.say(raw, r, c)) });
             }
             data.push_str("</row>");
             if r < 40 || r + 3 > s.rows.len() {
@@ -405,6 +408,9 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
                 view.push_str("   …\n");
             }
         }
+        if told.repeats {
+            view.push_str(&format!("{}\n", crate::formula::REPEATS));
+        }
         said.push(format!("{} (A1:{})\n{view}", s.name, name_of(s.rows.len() - 1, cols - 1)));
         let w: String = widths.iter().enumerate().map(|(i, w)| format!("<col min=\"{0}\" max=\"{0}\" width=\"{1:.1}\" customWidth=\"1\"/>", i + 1, w.min(60.0) + 1.0)).collect();
         let rows = s.rows.len() - last_total as usize;
@@ -412,32 +418,44 @@ pub fn make(src: &str) -> Result<(Vec<u8>, String), String> {
         // charts, one under the other, right of the rows
         let mut frames = String::new();
         let mut links = String::new();
-        for (k, (kind, title, range)) in s.charts.iter().enumerate() {
+        for (k, (kind, title, range, by_rows)) in s.charts.iter().enumerate() {
             let (a, b) = range.split_once(':').and_then(|(a, b)| Some((cell_ref(a)?, cell_ref(b)?))).unwrap_or(((0, 0), (rows - 1, cols - 1)));
             let ((r0, c0), (r1, c1)) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0).min(s.rows.len() - 1), a.1.max(b.1).min(cols.max(1) - 1)));
-            let seen = |r: usize, c: usize| match (book.value(n, r, c), shown[n].get(&(r, c))) {
-                (Some(Value::Num(x)), Some(f)) if f.contains("yy") => crate::day(x, f),
-                (Some(Value::Num(x)), Some(f)) => crate::chart::written(x, f),
-                (Some(v), _) => text(&v),
-                _ => String::new(),
+            // a series is a column, its points one under the other; or, `| rows`, it is a row. (point, series) -> the cell
+            let cell = |i: usize, j: usize| if *by_rows { (j, i) } else { (i, j) };
+            let ((i0, j0), (i1, j1)) = (cell(r0, c0), cell(r1, c1));
+            let is_date = |at: (usize, usize)| shown[n].get(&at).is_some_and(|f| f.contains("yy"));
+            let num = |i: usize, j: usize| match book.value(n, cell(i, j).0, cell(i, j).1) { Some(Value::Num(x)) if !is_date(cell(i, j)) => Some(x), _ => None };
+            let seen = |i: usize, j: usize| {
+                let (r, c) = cell(i, j);
+                match (book.value(n, r, c), shown[n].get(&(r, c))) {
+                    (Some(Value::Num(x)), Some(f)) if f.contains("yy") => crate::day(x, f),
+                    (Some(Value::Num(x)), Some(f)) => crate::chart::written(x, f),
+                    (Some(v), _) => text(&v),
+                    _ => String::new(),
+                }
             };
-            let use_cols: Vec<usize> = (c0 + 1..=c1).filter(|c| (r0 + 1..=r1).any(|r| matches!(book.value(n, r, *c), Some(Value::Num(_))) && !shown[n].get(&(r, *c)).is_some_and(|f| f.contains("yy")))).collect();
-            if r1 <= r0 || use_cols.is_empty() {
+            let series: Vec<usize> = (j0 + 1..=j1).filter(|j| (i0 + 1..=i1).any(|i| num(i, *j).is_some())).collect();
+            if i1 <= i0 || series.is_empty() {
                 return Err(format!("the chart \"{title}\" finds no numbers in {}: give it the rows, `chart: column | {title} | A1:B{}`", if range.is_empty() { "the sheet" } else { range }, rows));
             }
-            let head: Vec<String> = [c0].iter().chain(&use_cols).map(|c| seen(r0, *c)).collect();
-            let body: Vec<Vec<String>> = (r0 + 1..=r1).map(|r| [c0].iter().chain(&use_cols).map(|c| seen(r, *c)).collect()).collect();
+            let head: Vec<String> = [j0].iter().chain(&series).map(|j| seen(i0, *j)).collect();
+            let body: Vec<Vec<String>> = (i0 + 1..=i1).map(|i| [j0].iter().chain(&series).map(|j| seen(i, *j)).collect()).collect();
             let Some(mut ch) = Chart::from_rows(*kind, title, &head, &body, false) else { continue };
-            ch.series = use_cols.iter().zip(&head[1..]).take(crate::chart::COLORS.len()).map(|(c, h)| (h.clone(), (r0 + 1..=r1).map(|r| if let Some(Value::Num(x)) = book.value(n, r, *c) { Some(x) } else { None }).collect())).collect();
-            if *kind == Kind::Pie {
-                ch.series.truncate(1);
+            let most = if *kind == Kind::Pie { 1 } else { crate::chart::COLORS.len() };
+            if series.len() > most {
+                said.push(format!("[the chart \"{title}\" shows the first {most} of {} {}: {}]", series.len(), if *by_rows { "rows" } else { "columns" },
+                    if *kind == Kind::Pie { "a pie has one series" } else if *by_rows { "more colours can't be told apart. Put the small ones together as Other, or leave out `| rows`" }
+                    else { "more colours can't be told apart. Put the small ones together as Other, or turn it round with `| rows` at the end of its line" }));
             }
+            ch.series = series.iter().zip(&head[1..]).take(most).map(|(j, h)| (h.clone(), (i0 + 1..=i1).map(|i| num(i, *j)).collect())).collect();
             ch.cats = body.iter().map(|r| r[0].clone()).collect();
             let q = format!("'{}'!", s.name.replace('\'', "''"));
-            let spot = |c: usize, a: usize, b: usize| format!("{q}${0}${1}:${0}${2}", col_name(c), a + 1, b + 1);
-            let refs: Vec<(String, String)> = use_cols.iter().map(|c| (format!("{q}${}${}", col_name(*c), r0 + 1), spot(*c, r0 + 1, r1))).collect();
+            let one = |i: usize, j: usize| format!("${}${}", col_name(cell(i, j).1), cell(i, j).0 + 1);
+            let spot = |j: usize| format!("{q}{}:{}", one(i0 + 1, j), one(i1, j));
+            let refs: Vec<(String, String)> = series.iter().map(|j| (format!("{q}{}", one(i0, *j)), spot(*j))).collect();
             n_chart += 1;
-            out.push(Entry { name: format!("xl/charts/chart{n_chart}.xml"), data: ch.office(Some((&spot(c0, r0 + 1, r1), &refs)), "Calibri").into_bytes() });
+            out.push(Entry { name: format!("xl/charts/chart{n_chart}.xml"), data: ch.office(Some((&spot(j0), &refs)), "Calibri").into_bytes() });
             types.push_str(&format!("<Override PartName=\"/xl/charts/chart{n_chart}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/>"));
             links.push_str(&format!("<Relationship Id=\"rId{}\" Type=\"{}/chart\" Target=\"../charts/chart{n_chart}.xml\"/>", k + 1, parts::REL));
             let (c, r) = (cols + 1, 1 + k * 18);
@@ -516,6 +534,19 @@ fn styles(looks: &[Look], accent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_charts_series_can_be_the_rows() {
+        let (b, said) = make("# S\ncat,Sep,Oct\nRent,850,850\nFood,120,300\nTotal,=SUM(B2:B3),=SUM(C2:C3)\nchart: stacked | Per month | A1:C3 | rows\n").unwrap();
+        let f = crate::zip::unpack(&b).unwrap();
+        let x = String::from_utf8(f.iter().find(|e| e.name == "xl/charts/chart1.xml").unwrap().data.clone()).unwrap();
+        assert!(x.contains("<c:f>'S'!$A$2</c:f>") && x.contains("<c:f>'S'!$B$2:$C$2</c:f>") && x.contains("<c:f>'S'!$B$1:$C$1</c:f>"), "{x}");
+        assert!(x.matches("<c:ser>").count() == 2 && said.contains("Total"), "{said}");
+        // more series than colours that can be told apart: said, not silently dropped
+        let many = "# S\ncat,A\n".to_string() + &(0..11).map(|i| format!("c{i},{}\n", i + 10)).collect::<String>() + "chart: stacked | Many | A1:B12 | rows\n";
+        let said = make(&many).unwrap().1;
+        assert!(said.contains("shows the first 8 of 11 rows"), "{said}");
+    }
 
     #[test]
     fn rows_become_a_workbook_that_adds_up() {

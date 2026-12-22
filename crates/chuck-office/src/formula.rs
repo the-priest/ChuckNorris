@@ -56,6 +56,65 @@ pub fn name_of(row: usize, col: usize) -> String {
     format!("{}{}", col_name(col), row + 1)
 }
 
+/// A formula by where its cells are from this one (`=B2*C2` in D2 is the same
+/// as `=B3*C3` in D3): what a spreadsheet's "fill down" keeps the same.
+fn from_here(f: &str, row: usize, col: usize) -> String {
+    let mut out = String::new();
+    let mut rest = f;
+    while let Some(c) = rest.chars().next() {
+        if c == '"' || c == '\'' {
+            // a text, or a sheet's name
+            let n = rest[1..].find(c).map_or(rest.len(), |n| n + 2);
+            out.push_str(&rest[..n]);
+            rest = &rest[n..];
+            continue;
+        }
+        let n = rest.find(|c: char| !(c.is_alphanumeric() || matches!(c, '$' | '_' | '.'))).unwrap_or(rest.len());
+        if n == 0 {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        let word = &rest[..n];
+        rest = &rest[n..];
+        // (`LOG10(` is a function, `Q1!` a sheet)
+        match cell_ref(word).filter(|_| !rest.starts_with(['(', '!'])) {
+            Some((r, k)) => {
+                let part = |fixed: bool, at: usize, own: usize| if fixed { format!("${at}") } else { format!("{:+}", at as i64 - own as i64) };
+                out.push_str(&format!("[{},{}]", part(word.starts_with('$'), k, col), part(word[1..].contains('$'), r, row)));
+            }
+            None => out.push_str(word),
+        }
+    }
+    out
+}
+
+/// Formulas as a sheet is read out: one that only repeats the cell above or
+/// the one to the left says that, instead of the same thing forty times.
+#[derive(Default)]
+pub struct Told {
+    last: HashMap<(usize, usize), String>,
+    pub repeats: bool,
+}
+
+pub const REPEATS: &str = "([=↑]: the formula of the cell above, one down; [=←]: the one to the left, one across)";
+
+impl Told {
+    /// `[=SUM(B2:B9)]`, `[=↑]` or `[=←]`. (`f` with or without its `=`.)
+    pub fn say(&mut self, f: &str, row: usize, col: usize) -> String {
+        let f = f.trim_start_matches('=');
+        let here = from_here(f, row, col);
+        let same = |r: Option<usize>, c: Option<usize>| r.zip(c).is_some_and(|at| self.last.get(&at) == Some(&here));
+        let t = if f.chars().count() < 8 { format!("[={f}]") }
+            else if same(row.checked_sub(1), Some(col)) { "[=↑]".into() }
+            else if same(Some(row), col.checked_sub(1)) { "[=←]".into() }
+            else { format!("[={f}]") };
+        self.repeats |= t.len() < f.len() && t.ends_with("↑]") || t.ends_with("←]");
+        self.last.insert((row, col), here);
+        t
+    }
+}
+
 enum Arg {
     One(Value),
     /// A range: its values, and how many in a row.
@@ -470,6 +529,18 @@ fn call(name: &str, args: Vec<Arg>) -> R<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_formula_filled_down_or_across_is_said_once() {
+        let mut t = Told::default();
+        assert_eq!(t.say("=SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A2)", 1, 1), "[=SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A2)]");
+        assert_eq!(t.say("SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A2)", 1, 2), "[=←]");
+        assert_eq!(t.say("SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A3)", 2, 1), "[=↑]");
+        assert_eq!(t.say("SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A3)", 3, 1), "[=SUMIFS(X!$E$2:$E$9,X!$D$2:$D$9,$A3)]", "it still points at row 3: a slip worth seeing");
+        assert!(t.repeats);
+        assert_eq!(from_here("LOG10(B2)&\"A1\"+Q1!B$2+'A 1'!$C3", 1, 1), "LOG10([+0,+0])&\"A1\"+Q1![+0,$1]+'A 1'![$2,+1]");
+        assert_eq!(t.say("B2*C2", 1, 3), "[=B2*C2]", "a short one is quicker read than explained");
+    }
 
     #[test]
     fn sums_come_out_right() {

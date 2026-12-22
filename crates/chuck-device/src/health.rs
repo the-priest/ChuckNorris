@@ -157,7 +157,7 @@ pub fn judge(name: &str, text: &str) -> Result<Report, String> {
             let top = of("topmem").map(|t| format!("{} {}", s(t, 2), gb(n(t, 1)))).collect::<Vec<_>>().join(", ");
             let tight = pct < 8.0 || pct < 15.0 && swap > 0.0 && sfree / swap < 0.2;
             say(if tight { Bad } else if pct < 15.0 { Warn } else { Good }, "Memory".into(),
-                format!("{} of {} available{}", gb(avail), gb(total), if top.is_empty() || pct >= 25.0 { String::new() } else { format!("; most used by {top}") }),
+                format!("{} of {} available{}", gb(avail), gb(total), if top.is_empty() { String::new() } else { format!("; most used by {top}") }),
                 "see what uses the memory and whether it should");
         }
     }
@@ -165,7 +165,7 @@ pub fn judge(name: &str, text: &str) -> Result<Report, String> {
         let (l, c) = (n(&v, 1), n(&v, 2).max(1.0));
         let top = of("topcpu").map(|t| format!("{} {}%", s(t, 2), s(t, 1))).collect::<Vec<_>>().join(", ");
         say(if l > c * 2.0 { Warn } else { Good }, "Processor".into(), if l > c * 2.0 { format!("busy: load {l} on {c} cores{}", if top.is_empty() { String::new() } else { format!(" ({top})") }) }
-            else { format!("load {l} on {c} cores") }, "find what keeps the processor busy");
+            else { format!("load {l} on {c} cores{}", if top.is_empty() { String::new() } else { format!("; busiest now: {top} (100% is one core)") }) }, "find what keeps the processor busy");
     }
     if let Some(v) = of("temp").max_by(|a, b| n(a, 2).total_cmp(&n(b, 2))) {
         let (t, crit) = (n(v, 2), n(v, 3));

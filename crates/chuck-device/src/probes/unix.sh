@@ -19,7 +19,8 @@ p_mem() {
   c=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1); if [ -r /proc/loadavg ]; then l=$(cut -d' ' -f2 /proc/loadavg); else l=$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $3}'); fi
   echo "load|$l|$c"
   ps -A -o rss= -o comm= 2>/dev/null | awk '{r=$1; $1=""; sub(/^ +/,""); n=split($0,a,"/"); m[a[n]]+=r} END{for(k in m) print m[k]"|"k}' | sort -rn | head -3 | sed 's/^/topmem|/'
-  ps -A -o pcpu= -o comm= 2>/dev/null | awk '{r=$1; $1=""; sub(/^ +/,""); n=split($0,a,"/"); if (r>50) print r"|"a[n]}' | sort -rn | head -3 | sed 's/^/topcpu|/'; }
+if [ -r /proc/self/stat ]; then { cat /proc/[0-9]*/stat 2>/dev/null; echo "=== next"; sleep 1; cat /proc/[0-9]*/stat 2>/dev/null; } | awk '/^===/{s=1;next}{p=$1;n=$0;sub(/^[0-9]+ \(/,"",n);k=n;sub(/\) [A-Za-z] .*$/,"",k);split(substr(n,length(k)+3),f," ");t=f[12]+f[13]; if(!s)a[p]=t; else if(p in a)c[k]+=t-a[p]} END{for(k in c)if(c[k]>=5)print c[k]"|"k}' | sort -rn | head -4 | sed 's/^/topcpu|/'
+  else ps -A -o pcpu= -o comm= 2>/dev/null | awk '{r=$1; $1=""; sub(/^ +/,""); n=split($0,a,"/"); c[a[n]]+=r} END{for(k in c) if(c[k]>=5) print int(c[k])"|"k}' | sort -rn | head -4 | sed 's/^/topcpu|/'; fi; }
 p_heat() { for z in /sys/class/hwmon/hwmon*; do [ -r "$z/name" ] || continue; n=$(cat "$z/name"); for f in "$z"/temp*_input; do [ -r "$f" ] || continue; v=$(cat "$f" 2>/dev/null) || continue; [ -n "$v" ] || continue
     c=$(cat "${f%_input}_crit" 2>/dev/null); echo "temp|$n|$((v/1000))|$((${c:-0}/1000))"; done; done | sort -t'|' -k3 -rn | awk -F'|' '!s[$2]++'; }
 p_power() { for b in /sys/class/power_supply/BAT*; do [ -d "$b" ] || continue; r() { cat "$b/$1" 2>/dev/null; }
@@ -54,7 +55,7 @@ p_drives() { if have smartctl && have lsblk; then for d in $(lsblk -dno NAME,TYP
 p_net() {
   if have ip; then g=$(ip route show default 2>/dev/null | awk '{print $3; exit}'); echo "gateway|$g"; elif have route; then echo "gateway|$(route -n get default 2>/dev/null | awk '/gateway/{print $2}')"; fi
   # (behind a proxy names may not resolve, and everything works)
-  if [ -n "${https_proxy:-$HTTPS_PROXY}" ] && have curl && t 8 curl -sI -o /dev/null https://example.com; then echo "dns|ok"
+  if [ -n "${https_proxy:-$HTTPS_PROXY}" ] && have curl && { t 8 curl -sI -o /dev/null https://example.com || t 8 curl -sI -o /dev/null https://github.com; }; then echo "dns|ok"
   elif have getent; then t 5 getent hosts example.com >/dev/null 2>&1 && echo "dns|ok" || echo "dns|no"; elif have dscacheutil; then t 5 dscacheutil -q host -a name example.com | grep -q address && echo "dns|ok" || echo "dns|no"; fi
   if have ss; then t 5 ss -Hltn 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127)' | sed 's/.*://' | sort -un | head -20 | sed 's/^/open|/'; fi
   if have timedatectl; then echo "clock|$(t 5 timedatectl show -p NTPSynchronized --value 2>/dev/null)"; fi; }

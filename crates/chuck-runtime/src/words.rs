@@ -126,7 +126,7 @@ pub fn still_open(gaps: &[String]) -> Vec<String> {
         } else if g.starts_with("nothing was verified after the last change") {
             "It hasn't been checked again since the last change".to_string()
         } else {
-            g.split(" (run exactly").next().unwrap_or(g).to_string()
+            g.to_string()
         };
         if !out.contains(&said) {
             out.push(said);
@@ -174,8 +174,8 @@ mod tests {
     #[test]
     fn what_is_open_is_said_once_and_plainly() {
         let g = ["c1 has no evidence: the disk has room again".to_string(),
-                 "c1's verification `df -h /` hasn't passed since the last change (run exactly that with ```test```)".into(),
-                 "c2's verification `pytest -q` hasn't passed since the last change (run exactly that)".into(),
+                 "c1's verification `df -h /` hasn't passed since the last change".into(),
+                 "c2's verification `pytest -q` hasn't passed since the last change".into(),
                  "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into()];
         assert_eq!(still_open(&g), ["the disk has room again — not shown yet", "`pytest -q` hasn't passed since the last change",
                                     "It hasn't been checked again since the last change"]);

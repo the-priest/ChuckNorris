@@ -46,6 +46,11 @@ const SOFT: &str = "666666";
 const GRID: &str = "E7E7E7";
 const AXIS: &str = "C2C2C2";
 
+/// The word at the end of a `chart:` line that makes each row a series.
+pub fn by_rows(w: &str) -> bool {
+    matches!(w.trim().to_ascii_lowercase().as_str(), "rows" | "by rows" | "by row" | "series in rows")
+}
+
 impl Chart {
     /// First column: what is compared. The others: one series each. None
     /// when there are no numbers in it.

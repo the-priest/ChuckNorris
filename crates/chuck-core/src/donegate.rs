@@ -90,9 +90,7 @@ impl Unmet {
                  again (```test <command>```)".into()
             }
             Unmet::VerifyCommandNotRun(c, cmd) => {
-                format!("{c}'s verification `{}` hasn't passed since the last change (run exactly that with ```test```, \
-                    or a check of your own named for it: ```test <command> for {c}```, or the test tool's `criteria`)",
-                        clip(cmd, 70))
+                format!("{c}'s verification `{}` hasn't passed since the last change", clip(cmd, 70))
             }
             Unmet::VerificationFailing(cmd) => format!("verification is failing: {}", clip(cmd, 80)),
             Unmet::Craftsmanship(why) => format!("unfinished code: {why}"),
@@ -331,6 +329,11 @@ impl DoneGate {
         true
     }
 
+    /// Something was changed in this job.
+    pub fn changed(&self) -> bool {
+        self.last_mutation > 0
+    }
+
     fn verified_since_change(&self) -> bool {
         self.evidence.iter().any(|e| e.seq > self.last_mutation
             && matches!(e.kind, EvidenceKind::Test { exit: 0, .. }))
@@ -438,6 +441,30 @@ impl DoneGate {
             out.push(Unmet::OutOfProportion { lines });
         }
         out
+    }
+
+    /// The checks that are all that stands between this job and "done": the
+    /// criteria's own verify commands that haven't passed since the last
+    /// change, each once with the criteria it shows. None: something else is
+    /// missing too (or a check of its own fails), so running them settles nothing.
+    pub fn owed(&self) -> Option<Vec<(Vec<CriterionId>, String)>> {
+        let mut owed: Vec<(Vec<CriterionId>, String)> = Vec::new();
+        let gaps = self.check_work();
+        for g in &gaps {
+            if let Unmet::VerifyCommandNotRun(c, cmd) = g {
+                match owed.iter_mut().find(|(_, o)| norm(o) == norm(cmd)) {
+                    Some((ids, _)) => ids.push(*c),
+                    None => owed.push((vec![*c], cmd.clone())),
+                }
+            }
+        }
+        let covered = |g: &Unmet| match g {
+            Unmet::VerifyCommandNotRun(..) | Unmet::NotVerifiedSinceLastChange => true,
+            Unmet::NoEvidence(c, _) => owed.iter().any(|(ids, _)| ids.contains(c)),
+            Unmet::VerificationFailing(cmd) => owed.iter().any(|(_, o)| norm(o) == norm(cmd)),
+            _ => false,
+        };
+        (!owed.is_empty() && gaps.iter().all(covered)).then_some(owed)
     }
 
     /// Hand the work in for review. Refused (with the gaps) unless the work
@@ -654,6 +681,30 @@ mod tests {
         assert!(matches!(g.check_work()[0], Unmet::VerifyCommandNotRun(..)));
         g.record(W, vec![CriterionId(1)], EvidenceKind::Command { cmd: "./app  --help".into(), exit: 0, output: "usage".into() }, false);
         assert!(g.check_work().is_empty());
+    }
+
+    #[test]
+    fn what_is_owed_is_only_the_checks_and_each_once() {
+        let mut g = DoneGate::new("fix it", Scale::Small);
+        g.set_criteria(Role::Lead, vec![("a".into(), Some("pytest -q".into())), ("b".into(), Some("pytest  -q".into())), ("c".into(), Some("make".into()))]);
+        g.solo = true;
+        g.record(AgentId(1), vec![], diff(3, "+x = 1\n"), true);
+        let owed = g.owed().unwrap();
+        assert_eq!(owed.iter().map(|(ids, c)| (ids.len(), c.as_str())).collect::<Vec<_>>(), [(2, "pytest -q"), (1, "make")]);
+        // one that failed may pass now; a failing check of its own isn't answered by them
+        g.record(AgentId(1), vec![], EvidenceKind::Test { cmd: "make".into(), exit: 2, passed: None, failed: None, output: String::new() }, false);
+        assert_eq!(g.owed().unwrap().len(), 2);
+        g.record(AgentId(1), vec![], EvidenceKind::Test { cmd: "ruff check".into(), exit: 1, passed: None, failed: None, output: String::new() }, false);
+        assert_eq!(g.owed(), None);
+        // unfinished code is for the agent to finish first
+        let mut g = DoneGate::new("fix it", Scale::Small);
+        g.set_criteria(Role::Lead, vec![("a".into(), Some("pytest -q".into()))]);
+        g.record(AgentId(1), vec![], diff(1, "+raise NotImplementedError\n"), true);
+        assert_eq!(g.owed(), None);
+        // and one without a command of its own has to be shown by the agent
+        let mut g = DoneGate::new("fix it", Scale::Small);
+        g.set_criteria(Role::Lead, vec![("a".into(), None), ("b".into(), Some("make".into()))]);
+        assert_eq!(g.owed(), None);
     }
 
     #[test]

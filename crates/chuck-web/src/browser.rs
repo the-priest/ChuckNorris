@@ -1093,6 +1093,8 @@ pub struct Report {
     pub steps: Vec<String>,
     /// PNG.
     pub shot: Option<Vec<u8>>,
+    /// The page at each `look` among the actions.
+    pub looks: Vec<Vec<u8>>,
     /// The HTTP status the page itself last came with (None: a file, or no answer).
     pub status: Option<u16>,
     pub ms: u64,
@@ -1107,6 +1109,9 @@ pub struct Report {
     /// It has the sign-ins of before.
     pub kept: bool,
 }
+
+/// Looks taken in the middle of one call's actions.
+const MAX_LOOKS: usize = 4;
 
 /// The largest side a screenshot is taken at (a model reads no more).
 pub(crate) const SHOT_MAX: f64 = 1568.0;
@@ -1280,10 +1285,20 @@ impl Session {
             page.navigate(u)?;
         }
         page.pump(if url.is_some() { o.settle } else { Duration::from_millis(100) })?;
-        let (mut steps, mut wrote) = (Vec::new(), Vec::new());
+        let (mut steps, mut wrote, mut looks) = (Vec::new(), Vec::new(), Vec::new());
         for raw in actions.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
             if Instant::now() >= deadline {
                 steps.push(format!("{raw}: skipped (time limit)"));
+                continue;
+            }
+            if raw.eq_ignore_ascii_case("look") {
+                // (as it is at this moment: a game goes on, a menu closes)
+                let png = if o.screenshot && looks.len() < MAX_LOOKS { picture(&mut self.page, self.size, self.shown) } else { None };
+                steps.push(match png {
+                    Some(p) => { looks.push(p); format!("look: picture {}", looks.len()) }
+                    None if looks.len() >= MAX_LOOKS => format!("look: skipped (at most {MAX_LOOKS} at once)"),
+                    None => "look: ok".into(),
+                });
                 continue;
             }
             let from = self.page.events.len();
@@ -1302,18 +1317,12 @@ impl Session {
         let url = url.unwrap_or_else(|| final_url.clone());
         let text = page.evaluate(o.text_js.as_deref().unwrap_or("document.body ? document.body.innerText : ''")).ok()
             .and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-        let shot = if o.screenshot {
-            let scale = (SHOT_MAX / size.0.max(size.1) as f64).min(1.0);
-            if scale < 1.0 && !self.shown {
-                let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, scale), SHORT);
-            }
-            let png = page.call("Page.captureScreenshot", json!({"format": "png"}), Duration::from_secs(30)).ok()
-                .and_then(|r| r.get("data").and_then(Value::as_str).map(String::from))
-                .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok());
-            if scale < 1.0 && !self.shown {
-                let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), SHORT);
-            }
-            png
+        // (a look as the last thing is the look at how it ended)
+        let ended = looks.len() > 0 && steps.last().is_some_and(|s| s.starts_with("look: picture"));
+        let shot = if ended {
+            looks.pop()
+        } else if o.screenshot {
+            picture(page, size, self.shown)
         } else {
             None
         };
@@ -1332,7 +1341,7 @@ impl Session {
             && e.pointer("/params/type").and_then(Value::as_str) == Some("Document")
             && page.frame.as_deref().is_none_or(|f| e.pointer("/params/frameId").and_then(Value::as_str) == Some(f)))
             .and_then(|e| e.pointer("/params/response/status").and_then(Value::as_u64)).map(|s| s as u16);
-        Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot,
+        Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot, looks,
                     status, ms: t0.elapsed().as_millis() as u64, size, engine: engine_name(&self.exe), elements,
                     all_elements: list["n"].as_u64().unwrap_or(0) as usize, downloaded, wrote, kept: self.kept })
     }
@@ -1493,6 +1502,22 @@ pub fn local(url: &str) -> bool {
     let host = u.split("://").nth(1).unwrap_or(&u).split(['/', '?', '#']).next().unwrap_or("");
     let host = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[') } else { host.split(':').next().unwrap_or("") };
     u.starts_with("file:") || host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+}
+
+/// The page as it looks right now, no larger than a model reads (PNG).
+fn picture(page: &mut Page, size: (u32, u32), shown: bool) -> Option<Vec<u8>> {
+    let scale = (SHOT_MAX / size.0.max(size.1) as f64).min(1.0);
+    let fit = scale < 1.0 && !shown;
+    if fit {
+        let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, scale), SHORT);
+    }
+    let png = page.call("Page.captureScreenshot", json!({"format": "png"}), Duration::from_secs(30)).ok()
+        .and_then(|r| r.get("data").and_then(Value::as_str).map(String::from))
+        .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok());
+    if fit {
+        let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), SHORT);
+    }
+    png
 }
 
 /// A key's name: `API_TOKEN`.

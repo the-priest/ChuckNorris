@@ -330,6 +330,7 @@ fn xlsx(f: &Files) -> Result<String, String> {
         let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
         let (mut at, mut kind, mut style, mut v, mut fx, mut into) = ((0, 0), String::new(), 0usize, String::new(), String::new(), ' ');
         let mut next = (0, 0);
+        let mut told = crate::formula::Told::default();
         for b in bits(&x) {
             match b {
                 Bit::Open { name, attrs, empty } => match local(name) {
@@ -354,7 +355,7 @@ fn xlsx(f: &Files) -> Result<String, String> {
                             "" | "n" => v.parse::<f64>().map(|n| shown(n, fmts.get(style).map_or("", String::as_str))).unwrap_or(v.clone()),
                             _ => v.clone(),
                         };
-                        let t = if fx.is_empty() { t } else if t.is_empty() { format!("[={fx}]") } else { format!("{t} [={fx}]") };
+                        let t = if fx.is_empty() { t } else { format!("{t} {}", told.say(&fx, at.0, at.1)).trim_start().to_string() };
                         if !t.is_empty() {
                             if rows.last().is_none_or(|r| r.0 != at.0) {
                                 rows.push((at.0, vec![]));
@@ -372,6 +373,9 @@ fn xlsx(f: &Files) -> Result<String, String> {
             continue;
         }
         out += &format!("# {} (A1:{})\n\n", s.name, name_of(rows.last().map_or(0, |r| r.0), cols - 1));
+        if told.repeats {
+            out += &format!("{}\n\n", crate::formula::REPEATS);
+        }
         if cols <= 60 {
             // letters across the top and numbers down the side, as on the screen
             out += &row(&[String::new()].into_iter().chain((0..cols).map(crate::formula::col_name)).collect::<Vec<_>>());

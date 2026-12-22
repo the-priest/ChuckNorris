@@ -130,18 +130,15 @@ impl View {
                 s
             }
             Event::Browsed { url, errors, failed, shot, look, .. } => {
-                let mut s = format!("  {} {url}: {} JS error{}, {} failed request{}", st.accent("◉ browser"), errors.len(),
-                                    if errors.len() == 1 { "" } else { "s" }, failed.len(), if failed.len() == 1 { "" } else { "s" });
-                for e in errors.iter().take(5) {
-                    s.push_str(&format!("\n      {}", st.bad(&one_line(e, 140))));
+                // (that it was opened is said by its step: here is what went wrong, and the picture)
+                let _ = (url, look);
+                let mut lines: Vec<String> = errors.iter().take(5).map(|e| st.bad(&one_line(e, 140))).collect();
+                lines.extend(failed.iter().take(3).map(|e| st.bad(&format!("didn't load: {}", one_line(e, 120)))));
+                lines.extend(shot.iter().map(|p| st.dim(&format!("picture: {}", p.display()))));
+                if lines.is_empty() {
+                    return;
                 }
-                if let Some(l) = look {
-                    s.push_str(&format!("\n      {}", st.dim(&one_line(l, 200))));
-                }
-                if let Some(p) = shot {
-                    s.push_str(&format!("\n      {}", st.dim(&format!("screenshot: {}", p.display()))));
-                }
-                s
+                lines.iter().map(|l| format!("      {l}")).collect::<Vec<_>>().join("\n")
             }
             Event::Output { chunk, .. } => {
                 if !self.verbose {
@@ -163,7 +160,11 @@ impl View {
                 if unmet.is_empty() || unmet.iter().any(|u| u.starts_with("no acceptance criteria")) {
                     return;
                 }
-                st.dim(&format!("  still to check: {}", one_line(&unmet.join("; "), 120)))
+                let open = chuck_runtime::words::still_open(unmet);
+                if open.is_empty() {
+                    return;
+                }
+                st.dim(&format!("  still open: {}{}", one_line(&open[0], 110), if open.len() > 1 { format!(" (and {} more)", open.len() - 1) } else { String::new() }))
             }
             Event::Running { id, cmd, .. } => {
                 if !self.verbose {

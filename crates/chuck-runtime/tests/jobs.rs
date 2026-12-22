@@ -61,26 +61,46 @@ fn a_question_is_answered_without_claiming_done() {
 }
 
 #[test]
-fn done_without_work_is_refused() {
+fn done_runs_the_checks_it_was_given_and_one_that_fails_refuses_it() {
     let dir = tmp("nodone");
     std::fs::write(dir.join("x.txt"), "1\n").unwrap();
+    // it claims to be done with the wrong number in the file
     let model = Arc::new(Scripted::new().replies([
-        "```criteria\n- x.txt holds 2 :: verify: grep -qx 2 x.txt\n```\n```write x.txt\n2\n```\n```done\nDone!\n```",
+        "```criteria\n- x.txt holds 2 :: verify: grep -qx 2 x.txt\n```\n```write x.txt\n3\n```\n```done\nDone!\n```",
     ]).respond(|req| {
-        // after the refusal: verify, then done
-        if last_user(req).contains("done REFUSED by the gate") {
-            "```test grep -qx 2 x.txt```\n```done\nx.txt holds 2; grep -qx 2 x.txt passes.\n```".into()
+        let last = last_user(req);
+        if last.contains("done REFUSED by the gate") && last.contains("TEST `grep -qx 2 x.txt` → exit 1") {
+            "```write x.txt\n2\n```\n```done\nx.txt holds 2.\n```".into()
         } else {
             "Hmm.".into()
         }
     }));
     let (tx, rx) = channel();
-    let rt = Runtime::new(model, RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events(Some(tx)));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events(Some(tx)));
     let report = rt.run(Job::new("make x.txt hold 2", &dir));
     assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
+    assert_eq!(model.calls(), 2, "the second done needs no reply that only asks for the check");
     let gates: Vec<Event> = rx.try_iter().filter(|e| matches!(e, Event::Gate { .. })).collect();
     // the first turn ended with the gate open: the done in it was refused
-    assert!(matches!(&gates[0], Event::Gate { unmet, .. } if unmet.iter().any(|u| u.contains("after the last change"))));
+    assert!(matches!(&gates[0], Event::Gate { unmet, .. } if unmet.iter().any(|u| u.contains("since the last change"))));
+    // what passed is real evidence, run after the last change
+    assert!(report.gate.evidence.iter().any(|e| matches!(&e.kind, EvidenceKind::Test { cmd, exit: 0, .. } if cmd == "grep -qx 2 x.txt")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_small_job_is_one_reply() {
+    let dir = tmp("onereply");
+    let model = Arc::new(Scripted::new().replies([
+        "```criteria\n- add works :: verify: python3 -c 'import calc; assert calc.add(2, 3) == 5'\n- it runs :: verify: python3 calc.py 2 3 | grep -qx 5\n```\n\
+         ```write calc.py\nimport sys\n\n\ndef add(a, b):\n    return a + b\n\n\nif __name__ == \"__main__\":\n    print(add(int(sys.argv[1]), int(sys.argv[2])))\n```\n\
+         ```done\ncalc.py adds two numbers.\n```",
+    ]));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events::none());
+    let report = rt.run(Job::new("write calc.py that adds two numbers", &dir));
+    assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
+    assert_eq!(model.calls(), 1);
+    assert_eq!(report.gate.evidence.iter().filter(|e| matches!(&e.kind, EvidenceKind::Test { exit: 0, .. })).count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

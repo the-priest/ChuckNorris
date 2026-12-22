@@ -238,12 +238,19 @@ pub(crate) fn cells(l: &str) -> Vec<String> {
     out.into_iter().map(|c| c.trim().to_string()).collect()
 }
 
-/// `chart: column | Sales by month`
-fn chart_line(l: &str) -> Option<(crate::chart::Kind, String)> {
+/// `chart: column | Sales by month` (`| rows`: each row is a series)
+fn chart_line(l: &str) -> Option<(crate::chart::Kind, String, bool)> {
     let t = l.trim().trim_start_matches(['[', '<', '!', '-', ' ']).trim_end_matches([']', '>', '-', ' ']);
     let r = t.strip_prefix("chart:").or_else(|| t.strip_prefix("Chart:"))?;
     let (kind, title) = r.split_once('|').unwrap_or((r, ""));
-    Some((crate::chart::Kind::parse(kind.trim())?, title.trim().to_string()))
+    let turned = title.rsplit_once('|').filter(|(_, w)| crate::chart::by_rows(w));
+    Some((crate::chart::Kind::parse(kind.trim())?, turned.map_or(title, |t| t.0).trim().to_string(), turned.is_some()))
+}
+
+/// The table with its rows as columns.
+fn turn(t: &Table) -> Table {
+    let cols = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+    Table { rows: (0..cols).map(|c| t.rows.iter().map(|r| r.get(c).cloned().unwrap_or_default()).collect()).collect(), ..t.clone() }
 }
 
 fn starts_block(l: &str) -> bool {
@@ -278,14 +285,15 @@ fn blocks(lines: &[&str]) -> Vec<Block> {
         } else if let Some((n, t)) = heading(l) {
             out.push(Block::Heading(n, inline(t)));
             i += 1;
-        } else if let Some((kind, title)) = chart_line(l) {
+        } else if let Some((kind, title, turned)) = chart_line(l) {
             let mut j = i + 1;
             while j < lines.len() && lines[j].trim().is_empty() {
                 j += 1;
             }
             i += 1;
             if let Some((t, next)) = table(lines, j) {
-                match crate::chart::Chart::from_table(kind, &title, &t) {
+                let c = if turned { crate::chart::Chart::from_table(kind, &title, &turn(&t)) } else { crate::chart::Chart::from_table(kind, &title, &t) };
+                match c {
                     Some(c) => out.push(Block::Chart(c)),
                     None => out.push(Block::Table(t)),
                 }

@@ -115,6 +115,25 @@ pub fn clip_ends(s: &str, n: usize) -> String {
     format!("{a}\n… ({} characters left out) …\n{b}", total - head - tail)
 }
 
+/// Output for reading in at most `n` characters: when it is more, first its
+/// overlong lines (a command line of thousands of characters, minified code)
+/// lose their middle, and only then the text does.
+pub fn fit(s: &str, n: usize) -> String {
+    const LINE: usize = 400;
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    let lines: Vec<String> = s.lines().map(|l| {
+        let len = l.chars().count();
+        if len <= LINE { return l.to_string(); }
+        let (a, b): (String, String) = (l.chars().take(LINE - 100).collect(), l.chars().skip(len - 60).collect());
+        format!("{a} …({} more)… {b}", len - LINE + 40)
+    }).collect();
+    // (one long line and little else is the content itself: JSON, a page of text)
+    let short = lines.join("\n");
+    if lines.len() < 5 { clip_ends(s, n) } else { clip_ends(&short, n) }
+}
+
 /// Pull "N passed, M failed" out of common test runners' output.
 pub fn test_counts(output: &str) -> (Option<u32>, Option<u32>) {
     let num = |pat: &str| -> Option<u32> {

@@ -93,6 +93,13 @@ fn is_sr_close(st: &str) -> bool {
     (5..=9).contains(&n) && t[n..].trim_start_matches(' ') == "REPLACE"
 }
 
+/// "report.xlsx from rows.txt" -> (what is written, the file its content is in).
+pub fn written_from(head: &str) -> Option<(&str, &str)> {
+    let (to, from) = head.rsplit_once(" from ")?;
+    let clean = |p: &str| !p.trim().is_empty() && !p.trim().starts_with('-');
+    (clean(to) && clean(from)).then(|| (to.trim(), from.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`'))))
+}
+
 /// ```write / ```edit / ```patch blocks, nested-fence aware.
 pub fn file_blocks(text: &str) -> Vec<FileBlock> {
     let lines: Vec<&str> = text.split('\n').collect();
@@ -111,7 +118,12 @@ pub fn file_blocks(text: &str) -> Vec<FileBlock> {
         };
         let mut j = i + 1;
         if head.ends_with(&fence) {
-            i += 1; // ```write a.py``` — empty
+            // ```write report.xlsx from rows.txt```: what a command made is its content; ```write a.py``` is empty
+            let h = clean_head(head.trim_end_matches('`'));
+            if tag == "write" && written_from(&h).is_some() {
+                out.push(FileBlock { tag, path: h, body: String::new(), ambiguous: false, start: offs[i], end: (offs[i] + lines[i].len()).min(text.len()) });
+            }
+            i += 1;
             continue;
         }
         if tag == "patch" {
@@ -214,7 +226,7 @@ pub fn file_blocks(text: &str) -> Vec<FileBlock> {
         // (or after an empty body): a later fence that closes nothing means
         // we may have closed too early. Write nothing; hide it all.
         let mut ambiguous = false;
-        if fence.len() == 3 && tag == "write" && (doc_ext(&head) || body.trim().is_empty()) {
+        if fence.len() == 3 && tag == "write" && written_from(&head).is_none() && (doc_ext(&head) || body.trim().is_empty()) {
             let mut depth_after = 0;
             for (n, ln) in lines.iter().enumerate().skip(el + 1) {
                 if file_fence(ln).is_some() {
@@ -492,6 +504,16 @@ pub fn prose(text: &str, tags: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_can_be_written_from_one_a_command_made() {
+        let b = file_blocks("```write ~/Spending.xlsx from /tmp/plan.txt```\n```write a.py```\n```write b.docx from `notes.md`\n```\n```write c.txt\nfrom here\n```\n");
+        let v: Vec<_> = b.iter().map(|b| (b.path.as_str(), b.body.as_str(), b.ambiguous)).collect();
+        assert_eq!(v, [("~/Spending.xlsx from /tmp/plan.txt", "", false), ("b.docx from `notes.md`", "", false), ("c.txt", "from here\n", false)]);
+        assert_eq!(written_from(v[0].0), Some(("~/Spending.xlsx", "/tmp/plan.txt")));
+        assert_eq!(written_from(v[1].0), Some(("b.docx", "notes.md")));
+        assert_eq!(written_from("letters from home.txt"), Some(("letters", "home.txt"))); // (only when it has no body of its own)
+    }
 
     #[test]
     fn a_readme_with_its_own_fences_is_one_file() {

@@ -115,13 +115,14 @@ impl Long {
         }
     }
 
-    /// Its file, if it was too long. The user's keys aren't written there.
-    fn done(self, keys: &crate::make::Keys) -> Option<PathBuf> {
+    /// Its file, if it was too long (`shown`: how much there is to read, colours and
+    /// progress bars aside). The user's keys aren't written there.
+    fn done(self, keys: &crate::make::Keys, shown: usize) -> Option<PathBuf> {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-        let dir = self.dir.filter(|_| self.so_far.len() > self.page)?;
+        let dir = self.dir.filter(|_| self.so_far.len() > self.page && shown > self.page)?;
         std::fs::create_dir_all(&dir).ok()?;
         let p = dir.join(format!("output-{}.txt", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let mut text = crate::make::hide(keys, self.so_far);
+        let mut text = chuck_tools::run::readable(&crate::make::hide(keys, self.so_far));
         if self.full {
             text.push_str("\n… (the rest was too much to keep) …\n");
         }
@@ -493,7 +494,8 @@ impl Exec<'_> {
         if !rest.is_empty() {
             ev.emit(Event::Output { id, chunk: rest });
         }
-        (r, long.done(&self.env))
+        let shown = r.output.len();
+        (r, long.done(&self.env, shown))
     }
 
     /// How much of a command's output is handed back (all of it is kept, see [`Long`]).
@@ -542,7 +544,7 @@ impl Exec<'_> {
         self.act(tag, cmd, r.ok(), &head);
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
                                   clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else {
-                                      chuck_core::evidence::clip_ends(&r.output, self.shown()) }));
+                                      chuck_core::evidence::fit(&r.output, self.shown()) }));
         if let Some(p) = whole {
             res.feedback.push(format!("[all of that output: ```read {0}``` (a page at a time) or ```grep <pattern> {0}```]", p.display()));
         }

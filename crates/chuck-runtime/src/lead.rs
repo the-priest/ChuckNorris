@@ -471,8 +471,9 @@ impl<'a> LeadRun<'a> {
     }
 
     /// ```done```: through the gate (every criterion verified since the last
-    /// change), then declared. Err(why) is a refusal the Lead hears.
-    fn done(&mut self, call: &LeadCall, fb: &[String]) -> Result<Outcome, String> {
+    /// change: `exec` runs the checks still owed), then declared. Err(why) is
+    /// a refusal the Lead hears.
+    fn done(&mut self, call: &LeadCall, fb: &[String], exec: Option<&Exec>) -> Result<Outcome, String> {
         let summary = format!("{} {}", call.arg, call.body).trim().to_string();
         if summary.is_empty() {
             return Err("[done needs a summary for the user: what changed and how it was verified]".into());
@@ -487,16 +488,30 @@ impl<'a> LeadRun<'a> {
             return self.unseen(fb).map_or_else(|| self.finish_free(&summary), Err);
         }
         let list = |gaps: &[Unmet]| gaps.iter().map(Unmet::describe).collect::<Vec<_>>().join("\n- ");
-        let real = self.measure();
-        let mut g = self.gate.lock().unwrap();
-        if let Some((patch, lines)) = &real {
-            g.observe(patch.clone(), *lines);
-        }
-        let gaps = g.check_work();
+        let gaps = self.gaps_now();
+        let mut ran = Vec::new();
+        let gaps = match exec {
+            Some(x) if !gaps.is_empty() && self.gate.lock().unwrap().owed().is_some() => {
+                let got = x.prove();
+                self.mutated |= got.mutated;
+                ran = got.feedback;
+                self.gaps_now()
+            }
+            _ => gaps,
+        };
         if !gaps.is_empty() {
-            return Err(format!("[done REFUSED by the gate — still missing:\n- {}]", list(&gaps)));
+            let checks: Vec<String> = gaps.iter().filter_map(|g| if let Unmet::VerifyCommandNotRun(c, _) = g { Some(c.to_string()) } else { None }).collect();
+            if !ran.is_empty() && gaps.iter().all(|g| matches!(g, Unmet::VerifyCommandNotRun(..) | Unmet::NoEvidence(..)
+                | Unmet::NotVerifiedSinceLastChange | Unmet::VerificationFailing(_)))
+            {
+                ran.push(format!("[done REFUSED by the gate: the criteria's checks were run just now (above), and {} did not pass. Put the cause right, \
+                    then ```done``` again: it runs them itself]", checks.join(", ")));
+            } else {
+                let how = if checks.is_empty() { "" } else { "\nThe criteria's own checks run by themselves at ```done```, once nothing else is missing" };
+                ran.push(format!("[done REFUSED by the gate — still missing:\n- {}{how}]", list(&once_each(gaps))));
+            }
+            return Err(ran.join("\n\n"));
         }
-        drop(g);
         if let Some(why) = self.unseen(fb) {
             return Err(why);
         }
@@ -506,6 +521,16 @@ impl<'a> LeadRun<'a> {
             Ok(()) => Ok(Outcome::Done { summary }),
             Err(gaps) => Err(format!("[done REFUSED by the gate:\n- {}]", list(&gaps))),
         }
+    }
+
+    /// What stands between the work, as it is on the disk now, and "done".
+    fn gaps_now(&mut self) -> Vec<Unmet> {
+        let real = self.measure();
+        let mut g = self.gate.lock().unwrap();
+        if let Some((patch, lines)) = real {
+            g.observe(patch, lines);
+        }
+        g.check_work()
     }
 
     /// A finish written before its own reply's results were read: when they
@@ -848,7 +873,7 @@ impl<'a> LeadRun<'a> {
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
                         "review" => self.review(call),
                         "team" => crate::scout::team(ctx, self.id, &self.root, call),
-                        "done" => match self.done(call, &fb) {
+                        "done" => match self.done(call, &fb, Some(&exec)) {
                             Ok(o) => return o,
                             Err(refused) => refused,
                         },
@@ -892,7 +917,7 @@ impl<'a> LeadRun<'a> {
                 } else if verified {
                     // finished and said so in prose, every criterion verified since the last change: that is its
                     // ```done``` (the gate still judges it) — never a finished job paused
-                    match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }, &[]) {
+                    match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }, &[], None) {
                         Ok(o) => return o,
                         Err(refused) => fb.push(refused),
                     }
@@ -993,6 +1018,16 @@ fn worth_a_thought(ask: &str, whole: bool) -> u32 {
 /// model that holds more (a million tokens: forty thousand characters).
 pub(crate) fn page_size(context_chars: usize) -> usize {
     (context_chars / 30).clamp(6_000, 40_000)
+}
+
+/// A criterion whose own check hasn't passed is one thing missing, not two.
+fn once_each(gaps: Vec<Unmet>) -> Vec<Unmet> {
+    let checks: Vec<_> = gaps.iter().filter_map(|g| if let Unmet::VerifyCommandNotRun(c, _) = g { Some(*c) } else { None }).collect();
+    gaps.into_iter().filter(|g| match g {
+        Unmet::NoEvidence(c, _) => !checks.contains(c),
+        Unmet::NotVerifiedSinceLastChange => checks.is_empty(),
+        _ => true,
+    }).collect()
 }
 
 /// The reply in parts, each ending with a ```folder``` call: what follows

@@ -553,6 +553,22 @@ impl<'a> Exec<'a> {
     }
 
     fn file(&self, b: &chuck_tools::FileBlock, all: &[CriterionId], res: &mut StepResult) {
+        // ```write report.xlsx from rows.txt```: its content is in a file a command made
+        let taken;
+        let b = match chuck_tools::written_from(&b.path).filter(|_| b.tag == "write" && b.body.trim().is_empty()) {
+            None => b,
+            Some((to, from)) => match self.text_of(from, res) {
+                Ok(body) => {
+                    taken = chuck_tools::FileBlock { path: to.to_string(), body, ambiguous: false, ..b.clone() };
+                    &taken
+                }
+                Err(e) => {
+                    self.act(&b.tag, to, false, &e);
+                    res.feedback.push(format!("[nothing was written to {to}: {e}]"));
+                    return;
+                }
+            },
+        };
         let label = format!("{} {}", b.tag, b.path);
         res.actions.push(label.clone());
         if b.ambiguous {
@@ -610,6 +626,13 @@ impl<'a> Exec<'a> {
                 None => {}
             }
         }
+        // (a secret read as `‹NAME›` is written back as it was)
+        let body = crate::make::unhide(&self.env, &b.body);
+        let owned;
+        let b = if body == b.body { b } else {
+            owned = chuck_tools::FileBlock { body, ..b.clone() };
+            &owned
+        };
         let t0 = Instant::now();
         let paper = crate::papers::is(&b.path);
         if paper || b.tag == "edit" && crate::papers::editable(&b.path) {
@@ -642,6 +665,22 @@ impl<'a> Exec<'a> {
                 res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
             }
         }
+    }
+
+    /// The text of a file that is to be another one's content.
+    fn text_of(&self, from: &str, res: &mut StepResult) -> Result<String, String> {
+        let abs = match self.tool_outside(from, &format!("read {from}"), res)? {
+            Some(p) => p,
+            None => chuck_tools::safe(self.root, from).map_err(|e| e.to_string())?,
+        };
+        if secret_path(&abs) {
+            self.logins(&format!("read {}", abs.display()), res)?;
+        }
+        let size = abs.metadata().map_err(|_| format!("there is no file {from} (in a sandboxed folder /tmp is a command's own: write it inside the folder)"))?.len();
+        if size > 20 << 20 {
+            return Err(format!("{from} is too big ({} MB)", size >> 20));
+        }
+        String::from_utf8(std::fs::read(&abs).map_err(|e| format!("{from}: {e}"))?).map_err(|_| format!("{from} isn't text"))
     }
 
     /// A document (Word, Excel, PowerPoint, PDF…): made from what was
@@ -975,7 +1014,7 @@ impl<'a> Exec<'a> {
                     }
                     Err(e) => format!("[def {n}: {e}]"),
                 }).collect();
-                (ok, said.join("\n\n"))
+                (ok, said.iter().map(|t| clip(t, if said.len() == 1 { self.page } else { (self.page / 2).max(5_000) })).collect::<Vec<_>>().join("\n\n"))
             }
             _ => match chuck_code::references(self.servers(), self.root, what, timeout, 200) {
                 Ok((refs, how, defs)) => (true, chuck_code::lsp::report_refs(what, &refs, &how, &defs, 80)),
@@ -985,7 +1024,8 @@ impl<'a> Exec<'a> {
         let text = self.hide_secrets(text);
         self.kernel.syscall(self.id, tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
         self.act(tag, what, ok, text.lines().next().unwrap_or(""));
-        res.feedback.push(clip(&text, self.page));
+        // (several definitions asked for at once are several pages: asking one by one would cost a turn each)
+        res.feedback.push(clip(&text, if tag == "def" { self.page * 2 } else { self.page }));
     }
 
     /// ```rename <old> <new>```: the language server renames a symbol and
@@ -1175,18 +1215,65 @@ impl<'a> Exec<'a> {
         res.feedback.push(text);
     }
 
+    /// "Done", and only the criteria's own checks are still owed: run them,
+    /// rather than have the agent spend a reply on asking for it. (Twice at
+    /// most: what one of them builds can count as a change after another.)
+    pub fn prove(&self) -> StepResult {
+        let mut res = StepResult::default();
+        for _ in 0..2 {
+            let Some(owed) = self.gate.lock().unwrap().owed() else { break };
+            res.feedback.clear();
+            let mut failed = 0;
+            for (ids, cmd) in owed {
+                let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+                let mut one = StepResult::default();
+                self.command("test", &format!("{cmd} for {}", ids.join(",")), "", &mut one);
+                let ok = one.last_exit == Some(0);
+                failed += u32::from(!ok);
+                // all of them are run, so one reply can put everything right; the first failure in full, the next ones
+                // (often the same one again, in a wider suite) their end
+                if !ok && failed > 1 {
+                    one.feedback = vec![chuck_core::evidence::clip_ends(&one.feedback.join("\n\n"), 2_000)];
+                }
+                res.feedback.append(&mut one.feedback);
+                res.mutated |= one.mutated;
+                if self.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return res;
+                }
+            }
+            if failed > 0 {
+                break;
+            }
+        }
+        res
+    }
+
     /// One line on where the gate stands, appended to every result.
     pub fn gate_line(&self) -> String {
         let g = self.gate.lock().unwrap();
         if g.criteria.is_empty() {
-            return if g.free || g.evidence.is_empty() { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
+            return if g.free || !g.changed() { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
         }
         let gaps = g.check_work();
         if gaps.is_empty() {
             return format!("GATE: {} — every criterion has evidence and the last change is verified", g.phase.label());
         }
-        format!("GATE: {} — still missing: {}", g.phase.label(),
-                gaps.iter().take(6).map(Unmet::describe).collect::<Vec<_>>().join("; "))
+        let checks: Vec<String> = gaps.iter().filter_map(|u| if let Unmet::VerifyCommandNotRun(c, _) = u { Some(c.to_string()) } else { None }).collect();
+        let mut left: Vec<String> = Vec::new();
+        if !checks.is_empty() {
+            left.push(format!("the check{} of {} since the last change (```done``` runs {} itself; ```test``` does it now)",
+                if checks.len() == 1 { "" } else { "s" }, checks.join(", "), if checks.len() == 1 { "it" } else { "them" }));
+        }
+        left.extend(gaps.iter().filter(|u| match u {
+            Unmet::VerifyCommandNotRun(..) => false,
+            Unmet::NoEvidence(c, _) => !checks.contains(&c.to_string()),
+            Unmet::NotVerifiedSinceLastChange => checks.is_empty(),
+            _ => true,
+        }).take(6).map(|u| match u {
+            Unmet::NoEvidence(c, t) => format!("{c} isn't shown yet (```test <command> for {c}```): {}", clip(t, 90)),
+            u => u.describe(),
+        }));
+        format!("GATE: {} — still missing: {}", g.phase.label(), left.join("; "))
     }
 }
 

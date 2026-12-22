@@ -234,6 +234,17 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     if more > 0 {
         out.push_str(&format!("\n[{more} more action lines were left out: at most {MAX_ACTIONS} per browse]"));
     }
+    // looks in the middle of it, each named as its action line is
+    for (n, png) in r.looks.iter().enumerate() {
+        let p = shot_path(ctx);
+        if ctx.stop.load(Ordering::Relaxed) || std::fs::write(&p, png).is_err() {
+            break;
+        }
+        let what = if crate::agent::sees(&ctx.cfg.models.main) { crate::agent::picture(&p) } else {
+            look(ctx, id, png, &format!("{} (in the middle of using it)", r.url)).unwrap_or_else(|e| format!("[nobody could look at it: {e}]"))
+        };
+        out.push_str(&format!("\nPicture {}: {what}", n + 1));
+    }
     // the look: a short description by a model that sees
     let mut seen = None;
     let mut shot = None;
