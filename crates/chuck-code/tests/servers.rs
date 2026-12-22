@@ -104,7 +104,7 @@ fn without_a_server_syntax_answers_and_says_so() {
     assert_eq!(refs.iter().map(|r| (r.path.as_str(), r.line)).collect::<Vec<_>>(), [("pkg/app.py", 4)], "not `saver`");
     let e = lsp::rename(None, &root, "make_store", "build_store", T).unwrap_err();
     assert!(e.0.contains("needs a language server") && e.0.contains("pyright"), "{e}");
-    assert!(syntax::repo_map(&root, 5000).contains("pkg/store.py (6 lines): Store[save], make_store()"));
+    assert!(syntax::repo_map(&root, 5000).contains("  store.py (6): Store[save], make_store()"));
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -242,58 +242,226 @@ pub fn text_refs(root: &Path, w: &str, defs: &[Def], limit: usize) -> Vec<Ref> {
     out
 }
 
-/// "path (N lines): defs…" for every source file, at most `max_chars`.
+/// Is it there to try the code out, not to be the code?
+fn is_test(rel: &str) -> bool {
+    let l = rel.to_lowercase();
+    let name = l.rsplit('/').next().unwrap_or("");
+    l.split('/').rev().skip(1).any(|d| matches!(d, "test" | "tests" | "spec" | "specs" | "__tests__" | "fixtures" | "testdata" | "examples" | "benches" | "benchmarks" | "docs"))
+        || name.starts_with("test_") || name.starts_with("tests.") || ["_test.", ".test.", ".spec.", "_spec."].iter().any(|m| name.contains(m))
+}
+
+struct Mapped {
+    rel: String,
+    lines: usize,
+    /// What it defines, a class with its methods as one; and the name alone.
+    names: Vec<(String, String)>,
+    score: f64,
+}
+
+/// A project at a glance, in at most `max_chars`: folder by folder, each
+/// file with what it defines. What the rest of the code uses most comes
+/// first when there isn't room for everything; tests last.
 pub fn repo_map(root: &Path, max_chars: usize) -> String {
+    use std::collections::{BTreeMap, HashMap, HashSet};
     let files = project_files(root, 5000);
-    let mut rows = Vec::new();
-    let mut total = 0;
-    for (k, rel) in files.iter().enumerate() {
-        let Some(text) = source(root, rel) else { continue };
-        let n = text.lines().count();
-        let ds = defs_in(rel, &text);
-        let ext = Path::new(rel).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let mut names: Vec<String> = Vec::new();
-        if ext == "py" || ext == "pyi" {
-            // classes with their methods: Store[__init__, save, load]
-            for (name, _, _, kind, container) in &ds {
-                match *kind {
-                    "class" if container.is_empty() => names.push(name.clone()),
-                    "function" => names.push(format!("{name}()")),
-                    "method" => {
-                        if let Some(last) = names.iter_mut().rev().find(|x| x.trim_end_matches(']').split('[').next() == Some(container)) {
-                            if !(name.starts_with("__") && name != "__init__") {
-                                if last.ends_with(']') {
-                                    last.pop();
-                                    last.push_str(&format!(", {name}]"));
-                                } else {
-                                    last.push_str(&format!("[{name}]"));
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
+    let texts: Vec<(String, String)> = files.iter().filter_map(|rel| Some((rel.clone(), source(root, rel)?))).collect();
+    // every word of every file: in how many files is it?
+    let n_threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
+    let chunk = texts.len().div_ceil(n_threads).max(1);
+    let parts: Vec<(Vec<Mapped>, HashMap<&str, u32>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = texts.chunks(chunk).map(|c| sc.spawn(move || {
+            let (mut out, mut used) = (Vec::new(), HashMap::new());
+            for (rel, text) in c {
+                out.push(Mapped { rel: rel.clone(), lines: text.lines().count(), names: names_of(rel, text), score: 0.0 });
+                let words: HashSet<&str> = text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| w.len() > 2 && !w.starts_with(|c: char| c.is_ascii_digit())).collect();
+                words.into_iter().for_each(|w| *used.entry(w).or_insert(0) += 1);
             }
-        } else {
-            for (name, ..) in &ds {
-                if !names.contains(name) {
-                    names.push(name.clone());
-                }
-            }
-        }
-        let mut row = format!("{rel} ({n} lines)");
-        if !names.is_empty() {
-            let shown: Vec<&str> = names.iter().take(30).map(String::as_str).collect();
-            row.push_str(&format!(": {}{}", shown.join(", "), if names.len() > 30 { format!(", … +{}", names.len() - 30) } else { String::new() }));
-        }
-        if total + row.len() > max_chars {
-            rows.push(format!("… {} more files — use glob/grep to narrow", files.len() - k));
-            break;
-        }
-        total += row.len() + 1;
-        rows.push(row);
+            (out, used)
+        })).collect();
+        hs.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    let (mut all, mut used): (Vec<Mapped>, HashMap<&str, u32>) = (Vec::new(), HashMap::new());
+    for (m, u) in parts {
+        all.extend(m);
+        u.into_iter().for_each(|(w, n)| *used.entry(w).or_insert(0) += n);
     }
-    if rows.is_empty() { "(no readable source files)".into() } else { rows.join("\n") }
+    if all.is_empty() {
+        return "(no readable source files)".into();
+    }
+    // a name everybody writes (new, get, main…) says little about who is used
+    let common = (all.len() as f64 * 0.35).max(12.0);
+    let worth = |w: &str| { 
+        let n = used.get(w).copied().unwrap_or(1).saturating_sub(1) as f64;
+        // (a type says more about a file than one more function)
+        (if n > common { 0.5 } else { (1.0 + n).ln() }) * if w.starts_with(|c: char| c.is_uppercase()) { 1.6 } else { 1.0 }
+    };
+    for m in &mut all {
+        let mut v: Vec<f64> = m.names.iter().map(|n| worth(&n.1)).collect();
+        v.sort_by(|a, b| b.total_cmp(a));
+        m.score = v.iter().take(12).sum::<f64>() + (m.lines as f64 + 1.0).ln() * 0.2 + if m.names.is_empty() { 0.0 } else { 1.0 };
+        let main = matches!(Path::new(&m.rel).file_stem().and_then(|s| s.to_str()), Some("main" | "lib" | "index" | "app" | "mod" | "__main__" | "server" | "cli"));
+        if main || !m.rel.contains('/') {
+            m.score += 3.0;
+        }
+        if is_test(&m.rel) {
+            m.score *= 0.15;
+        }
+    }
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by(|a, b| all[*b].score.total_cmp(&all[*a].score).then(all[*a].rel.cmp(&all[*b].rel)));
+    let row = |m: &Mapped, most: usize| {
+        let name = m.rel.rsplit('/').next().unwrap_or(&m.rel);
+        let mut o = format!("  {name} ({})", m.lines);
+        if most > 0 && !m.names.is_empty() {
+            // the most used of them, in the file's own order
+            let mut by: Vec<usize> = (0..m.names.len()).collect();
+            by.sort_by(|a, b| worth(&m.names[*b].1).total_cmp(&worth(&m.names[*a].1)).then(a.cmp(b)));
+            by.truncate(most);
+            by.sort();
+            let shown: Vec<&str> = by.iter().map(|i| m.names[*i].0.as_str()).collect();
+            o += &format!(": {}{}", shown.join(", "), if m.names.len() > most { format!(", … +{}", m.names.len() - most) } else { String::new() });
+        }
+        o
+    };
+    // as much as fits: the files that matter with their names, the others by name, the rest counted
+    let dirs = all.iter().map(|m| m.rel.rsplit_once('/').map_or("", |d| d.0)).collect::<HashSet<_>>().len();
+    let mut room = max_chars.saturating_sub(dirs.min(200) * 30) as i64;
+    let mut rows: HashMap<usize, String> = HashMap::new();
+    for (rank, i) in order.iter().enumerate() {
+        let (m, part) = (&all[*i], rank as f64 / all.len() as f64);
+        let most = if is_test(&m.rel) { 4 } else if all.len() < 40 { 40 } else if part < 0.1 || rank < 15 { 18 } else if part < 0.35 { 8 } else { 4 };
+        let r = [most, 3, 0].iter().map(|n| row(m, *n)).find(|r| (r.len() as i64) < room);
+        let Some(r) = r else { break };
+        room -= r.len() as i64 + 1;
+        rows.insert(*i, r);
+    }
+    let mut by_dir: BTreeMap<&str, (Vec<usize>, usize)> = BTreeMap::new();
+    for (i, m) in all.iter().enumerate() {
+        let d = by_dir.entry(m.rel.rsplit_once('/').map_or("", |d| d.0)).or_default();
+        if rows.contains_key(&i) { d.0.push(i) } else { d.1 += 1 }
+    }
+    let mut out = format!("{} files, {} lines (lines in brackets)\n", all.len(), all.iter().map(|m| m.lines).sum::<usize>());
+    let mut unseen: Vec<String> = Vec::new();
+    for (d, (own, more)) in &by_dir {
+        if own.is_empty() {
+            unseen.push(format!("{d}/ {more}"));
+            continue;
+        }
+        out += &format!("{}/{}\n", if d.is_empty() { "." } else { d }, if *more > 0 { format!(" (and {more} more)") } else { String::new() });
+        let mut own = own.clone();
+        own.sort_by(|a, b| all[*a].rel.cmp(&all[*b].rel));
+        own.iter().for_each(|i| out += &format!("{}\n", rows[i]));
+    }
+    if !unseen.is_empty() {
+        let n = unseen.len();
+        unseen.truncate(25);
+        out += &format!("not shown, files per folder: {}{} (glob and grep find them)", unseen.join(", "), if n > 25 { format!(" … {} more folders", n - 25) } else { String::new() });
+    }
+    out.trim_end().to_string()
+}
+
+/// What a file defines, in its order: (as shown, the name alone).
+fn names_of(rel: &str, text: &str) -> Vec<(String, String)> {
+    let ds = defs_in(rel, text);
+    let ext = Path::new(rel).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut names: Vec<(String, String)> = Vec::new();
+    if ext == "py" || ext == "pyi" {
+        // classes with their methods: Store[__init__, save, load]
+        let mut kept: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for (name, _, _, kind, container) in &ds {
+            match *kind {
+                "class" if container.is_empty() => names.push((name.clone(), name.clone())),
+                "function" if !names.iter().any(|x| x.1 == *name) => names.push((format!("{name}()"), name.clone())),
+                "method" => if let Some(last) = names.iter_mut().rev().find(|x| x.1 == *container) {
+                    let n = kept.entry(container.to_string()).or_insert(0);
+                    if name.starts_with("__") && name != "__init__" {
+                        continue;
+                    }
+                    *n += 1;
+                    if *n > 12 {
+                        if !last.0.ends_with(", …]") {
+                            last.0.pop();
+                            last.0 += ", …]";
+                        }
+                    } else if last.0.ends_with(']') {
+                        last.0.pop();
+                        last.0 += &format!(", {name}]");
+                    } else {
+                        last.0 += &format!("[{name}]");
+                    }
+                },
+                _ => {}
+            }
+        }
+    } else {
+        let mut seen = std::collections::HashSet::new();
+        for (name, ..) in &ds {
+            if name != "tests" && seen.insert(name.clone()) {
+                names.push((name.clone(), name.clone()));
+            }
+        }
+    }
+    names
+}
+
+/// The code of a definition, numbered as a ```read``` numbers it: from the
+/// attributes above it to where its block ends, at most `most` lines.
+pub fn code_at(root: &Path, rel: &str, line: usize, most: usize) -> Option<String> {
+    let text = source(root, rel)?;
+    let ls: Vec<&str> = text.lines().collect();
+    let at = line.checked_sub(1).filter(|i| *i < ls.len())?;
+    let dent = |l: &str| l.len() - l.trim_start().len();
+    let mut from = at;
+    while from > 0 && from + 12 > at && ["@", "#[", "///", "//", "/**", "*"].iter().any(|m| ls[from - 1].trim_start().starts_with(m)) {
+        from -= 1;
+    }
+    let ext = Path::new(rel).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut end = at;
+    if matches!(ext.as_str(), "py" | "pyi" | "rb" | "ex" | "exs" | "lua" | "nim" | "jl") {
+        // (a signature over several lines closes at the indentation it began with)
+        let mut open = 0i32;
+        for (i, l) in ls.iter().enumerate().skip(at) {
+            if i > at && open <= 0 && !l.trim().is_empty() && dent(l) <= dent(ls[at]) {
+                if matches!(l.trim(), "end" | "end;") {
+                    end = i;
+                }
+                break;
+            }
+            open += l.chars().map(|c| match c { '(' | '[' => 1, ')' | ']' => -1, _ => 0 }).sum::<i32>();
+            if !l.trim().is_empty() {
+                end = i;
+            }
+        }
+    } else {
+        let (mut depth, mut seen) = (0i32, false);
+        for (i, l) in ls.iter().enumerate().skip(at).take(most + 1) {
+            let mut quote = None;
+            let mut last = ' ';
+            for c in l.chars() {
+                match quote {
+                    Some(q) => if c == q && last != '\\' { quote = None },
+                    None => match c {
+                        '"' | '`' => quote = Some(c),
+                        '/' if last == '/' => break,
+                        '{' => (depth, seen) = (depth + 1, true),
+                        '}' => depth -= 1,
+                        _ => {}
+                    },
+                }
+                last = if last == '\\' && c == '\\' { ' ' } else { c };
+            }
+            end = i;
+            if depth <= 0 && (seen || l.trim_end().ends_with(';')) {
+                break;
+            }
+        }
+    }
+    let last = end.min(from + most - 1);
+    let mut o: String = (from..=last).map(|i| format!("{:5}  {}\n", i + 1, ls[i].chars().take(400).collect::<String>())).collect();
+    if last < end {
+        o += &format!("… on to line {} and further: ```read {rel}:{}```\n", end + 1, last + 2);
+    }
+    Some(o)
 }
 
 /// An absolute path inside `root`, as a relative one (None: outside it).
@@ -310,6 +478,36 @@ pub fn abs(root: &Path, rel: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_map_shows_what_matters_and_counts_the_rest() {
+        let d = std::env::temp_dir().join(format!("chuck-map-{}", std::process::id()));
+        let put = |n: &str, t: String| { let p = d.join(n); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); };
+        put("core/engine.py", "class Engine:\n    def start(self):\n        pass\n\ndef lonely():\n    pass\n".into());
+        for i in 0..60 {
+            put(&format!("parts/p{i:02}.py"), format!("from core.engine import Engine\ndef part_{i:02}_with_a_rather_long_name():\n    return Engine()\n"));
+            put(&format!("tests/test_p{i:02}.py"), format!("def test_part_{i:02}_does_what_it_should_do_every_time():\n    assert True\n"));
+        }
+        let m = repo_map(&d, 1500);
+        assert!(m.starts_with("121 files") && m.contains("core/\n  engine.py (6): Engine[start], lonely()"), "{m}");
+        assert!(m.contains("tests/ 60") && m.contains("parts/ (and "), "{m}");
+        assert!(m.len() < 1900, "{}", m.len());
+        assert!(repo_map(&d, 100_000).contains("test_p59.py (2): test_part_59"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_definition_comes_with_its_code() {
+        let d = std::env::temp_dir().join(format!("chuck-code-at-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.py"), "import os\n\n@cached\ndef f(\n    a,\n):\n    if a:\n        return 1\n\n    return 2\n\nx = 1\n").unwrap();
+        std::fs::write(d.join("b.rs"), "/// Does it.\nfn g(s: &str) -> bool {\n    let q = \"}\"; // }\n    if s == q { return true }\n    false\n}\nfn h() {}\nstruct U;\nconst X: u8 = 1;\n").unwrap();
+        let c = |f: &str, l: usize| code_at(&d, f, l, 50).unwrap();
+        let n = |t: String| { let v: Vec<&str> = t.lines().map(|l| l.split_whitespace().next().unwrap()).collect(); format!("{}-{}", v[0], v[v.len() - 1]) };
+        assert_eq!((n(c("a.py", 4)), n(c("b.rs", 2)), n(c("b.rs", 7)), n(c("b.rs", 8))), ("3-10".into(), "1-6".into(), "7-7".into(), "8-8".into()));
+        assert!(code_at(&d, "b.rs", 2, 3).unwrap().contains("```read b.rs:4```") && code_at(&d, "b.rs", 99, 3).is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn python_methods_know_their_class() {
@@ -345,7 +543,7 @@ mod tests {
         std::fs::write(d.join("node_modules/x/index.js"), "function make_store() {}\n").unwrap();
         std::fs::write(d.join("logo.png"), [0u8, 1, 2]).unwrap();
         let m = repo_map(&d, 10_000);
-        assert_eq!(m, "src/main.py (3 lines)\nsrc/store.py (8 lines): Store[save], make_store()");
+        assert_eq!(m, "2 files, 11 lines (lines in brackets)\nsrc/\n  main.py (3)\n  store.py (8): Store[save], make_store()");
         let defs = defs(&d, "make_store");
         assert_eq!(defs.len(), 1, "vendored code isn't the project's");
         assert_eq!((defs[0].path.as_str(), defs[0].line, defs[0].text.as_str()), ("src/store.py", 7, "def make_store():"));

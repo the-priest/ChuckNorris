@@ -165,3 +165,23 @@ fn a_page_stays_open_and_takes_a_key_nobody_sees() {
     drop(seen);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_finish_waits_until_its_own_page_was_seen() {
+    if !have_browser() {
+        return;
+    }
+    let dir = tmp("unseen");
+    let page = |js: &str| format!("```write index.html\n<!doctype html><title>Hi</title><h1>Hello</h1><script>{js}</script>\n```\n");
+    let all = "```criteria\n- c1: the page greets :: verify: grep -q Hello index.html\n```\n";
+    let end = "```test grep -q Hello index.html for c1```\n```browse index.html```\n```done\nThe page greets you.\n```";
+    let model = Arc::new(Scripted::new().replies([format!("{all}{}{end}", page("nope()")), format!("{}{end}", page("1")), "```done\nThe page greets you.\n```".into()]));
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), ..RuntimeConfig::default() };
+    let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("a page that greets", &dir));
+    assert!(matches!(r.outcome, chuck_runtime::Outcome::Done { .. }), "{:?}", r.outcome);
+    let seen = model.seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert!(text_of(seen[1].messages.last().unwrap()).contains("something in this same reply went wrong"), "a page with an error isn't finished unread");
+    let last = text_of(seen[2].messages.last().unwrap());
+    assert!(last.contains("above is how it looks") && last.contains("image_url"), "and how it looks is seen first");
+}

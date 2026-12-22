@@ -56,7 +56,9 @@ every 2h, when disk / is above 90%, when a service fails, when ~/x changes)
 /// The tools that only make sense in a project.
 pub const PROJECT_TOOLS: &str = "\
 IN A PROJECT
-```map```  ```def <name>```  ```refs <name>```  ```find <what the code does>```  ```rename <old> <new>```   understand and change code
+```map```   every file with what it defines, what matters most first
+```def <name> [name…]```   where it is defined, with its code
+```refs <name>```  ```find <what the code does>```  ```rename <old> <new>```   who uses it; code by meaning; a name changed everywhere
 ```patch``` + a unified diff + ```           all or nothing
 ```undo```   the points of this job to go back to; ```undo <n>```, ```undo start```, ```undo <file>```: out of a dead end, start clean instead of patching patches
 ```review``` + what to look at most + ```   a second pair of eyes looks for what is wrong: after a big or risky change, before ```done```

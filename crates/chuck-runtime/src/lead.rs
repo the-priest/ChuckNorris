@@ -91,6 +91,8 @@ pub struct LeadRun<'a> {
     /// Pictures the user gave with the request.
     pub images: Vec<PathBuf>,
     asked_plan: bool,
+    /// How often a finish waited for what its own reply hadn't seen yet.
+    held_back: u8,
 }
 
 /// Forget lines typed before a question is shown: they don't answer it.
@@ -222,7 +224,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false,
-                  images: Vec::new(), asked_plan: false }
+                  images: Vec::new(), asked_plan: false, held_back: 0 }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -468,7 +470,7 @@ impl<'a> LeadRun<'a> {
 
     /// ```done```: through the gate (every criterion verified since the last
     /// change), then declared. Err(why) is a refusal the Lead hears.
-    fn done(&mut self, call: &LeadCall) -> Result<Outcome, String> {
+    fn done(&mut self, call: &LeadCall, fb: &[String]) -> Result<Outcome, String> {
         let summary = format!("{} {}", call.arg, call.body).trim().to_string();
         if summary.is_empty() {
             return Err("[done needs a summary for the user: what changed and how it was verified]".into());
@@ -480,7 +482,7 @@ impl<'a> LeadRun<'a> {
                 isn't needed, then ```done```]", left.join("\n")));
         }
         if self.gate.lock().unwrap().criteria.is_empty() && (self.whole || !self.mutated) {
-            return self.finish_free(&summary);
+            return self.unseen(fb).map_or_else(|| self.finish_free(&summary), Err);
         }
         let list = |gaps: &[Unmet]| gaps.iter().map(Unmet::describe).collect::<Vec<_>>().join("\n- ");
         let real = self.measure();
@@ -492,11 +494,36 @@ impl<'a> LeadRun<'a> {
         if !gaps.is_empty() {
             return Err(format!("[done REFUSED by the gate — still missing:\n- {}]", list(&gaps)));
         }
+        drop(g);
+        if let Some(why) = self.unseen(fb) {
+            return Err(why);
+        }
+        let mut g = self.gate.lock().unwrap();
         let _ = g.review(self.id, Role::Lead, Verdict::Accepted, "its own checks");
         match g.declare_done(Role::Lead) {
             Ok(()) => Ok(Outcome::Done { summary }),
             Err(gaps) => Err(format!("[done REFUSED by the gate:\n- {}]", list(&gaps))),
         }
+    }
+
+    /// A finish written before its own reply's results were read: when they
+    /// show trouble, or how what it made looks, it reads them first.
+    fn unseen(&mut self, fb: &[String]) -> Option<String> {
+        if self.held_back >= 2 {
+            return None;
+        }
+        let bad = |l: &&String| crate::exec::friction(l).is_some() || l.contains("→ exit ") && !l.contains("→ exit 0")
+            || l.contains("JS errors (") && !l.contains("JS errors (0)") || l.contains("\nFailed requests (");
+        let why = if fb.iter().any(|l| bad(&l)) {
+            "something in this same reply went wrong (above), which you hadn't seen when you wrote that. Put it right, or say in the summary why it \
+             doesn't matter"
+        } else if fb.iter().any(|l| crate::agent::has_picture(l)) {
+            "above is how it looks, which you hadn't seen when you wrote that. Look at it as the user will: put right what is off"
+        } else {
+            return None;
+        };
+        self.held_back += 1;
+        Some(format!("[not finished yet: {why}; then ```done``` (at once, if it is all as it should be)]"))
     }
 
     /// The end of a job no criteria were written for: an answer, or work on
@@ -819,7 +846,7 @@ impl<'a> LeadRun<'a> {
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
                         "review" => self.review(call),
                         "team" => crate::scout::team(ctx, self.id, &self.root, call),
-                        "done" => match self.done(call) {
+                        "done" => match self.done(call, &fb) {
                             Ok(o) => return o,
                             Err(refused) => refused,
                         },
@@ -863,7 +890,7 @@ impl<'a> LeadRun<'a> {
                 } else if verified {
                     // finished and said so in prose, every criterion verified since the last change: that is its
                     // ```done``` (the gate still judges it) — never a finished job paused
-                    match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }) {
+                    match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }, &[]) {
                         Ok(o) => return o,
                         Err(refused) => fb.push(refused),
                     }

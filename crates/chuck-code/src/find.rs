@@ -341,7 +341,7 @@ pub fn report(root: &Path, query: &str, found: &[Found]) -> String {
     }
     let q: HashSet<String> = words(query).into_iter().collect();
     let mut rows = Vec::new();
-    for f in found {
+    for (k, f) in found.iter().enumerate() {
         let Some(text) = source(root, &f.path) else { continue };
         let lines: Vec<&str> = text.lines().collect();
         let seg = &lines[(f.start - 1).min(lines.len())..f.end.min(lines.len())];
@@ -353,7 +353,14 @@ pub fn report(root: &Path, query: &str, found: &[Found]) -> String {
         let cut = |s: &str| s.chars().take(150).collect::<String>();
         let mut row = format!("{}:{}-{}{}  (score {:.1})\n    {}", f.path, f.start, f.end,
                               if f.name.is_empty() { String::new() } else { format!("  {}", f.name) }, f.score, cut(head));
-        if best > 0 && !seg[best].trim().is_empty() {
+        if k < 2 && !f.name.is_empty() {
+            // the likeliest two as they are: reading them would be the next thing asked
+            const N: usize = 26;
+            let from = if seg.len() <= N || best < N { 0 } else { best - N / 2 };
+            row = format!("{}:{}-{}  {}  (score {:.1})\n{}{}", f.path, f.start, f.end, f.name, f.score,
+                          seg.iter().enumerate().skip(from).take(N).map(|(i, l)| format!("{:5}  {}", f.start + i, l.chars().take(200).collect::<String>())).collect::<Vec<_>>().join("\n"),
+                          if from + N < seg.len() { format!("\n    … to line {}", f.end) } else { String::new() });
+        } else if best > 0 && !seg[best].trim().is_empty() {
             row.push_str(&format!("\n    … {}", cut(seg[best].trim())));
         }
         rows.push(row);
@@ -417,7 +424,7 @@ mod tests {
         assert_eq!((f[0].start, f[0].name.as_str()), (1, "fetch_with_backoff"));
         assert!(f.iter().position(|x| x.path.starts_with("tests/")).unwrap() > 0, "the code before its test");
         let r = report(&d, "retry failed requests", &f);
-        assert!(r.contains("net.py:1-4  fetch_with_backoff") && r.contains("… \"\"\"Retry failed HTTP"), "{r}");
+        assert!(r.contains("net.py:1-4  fetch_with_backoff") && r.contains("Retry failed HTTP requests"), "{r}");
         assert_eq!(find(&d, "draw a button", 1)[0].path, "ui.ts");
         // a changed file is read again
         std::fs::write(d.join("ui.ts"), "export function paintWidget() {}\n").unwrap();

@@ -54,7 +54,7 @@ fn the_lead_asks_by_meaning_and_renames_everywhere() {
         "Stopping here.".into()]);
     let seen = model.seen.lock().unwrap();
     let fb = last_user(&seen[1]);
-    assert!(fb.contains("pkg/store.py (6 lines): Store[save], make_store()"), "{fb}");
+    assert!(fb.contains("store.py (6): Store[save], make_store()"), "{fb}");
     assert!(fb.contains("DEFINITIONS of make_store (1, via python3):\npkg/store.py:5  def make_store():"), "{fb}");
     assert!(fb.contains("REFERENCES to make_store (2, via python3); defined at pkg/store.py:5:\npkg/app.py:1"), "{fb}");
     let fb = last_user(&seen[2]);

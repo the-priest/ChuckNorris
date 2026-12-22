@@ -953,10 +953,27 @@ impl<'a> Exec<'a> {
             "find" if what.is_empty() => (false, "[find: say what you're looking for, e.g. ```find retry failed requests```]".into()),
             "find" => (true, chuck_code::find::report(self.root, what, &chuck_code::find::find(self.root, what, 8))),
             _ if what.is_empty() => (false, format!("[{tag}: give a name, e.g. ```{tag} save``` or ```{tag} Store.save```]")),
-            "def" => match chuck_code::definitions(self.servers(), self.root, what, timeout) {
-                Ok((hits, how)) => (true, chuck_code::lsp::report_defs(what, &hits, &how, 30)),
-                Err(e) => (false, format!("[def {what}: {e}]")),
-            },
+            "def" => {
+                // (several names at once, each with its code when it is clear which one is meant)
+                let names: Vec<&str> = what.split([' ', ',']).map(|n| n.trim_end_matches("()")).filter(|n| !n.is_empty()).take(8).collect();
+                let mut ok = false;
+                let said: Vec<String> = names.iter().map(|n| match chuck_code::definitions(self.servers(), self.root, n, timeout) {
+                    Ok((hits, how)) => {
+                        ok |= !hits.is_empty();
+                        let mut t = chuck_code::lsp::report_defs(n, &hits, &how, 30);
+                        if hits.len() <= 3 {
+                            for h in &hits {
+                                if let Some(c) = chuck_code::syntax::code_at(self.root, &h.path, h.line, (240 / hits.len() / names.len()).max(12)) {
+                                    t += &format!("\n{}:\n{}", h.path, c.trim_end());
+                                }
+                            }
+                        }
+                        t
+                    }
+                    Err(e) => format!("[def {n}: {e}]"),
+                }).collect();
+                (ok, said.join("\n\n"))
+            }
             _ => match chuck_code::references(self.servers(), self.root, what, timeout, 200) {
                 Ok((refs, how, defs)) => (true, chuck_code::lsp::report_refs(what, &refs, &how, &defs, 80)),
                 Err(e) => (false, format!("[refs {what}: {e}]")),
@@ -1159,7 +1176,7 @@ impl<'a> Exec<'a> {
     pub fn gate_line(&self) -> String {
         let g = self.gate.lock().unwrap();
         if g.criteria.is_empty() {
-            return if g.free { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
+            return if g.free || g.evidence.is_empty() { String::new() } else { "GATE: no acceptance criteria yet: write them (```criteria```) before you finish".into() };
         }
         let gaps = g.check_work();
         if gaps.is_empty() {

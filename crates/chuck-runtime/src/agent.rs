@@ -91,6 +91,10 @@ pub fn picture(path: &std::path::Path) -> String {
     format!("{}{p}{}", PIC.0, PIC.1)
 }
 
+pub fn has_picture(text: &str) -> bool {
+    text.contains(PIC.0)
+}
+
 /// The messages as sent: pictures in place of their marks. -> (messages, any picture in them)
 fn with_pictures(msgs: &[Value], model: &str) -> (Vec<Value>, bool) {
     let marks = |t: &str| t.matches(PIC.0).count();
