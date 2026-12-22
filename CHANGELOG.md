@@ -23,6 +23,9 @@
   brings its code along.
 - **It thinks where that pays:** before a job that needs a plan and after something failed, and not in
   between, where thinking costs most of the time (Settings › AI).
+- **It never hangs on a silent program.** What writes only into a log file can be stopped and has its time
+  limit like anything else, gets a moment to save its work when it is stopped, and when it fails its log is
+  read along.
 - **It reads failures well.** A port that is taken, a git without a name, a full disk, a command that isn't
   installed: the fact it needs comes along with the error. Tools from nvm, pyenv, cargo and your own `bin`
   are found from the menu, on a schedule and over SSH too.

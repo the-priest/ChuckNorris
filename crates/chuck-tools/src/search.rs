@@ -23,7 +23,7 @@ fn files_of(base: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
     let home = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == base);
     let all = base == Path::new("/");
     let base = base.to_path_buf();
-    walkdir::WalkDir::new(&base).follow_links(false).into_iter().filter_entry(move |e| {
+    walkdir::WalkDir::new(&base).follow_links(false).sort_by_file_name().into_iter().filter_entry(move |e| {
         if e.depth() == 0 || !e.file_type().is_dir() {
             return true;
         }

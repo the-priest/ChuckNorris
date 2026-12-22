@@ -379,7 +379,7 @@ impl Exec<'_> {
         // (a whole computer isn't fingerprinted: what changes it is known by where it ran)
         let watch = !self.whole && place != Place::Look;
         let before = if watch { fingerprint(self.root) } else { 0 };
-        let t_start = now_secs();
+        let (t_start, clock) = (now_secs(), std::time::SystemTime::now());
         let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
         self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: cmd.clone() });
         // a verification's exit status must be the whole pipeline's: `make test | tail` can't pass a
@@ -422,6 +422,13 @@ impl Exec<'_> {
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
+        // (`./start.sh; echo "exit $?"` failed too)
+        static SAYS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let failed = !r.ok() || SAYS.get_or_init(|| regex::Regex::new(r"(?mi)^\W*(?:exit(?: ?code| ?status)?|rc|status)\W*[1-9]\d*\W*$").expect("valid regex")).is_match(&r.output);
+        if let Some(l) = failed.then(|| crate::hints::logged(&cmd, &r.output, self.root, clock)).flatten() {
+            let l = crate::make::hide(&self.env, l);
+            res.feedback.push(format!("[{}{l}]", crate::hints::hint(&cmd, &l, self.root).map(|h| format!("{h}\n")).unwrap_or_default()));
+        }
         if let Some(h) = (!r.ok()).then(|| crate::hints::hint(&cmd, &r.output, self.root)).flatten() {
             res.feedback.push(format!("[{h}]"));
         }

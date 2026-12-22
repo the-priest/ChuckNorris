@@ -3,9 +3,11 @@
 //! committed here so far. Facts only; what to do is the agent's to decide.
 
 use regex::Regex;
-use std::path::Path;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
 
 fn rx(at: &'static OnceLock<Regex>, r: &str) -> &'static Regex {
     at.get_or_init(|| Regex::new(r).expect("valid regex"))
@@ -19,6 +21,38 @@ fn out(cmd: &str, args: &[&str], dir: &Path) -> Option<String> {
 pub fn hint(cmd: &str, said: &str, dir: &Path) -> Option<String> {
     let end = &said[(said.len().saturating_sub(4000)..=said.len()).find(|i| said.is_char_boundary(*i)).unwrap_or(0)..];
     git_name(end, dir).or_else(|| port(cmd, end, dir)).or_else(|| missing(end, dir)).or_else(|| disk(end, dir)).or_else(|| lock(end))
+}
+
+/// A program that failed almost without a word, and wrote why into a file:
+/// the end of what it wrote there since it was started.
+pub fn logged(cmd: &str, said: &str, dir: &Path, since: SystemTime) -> Option<String> {
+    static TO: OnceLock<Regex> = OnceLock::new();
+    static READ: OnceLock<Regex> = OnceLock::new();
+    if said.trim().len() > 300 {
+        return None;
+    }
+    let is_log = |p: &Path| p.file_name().is_some_and(|n| n == "nohup.out") || p.extension().is_some_and(|e| e == "log" || e == "err");
+    let here = |d: &Path| std::fs::read_dir(d).into_iter().flatten().take(400).flatten().map(|e| e.path()).filter(|p| is_log(p)).collect::<Vec<_>>();
+    let mut all: Vec<PathBuf> = rx(&TO, r#">{1,2}\s*["']?([\w./~-]+)"#).captures_iter(cmd).map(|c| dir.join(&c[1])).filter(|p| !p.starts_with("/dev")).collect();
+    all.extend([dir.to_path_buf(), dir.join("log"), dir.join("logs")].iter().flat_map(|d| here(d)));
+    // (a file's clock is a little behind)
+    let since = since.checked_sub(Duration::from_millis(50))?;
+    let written = |p: &PathBuf| std::fs::metadata(p).ok().filter(|m| m.is_file() && m.len() > 0)?.modified().ok().filter(|t| *t >= since);
+    let (_, log) = all.into_iter().filter_map(|p| Some((written(&p)?, p))).max()?;
+    let name = log.strip_prefix(dir).unwrap_or(&log).display().to_string();
+    // it was read by the same command
+    if rx(&READ, r"\b(?:cat|tail|less|head|grep|sed)\b").is_match(cmd) && log.file_name().is_some_and(|n| cmd.contains(&*n.to_string_lossy())) {
+        return None;
+    }
+    let mut f = std::fs::File::open(&log).ok()?;
+    let from = f.metadata().ok()?.len().saturating_sub(4000);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut b = Vec::new();
+    f.take(4000).read_to_end(&mut b).ok()?;
+    let text = String::from_utf8_lossy(&b);
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let last = lines[lines.len().saturating_sub(12)..].iter().map(|l| crate::exec::clip(l, 300)).collect::<Vec<_>>().join("\n");
+    (!last.trim().is_empty()).then(|| format!("it wrote to {name}, which ends:\n{last}"))
 }
 
 fn git_name(said: &str, dir: &Path) -> Option<String> {
@@ -44,15 +78,51 @@ fn port(cmd: &str, said: &str, dir: &Path) -> Option<String> {
         return None;
     }
     let ports = |t: &str| rx(&PORT, r"(?i)(?:port[ =:]+|:|-p[ =]?|\bhttp\.server )(\d{2,5})\b").captures_iter(t).filter_map(|c| c[1].parse::<u32>().ok()).filter(|p| (80..65536).contains(p)).collect::<Vec<_>>();
-    let p = ports(said).last().or(ports(cmd).last()).copied()?;
-    let l = out("ss", &["-Hltnp", &format!("sport = :{p}")], dir)?;
-    static WHO: OnceLock<Regex> = OnceLock::new();
-    let Some(c) = rx(&WHO, r#"\("([^"]+)",pid=(\d+)"#).captures(&l) else {
-        return Some(format!("port {p} is held by another user's program (root sees which: `sudo ss -ltnp 'sport = :{p}'`)"));
+    let all = listening();
+    let who = |port: u32, pid: u32| {
+        let read = |f: &str| std::fs::read(format!("/proc/{pid}/{f}")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
+        let place = std::fs::read_link(format!("/proc/{pid}/cwd")).map(|d| format!(", in {}", d.display())).unwrap_or_default();
+        format!("port {port} is held by {} (process {pid}{place}): {}", read("comm"), crate::exec::clip(&read("cmdline"), 160))
     };
-    let line = std::fs::read(format!("/proc/{}/cmdline", &c[2])).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
-    let place = std::fs::read_link(format!("/proc/{}/cwd", &c[2])).map(|d| format!(", in {}", d.display())).unwrap_or_default();
-    Some(format!("port {p} is held by {} (process {}{place}): {}", &c[1], &c[2], crate::exec::clip(&line, 160)))
+    let Some(p) = ports(said).last().or(ports(cmd).last()).copied() else {
+        // it doesn't say which: one started from here before is the likely one
+        let here = dir.canonicalize().ok()?;
+        return all.into_iter().filter_map(|(port, pid)| Some((port, pid?)))
+            .find(|(_, pid)| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|d| d == here)).map(|(port, pid)| who(port, pid));
+    };
+    Some(match all.iter().find(|l| l.0 == p)?.1 {
+        Some(pid) => who(p, pid),
+        None => format!("port {p} is held by another user's program (root sees which: `sudo ss -ltnp 'sport = :{p}'`)"),
+    })
+}
+
+/// Every port something listens on, and the process that does (one of
+/// another user can't be seen), from the kernel itself.
+fn listening() -> Vec<(u32, Option<u32>)> {
+    let mut sockets: Vec<(u32, String)> = Vec::new();
+    for f in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        for l in std::fs::read_to_string(f).unwrap_or_default().lines().skip(1) {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            // (0A: listening)
+            if let (Some(at), Some(&"0A"), Some(inode)) = (w.get(1), w.get(3), w.get(9)) {
+                if let Some(port) = at.rsplit(':').next().and_then(|h| u32::from_str_radix(h, 16).ok()) {
+                    sockets.push((port, format!("socket:[{inode}]")));
+                }
+            }
+        }
+    }
+    let mut out: Vec<(u32, Option<u32>)> = sockets.iter().map(|s| (s.0, None)).collect();
+    for p in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = p.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        for fd in std::fs::read_dir(p.path().join("fd")).into_iter().flatten().flatten() {
+            if let Ok(to) = std::fs::read_link(fd.path()) {
+                if let Some(i) = sockets.iter().position(|s| to.as_os_str() == s.1.as_str()) {
+                    out[i].1 = Some(pid);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn missing(said: &str, dir: &Path) -> Option<String> {
@@ -114,14 +184,34 @@ mod tests {
         // a port that is taken, by this very process
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let p = l.local_addr().unwrap().port();
-        if on_path("ss") {
-            let h = hint(&format!("python3 -m http.server {p}"), "OSError: [Errno 98] Address already in use", &d).unwrap();
-            assert!(h.contains(&format!("port {p} is held by")) && h.contains(&std::process::id().to_string()), "{h}");
-            let h = hint("npm start", &format!("Error: listen EADDRINUSE: address already in use :::{p}"), &d).unwrap();
-            assert!(h.contains(&format!("port {p}")), "{h}");
-        }
+        let taken = "OSError: [Errno 98] Address already in use";
+        let h = hint(&format!("python3 -m http.server {p}"), taken, &d).unwrap();
+        assert!(h.contains(&format!("port {p} is held by")) && h.contains(&std::process::id().to_string()), "{h}");
+        let h = hint("npm start", &format!("Error: listen EADDRINUSE: address already in use :::{p}"), &d).unwrap();
+        assert!(h.contains(&format!("port {p}")), "{h}");
+        // it doesn't say which port: the one held by what was started from the same folder
+        let h = hint("./start.sh", taken, &std::env::current_dir().unwrap()).unwrap();
+        assert!(h.contains(&std::process::id().to_string()), "{h}");
+        assert!(hint("./start.sh", taken, &d).is_none());
         assert!(hint("make", "cc: error: x.c: No such file or directory\nmake: *** [all] Error 1", &d).is_none());
         assert!(hint("cp big x", "cp: error writing 'x': No space left on device", &d).unwrap().contains("free now"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_silent_failure_brings_its_log() {
+        let d = std::env::temp_dir().join(format!("chuck-logged-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("old.log"), "yesterday\n").unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        let t = SystemTime::now();
+        assert!(logged("./start.sh", "", &d, t).is_none(), "nothing was written");
+        std::fs::write(d.join("app.log"), "starting\nno such column: message\n").unwrap();
+        assert_eq!(logged("./start.sh", "exit 1", &d, t).unwrap(), "it wrote to app.log, which ends:\nstarting\nno such column: message");
+        assert!(logged("make; tail -5 app.log", "", &d, t).is_none(), "it was read already");
+        assert!(logged("./start.sh", &"x".repeat(400), &d, t).is_none(), "it said enough itself");
+        std::fs::write(d.join("out.txt"), "boom\n").unwrap();
+        assert!(logged("./run > out.txt 2>&1", "", &d, t).unwrap().contains("boom"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

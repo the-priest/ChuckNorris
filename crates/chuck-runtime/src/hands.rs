@@ -492,15 +492,17 @@ impl LeadRun<'_> {
                 }
                 let mut res = StepResult::default();
                 let (wrap, script, stdin) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
-                self.programs.stop(name);
+                self.end_program(name);
                 let (keys, typed) = std::sync::mpsc::channel();
                 let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), terminal, since: Default::default() };
+                let clock = std::time::SystemTime::now();
                 let (stop, log, ended, root, env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
                 let spawned = std::thread::Builder::new().name("chuck-bg".into()).spawn(move || {
                     let mut on = |c: &str| log.lock().unwrap().push(c);
                     let mut o = chuck_tools::RunOpts::new(&root);
                     (o.timeout, o.env, o.input, o.terminal) = (Duration::from_secs(24 * 3600), env, Some(typed), terminal);
                     (o.wrap, o.stdin, o.stop, o.on_chunk) = (wrap, stdin, Some(stop), Some(&mut on as &mut dyn FnMut(&str)));
+                    o.grace = Duration::from_secs(5);
                     let x = chuck_tools::bash(&script, o);
                     if x.exit > 125 && log.lock().unwrap().text.is_empty() {
                         log.lock().unwrap().push(&x.output); // it never ran: why
@@ -528,6 +530,10 @@ impl LeadRun<'_> {
                 let (end, said) = (*r.ended.lock().unwrap(), clip_ends(&r.log.lock().unwrap().from(0), page / 2));
                 self.programs.add(name, r);
                 self.acted += u32::from(self.whole);
+                // it says nothing here: what it wrote to its log, and what this computer knows about that
+                let logged = crate::hints::logged(cmd, &said, &self.root, clock).map(|l| crate::make::hide(&self.keys, l));
+                let why = end.filter(|x| *x != 0).and_then(|_| crate::hints::hint(cmd, logged.as_deref().unwrap_or(&said), &self.root));
+                let said = [why.map(|h| format!("[{h}]")), Some(said), logged.map(|l| format!("[{l}]"))].into_iter().flatten().filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n");
                 match end {
                     Some(x) => (x == 0, format!("ended with {x}"), format!("[bg {name}: it ended at once, with {x}]\n{said}")),
                     None => (true, "running".into(), format!("[bg {name}: running. {}]\n{said}", self.programs.lasts())),
@@ -606,7 +612,8 @@ impl LeadRun<'_> {
                 };
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
                 let secs = t0.elapsed().as_secs();
-                let ok = line.is_some() || (ended && rx.is_none());
+                // (no words asked for and it runs on: a server that is up, not a failure)
+                let ok = line.is_some() || rx.is_none();
                 self.looked = true;
                 let head = match (&line, ended) {
                     (Some(l), _) => format!("[bg {name} ({st}): after {secs} s it said: {}]", clip(l.trim(), 300)),
@@ -616,11 +623,22 @@ impl LeadRun<'_> {
                 };
                 (ok, clip(head.trim_matches(['[', ']']), 160), format!("{head}\n{}", clip_ends(&said, page / 2)))
             }
-            ("stop", name) if !name.is_empty() => if self.programs.stop(name) { (true, "stopped".into(), format!("[bg {name}: stopped]")) } else { missing() },
+            ("stop", name) if !name.is_empty() => if self.end_program(name) { (true, "stopped".into(), format!("[bg {name}: stopped]")) } else { missing() },
             ("list" | "", _) => (true, format!("{} running", self.programs.running().len()), format!("[bg]\n{}", self.programs.list())),
             _ => bad("[bg: ```bg start <name> [terminal]``` + the command, ```bg send <name> <text>```, ```bg key <name> ctrl-c```, ```bg wait <name> \
                 <what it should say> [for 5m]```, ```bg log <name>```, ```bg stop <name>```]".into()),
         }
+    }
+
+    /// Stopped, and gone when this returns: its port and files are free for what comes next.
+    fn end_program(&self, name: &str) -> bool {
+        let was = self.programs.get(name);
+        let there = self.programs.stop(name);
+        let t0 = Instant::now();
+        while was.as_ref().is_some_and(|p| p.running()) && t0.elapsed() < Duration::from_secs(7) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        there
     }
 
     /// May this be typed into what's running? What only a yes allows as a command needs one here too.

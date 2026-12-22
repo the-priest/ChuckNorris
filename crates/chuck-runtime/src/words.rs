@@ -69,7 +69,8 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
                 "stop" => d("terminal", "Stopped", name, ""),
                 "send" => d("terminal", &format!("Typed into {name}:"), more, ""),
                 "key" => d("terminal", &format!("Pressed in {name}:"), more, ""),
-                "wait" => d("clock", "Waited for", if more.is_empty() { name } else { more }, summary),
+                // (`wait web for 5s`: the time alone isn't what was waited for)
+                "wait" => d("clock", "Waited for", if more.is_empty() || more.starts_with("for ") { name } else { more }, summary),
                 "log" => d("terminal", "Read what it says:", name, ""),
                 _ => d("terminal", "Looked at what runs", "", ""),
             }

@@ -48,12 +48,14 @@ pub struct RunOpts<'a> {
     /// What it leaves running is the user's (an app it opened for them):
     /// quitting Chuck doesn't end it.
     pub theirs: bool,
+    /// How long it gets to put its things in order when it is stopped, before it is killed.
+    pub grace: Duration,
 }
 
 impl<'a> RunOpts<'a> {
     pub fn new(cwd: &'a Path) -> RunOpts<'a> {
         RunOpts { cwd, timeout: Duration::from_secs(300), env: Vec::new(), wrap: None, stop: None, on_chunk: None,
-                  stdin: None, input: None, terminal: false, theirs: false }
+                  stdin: None, input: None, terminal: false, theirs: false, grace: Duration::from_secs(1) }
     }
 }
 
@@ -174,7 +176,13 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let (mut timed_out, mut stopped, mut lingered) = (false, false, false);
     let deadline = t0 + o.timeout;
     let mut exited: Option<(Instant, std::process::ExitStatus)> = None;
+    // (`server > log 2>&1` closes both pipes and runs on: it can be stopped, and has its time limit, like any other)
+    let mut silent: Option<Instant> = None;
     loop {
+        if let Some(at) = silent {
+            // (most just ended: then it is a matter of a millisecond)
+            std::thread::sleep(Duration::from_millis(if at.elapsed() < Duration::from_millis(50) { 1 } else { 25 }));
+        }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(chunk) => {
                 if let Some(f) = o.on_chunk.as_mut() {
@@ -183,13 +191,16 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
                 }
                 cap.push(&chunk);
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => { silent.get_or_insert_with(Instant::now); }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         if exited.is_none() {
             if let Ok(Some(st)) = child.try_wait() {
                 exited = Some((Instant::now(), st));
             }
+        }
+        if silent.is_some() && exited.is_some() {
+            break;
         }
         if o.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
             stopped = true;
@@ -204,7 +215,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             break; // the user's now: it carries on
         }
         if stopped || timed_out || lingered {
-            kill_group(pgid);
+            end_group(pgid, &mut child, o.grace);
             break;
         }
     }
@@ -495,14 +506,22 @@ pub fn kill_all() {
     kill_session();
 }
 
-fn kill_group(pgid: i32) {
-    unsafe {
-        libc::killpg(pgid, libc::SIGTERM);
+/// TERM to the whole group, KILL to what is still there after `grace` (a
+/// database or a game server saves what it has first).
+fn end_group(pgid: i32, child: &mut std::process::Child, grace: Duration) {
+    // SAFETY: signals to a process group this program made
+    let send = |sig: i32| unsafe { libc::killpg(pgid, sig) };
+    send(libc::SIGTERM);
+    let t0 = Instant::now();
+    while t0.elapsed() < grace {
+        // (the shell counts as there until it is waited for)
+        let _ = child.try_wait();
+        if send(0) != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(150));
-    unsafe {
-        libc::killpg(pgid, libc::SIGKILL);
-    }
+    send(libc::SIGKILL);
 }
 
 #[cfg(test)]
@@ -582,6 +601,53 @@ mod tests {
         o.stop = Some(stop);
         let r = bash("sleep 20", o);
         assert!(r.stopped && !r.ok());
+    }
+
+    #[test]
+    fn what_writes_only_to_a_file_can_be_stopped_and_timed_out() {
+        // bash runs a lone command in its own place, so both pipes close at once and the program goes on
+        let d = std::env::temp_dir();
+        let log = d.join(format!("chuck-silent-{}.log", std::process::id()));
+        let cmd = format!("exec sleep 30 > {} 2>&1", log.display());
+        let t0 = Instant::now();
+        let mut o = RunOpts::new(&d);
+        o.timeout = Duration::from_millis(300);
+        assert!(bash(&cmd, o).timed_out);
+        let stop = Arc::new(AtomicBool::new(false));
+        let s2 = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            s2.store(true, Ordering::Relaxed);
+        });
+        let mut o = RunOpts::new(&d);
+        o.stop = Some(stop);
+        assert!(bash(&cmd, o).stopped);
+        assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+        let _ = std::fs::remove_file(log);
+    }
+
+    #[test]
+    fn what_is_stopped_may_put_its_things_in_order() {
+        let d = std::env::temp_dir().join(format!("chuck-grace-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s2 = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            s2.store(true, Ordering::Relaxed);
+        });
+        let mut o = RunOpts::new(&d);
+        o.stop = Some(stop);
+        let t0 = Instant::now();
+        assert!(bash("trap 'sleep 0.4; echo saved > world; exit' TERM; while :; do sleep 0.05; done", o).stopped);
+        assert_eq!(std::fs::read_to_string(d.join("world")).unwrap(), "saved\n");
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        // and what won't end is ended
+        let mut o = RunOpts::new(&d);
+        (o.timeout, o.grace) = (Duration::from_millis(200), Duration::from_millis(200));
+        let t0 = Instant::now();
+        assert!(bash("trap '' TERM; while :; do sleep 0.05; done", o).timed_out && t0.elapsed() < Duration::from_secs(3));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
