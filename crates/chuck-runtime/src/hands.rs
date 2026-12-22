@@ -287,7 +287,7 @@ impl LeadRun<'_> {
             }
             let kind = if look::critical(&dev, cmd) { Asks::Critical } else if secret { Asks::Logins } else { Asks::Change(dev.trust) };
             let (why, key, always) = match kind {
-                Asks::Critical | Asks::Schedule => (format!("on {name}: it can destroy what nothing brings back"), String::new(), String::new()),
+                Asks::Critical | Asks::Schedule => (format!("on {name}: {}", chuck_sandbox::critical_why(cmd)), String::new(), String::new()),
                 Asks::Logins => (format!("on {name}: {}", crate::exec::LOGINS), "logins".into(), "your saved logins, for this job".into()),
                 Asks::Change(_) => (format!("it can change {name} ({})", dev.os.label()), format!("on:{name}"),
                                     format!("every command of this job on {name}")),
@@ -308,11 +308,13 @@ impl LeadRun<'_> {
         if let Some(l) = &self.ctx.cfg.audit {
             l.record(&format!("[{name}] {cmd}"), r.exit, &r.output, "device", &format!("chuck:{}:lead", std::process::id()), &started);
         }
+        // (as on this computer: a look that finds nothing ends with 1, and one that ends by looking has looked)
+        let answered = r.ok() || r.exit == 1 && !r.output.trim().is_empty();
         if looks {
-            self.looked |= r.ok();
+            self.looked |= answered;
         } else {
             self.acted += 1;
-            self.looked = false;
+            self.looked = answered && crate::command::ends_looking(cmd) && !r.output.trim().is_empty();
         }
         (r.ok(), format!("exit {}", r.exit), format!("ON {name} `{}` → exit {}{}\n{}\n{DATA}", clip(cmd, 200), r.exit,
             if r.timed_out { " (timed out)" } else { "" }, clip_ends(&r.output, crate::lead::page_size(self.ctx.cfg.context_chars))))

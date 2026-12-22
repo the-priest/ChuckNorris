@@ -536,7 +536,7 @@ pub(super) fn attention(st: &State, title: &str, text: &str) {
 
 /// May it? What it wants to do, why, and what each answer allows.
 pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: String, outside: Vec<String>, critical: bool, always: String) {
-    let kind = if critical && why.starts_with("it runs a program") { "This runs something unchecked. Sure?" } else if critical { "This can't be undone. Sure?" } else if outside.is_empty() { "May I do this?" } else { "This reaches outside the folder. May I?" };
+    let kind = if critical && why.contains("it runs a program") { "This runs something unchecked. Sure?" } else if critical { "This can't be undone. Sure?" } else if outside.is_empty() { "May I do this?" } else { "This reaches outside the folder. May I?" };
     attention(st, "Chuck needs your yes", &command);
     let (c, body, foot) = card(kind, if critical { "crit-card" } else { "ask-card" });
     let cmd = label(&command, &["cmd-text", "cmd-block"]);

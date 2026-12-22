@@ -165,7 +165,7 @@ const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>
     password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
 
 /// `mv … && ls …`: it changes something and shows how that turned out.
-fn ends_looking(cmd: &str) -> bool {
+pub(crate) fn ends_looking(cmd: &str) -> bool {
     // a small script that reads and prints (`python3 - <<'E' … E`, `python3 -c '…'`) looks as well
     static HERE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static WRITES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
