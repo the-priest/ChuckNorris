@@ -505,7 +505,11 @@ fn calm_down(foot: &gtk::Box) {
 /// Something waits for the user: Chuck pops up, and the desktop says so
 /// when they're looking at something else.
 pub(super) fn attention(st: &State, title: &str, text: &str) {
-    if !st.ui.window.is_active() {
+    if st.behind {
+        // (which one it is: another conversation is open)
+        let about = st.saved.entries.iter().find_map(|e| match e { Entry::User { text } => Some(one_line(text, 50)), _ => None }).unwrap_or_default();
+        notify(st, &format!("chuck-{}", st.saved.id), &format!("{title}: {about}"), &one_line(text, 160));
+    } else if !st.ui.window.is_active() {
         notify(st, "chuck-waiting", title, &one_line(text, 160));
     }
 }
@@ -531,18 +535,31 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     }
     choices.push((foot_button("No", "", "It isn't done, and Chuck finds another way or explains"), "no", "no"));
     let tx = st.running.as_ref().map(|r| r.answers.clone());
+    let buttons: Vec<(gtk::Button, &str)> = choices.iter().map(|(b, w, _)| (b.clone(), *w)).collect();
+    let say: Rc<dyn Fn(&str) -> bool> = Rc::new(move |text| {
+        let grant = typed_grant(text);
+        // (what nothing brings back takes the whole word)
+        let word = match grant { Some("yes" | "always") if critical && !text.trim().eq_ignore_ascii_case("yes") => "no", g => g.unwrap_or("no") };
+        let pick = buttons.iter().find(|b| b.1 == word).or(buttons.first().filter(|_| word == "always"));
+        if let Some((b, _)) = pick {
+            b.emit_clicked();
+        }
+        grant.is_some()
+    });
+    let id = st.saved.id.clone();
     for (b, word, said) in choices {
+        let id = id.clone();
         let (tx, f, sh, cmd, kind) = (tx.clone(), foot.clone(), shared.clone(), command.clone(), kind.to_string());
         b.connect_clicked(move |_| {
             if let Some(tx) = &tx {
                 let _ = tx.send(word.into());
             }
             // after this click is over: the buttons it came from are about to go
-            let (f, sh, cmd, kind) = (f.clone(), sh.clone(), cmd.clone(), kind.clone());
+            let (f, sh, cmd, kind, id) = (f.clone(), sh.clone(), cmd.clone(), kind.clone(), id.clone());
             glib::idle_add_local_once(move || {
                 answered(&f, &format!("You said {said}."));
-                sh.borrow_mut().record(Entry::Card { kind, class: if critical { "crit-card".into() } else { "ask-card".into() },
-                                                     text: format!("```\n{cmd}\n```\n\nYou said **{said}**.") });
+                within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind, class: if critical { "crit-card".into() } else { "ask-card".into() },
+                                                                               text: format!("```\n{cmd}\n```\n\nYou said **{said}**.") }));
             });
         });
         foot.append(&b);
@@ -551,8 +568,40 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
         foot.append(&note("Full access, below, stops the questions."));
     }
     st.append(&c);
-    st.waiting.push(foot);
+    st.waiting.push(Waits { foot, say: Some(say) });
     st.lane = None;
+}
+
+/// A card that waits for the user, and what a message typed in the box
+/// below means to it. (-> it was the answer, and nothing else)
+#[derive(Clone)]
+pub(super) struct Waits {
+    pub foot: gtk::Box,
+    say: Option<Rc<dyn Fn(&str) -> bool>>,
+}
+
+impl Waits {
+    pub fn open(&self) -> bool {
+        !self.foot.first_child().is_some_and(|c| c.has_css_class("answered"))
+    }
+}
+
+/// The last card that waits here hears what was typed. -> it was its answer.
+pub(super) fn answer(st: &State, text: &str) -> bool {
+    st.waiting.iter().rev().find(|w| w.open()).and_then(|w| w.say.clone()).is_some_and(|say| say(text))
+}
+
+/// What a typed reply to "May I?" says: yes, for the whole job, no, or
+/// something else (then it is a no, and Chuck hears the words).
+fn typed_grant(text: &str) -> Option<&'static str> {
+    let t: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    let t = t.split_whitespace().filter(|w| !matches!(*w, "please" | "pls" | "just" | "then" | "chuck")).collect::<Vec<_>>().join(" ");
+    match t.as_str() {
+        "yes" | "y" | "yep" | "yeah" | "yea" | "ya" | "ok" | "okay" | "sure" | "go" | "ok do it" | "go ahead" | "do it" | "yes do it" | "yes go ahead" | "fine" | "yes once" => Some("yes"),
+        "always" | "yes always" | "yes for this job" | "for this job" | "yes to all" => Some("always"),
+        "no" | "n" | "nope" | "dont" | "do not" | "stop" | "never" | "no dont" | "nah" => Some("no"),
+        _ => None,
+    }
 }
 
 /// The password sudo wants: hidden, straight to sudo, kept nowhere.
@@ -588,9 +637,11 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     no.connect_clicked(move |_| g(false));
     entry.connect_activate(move |_| give(true));
     st.append(&c);
-    st.waiting.push(foot);
+    st.waiting.push(Waits { foot, say: None });
     st.lane = None;
-    entry.grab_focus();
+    if !st.behind {
+        entry.grab_focus();
+    }
 }
 
 /// A question, with the ways to go Chuck offers.
@@ -606,7 +657,7 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     foot.append(&btn);
     let tx = st.running.as_ref().map(|r| r.answers.clone());
     let picks = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let (f2, p2, sh, q) = (foot.clone(), picks.clone(), shared.clone(), question.clone());
+    let (f2, p2, sh, q, id) = (foot.clone(), picks.clone(), shared.clone(), question.clone(), st.saved.id.clone());
     let send: Rc<dyn Fn(String)> = Rc::new(move |a: String| {
         if a.trim().is_empty() {
             return;
@@ -615,10 +666,11 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
             let _ = tx.send(a.clone());
         }
         p2.set_sensitive(false);
-        let (f2, sh, q) = (f2.clone(), sh.clone(), q.clone());
+        let (f2, sh, q, id) = (f2.clone(), sh.clone(), q.clone(), id.clone());
         glib::idle_add_local_once(move || {
             answered(&f2, &format!("You said: {a}"));
-            sh.borrow_mut().record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(), text: format!("{q}\n\n**You:** {a}") });
+            within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(),
+                                                                           text: format!("{q}\n\n**You:** {a}") }));
         });
     });
     for o in &options {
@@ -652,12 +704,15 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     }
     let (e2, s2) = (entry.clone(), send.clone());
     btn.connect_clicked(move |_| s2(e2.text().to_string()));
-    let e3 = entry.clone();
-    entry.connect_activate(move |_| send(e3.text().to_string()));
+    let (e3, s3) = (entry.clone(), send.clone());
+    entry.connect_activate(move |_| s3(e3.text().to_string()));
     st.append(&c);
-    st.waiting.push(foot);
+    // (what you type in the box below is the answer, too)
+    st.waiting.push(Waits { foot, say: Some(Rc::new(move |t| { send(t.to_string()); true })) });
     st.lane = None;
-    entry.grab_focus();
+    if !st.behind && st.ui.input.buffer().char_count() == 0 {
+        entry.grab_focus();
+    }
 }
 
 /// A device's health: the verdict, what's wrong first, and what's fine one
@@ -729,7 +784,9 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
 impl State {
     pub(super) fn append(&mut self, w: &impl IsA<gtk::Widget>) {
         self.ui.transcript.append(w);
-        self.ui.stack.set_visible_child_name("chat");
+        if !self.behind {
+            self.ui.stack.set_visible_child_name("chat");
+        }
     }
 
     /// Record an entry and draw it.
@@ -912,7 +969,7 @@ impl State {
                     h.append(&tools(self, text));
                 }
                 let btn = foot_button("Keep going", "suggested-action", "Carry on exactly where it stopped, with another job budget");
-                let can = chuck_runtime::resume::load(&self.folder).is_some();
+                let can = self.paused_here(true).is_some();
                 self.does(&btn, Do::Continue);
                 btn.set_sensitive(can);
                 foot.append(&btn);
@@ -986,6 +1043,20 @@ impl State {
             self.draw(e);
         }
         self.saved.entries = entries;
-        self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });
+        if !self.behind {
+            self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_grant;
+
+    #[test]
+    fn a_typed_yes_is_a_yes_and_anything_else_is_heard() {
+        assert_eq!(["Yes!", "ok, do it", "go ahead please", "for this job", "Nope.", "don't"].map(typed_grant),
+                   [Some("yes"), Some("yes"), Some("yes"), Some("always"), Some("no"), Some("no")]);
+        assert_eq!(["use trash instead", "yes but only the logs", ""].map(typed_grant), [None; 3]);
     }
 }

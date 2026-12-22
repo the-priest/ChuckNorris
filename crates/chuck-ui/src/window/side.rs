@@ -6,12 +6,18 @@ use chuck_device::{found, Device, Registry};
 
 /// The Recent list: every conversation (search narrows it), this one marked.
 pub(super) fn refresh_chats(st: &State, shared: &Shared) {
+    if st.behind {
+        return; // (the next tick draws what changed)
+    }
+    let marks = st.marks();
+    let wants = marks.iter().any(|(f, m)| *f != st.file && *m != Mark::Works);
+    if wants { st.ui.chats_btn.add_css_class("wants-you") } else { st.ui.chats_btn.remove_css_class("wants-you") }
     let list = &st.ui.chats;
     while let Some(c) = list.first_child() {
         list.remove(&c);
     }
     let q = st.ui.chats_search.text().to_string();
-    let here = chat::path_for(&st.folder);
+    let here = st.file.clone();
     let home = chuck_sandbox::jail::home();
     let all = chat::list(400);
     let mut shown = 0;
@@ -33,14 +39,29 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         open.add_css_class("chat-open");
         open.set_hexpand(true);
         let col = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m);
+        if let Some(m) = mark {
+            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            dot.set_valign(gtk::Align::Center);
+            dot.add_css_class("chat-dot");
+            dot.add_css_class(match m { Mark::Works => "dot-works", Mark::Asks => "dot-asks", Mark::New => "dot-new" });
+            dot.set_tooltip_text(Some(match m { Mark::Works => "Chuck is at work here", Mark::Asks => "Chuck waits for your answer here",
+                                                Mark::New => "This is finished" }));
+            col.append(&dot);
+        }
         let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
         t.add_css_class("chat-title");
         col.append(&t);
         let place = if l.folder.is_empty() || Path::new(&l.folder) == home { "This computer".to_string() } else {
             Path::new(&l.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| l.folder.clone())
         };
+        if mark == Some(Mark::Asks) {
+            let m = label("needs you", &["chat-asks"]);
+            m.set_wrap(false);
+            col.append(&m);
+        }
         // (where it was only says something when it was a project)
-        if place != "This computer" {
+        if place != "This computer" && mark != Some(Mark::Asks) {
             let m = gtk::Image::from_icon_name("chuck-folder-symbolic");
             m.add_css_class("chat-meta");
             m.set_tooltip_text(Some(&crate::shown(&place)));
@@ -52,30 +73,37 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         let (sh, item) = (shared.clone(), l.clone());
         open.connect_clicked(move |_| open_chat(&sh, &item));
         row.set_child(Some(&open));
-        let del = gtk::Button::from_icon_name("chuck-trash-symbolic");
+        let works = matches!(mark, Some(Mark::Works | Mark::Asks));
+        let del = gtk::Button::from_icon_name(if works { "chuck-stop-symbolic" } else { "chuck-trash-symbolic" });
         del.add_css_class("flat");
         del.add_css_class("chat-del");
         del.set_valign(gtk::Align::Center);
         del.set_halign(gtk::Align::End);
-        del.set_tooltip_text(Some(if l.kind == chat::Kind::Python { "Delete this Python-app chat" } else { "Delete this conversation" }));
+        del.set_tooltip_text(Some(if works { "Stop the job in this conversation" } else if l.kind == chat::Kind::Python { "Delete this Python-app chat" }
+                                  else { "Delete this conversation" }));
         let (sh, item) = (shared.clone(), l.clone());
         del.connect_clicked(move |_| {
             let Ok(mut st) = sh.try_borrow_mut() else { return };
-            let open = chat::path_for(&st.folder) == item.path;
-            if st.running.is_some() && open {
-                return; // not the one a job is writing to
+            if works {
+                st.stop_in(&item.path);
+                return;
             }
-            if chat::delete(&item).is_ok() && open {
-                st.saved = Saved::default();
-                st.unsaved = false;
-                st.redraw();
-                st.panel.reset();
+            let open = st.file == item.path;
+            if chat::delete(&item).is_ok() {
+                st.away.retain(|t| t.file != item.path || t.running.is_some());
+                if open {
+                    st.saved = Saved::fresh();
+                    st.unsaved = false;
+                    st.redraw();
+                    st.panel.reset();
+                }
             }
             refresh_chats(&st, &sh);
         });
         row.add_overlay(&del);
         list.append(&row);
     }
+    *st.marked.borrow_mut() = marks;
     if shown == 0 {
         let e = label(if q.trim().is_empty() { "No conversations yet." } else { "Nothing matches." }, &["panel-dim"]);
         e.set_margin_start(8);
@@ -87,11 +115,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
 /// Open a conversation from the list, where it was.
 pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
     let Ok(mut st) = shared.try_borrow_mut() else { return };
-    if st.running.is_some() {
-        st.ui.status.set_label("A job is running: stop it before opening another conversation");
-        return;
-    }
-    if l.path == chat::path_for(&st.folder) {
+    if l.path == st.file {
         return; // it's the one that's open
     }
     st.save();
@@ -100,10 +124,16 @@ pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
         return;
     }
     match chat::reopen(l) {
-        Ok(folder) => st.open_folder(folder, shared),
+        Ok((folder, was)) => {
+            let at = chat::path_for(&folder);
+            if l.path != at {
+                st.moved(&at, was);
+                st.moved(&l.path, Some(at));
+            }
+            st.open_folder(folder, shared);
+        }
         Err(e) => st.ui.status.set_label(&format!("Couldn't open that conversation: {e}")),
     }
-    st.set_running(false);
 }
 
 /// The checkpoints of the project worked in (the whole computer has none).
@@ -120,6 +150,11 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         return;
     }
     let Some(folder) = st.project() else { return };
+    if st.away.iter().any(|t| t.running.is_some() && (t.folder == folder || t.saved.progress.work.as_deref() == folder.to_str())) {
+        st.add(Entry::Card { kind: "Not now".into(), class: "gap-card".into(), text: "Another conversation is working in this folder: putting \
+            files back would take its changes with it. Stop it first, or wait until it's done.".into() });
+        return;
+    }
     let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.restore(sha));
     let text = match r {
         Ok((undo, changed)) => format!("{} is as it was at that point ({} file{} put back). To take this back too: the newest point in the \
@@ -386,22 +421,27 @@ pub(super) fn devices_poll(st: &mut State, shared: &Shared) {
         }
     }
     let mut done = Vec::new();
-    st.checks.retain(|(name, rx)| match rx.try_recv() {
+    st.checks.retain(|(name, id, rx)| match rx.try_recv() {
         Ok(r) => {
-            done.push((name.clone(), r));
+            done.push((name.clone(), id.clone(), r));
             false
         }
         Err(std::sync::mpsc::TryRecvError::Empty) => true,
         Err(_) => false,
     });
     let any = !done.is_empty();
-    for (name, r) in done {
-        match r {
+    for (name, id, r) in done {
+        let e = match r {
             Ok(report) => {
                 st.health.insert(name, report.clone());
-                st.add(Entry::Health { report });
+                Entry::Health { report }
             }
-            Err(e) => st.add(Entry::Card { kind: format!("Couldn't check {}", if name == chuck_device::THIS { "this computer" } else { &name }), class: "gap-card".into(), text: e }),
+            Err(e) => Entry::Card { kind: format!("Couldn't check {}", if name == chuck_device::THIS { "this computer" } else { &name }), class: "gap-card".into(), text: e },
+        };
+        // where it was asked for (gone since: here)
+        let e2 = e.clone();
+        if within(st, &id, |st| { st.add(e); st.save() }).is_none() {
+            st.add(e2);
         }
     }
     if any {
@@ -457,6 +497,6 @@ pub(super) fn check_device(st: &mut State, shared: &Shared, name: &str) {
         let _ = tx.send(chuck_device::health::check(&d, None));
     }).ok();
     st.say("step", format!("Checking {}. This changes nothing.", if dev.name == chuck_device::THIS { "this computer" } else { &dev.name }));
-    st.checks.push((dev.name, rx));
+    st.checks.push((dev.name, st.saved.id.clone(), rx));
     refresh_devices(st, shared);
 }

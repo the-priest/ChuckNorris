@@ -10,6 +10,7 @@ mod menus;
 mod settings;
 mod side;
 mod slash;
+mod talks;
 mod voice;
 mod welcome;
 
@@ -28,6 +29,7 @@ use menus::*;
 use settings::*;
 use side::*;
 use slash::*;
+use talks::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -74,6 +76,9 @@ pub struct Options {
     pub poke: Option<(f64, f64)>,
     /// Pictures to attach before anything is sent (as if pasted).
     pub attach: Vec<PathBuf>,
+    /// What the user does after so many ms, for a scripted session: `new`,
+    /// `say <text>`, `open <words of its title>`, `stop`.
+    pub then: Vec<(u64, String)>,
 }
 
 /// What a button in the conversation asks for.
@@ -138,7 +143,8 @@ struct Ui {
     access: gtk::Label,
     model_btn: gtk::MenuButton,
     model: gtk::Label,
-    new_btn: gtk::Button,
+    /// Shows the conversations when they are hidden: a dot says one wants you.
+    chats_btn: gtk::ToggleButton,
     mic: gtk::Button,
     speaker: gtk::ToggleButton,
     side_btn: gtk::ToggleButton,
@@ -167,7 +173,21 @@ struct State {
     opts: Options,
     /// Where Chuck works: home is the whole computer.
     folder: PathBuf,
+    /// The conversation that is open, and the file it is kept in.
     saved: Saved,
+    file: PathBuf,
+    /// The other conversations something goes on in, or that were open a moment ago.
+    away: Vec<Talk>,
+    /// One of those is swapped in: what happens to it isn't on the screen.
+    behind: bool,
+    /// Its job ended while another conversation was open.
+    unseen: bool,
+    /// What the list of conversations shows of them.
+    marked: RefCell<Vec<(PathBuf, Mark)>>,
+    /// Where the open conversation is shown, and whether the view follows its end.
+    stage: adw::Clamp,
+    follow: Rc<Cell<bool>>,
+    new_panel: Rc<dyn Fn() -> Panel>,
     running: Option<Running>,
     names: HashMap<AgentId, (String, Role)>,
     models: HashMap<AgentId, String>,
@@ -182,8 +202,8 @@ struct State {
     /// What each running command printed so far (its end), for its line in the lane.
     printed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
-    /// The feet of cards that wait for an answer.
-    waiting: Vec<gtk::Box>,
+    /// The cards that wait for an answer.
+    waiting: Vec<Waits>,
     /// Screenshots pasted for the next message.
     pasted: Vec<PathBuf>,
     last_ps: Vec<ProcInfo>,
@@ -208,9 +228,9 @@ struct State {
     devices: Vec<chuck_device::Device>,
     device_notes: Vec<String>,
     device_news: Option<(Receiver<Seen>, Sender<()>)>,
-    /// Each device's last health check, and the ones being checked.
+    /// Each device's last health check, and the ones being checked (its name, the conversation that asked).
     health: HashMap<String, chuck_device::health::Report>,
-    checks: Vec<(String, Receiver<Result<chuck_device::health::Report, String>>)>,
+    checks: Vec<(String, String, Receiver<Result<chuck_device::health::Report, String>>)>,
     /// The AI in use (None: being asked).
     ai: Option<Result<Ai, String>>,
     models_asked: Option<Receiver<Result<Ai, String>>>,
@@ -276,7 +296,7 @@ impl State {
     fn save(&mut self) {
         if self.unsaved {
             self.saved.folder = self.folder.display().to_string();
-            chat::save(&self.folder, &self.saved);
+            chat::save_to(&self.file, &self.saved);
             self.unsaved = false;
         }
     }
@@ -290,14 +310,15 @@ impl State {
     }
 
     fn set_running(&mut self, on: bool) {
+        if self.behind {
+            return;
+        }
         self.ui.stop.set_visible(on);
         self.ui.belt.set_visible(on);
         self.ui.send.set_tooltip_text(Some(if on { "Tell Chuck (it reads it at its next step)" } else {
             "Send (Enter). New line: Shift+Enter" }));
         self.ui.hint.set_label(if on { "Add something, or change its mind" } else {
             "Describe the job, or ask a question" });
-        self.ui.scope_btn.set_sensitive(!on);
-        self.ui.new_btn.set_sensitive(!on);
         if !on {
             self.ui.status.set_label("");
         }
@@ -305,6 +326,9 @@ impl State {
 
     /// The chips and the meter, from what's true now.
     fn refresh_header(&self) {
+        if self.behind {
+            return;
+        }
         let s = Settings::load();
         let scope = if self.whole() { "This computer".to_string() } else {
             self.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.folder.display().to_string()) };
@@ -339,46 +363,21 @@ impl State {
         self.ui.meter.set_tooltip_text(Some(&format!("Spent since this window opened: {} ({} tokens)", fmt_usd(self.spent), fmt_tokens(self.tokens))));
     }
 
-    /// A folder's conversation, its checkpoints and its plan.
-    fn open_folder(&mut self, folder: PathBuf, shared: &Shared) {
-        self.save();
-        self.folder = folder;
-        self.mcp.set_roots(vec![self.folder.clone()]);
-        self.saved = chat::load(&self.folder).unwrap_or_default();
-        self.redraw();
-        self.refresh_header();
-        self.panel.reset();
-        self.panel.restore(&self.saved.progress);
-        refresh_checkpoints(self, shared);
-        refresh_daemons(self, shared);
-        refresh_devices(self, shared);
-        refresh_chats(self, shared);
-    }
-
     /// Work there from now on: it opens there next time too.
     fn work_in(&mut self, folder: PathBuf, shared: &Shared) {
-        if self.running.is_some() || folder == self.folder {
+        if folder == self.folder {
             return;
         }
         let mut s = Settings::load();
         s.set("fleet_last_folder", folder.display().to_string().into());
         let _ = s.save();
+        // (what you typed was meant for there)
+        let buf = self.ui.input.buffer();
+        let typed = buf.text(&buf.start_iter(), &buf.end_iter(), false);
         self.open_folder(folder, shared);
-        self.ui.input.grab_focus();
-    }
-
-    /// A fresh conversation here; the one that was open is kept in the list.
-    fn new_chat(&mut self, shared: &Shared) {
-        if self.running.is_some() {
-            return;
+        if buf.char_count() == 0 {
+            buf.set_text(&typed);
         }
-        self.save();
-        chat::archive(&self.folder);
-        self.saved = Saved::default();
-        self.redraw();
-        self.panel.reset();
-        refresh_devices(self, shared);
-        refresh_chats(self, shared);
         self.ui.input.grab_focus();
     }
 
@@ -393,7 +392,7 @@ impl State {
     /// you closed it.
     fn show_panel(&self) {
         // (in a narrow window it would lie over the conversation)
-        if self.ui.split.is_collapsed() {
+        if self.behind || self.ui.split.is_collapsed() {
             return;
         }
         if self.opts.open.is_some() || Settings::load().map.get("side_panel").and_then(|v| v.as_bool()) != Some(false) {
@@ -432,7 +431,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 st.say("dim", format!("{who}: {}", one_line(&text, 200)));
             }
         }
-        Event::Typing { id, text } if st.is_lead(id) => {
+        Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
             let words = render(&text);
             words.add_css_class("typing");
             match &st.typing {
@@ -586,9 +585,9 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     if let Some(k) = st.running.as_ref().and_then(|r| r.kernel.as_ref()) {
         st.last_ps = k.ps(true);
     }
-    for foot in std::mem::take(&mut st.waiting) {
-        if !foot.first_child().is_some_and(|c| c.has_css_class("answered")) {
-            answered(&foot, "The job ended before this was answered.");
+    for w in std::mem::take(&mut st.waiting) {
+        if w.open() {
+            answered(&w.foot, "The job ended before this was answered.");
         }
     }
     if let Outcome::Failed { error } = &report.outcome {
@@ -642,12 +641,14 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         if s.map.get("fleet_auto_continue").and_then(|v| v.as_bool()) == Some(true) && day > 0.0 && r.runs < 200 {
             st.say("step", format!("This job used up what one job may spend. It carries on in 5 seconds with the same again (the daily limit \
                 of {} still holds). Esc keeps it paused.", fmt_usd(day)));
-            let sh = shared.clone();
+            let (sh, id) = (shared.clone(), st.saved.id.clone());
             let cancelled = st.auto_cancel.clone();
             cancelled.set(false);
             glib::timeout_add_local_once(Duration::from_secs(5), move || {
-                if !cancelled.get() && sh.borrow().running.is_none() {
-                    start(&sh, "/continue".into());
+                if !cancelled.get() {
+                    within(&mut sh.borrow_mut(), &id, |st| if st.running.is_none() {
+                        begin(st, &sh, "/continue".into(), Vec::new());
+                    });
                 }
             });
         }
@@ -681,6 +682,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     st.saved.history.push(("lead".into(), reply));
     st.lane = None;
     st.running = None;
+    st.unseen = st.behind;
     st.set_running(false);
     st.save();
     refresh_checkpoints(st, shared);
@@ -692,6 +694,12 @@ fn start(shared: &Shared, text: String) {
     let mut st = shared.borrow_mut();
     let images = std::mem::take(&mut st.pasted);
     clear_attach(&st);
+    begin(&mut st, shared, text, images);
+}
+
+/// It is said in the conversation `st` is at: a job starts, or the one at
+/// work there hears it.
+fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     let mut text = text.trim().to_string();
     if text.is_empty() && !images.is_empty() {
         text = "Look at this picture.".into();
@@ -706,6 +714,13 @@ fn start(shared: &Shared, text: String) {
             format!("{text}\n(picture{} pasted: {} — ```read <that file>``` shows it to you)",
                     if shown.len() == 1 { "" } else { "s" }, shown.join(", "))
         };
+        // (while it waits for an answer, that is what this is)
+        if answer(st, &said) {
+            if !shown.is_empty() {
+                st.add(Entry::Pasted { paths: shown });
+            }
+            return;
+        }
         let _ = r.steer.send(said);
         st.add(Entry::Steer { text });
         if !shown.is_empty() {
@@ -717,11 +732,12 @@ fn start(shared: &Shared, text: String) {
     if !shown.is_empty() {
         st.add(Entry::Pasted { paths: shown });
     }
-    st.voice.stop();
+    if !st.behind {
+        st.voice.stop();
+    }
     // "/continue", or "keep going" after a job that paused: that job, not a new one
-    let paused = chuck_runtime::resume::load(&st.folder);
     let resume = match text.strip_prefix("/continue").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
-        Some(rest) => match paused {
+        Some(rest) => match st.paused_here(true) {
             Some(r) => Some((r, rest.trim().to_string())),
             None => {
                 st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(),
@@ -730,11 +746,12 @@ fn start(shared: &Shared, text: String) {
                 return;
             }
         },
-        None => paused.filter(|_| chuck_runtime::resume::go_on(&text)).map(|r| (r, String::new())),
+        None if chuck_runtime::resume::go_on(&text) => st.paused_here(false).map(|r| (r, String::new())),
+        None => None,
     };
     let mut ask = text.clone();
     if resume.is_none() && text.starts_with('/') {
-        match slash(&mut st, shared, &text) {
+        match slash(st, shared, &text) {
             Slash::No => {}
             Slash::Job(a) => ask = a,
             Slash::Done => {
@@ -764,13 +781,14 @@ fn start(shared: &Shared, text: String) {
         }
     }
     st.panel.reset();
-    refresh_devices(&st, shared);
+    refresh_devices(st, shared);
     st.saved.progress = chat::Progress::default();
     st.names.clear();
     st.models.clear();
     let (tx, rx) = channel();
     let mut job = Job::new(ask, &folder);
     job.history = st.saved.history.clone();
+    job.thread = st.saved.id.clone();
     job.images = images;
     if let Some((r, extra)) = resume {
         job.ask = extra;
@@ -805,16 +823,17 @@ fn start(shared: &Shared, text: String) {
     st.set_running(true);
     st.show_panel();
     st.save();
-    refresh_checkpoints(&st, shared);
-    refresh_chats(&st, shared);
+    refresh_checkpoints(st, shared);
+    refresh_chats(st, shared);
     // the job's events into the window, for as long as it runs
-    let sh = shared.clone();
-    glib::timeout_add_local(Duration::from_millis(50), move || if pump(&sh) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break });
+    let (sh, id) = (shared.clone(), st.saved.id.clone());
+    glib::timeout_add_local(Duration::from_millis(50), move || {
+        if within(&mut sh.borrow_mut(), &id, |st| pump(st, &sh)) == Some(true) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
 }
 
 /// Drain the job's events into the window. False: no job runs any more.
-fn pump(shared: &Shared) -> bool {
-    let mut st = shared.borrow_mut();
+fn pump(st: &mut State, shared: &Shared) -> bool {
     let Some(run) = &mut st.running else { return false };
     match run.begun.try_recv() {
         Ok(Ok((kernel, notes))) => {
@@ -844,11 +863,11 @@ fn pump(shared: &Shared) -> bool {
     let last = events.iter().rposition(|e| matches!(e, Event::Typing { .. }));
     for (i, e) in events.into_iter().enumerate() {
         if !matches!(e, Event::Typing { .. }) || Some(i) == last {
-            on_event(&mut st, e, shared);
+            on_event(st, e, shared);
         }
     }
     if let Some(r) = report {
-        finished(&mut st, r, shared);
+        finished(st, r, shared);
         return st.running.is_some();
     }
     true
@@ -865,18 +884,27 @@ fn tick(shared: &Shared) {
         st.ai = Some(r);
         st.refresh_header();
     }
-    let mut arrived = Vec::new();
-    st.later.retain(|rx| match rx.try_recv() {
-        Ok(e) => {
-            arrived.push(e);
-            false
-        }
-        Err(std::sync::mpsc::TryRecvError::Empty) => true,
-        Err(_) => false,
-    });
-    for e in arrived {
-        st.add(e);
-        st.save();
+    let asked: Vec<String> = std::iter::once((&st.saved, &st.later)).chain(st.away.iter().map(|t| (&t.saved, &t.later)))
+        .filter(|(_, l)| !l.is_empty()).map(|(s, _)| s.id.clone()).collect();
+    for id in asked {
+        within(&mut st, &id, |st| {
+            let mut arrived = Vec::new();
+            st.later.retain(|rx| match rx.try_recv() {
+                Ok(e) => {
+                    arrived.push(e);
+                    false
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => true,
+                Err(_) => false,
+            });
+            for e in arrived {
+                st.add(e);
+                st.save();
+            }
+        });
+    }
+    if *st.marked.borrow() != st.marks() {
+        refresh_chats(&st, shared);
     }
     if let Some(line) = st.notice.as_ref().and_then(|rx| rx.try_recv().ok()) {
         st.notice = None;
@@ -893,7 +921,7 @@ fn tick(shared: &Shared) {
             _ if !p.activity.is_empty() => p.activity.clone(),
             _ => "working".to_string(),
         }).unwrap_or_else(|| "starting".into());
-        let cmds = chuck_tools::running();
+        let cmds = st.panel.busy();
         let doing = match st.panel.now() {
             Some(cmd) if !doing.starts_with("waiting") => format!("Running {cmd}"),
             _ if doing == "acting" => "Working".into(),
@@ -904,6 +932,8 @@ fn tick(shared: &Shared) {
             s.push_str(&format!(" and {} more", cmds - 1));
         }
         st.ui.status.set_label(&s);
+        let asks = st.waiting.iter().any(Waits::open);
+        st.ui.hint.set_label(if asks { "Type your answer, or pick one above" } else { "Add something, or change its mind" });
         st.last_ps = ps;
     }
     // the vital signs, every five seconds while they can be seen
@@ -923,21 +953,28 @@ fn tick(shared: &Shared) {
     st.panel.tick();
 }
 
-/// Stop the job and everything it started, and wait until it has stopped.
+/// Stop every job and everything it started, and wait until they have stopped.
 fn shut_down(shared: &Shared) {
     let mut st = shared.borrow_mut();
-    if let Some(run) = st.running.take() {
-        run.stop.store(true, Ordering::SeqCst);
-        chuck_tools::kill_all();
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(6) {
-            if let Ok(r) = run.done.recv_timeout(Duration::from_millis(100)) {
-                st.running = Some(run);
-                finished(&mut st, r, shared);
-                break;
-            }
+    let working: Vec<String> = std::iter::once((&st.saved, &st.running)).chain(st.away.iter().map(|t| (&t.saved, &t.running)))
+        .filter_map(|(s, r)| r.as_ref().map(|r| { r.stop.store(true, Ordering::SeqCst); s.id.clone() })).collect();
+    let t0 = Instant::now();
+    for id in working {
+        within(&mut st, &id, |st| {
             chuck_tools::kill_all();
-        }
+            while t0.elapsed() < Duration::from_secs(6) {
+                let r = st.running.as_ref().map(|run| run.done.recv_timeout(Duration::from_millis(100)));
+                match r {
+                    Some(Ok(r)) => {
+                        finished(st, r, shared);
+                        break;
+                    }
+                    Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => chuck_tools::kill_all(),
+                    _ => break,
+                }
+            }
+            st.save();
+        });
     }
     st.save();
     for l in st.daemon_live.values() {
@@ -1127,10 +1164,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     header.pack_end(&meter);
 
     // the conversation
-    let transcript = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    transcript.set_margin_start(24);
-    transcript.set_margin_end(24);
-    transcript.set_margin_bottom(28);
+    let transcript = transcript();
     let clamp = adw::Clamp::builder().maximum_size(840).child(&transcript).build();
     let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
     scroller.add_css_class("chat-scroll");
@@ -1294,7 +1328,9 @@ pub fn build(app: &adw::Application, opts: Options) {
             let _ = s.save();
         }
     });
-    let panel = Panel::new(&open.borrow(), on_toggle);
+    // (each conversation has its own, with its own steps and commands)
+    let new_panel: Rc<dyn Fn() -> Panel> = Rc::new(move || Panel::new(&open.borrow(), on_toggle.clone()));
+    let panel = new_panel();
     let side_on = settings.map.get("side_panel").and_then(|v| v.as_bool()) == Some(true);
     let split = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::End).sidebar(&panel.root)
         .content(&main).show_sidebar(side_on).min_sidebar_width(300.0).max_sidebar_width(350.0)
@@ -1392,7 +1428,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
     let ui = Ui { window: window.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
-                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, new_btn: new_btn.clone(), mic: mic.clone(),
+                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(),
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
@@ -1402,7 +1438,8 @@ pub fn build(app: &adw::Application, opts: Options) {
         std::thread::Builder::new().name("mcp-start".into()).spawn(move || m.start_all()).ok();
     }
     let shared: Shared = Rc::new(RefCell::new(State {
-        ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::default(), running: None, names: HashMap::new(),
+        ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
+        marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, new_panel, running: None, names: HashMap::new(),
         models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
@@ -1437,7 +1474,6 @@ pub fn build(app: &adw::Application, opts: Options) {
         let mut st = shared.borrow_mut();
         load_models(&mut st);
         st.open_folder(folder, &shared);
-        st.set_running(false);
         st.device_news = Some(watch_devices());
         if !st.saved.entries.is_empty() {
             st.show_panel();
@@ -1676,6 +1712,20 @@ pub fn build(app: &adw::Application, opts: Options) {
     if let Some(text) = opts.send.clone() {
         let sh = shared.clone();
         glib::timeout_add_local_once(Duration::from_millis(150), move || start(&sh, text));
+    }
+    for (ms, what) in opts.then.clone() {
+        let sh = shared.clone();
+        glib::timeout_add_local_once(Duration::from_millis(ms), move || match what.split_once(' ').unwrap_or((&what, "")) {
+            ("new", _) => sh.borrow_mut().new_chat(&sh),
+            ("say", text) => start(&sh, text.into()),
+            ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+                open_chat(&sh, l);
+            },
+            _ => {
+                let b = sh.borrow().ui.stop.clone();
+                b.emit_clicked();
+            }
+        });
     }
     if let Some((path, ms)) = opts.shot.clone() {
         let w = window.clone();

@@ -80,6 +80,22 @@ pub struct Shadow {
     timeout: Duration,
 }
 
+thread_local!(static HELD: std::cell::RefCell<std::collections::HashSet<PathBuf>> = std::cell::RefCell::default());
+
+/// `Shadow::hold`'s guard.
+struct Hold {
+    dir: Option<PathBuf>,
+    _file: Option<std::fs::File>,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Some(d) = &self.dir {
+            HELD.with(|h| h.borrow_mut().remove(d));
+        }
+    }
+}
+
 impl Shadow {
     pub fn new(work: &Path, store: &Path) -> Result<Shadow, CheckpointError> {
         let work = work.canonicalize().map_err(|e| CheckpointError(format!("{}: {e}", work.display())))?;
@@ -143,8 +159,27 @@ impl Shadow {
             .unwrap_or_default()
     }
 
+    /// One at a time: another conversation, or Chuck in a terminal, may be
+    /// at work in the same folder. Held until the guard goes; asked for
+    /// again on the same thread (a rewind takes a snapshot first) it is
+    /// already ours.
+    fn hold(&self) -> Hold {
+        let mine = HELD.with(|h| h.borrow().contains(&self.git_dir));
+        if mine {
+            return Hold { dir: None, _file: None };
+        }
+        let _ = std::fs::create_dir_all(&self.git_dir);
+        let file = std::fs::File::options().create(true).truncate(false).write(true).open(self.git_dir.join("chuck.lock")).ok();
+        if let Some(f) = &file {
+            crate::wait_lock(f, self.timeout + Duration::from_secs(5));
+        }
+        HELD.with(|h| h.borrow_mut().insert(self.git_dir.clone()));
+        Hold { dir: Some(self.git_dir.clone()), _file: file }
+    }
+
     /// A git killed by a timeout leaves index.lock behind; only Chuck uses
-    /// this repository, one thing at a time, so a lock found here is stale.
+    /// this repository, one thing at a time (`hold`), so a lock found here
+    /// is stale.
     fn unlock(&self) {
         let _ = std::fs::remove_file(self.git_dir.join("index.lock"));
     }
@@ -220,6 +255,7 @@ impl Shadow {
     /// git's plumbing (`write-tree`, `commit-tree`, `update-ref`): `commit`
     /// does the same at five times the cost on every step that acts.
     pub fn snapshot(&self, label: &str) -> Result<String, CheckpointError> {
+        let _mine = self.hold();
         self.ensure()?;
         self.unlock();
         let _ = self.git(&["add", "-A", "--ignore-errors"], false);
@@ -247,6 +283,7 @@ impl Shadow {
 
     /// Paths that differ between a snapshot and the folder now.
     pub fn changed_since(&self, sha: &str) -> Vec<String> {
+        let _mine = self.hold();
         self.unlock();
         let _ = self.git(&["add", "-A", "--ignore-errors"], false);
         self.names(&["diff", "--cached", "--name-only", "--no-renames", sha])
@@ -255,6 +292,7 @@ impl Shadow {
     /// What changed since a snapshot, as a unified diff (at most `max`
     /// bytes; binary files are named, not shown).
     pub fn diff_since(&self, sha: &str, max: usize) -> String {
+        let _mine = self.hold();
         self.unlock();
         let _ = self.git(&["add", "-A", "--ignore-errors"], false);
         let out = self.git_raw(&["diff", "--cached", "--no-renames", "--no-color", "--no-ext-diff", sha], false)
@@ -285,6 +323,7 @@ impl Shadow {
 
     /// One file as it was at `sha`. -> was it there then?
     pub fn restore_file(&self, sha: &str, rel: &str) -> Result<bool, CheckpointError> {
+        let _mine = self.hold();
         self.git(&["cat-file", "-e", &format!("{sha}^{{commit}}")], true).map_err(|_| CheckpointError(format!("no checkpoint {sha}")))?;
         self.snapshot("before rewind")?;
         if !self.names(&["ls-tree", "-r", "--name-only", sha, "--", rel]).is_empty() {
@@ -309,6 +348,7 @@ impl Shadow {
     /// were ignored then (a .env, a data folder) are never deleted; folders
     /// that existed then are never removed.
     pub fn restore(&self, sha: &str) -> Result<(String, Vec<String>), CheckpointError> {
+        let _mine = self.hold();
         self.git(&["cat-file", "-e", &format!("{sha}^{{commit}}")], true)
             .map_err(|_| CheckpointError(format!("no checkpoint {sha}")))?;
         let before = self.snapshot("before rewind")?;
@@ -359,6 +399,32 @@ mod tests {
         assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(&sha1_hex(b"/home/x")[..16], "3c4d7c3751574d3e"); // hashlib.sha1('/home/x')
         assert_eq!(sha1_hex(&[b'a'; 1000]).len(), 40);
+    }
+
+    #[test]
+    fn two_jobs_in_one_folder_take_turns() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("chuck-ckpt-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (proj, store) = (d.join("proj"), d.join("store"));
+        std::fs::create_dir_all(&proj).unwrap();
+        Shadow::new(&proj, &store).unwrap().snapshot("start").unwrap();
+        std::thread::scope(|s| {
+            for j in 0..3 {
+                let (proj, store) = (&proj, &store);
+                s.spawn(move || for i in 0..4 {
+                    let sh = Shadow::new(proj, store).unwrap();
+                    std::fs::write(proj.join(format!("{j}-{i}.txt")), format!("{j} {i}")).unwrap();
+                    let sha = sh.snapshot("step").expect("a snapshot while another job takes one");
+                    std::fs::write(proj.join(format!("{j}-{i}.txt")), "changed").unwrap();
+                    assert!(sh.changed_since(&sha).contains(&format!("{j}-{i}.txt")));
+                });
+            }
+        });
+        assert!(Shadow::new(&proj, &store).unwrap().points(50).len() >= 8);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

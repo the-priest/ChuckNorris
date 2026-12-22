@@ -11,7 +11,7 @@ pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
 /// Read a reply aloud, if that's on.
 pub(super) fn speak(st: &State, text: &str) {
     let s = Settings::load();
-    if st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true) {
+    if !st.behind && st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true) {
         st.voice.speak(text, &chuck_voice::Prefs::from(&s));
     }
 }

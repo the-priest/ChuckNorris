@@ -192,6 +192,14 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .chat-open { padding: 7px 10px; border-radius: 10px; font-weight: 400; background: transparent; box-shadow: none; }
 .chat-title { color: @body; font-size: 13.5px; }
 .chat-current .chat-title { color: @ink; font-weight: 600; }
+.chat-dot { min-width: 8px; min-height: 8px; border-radius: 4px; }
+.dot-works { background-color: @accent_color; animation: breathe 1.6s ease-in-out infinite alternate; }
+.dot-asks { background-color: @warn; }
+.dot-new { background-color: @good; }
+@keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
+.chat-asks { color: @warn; font-size: 11px; font-weight: 600; }
+.chat-row:hover .chat-asks { opacity: 0; }
+.wants-you { color: @warn; }
 .chat-meta { color: @faint; font-size: 12px; }
 .chat-del { opacity: 0; min-width: 26px; min-height: 26px; padding: 2px; margin-right: 4px; color: @mute; }
 .chat-row:hover .chat-del, .chat-del:focus-visible { opacity: 1; background-color: @surface3; }

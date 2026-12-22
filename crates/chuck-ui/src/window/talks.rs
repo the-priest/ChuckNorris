@@ -1,0 +1,231 @@
+//! Several conversations at once. The window shows one of them; the others
+//! keep their transcript, their side panel and the job that works in them,
+//! and are swapped back in, as they are, when you open them. Everything
+//! that happens to one happens to the state while it is swapped in, so the
+//! code that draws a job doesn't know whether anyone is looking.
+
+use super::*;
+
+/// What belongs to one conversation, and not to the window.
+pub(super) struct Talk {
+    transcript: gtk::Box,
+    panel: Panel,
+    pub folder: PathBuf,
+    pub file: PathBuf,
+    pub saved: Saved,
+    pub running: Option<Running>,
+    names: HashMap<AgentId, (String, Role)>,
+    models: HashMap<AgentId, String>,
+    lane: Option<Lane>,
+    writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
+    live_cards: Vec<gtk::Box>,
+    typing: Option<gtk::Box>,
+    printed: HashMap<AgentId, String>,
+    at_work: HashMap<AgentId, AtWork>,
+    waiting: Vec<Waits>,
+    auto_cancel: Rc<Cell<bool>>,
+    last_ps: Vec<ProcInfo>,
+    pub later: Vec<Receiver<Entry>>,
+    unsaved: bool,
+    unseen: bool,
+    /// What was typed and not sent when you left it.
+    draft: String,
+}
+
+/// How a conversation in the list stands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Mark {
+    /// A job works in it.
+    Works,
+    /// It waits for your answer.
+    Asks,
+    /// Its job ended while you were elsewhere.
+    New,
+}
+
+/// This many conversations with nothing going on stay as they were left;
+/// the rest are read from the disk again when opened.
+const IDLE: usize = 6;
+
+pub(super) fn transcript() -> gtk::Box {
+    let t = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    t.set_margin_start(24);
+    t.set_margin_end(24);
+    t.set_margin_bottom(28);
+    t
+}
+
+fn mark(running: bool, waiting: &[Waits], unseen: bool) -> Option<Mark> {
+    match running {
+        true if waiting.iter().any(Waits::open) => Some(Mark::Asks),
+        true => Some(Mark::Works),
+        false => unseen.then_some(Mark::New),
+    }
+}
+
+impl State {
+    fn swap(&mut self, t: &mut Talk) {
+        use std::mem::swap;
+        swap(&mut self.ui.transcript, &mut t.transcript);
+        swap(&mut self.panel, &mut t.panel);
+        swap(&mut self.folder, &mut t.folder);
+        swap(&mut self.file, &mut t.file);
+        swap(&mut self.saved, &mut t.saved);
+        swap(&mut self.running, &mut t.running);
+        swap(&mut self.names, &mut t.names);
+        swap(&mut self.models, &mut t.models);
+        swap(&mut self.lane, &mut t.lane);
+        swap(&mut self.writing, &mut t.writing);
+        swap(&mut self.live_cards, &mut t.live_cards);
+        swap(&mut self.typing, &mut t.typing);
+        swap(&mut self.printed, &mut t.printed);
+        swap(&mut self.at_work, &mut t.at_work);
+        swap(&mut self.waiting, &mut t.waiting);
+        swap(&mut self.auto_cancel, &mut t.auto_cancel);
+        swap(&mut self.last_ps, &mut t.last_ps);
+        swap(&mut self.later, &mut t.later);
+        swap(&mut self.unsaved, &mut t.unsaved);
+        swap(&mut self.unseen, &mut t.unseen);
+    }
+
+    /// The conversation that is open steps aside, as it is; an empty one is
+    /// in its place.
+    fn step_aside(&mut self) {
+        self.save();
+        let mut t = Talk {
+            transcript: transcript(), panel: (self.new_panel)(), folder: self.folder.clone(), file: PathBuf::new(), saved: Saved::fresh(),
+            running: None, names: HashMap::new(), models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None,
+            printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(), auto_cancel: Rc::new(Cell::new(false)), last_ps: Vec::new(),
+            later: Vec::new(), unsaved: false, unseen: false, draft: String::new(),
+        };
+        self.swap(&mut t);
+        if t.running.is_none() && t.later.is_empty() && t.saved.entries.is_empty() {
+            return; // nothing was said in it: what is typed comes along
+        }
+        let buf = self.ui.input.buffer();
+        t.draft = buf.text(&buf.start_iter(), &buf.end_iter(), false).to_string();
+        buf.set_text("");
+        self.away.push(t);
+        let idle: Vec<usize> = (0..self.away.len()).filter(|i| self.away[*i].running.is_none() && self.away[*i].later.is_empty()).collect();
+        if idle.len() > IDLE {
+            self.away.remove(idle[0]);
+        }
+    }
+
+    /// Open the conversation `folder` stands at.
+    pub(super) fn open_folder(&mut self, folder: PathBuf, shared: &Shared) {
+        let file = chat::path_for(&folder);
+        if file == self.file {
+            return;
+        }
+        self.step_aside();
+        if let Some(i) = self.away.iter().position(|t| t.file == file) {
+            let mut t = self.away.remove(i);
+            self.swap(&mut t);
+            if !t.draft.is_empty() {
+                self.ui.input.buffer().set_text(&t.draft);
+            }
+        } else {
+            self.folder = folder;
+            self.saved = chat::load(&self.folder).unwrap_or_default().known();
+            self.file = file;
+            self.redraw();
+            self.panel.restore(&self.saved.progress);
+        }
+        self.show(shared);
+    }
+
+    /// Put the conversation that was swapped in on the screen.
+    fn show(&mut self, shared: &Shared) {
+        self.stage.set_child(Some(&self.ui.transcript));
+        self.ui.split.set_sidebar(Some(&self.panel.root));
+        self.follow.set(true);
+        self.unseen = false;
+        self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });
+        self.ui.status.set_label("");
+        self.mcp.set_roots(std::iter::once(&self.folder).chain(self.away.iter().filter(|t| t.running.is_some()).map(|t| &t.folder)).cloned().collect());
+        self.set_running(self.running.is_some());
+        self.refresh_header();
+        refresh_checkpoints(self, shared);
+        refresh_daemons(self, shared);
+        refresh_devices(self, shared);
+        refresh_chats(self, shared);
+    }
+
+    /// A fresh conversation here; the one that was open is kept in the
+    /// list, and what works in it works on.
+    pub(super) fn new_chat(&mut self, shared: &Shared) {
+        if self.running.is_none() && self.saved.entries.is_empty() {
+            self.ui.input.grab_focus();
+            return;
+        }
+        self.save();
+        let folder = self.folder.clone();
+        let to = chat::archive(&folder);
+        self.moved(&chat::path_for(&folder), to);
+        self.open_folder(folder, shared);
+        self.ui.input.grab_focus();
+    }
+
+    /// A conversation's file was moved.
+    pub(super) fn moved(&mut self, from: &Path, to: Option<PathBuf>) {
+        let to = to.unwrap_or_else(|| chat::aside(from));
+        for f in std::iter::once(&mut self.file).chain(self.away.iter_mut().map(|t| &mut t.file)) {
+            if *f == from {
+                *f = to.clone();
+            }
+        }
+    }
+
+    /// Is a job at work in any conversation?
+    pub(super) fn any_running(&self) -> bool {
+        self.running.is_some() || self.away.iter().any(|t| t.running.is_some())
+    }
+
+    /// The conversations something goes on in, by their files.
+    pub(super) fn marks(&self) -> Vec<(PathBuf, Mark)> {
+        std::iter::once((&self.file, mark(self.running.is_some(), &self.waiting, false)))
+            .chain(self.away.iter().map(|t| (&t.file, mark(t.running.is_some(), &t.waiting, t.unseen))))
+            .filter_map(|(f, m)| Some((f.clone(), m?))).collect()
+    }
+
+    /// The job that was paused in this conversation. `any`: else the one
+    /// paused last in this folder (in a terminal, or a conversation that is
+    /// gone), as long as nobody works on it.
+    pub(super) fn paused_here(&self, any: bool) -> Option<chuck_runtime::resume::Resume> {
+        use chuck_runtime::resume;
+        resume::load_of(&self.folder, &self.saved.id)
+            // (as an older Chuck kept it)
+            .or_else(|| resume::load_of(&self.folder, "").filter(|_| any || matches!(self.saved.entries.last(), Some(Entry::Paused { .. }))))
+            .or_else(|| resume::load(&self.folder).filter(|r| any && !self.away.iter().any(|t| t.running.is_some() && t.saved.id == r.thread)))
+    }
+
+    /// Stop the job of the conversation kept in `file`.
+    pub(super) fn stop_in(&self, file: &Path) {
+        for (f, r, c) in std::iter::once((&self.file, &self.running, &self.auto_cancel)).chain(self.away.iter().map(|t| (&t.file, &t.running, &t.auto_cancel))) {
+            if f == file {
+                c.set(true);
+                if let Some(r) = r {
+                    r.stop.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    }
+}
+
+/// Do `f` in the conversation `id`, whether it is the open one or not.
+/// None: it isn't here any more.
+pub(super) fn within<R>(st: &mut State, id: &str, f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    if st.saved.id == id {
+        return Some(f(st));
+    }
+    let i = st.away.iter().position(|t| t.saved.id == id)?;
+    let mut t = st.away.remove(i);
+    st.swap(&mut t);
+    st.behind = true;
+    let r = f(st);
+    st.behind = false;
+    st.swap(&mut t);
+    st.away.insert(i, t);
+    Some(r)
+}

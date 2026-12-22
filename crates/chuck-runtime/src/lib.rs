@@ -191,6 +191,9 @@ impl Default for RuntimeConfig {
 pub struct Job {
     pub ask: String,
     pub folder: PathBuf,
+    /// The conversation it is part of: a paused job is kept for that one
+    /// (empty: the folder's own).
+    pub thread: String,
     /// Earlier turns of this chat, (role, text), oldest first.
     pub history: Vec<(String, String)>,
     /// Answers to the Lead's ```ask``` (None: nobody is there to answer).
@@ -208,7 +211,7 @@ pub struct Job {
 
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {
-        Job { ask: ask.into(), folder: folder.as_ref().to_path_buf(), history: Vec::new(), answers: None, steer: None,
+        Job { ask: ask.into(), folder: folder.as_ref().to_path_buf(), thread: String::new(), history: Vec::new(), answers: None, steer: None,
               stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new() }
     }
 }
@@ -336,6 +339,19 @@ impl Runtime {
             .brief(chuck_core::evidence::clip(&job.ask, 160)));
         self.events.emit(Event::AgentStarted { id: lead, role: Role::Lead, name: "lead".into(),
                                                model: self.cfg.models.main.clone(), task: None });
+        // a job carried on in another conversation is that one's from now on
+        let mut job = job;
+        match &mut job.resume {
+            Some(r) if job.thread.is_empty() => job.thread = r.thread.clone(),
+            Some(r) if r.thread != job.thread => {
+                let old = std::mem::replace(&mut r.thread, job.thread.clone());
+                if let Some(d) = &self.cfg.resume_dir {
+                    resume::save_in(d, r);
+                    resume::clear_in(d, &folder, &old);
+                }
+            }
+            _ => {}
+        }
         let resumed = job.resume.clone();
         // carrying on: the user's words are only what they add now (and what they pasted)
         let first = if job.images.is_empty() { job.ask.clone() } else {
@@ -345,6 +361,7 @@ impl Runtime {
         let ask = resumed.as_ref().map_or(job.ask.clone(), |r| r.ask.clone());
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);
         run.steer = job.steer;
+        run.thread = job.thread;
         run.resume = job.resume;
         run.first = first.clone();
         run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));
@@ -376,14 +393,14 @@ impl Runtime {
             }
             Outcome::Done { .. } => {
                 if let Some(d) = &self.cfg.resume_dir {
-                    resume::clear_in(d, &folder);
+                    resume::clear_in(d, &folder, &run.thread);
                 }
                 None
             }
             // what this job kept along the way isn't needed; an earlier paused job stays as it was
             Outcome::Answered { .. } if run.saved => {
                 if let Some(d) = &self.cfg.resume_dir {
-                    resume::clear_in(d, &folder);
+                    resume::clear_in(d, &folder, &run.thread);
                 }
                 None
             }

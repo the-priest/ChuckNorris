@@ -30,7 +30,7 @@ fn a_paused_job_carries_on_where_it_stopped() {
     let cfg = RuntimeConfig { store: dir.join(".s"), lead_steps: 2, resume_dir: Some(keep.clone()), ..RuntimeConfig::default() };
     let r1 = Runtime::new(first, cfg.clone(), Events::none()).run(Job::new("make hello.txt say hi", &dir));
     assert!(matches!(&r1.outcome, Outcome::Paused { gaps } if gaps[0].contains("used all 2 steps")), "{:?}", r1.outcome);
-    let saved = resume::load_in(&keep, &dir).expect("kept on disk");
+    let saved = resume::load_in(&keep, &dir, "").expect("kept on disk");
     assert_eq!(saved.ask, "make hello.txt say hi");
     assert!(saved.mutated && saved.gate.criteria.len() == 1 && !saved.gate.evidence.is_empty());
     assert!(saved.convo.len() >= 4);
@@ -55,7 +55,7 @@ fn a_paused_job_carries_on_where_it_stopped() {
     let last = text(lead_first.last().unwrap());
     assert!(last.contains("CONTINUING this job") && last.contains("The user adds: and keep it short"), "{last}");
     assert_eq!(r2.gate.criteria.len(), 1, "the same criteria");
-    assert!(resume::load_in(&keep, &dir).is_none(), "a finished job leaves nothing to continue");
+    assert!(resume::load_in(&keep, &dir, "").is_none(), "a finished job leaves nothing to continue");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -66,7 +66,7 @@ fn a_plain_answer_keeps_nothing() {
     let m = Arc::new(Scripted::new().replies(["It's a parser."]));
     let cfg = RuntimeConfig { store: dir.join(".s"), resume_dir: Some(keep.clone()), ..RuntimeConfig::default() };
     let r = Runtime::new(m, cfg, Events::none()).run(Job::new("what is this?", &dir));
-    assert!(r.resume.is_none() && resume::load_in(&keep, &dir).is_none());
+    assert!(r.resume.is_none() && resume::load_in(&keep, &dir, "").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -86,7 +86,7 @@ fn a_job_that_followed_a_chat_carries_on_with_its_history_intact() {
     job.history = vec![("user".into(), "what's in this folder?".into()), ("lead".into(), "Nothing yet.".into())];
     let r1 = Runtime::new(first, cfg.clone(), Events::none()).run(job);
     assert!(matches!(r1.outcome, Outcome::Paused { .. }), "{:?}", r1.outcome);
-    let saved = resume::load_in(&keep, &dir).unwrap();
+    let saved = resume::load_in(&keep, &dir, "").unwrap();
     assert_eq!(saved.head, 3, "the task comes after the two earlier turns");
     assert_eq!(text(&saved.convo[3]), "make hello.txt say hi");
 

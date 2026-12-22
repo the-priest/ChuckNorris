@@ -12,8 +12,14 @@
 - **Real documents.** Word, Excel, PowerPoint and PDF files come out finished, with charts and formulas that
   are worked out, and Chuck looks at the pages before it calls them done. It changes a file you have without
   losing how it looks. Nothing has to be installed for it.
+- **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
+  the list shows which are working, which need you and which are finished. In a terminal and the window
+  together, too: undo and spending no longer trip over each other.
+- **Type your answer.** When it asks something, what you type in the message box is the answer.
 - **It sees files.** Scans, photos, slides, PDFs and videos are looked at; searches find words inside PDFs
   and Office files too.
+- **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
+  brings its code along.
 - **It thinks where that pays:** before a job that needs a plan and after something failed, and not in
   between, where thinking costs most of the time (Settings › AI).
 - **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick

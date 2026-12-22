@@ -542,7 +542,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let row = adw::ActionRow::builder().title("Sites stay signed in between jobs")
         .subtitle("In a browser profile only Chuck uses. You're asked before it types a password or a key").build();
     let out = side_button("Sign out everywhere");
-    out.set_sensitive(kept.is_dir() && shared.borrow().running.is_none());
+    out.set_sensitive(kept.is_dir() && !shared.borrow().any_running());
     let sure = Cell::new(false);
     out.connect_clicked(move |b| {
         if !sure.replace(true) {
@@ -681,7 +681,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     fill();
     let reload = gtk::Button::with_label("Reload");
     reload.add_css_class("pill-sm");
-    let busy = shared.borrow().running.is_some();
+    let busy = shared.borrow().any_running();
     reload.set_sensitive(!busy);
     reload.set_tooltip_text(Some(if busy { "Not while a job runs" } else { "Restart every server and re-read mcp.json" }));
     {

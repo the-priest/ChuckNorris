@@ -1,8 +1,9 @@
 //! A job that paused (out of budget, stuck, stopped, an outage too long)
 //! can carry on exactly where it stopped: the Lead's conversation, the
 //! criteria and every piece of evidence, and the checkpoint the
-//! whole job started from. Kept on disk per folder, so "Keep going" works
-//! after Chuck was closed, too; a job that finishes clears it.
+//! whole job started from. Kept on disk per folder and conversation, so
+//! "Keep going" works after Chuck was closed, too, and two jobs in one
+//! folder never pick up each other's work; a job that finishes clears it.
 
 use chuck_core::DoneGate;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,9 @@ pub struct Resume {
     /// The request, as first asked.
     pub ask: String,
     pub folder: String,
+    /// The conversation it belongs to (empty: the folder's own, as `chuck run` keeps it).
+    #[serde(default)]
+    pub thread: String,
     /// The project it had opened, when it was started somewhere else.
     #[serde(default)]
     pub work: Option<String>,
@@ -56,14 +60,18 @@ pub fn default_dir() -> PathBuf {
     chuck_store::ledger::data_dir().join("resume")
 }
 
-pub fn path_in(dir: &Path, folder: &Path) -> PathBuf {
+fn key(folder: &Path) -> String {
     let f = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
-    let key = chuck_store::checkpoint::sha1_hex(f.to_string_lossy().as_bytes());
-    dir.join(format!("{}.json", &key[..16]))
+    chuck_store::checkpoint::sha1_hex(f.to_string_lossy().as_bytes())[..16].to_string()
+}
+
+pub fn path_in(dir: &Path, folder: &Path, thread: &str) -> PathBuf {
+    let t: String = thread.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    dir.join(if t.is_empty() { format!("{}.json", key(folder)) } else { format!("{}.{t}.json", key(folder)) })
 }
 
 pub fn save_in(dir: &Path, r: &Resume) {
-    let p = path_in(dir, Path::new(&r.folder));
+    let p = path_in(dir, Path::new(&r.folder), &r.thread);
     let _ = std::fs::create_dir_all(dir);
     if let Ok(t) = serde_json::to_vec(r) {
         let tmp = p.with_extension("tmp");
@@ -73,17 +81,32 @@ pub fn save_in(dir: &Path, r: &Resume) {
     }
 }
 
-pub fn load_in(dir: &Path, folder: &Path) -> Option<Resume> {
-    serde_json::from_slice(&std::fs::read(path_in(dir, folder)).ok()?).ok()
+/// A conversation's paused job in `folder`.
+pub fn load_in(dir: &Path, folder: &Path, thread: &str) -> Option<Resume> {
+    serde_json::from_slice(&std::fs::read(path_in(dir, folder, thread)).ok()?).ok()
 }
 
-pub fn clear_in(dir: &Path, folder: &Path) {
-    let _ = std::fs::remove_file(path_in(dir, folder));
+/// The job paused last in `folder`, whichever conversation it was in.
+pub fn latest_in(dir: &Path, folder: &Path) -> Option<Resume> {
+    let k = key(folder);
+    std::fs::read_dir(dir).ok()?.flatten()
+        .filter(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with(&k) && n.ends_with(".json") })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(t, _)| *t).and_then(|(_, p)| serde_json::from_slice(&std::fs::read(p).ok()?).ok())
+}
+
+pub fn clear_in(dir: &Path, folder: &Path, thread: &str) {
+    let _ = std::fs::remove_file(path_in(dir, folder, thread));
 }
 
 /// The paused job in `folder`, if there is one.
 pub fn load(folder: &Path) -> Option<Resume> {
-    load_in(&default_dir(), folder)
+    latest_in(&default_dir(), folder)
+}
+
+/// The paused job of one conversation.
+pub fn load_of(folder: &Path, thread: &str) -> Option<Resume> {
+    load_in(&default_dir(), folder, thread)
 }
 
 /// "Keep going" and its like, said after a job paused: the user means that
@@ -98,6 +121,23 @@ pub fn go_on(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn each_conversation_keeps_its_own_paused_job() {
+        let d = std::env::temp_dir().join(format!("chuck-resume-{}", std::process::id()));
+        let r = |ask: &str, thread: &str| Resume { ask: ask.into(), folder: "/".into(), thread: thread.into(), work: None, plan: vec![], convo: vec![],
+            head: 1, gate: DoneGate::new(ask, chuck_core::Scale::Small), mutated: false, checkpoint: None, why: String::new(), gaps: vec![],
+            spent_usd: 0.0, runs: 0, saved_at: 0.0 };
+        save_in(&d, &r("one", "a1"));
+        save_in(&d, &r("two", "b2"));
+        let ask = |t: &str| load_in(&d, Path::new("/"), t).map(|r| r.ask);
+        assert_eq!((ask("a1"), ask("b2"), ask("")), (Some("one".into()), Some("two".into()), None));
+        clear_in(&d, Path::new("/"), "b2");
+        assert_eq!((ask("b2"), latest_in(&d, Path::new("/")).map(|r| r.ask)), (None, Some("one".into())));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn keep_going_means_the_paused_job() {
         for t in ["keep going", "Continue, please!", "ok go on then", "yes", "don't stop"] {

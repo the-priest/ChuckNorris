@@ -313,6 +313,11 @@ impl Panel {
         self.running.values().min_by_key(|c| c.started).map(|c| one_line(&c.cmd, 90))
     }
 
+    /// How many commands of this conversation run.
+    pub fn busy(&self) -> usize {
+        self.running.len()
+    }
+
     pub fn job_finished(&mut self) {
         clear(&self.running_box);
         self.running.clear();

@@ -130,7 +130,7 @@ read, searched or changed shows up as text everywhere, so a diff of a Word file 
 | Crate | What |
 |---|---|
 | `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch` |
-| `chuck-ui` | the window: `window/` (conversation, cards, menus, settings), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
+| `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
 | `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `see` calls the few programs that draw pages and open scans, old formats and films |

@@ -911,8 +911,11 @@ impl<'a> Exec<'a> {
                 let mut g = self.gate.lock().unwrap();
                 g.set_criteria(self.role, items);
                 let list: Vec<String> = g.criteria.iter().map(|c| format!("{}: {}", c.id, c.text)).collect();
+                let board = g.board();
                 drop(g);
                 res.actions.push("criteria".into());
+                self.events.emit(crate::Event::Board { criteria: board.into_iter()
+                    .map(|(c, ev)| (c.id.to_string(), c.text, c.verify, ev)).collect() });
                 self.act("criteria", "", true, &list.join(" · "));
                 res.feedback.push(format!("[criteria accepted — link evidence with `for cN`:\n{}]", list.join("\n")));
             }

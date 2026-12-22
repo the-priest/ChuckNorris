@@ -72,6 +72,14 @@ impl Spend {
         if !(usd > 0.0 && usd.is_finite()) {
             return;
         }
+        // (another job, here or in a terminal, may be booking its own right now)
+        if let Some(d) = self.path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let lock = std::fs::File::options().create(true).truncate(false).write(true).open(self.path.with_extension("lock")).ok();
+        if let Some(f) = &lock {
+            crate::wait_lock(f, std::time::Duration::from_secs(3));
+        }
         self.reload();
         {
             let mut b = self.book.lock().unwrap();
@@ -161,6 +169,20 @@ impl Spend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jobs_at_once_all_get_booked() {
+        let d = std::env::temp_dir().join(format!("chuck-spend-many-{}", std::process::id()));
+        let p = d.join("spend.json");
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| (0..25).for_each(|_| Spend::at(&p).add_at(0.01, 1_700_000_000)));
+            }
+        });
+        let got = Spend::at(&p).today(1_700_000_000);
+        assert!((got - 1.0).abs() < 1e-6, "{got}");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn books_by_day_and_month_and_respects_limits() {

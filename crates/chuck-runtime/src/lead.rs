@@ -88,6 +88,8 @@ pub struct LeadRun<'a> {
     pub(crate) scheduled: bool,
     /// It was kept along the way (see `autosave`).
     pub saved: bool,
+    /// The conversation it is part of (`Job::thread`).
+    pub thread: String,
     /// Pictures the user gave with the request.
     pub images: Vec<PathBuf>,
     asked_plan: bool,
@@ -223,7 +225,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false,
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0 }
     }
 
@@ -560,7 +562,7 @@ impl<'a> LeadRun<'a> {
             (vec![serde_json::json!({"role": "system", "content": ""}), serde_json::json!({"role": "user", "content": self.first})], 1)
         };
         crate::resume::Resume {
-            ask: gate.ask.clone(), folder: self.started_in.display().to_string(),
+            ask: gate.ask.clone(), folder: self.started_in.display().to_string(), thread: self.thread.clone(),
             work: (self.root != self.started_in).then(|| self.root.display().to_string()), convo, head, gate,
             mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
             plan: self.held.plan.clone(), spent_usd: self.before.0 + usd, runs: self.before.1, saved_at: chuck_sandbox::now_secs() as f64,

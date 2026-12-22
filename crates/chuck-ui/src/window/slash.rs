@@ -184,7 +184,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             st.later.push(rx);
         }
         "/update" => {
-            if st.running.is_some() {
+            if st.any_running() || st.behind {
                 st.add(card("Not now", "gap-card", "A job is running: update when it's done.".into()));
                 return true;
             }
@@ -210,7 +210,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             st.notice = Some(nrx);
         }
         "/restart" => {
-            if st.running.is_some() {
+            if st.any_running() || st.behind {
                 st.add(card("Not now", "gap-card", "A job is running: stop it first (Esc).".into()));
                 return true;
             }

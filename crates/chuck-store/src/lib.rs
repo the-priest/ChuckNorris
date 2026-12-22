@@ -14,3 +14,19 @@ pub use budget::{Over, Spend};
 pub use checkpoint::{CheckpointError, Point, Shadow};
 pub use ledger::{redact, Ledger, Verified};
 pub use settings::{config_dir, write_private, Settings, SettingsError};
+
+/// Wait for a lock on `f` that every Chuck on this computer respects, at
+/// most `most`. -> got it. It is let go when the file is closed.
+pub fn wait_lock(f: &std::fs::File, most: std::time::Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    let t0 = std::time::Instant::now();
+    loop {
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return true;
+        }
+        if t0.elapsed() > most {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
