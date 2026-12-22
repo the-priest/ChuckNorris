@@ -119,6 +119,10 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         .subtitle("A failed step is thought through before the next one, even with thinking off")
         .active(s.map.get("think_when_stuck").and_then(|v| v.as_bool()) != Some(false)).build();
     model_group.add(&stuck);
+    let facts = adw::SwitchRow::builder().title("Check answers before you see them")
+        .subtitle("Dead links, files that aren't there, numbers from nowhere and work nobody did go back to the AI first")
+        .active(s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false)).build();
+    model_group.add(&facts);
     page.add(&model_group);
 
     let fine = adw::PreferencesGroup::builder().title("Fine tuning").build();
@@ -196,6 +200,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         }
         chuck_runtime::setup::set_thinking(s, levels[rz.selected() as usize].1);
         s.set("think_when_stuck", stuck.is_active().into());
+        s.set("check_facts", facts.is_active().into());
         s.set("max_think_seconds", (think.value() as i64).into());
         if stall.value() > 0.0 {
             s.set("stall_seconds", (stall.value().max(20.0) as i64).into());

@@ -148,7 +148,8 @@ fn cutters_cut_on_character_boundaries_and_within_bounds() {
             let _ = chuck_core::evidence::test_counts(s);
         });
         survive("runaway_at", seed, 600, 400, |s| {
-            if let Some(at) = chuck_runtime::agent::runaway_at(s) {
+            for c in [chuck_runtime::loops::reply(s), chuck_runtime::loops::call("bash", s)].into_iter().flatten() {
+                let at = c.at;
                 assert!(at <= s.len() && s.is_char_boundary(at), "cut at {at} of {}", s.len());
             }
         });

@@ -365,6 +365,35 @@ impl Web {
         Err(Why::Unreachable(format!("more than {MAX_REDIRECTS} redirects")))
     }
 
+    /// Which of these links lead nowhere: a page that isn't there (404, 410),
+    /// a site whose name doesn't exist. One that can't be judged (it refuses
+    /// robots, it is slow, there is no network) isn't among them.
+    pub fn dead(&self, urls: &[String]) -> Vec<String> {
+        let one = |url: &String| -> Option<bool> {
+            let url = normalize(url).ok()?;
+            self.address_ok(&url).ok()?;
+            let ask = |r: Result<ureq::http::Response<ureq::Body>, ureq::Error>| match r {
+                Ok(r) => Some(matches!(r.status().as_u16(), 404 | 410)),
+                Err(ureq::Error::HostNotFound) => Some(true),
+                Err(_) => None,
+            };
+            match ask(self.agent.head(&url).header("Accept", "*/*").call()) {
+                // (some servers know no HEAD: the page itself decides)
+                Some(true) => ask(self.agent.get(&url).header("Accept", "text/html,*/*;q=0.5").call()),
+                r => r,
+            }
+        };
+        let found: Vec<Option<bool>> = std::thread::scope(|s| {
+            let asked: Vec<_> = urls.iter().map(|u| s.spawn(move || one(u))).collect();
+            asked.into_iter().map(|h| h.join().unwrap_or(None)).collect()
+        });
+        // no name answers at all: that is this computer's network, not the links
+        if !found.contains(&Some(false)) && ("wikipedia.org", 443).to_socket_addrs().is_err() && ureq::Proxy::try_from_env().is_none() {
+            return Vec::new();
+        }
+        urls.iter().zip(found).filter(|(_, d)| *d == Some(true)).map(|(u, _)| u.clone()).collect()
+    }
+
     fn address_ok(&self, url: &str) -> Result<(), Why> {
         if self.cfg.allow_private {
             return Ok(());

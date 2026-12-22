@@ -97,6 +97,14 @@ pub struct LeadRun<'a> {
     asked_plan: bool,
     /// How often a finish waited for what its own reply hadn't seen yet.
     held_back: u8,
+    /// What its answer says was held against what it saw (once a job).
+    doubted: bool,
+    /// Did anything run or get read in this job; was the web asked?
+    used: (bool, bool),
+    /// The last command meant to change something, when it failed and nothing has worked since.
+    failed: Option<String>,
+    /// Its last words to the user (the same ones again aren't shown twice).
+    last_said: String,
 }
 
 /// Forget lines typed before a question is shown: they don't answer it.
@@ -228,7 +236,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0 }
+                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), failed: None, last_said: String::new() }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -440,7 +448,7 @@ impl<'a> LeadRun<'a> {
         let fallback = options.iter().find(|o| o.recommended).or(options.first()).map(|o| o.label.clone());
         self.ctx.events.emit(Event::Ask { id: self.id, question, options: options.clone() });
         let go_on = match &fallback {
-            Some(l) => format!("go with \"{l}\", say so in a line, and go on"),
+            Some(l) => format!("go with \"{l}\" if it can be undone, else with the most careful choice; say so in a line, and go on"),
             None => "make the most reasonable choice, say which, and go on".into(),
         };
         let Some(rx) = &self.answers else {
@@ -487,7 +495,7 @@ impl<'a> LeadRun<'a> {
                 isn't needed, then ```done```]", left.join("\n")));
         }
         if self.gate.lock().unwrap().criteria.is_empty() && (self.whole || !self.mutated) {
-            return self.unseen(fb).map_or_else(|| self.finish_free(&summary), Err);
+            return self.unseen(fb).map_or_else(|| self.finish_free(&summary, fb), Err);
         }
         let list = |gaps: &[Unmet]| gaps.iter().map(Unmet::describe).collect::<Vec<_>>().join("\n- ");
         let gaps = self.gaps_now();
@@ -514,7 +522,7 @@ impl<'a> LeadRun<'a> {
             }
             return Err(ran.join("\n\n"));
         }
-        if let Some(why) = self.unseen(fb) {
+        if let Some(why) = self.unseen(fb).or_else(|| self.doubtful(&summary, fb)) {
             return Err(why);
         }
         let mut g = self.gate.lock().unwrap();
@@ -555,9 +563,48 @@ impl<'a> LeadRun<'a> {
         Some(format!("[not finished yet: {why}; then ```done``` (at once, if it is all as it should be)]"))
     }
 
+    /// Words for the user; the same ones again aren't said twice.
+    fn tell(&mut self, said: &str) {
+        if said.trim() != self.last_said {
+            self.last_said = said.trim().to_string();
+            self.ctx.events.emit(Event::Said { id: self.id, text: said.to_string() });
+        }
+    }
+
+    /// What the answer says that nothing it saw bears out: it hears that
+    /// once, before the user relies on it.
+    fn doubtful(&mut self, answer: &str, fb: &[String]) -> Option<String> {
+        if self.doubted || !self.ctx.cfg.check_facts {
+            return None;
+        }
+        let (mut text, mut own, mut used) = (fb.join("\n"), String::new(), self.used.0);
+        for m in &self.last_msgs {
+            let said = m["content"].as_str().unwrap_or("");
+            used |= m["role"] == "user" && said.contains("<tool_result>");
+            let to = if m["role"] == "assistant" { &mut own } else { &mut text };
+            to.push('\n');
+            to.push_str(said);
+        }
+        let own = own.split("```").skip(1).step_by(2).collect::<Vec<_>>().join("\n");
+        let mut places = vec![self.root.clone(), self.started_in.clone()];
+        places.extend(std::env::var_os("HOME").map(PathBuf::from).into_iter().flat_map(|h| ["", "Documents", "Downloads", "Desktop", "Pictures"].map(|d| h.join(d))));
+        let seen = crate::facts::Seen { text: &text, own: &own, used_tools: used, used_web: self.used.1,
+                                        has_web: self.ctx.cfg.web.is_some(), failed: self.failed.as_deref(), ask: self.first.as_str(), places };
+        let web = self.ctx.cfg.web.clone();
+        let found = crate::facts::doubts(answer, &seen, &|l| web.as_ref().map(|w| w.dead(l)).unwrap_or_default());
+        if found.is_empty() {
+            return None;
+        }
+        self.doubted = true;
+        crate::snag(&self.ctx.events, self.id, "lead", "doubt", &found.join(" / "));
+        self.ctx.events.emit(Event::Notice { id: self.id, text: "checking something it said before that's final".into() });
+        Some(format!("[before the user relies on that:\n- {}\nThen give the whole answer again, right this time (the user hasn't seen that one). What was \
+            right after all stays as it was]", found.join("\n- ")))
+    }
+
     /// The end of a job no criteria were written for: an answer, or work on
     /// the computer. Err: not yet, and why.
-    fn finish_free(&mut self, summary: &str) -> Result<Outcome, String> {
+    fn finish_free(&mut self, summary: &str, fb: &[String]) -> Result<Outcome, String> {
         let did = self.acted > 0 || self.mutated;
         if !did && !self.refused.is_empty() {
             // nothing happened, because nothing was allowed: never "done"
@@ -572,6 +619,9 @@ impl<'a> LeadRun<'a> {
             return Err("[before you finish: nothing has looked at the result since your last change. Go through the user's request \
                 part by part, check each for real (does it exist, is it installed, does it run?), do what's missing, then \
                 ```done``` with what you did and what you couldn't]".into());
+        }
+        if let Some(why) = self.doubtful(summary, fb) {
+            return Err(why);
         }
         if !did {
             return Ok(Outcome::Answered { text: summary.to_string() });
@@ -795,6 +845,9 @@ impl<'a> LeadRun<'a> {
             };
             let reasoning = Some(chuck_model::Reasoning { budget, ..ctx.cfg.reasoning });
             first_turn = false;
+            if self.last_msgs.is_empty() {
+                (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
+            }
             let reply = match crate::agent::think_as(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
                 Ok(r) => r,
                 Err(h) => return self.pause(&h.describe()),
@@ -806,9 +859,13 @@ impl<'a> LeadRun<'a> {
             convo.assistant(&reply);
             let reply = chuck_tools::refang(&reply);
             let said = chuck_tools::prose(&reply, LEAD_TAGS);
-            if !said.trim().is_empty() {
-                ctx.events.emit(Event::Said { id: self.id, text: said.clone() });
+            // an answer with nothing to run in it is said once it stands: one that has to be put right first never was
+            let mut unsaid = !said.trim().is_empty();
+            if unsaid && (!chuck_tools::file_blocks(&reply).is_empty() || !chuck_tools::tool_blocks(&reply, LEAD_TAGS).is_empty()) {
+                self.tell(&said);
+                unsaid = false;
             }
+            let doubted = self.doubted;
             // a reply that opens a project and goes on writes the rest there: it runs in parts, one after each ```folder```
             let mut r = StepResult::default();
             let mut fb = Vec::new();
@@ -860,6 +917,16 @@ impl<'a> LeadRun<'a> {
                 let got = exec.run_in_order(part, Some(&mut now));
                 self.mutated |= got.mutated;
                 self.acted += got.computer;
+                match got.last_exit {
+                    Some(0) => self.failed = None,
+                    Some(_) if got.computer > 0 || got.mutated || got.changes > 0 => {
+                        self.failed = got.actions.iter().rev().find(|a| ["bash ", "sh ", "pc "].iter().any(|t| a.starts_with(t)))
+                            .map(|a| a.split_once(' ').map_or("", |x| x.1).to_string());
+                    }
+                    _ => {}
+                }
+                self.used.0 |= got.actions.iter().any(|a| !["criteria", "snag", "look"].iter().any(|t| a.starts_with(t)));
+                self.used.1 |= got.actions.iter().any(|a| ["search", "fetch", "browse", "team"].iter().any(|t| a.starts_with(t)));
                 if got.computer > 0 || got.mutated || got.changes > 0 {
                     self.looked = false;
                 }
@@ -921,13 +988,23 @@ impl<'a> LeadRun<'a> {
                     // finished and said so in prose, every criterion verified since the last change: that is its
                     // ```done``` (the gate still judges it) — never a finished job paused
                     match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }, &[], None) {
-                        Ok(o) => return o,
+                        Ok(o) => {
+                            if unsaid {
+                                self.tell(&said);
+                            }
+                            return o;
+                        }
                         Err(refused) => fb.push(refused),
                     }
                 } else if (self.whole || !self.mutated) && self.gate.lock().unwrap().criteria.is_empty() {
                     // no criteria: an answer, or work on the computer (looked at before it's called done)
-                    match self.finish_free(said.trim()) {
-                        Ok(o) => return o,
+                    match self.finish_free(said.trim(), &fb) {
+                        Ok(o) => {
+                            if unsaid {
+                                self.tell(&said);
+                            }
+                            return o;
+                        }
                         Err(not_yet) => notes.push(not_yet),
                     }
                 } else if !self.mutated {
@@ -944,6 +1021,9 @@ impl<'a> LeadRun<'a> {
                     notes.push("[no tool calls. Files changed, so only ```done``` finishes this — verify the whole \
                         result, then ```done``` + a summary; the gate tells you what is missing]".into());
                 }
+            }
+            if unsaid && self.doubted == doubted {
+                self.tell(&said);
             }
             let acts: Vec<String> = r.actions.iter().cloned()
                 .chain(r.lead_calls.iter().map(|c| format!("{} {}", c.tag, c.arg))).collect();

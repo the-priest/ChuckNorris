@@ -8,7 +8,8 @@
   Look). Every step is said in plain words, a running command shows what it prints, and its output is a
   click away afterwards. Nobody pops up any more.
 - **Anything, not only code.** It works on the computer itself: it checks and repairs it, makes documents,
-  tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins.
+  tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins. A server it
+  starts for you stays up after the job, with buttons to open and stop it.
 - **Real documents.** Word, Excel, PowerPoint and PDF files come out finished, with charts and formulas that
   are worked out, and Chuck looks at the pages before it calls them done. It changes a file you have without
   losing how it looks. Nothing has to be installed for it.
@@ -22,11 +23,23 @@
   brings its code along.
 - **It thinks where that pays:** before a job that needs a plan and after something failed, and not in
   between, where thinking costs most of the time (Settings › AI).
+- **It reads failures well.** A port that is taken, a git without a name, a full disk, a command that isn't
+  installed: the fact it needs comes along with the error. Tools from nvm, pyenv, cargo and your own `bin`
+  are found from the menu, on a schedule and over SSH too.
 - **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick
   for one with no network. `/check` and `chuck check` say what is wrong and what is fine, at no cost.
 - **It keeps going.** Stuck, it starts over from what it knows and tries another way. When a conversation
   is full it writes itself notes and goes on. With `chuck watch on`, reminders, watchers and scheduled jobs
   run with the window closed.
+- **It doesn't go round in circles.** An AI that gets stuck writing the same thing over and over, in its
+  words, its thoughts or a command, is stopped within seconds. That command is never run: it is told what
+  happened and asked again. A long command that needs your yes scrolls, so you can see all of it.
+- **It doesn't make things up.** Before you see an answer, Chuck holds it against what was really run and
+  read: links that lead nowhere, files that aren't there, numbers from nowhere, "the latest" with nothing
+  looked up, "done" when the last thing it tried failed. What doesn't hold goes back to be put right
+  (Settings › AI › Check answers before you see them).
+- **Light on memory.** The window stays small through a job of hundreds of steps, and helpers for code
+  that nobody has asked anything for five minutes are closed.
 - **It isn't held back.** Full access is how it starts: it asks only before what nothing could bring back,
   before reading saved logins or typing a password or key into a website, and before setting up a job that
   runs later by itself. *No limits* never asks. *Asks first* and *Look only* are there too.

@@ -1,7 +1,7 @@
 //! Claude's and Ollama's own APIs, against a local stand-in: what is sent,
 //! how a stream is read, and what a refusal of an option or a request does.
 
-use chuck_model::{Anthropic, ChatModel, ChatRequest, ModelError, Notice, Ollama, Outcome, Sink};
+use chuck_model::{Anthropic, OpenAi, ChatModel, ChatRequest, ModelError, Notice, Ollama, Outcome, Sink};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
@@ -149,4 +149,18 @@ fn ollama_gets_a_real_context_and_says_what_is_missing() {
     assert_eq!((first.0.as_str(), &first.2["options"]["num_ctx"]), ("/api/chat", &json!(32_768)));
     assert!(ask(&m, "nope").0.unwrap_err().to_string().contains("ollama pull nope"));
     assert_eq!(m.list_models().unwrap(), vec!["gpt-oss:20b", "qwen3:8b"]);
+}
+
+/// A server at home says how much it holds, each kind in its own way.
+#[test]
+fn a_server_nearby_is_asked_how_much_it_holds() {
+    let ask = |replies: &[(u16, &str)]| {
+        let (base, _) = serve(replies.iter().map(|(c, b)| (*c, b.to_string())).collect());
+        OpenAi::new(&format!("{base}/v1"), "", Duration::from_secs(5)).window("m")
+    };
+    assert_eq!(ask(&[(200, r#"{"data":[{"id":"other","max_model_len":4096},{"id":"m","max_model_len":262144}]}"#)]), Some(262_144), "vLLM");
+    let plain = r#"{"data":[{"id":"m"}]}"#;
+    assert_eq!(ask(&[(200, plain), (200, r#"{"data":[{"id":"m","max_context_length":131072,"loaded_context_length":16384}]}"#)]), Some(16_384), "LM Studio");
+    assert_eq!(ask(&[(200, plain), (404, ""), (200, r#"{"default_generation_settings":{"n_ctx":65536}}"#)]), Some(65_536), "llama.cpp");
+    assert_eq!(ask(&[(200, plain), (404, ""), (404, "")]), None);
 }

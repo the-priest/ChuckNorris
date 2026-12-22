@@ -794,6 +794,51 @@ impl<'a> Exec<'a> {
         res.feedback.push(format!("[{s}]"));
     }
 
+    fn grep(&self, arg: &str, there: impl Fn(&str) -> bool, res: &mut StepResult) {
+        let ask = chuck_tools::grep_ask(arg, there);
+        let (mut bases, mut wide) = (Vec::new(), true);
+        for place in &ask.places {
+            let named = chuck_sandbox::resolve(place, self.root).filter(|p| p.exists());
+            let inside = chuck_tools::safe(self.root, place).ok().or_else(|| named.clone().filter(|p| p.starts_with(self.root)));
+            // logins inside the folder it works in (outside it, `tool_outside` asks)
+            let secret = inside.as_ref().is_some_and(|p| secret_path(p));
+            let may = if secret { self.logins(&format!("grep {arg}"), res) } else { Ok(()) };
+            match may.and_then(|()| self.tool_outside(place, &format!("grep {arg}"), res)) {
+                Ok(o) => {
+                    let p = o.or(named).or(inside).unwrap_or_else(|| self.root.join(place));
+                    wide &= !secret_path(&p); // (else: looked for in there on purpose, with a yes)
+                    bases.push(p);
+                }
+                Err(e) => {
+                    self.act("grep", arg, false, if secret { "holds logins: not approved" } else { "outside the folder: not allowed" });
+                    res.feedback.push(e);
+                    return;
+                }
+            }
+        }
+        let t0 = Instant::now();
+        let absent = if ask.absent.is_empty() { String::new() } else { format!("there is no {}", ask.absent.join(", no ")) };
+        let out = if bases.is_empty() && !absent.is_empty() { Err(absent.clone()) } else {
+            if bases.is_empty() {
+                bases.push(self.root.to_path_buf());
+            }
+            chuck_tools::grep_over(self.root, &bases, &ask.only, &ask.pattern, (self.page / 130).clamp(80, 300))
+        };
+        let (ok, text) = match out {
+            // a search of a wide folder never shows what is in the logins it holds
+            Ok(o) => {
+                let shows = |l: &&str| { let p = l.split(':').next().unwrap_or(""); !(self.whole || p.starts_with('/')) || !secret_path(&self.root.join(p)) };
+                (true, if wide { self.hide_secrets(o.lines().filter(shows).collect::<Vec<_>>().join("\n")) } else { o })
+            }
+            Err(e) => (false, format!("grep failed: {e}")),
+        };
+        let text = if ok && !absent.is_empty() { format!("{text}\n[{absent}: the rest was searched]") } else { text };
+        self.kernel.syscall(self.id, "grep", arg, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
+        res.looked |= ok;
+        self.act("grep", arg, ok, text.lines().next().unwrap_or(""));
+        res.feedback.push(format!("GREP {arg}:\n{}", clip(&text, self.page)));
+    }
+
     fn tool(&self, t: &chuck_tools::ToolBlock, res: &mut StepResult) {
         let tag = if t.tag == "sh" { "bash" } else { t.tag.as_str() };
         let arg = t.arg.trim();
@@ -809,13 +854,10 @@ impl<'a> Exec<'a> {
                 let target = if tag == "read" { chuck_tools::fs::page_spec(self.root, target).0 } else { target };
                 // outside the folder: asked first (in "ask outside" mode), then read from where it is
                 let there = |s: &str| chuck_sandbox::resolve(s, self.root).unwrap_or_else(|| self.root.join(s)).exists();
-                let (pat, place) = if tag == "glob" { chuck_tools::glob_spec(arg, |s| !s.contains(['*', '?']) && there(s)) } else {
-                    match chuck_tools::grep_spec(arg) {
-                        // (its last word wasn't a place: a pattern of several words)
-                        (_, s) if !s.is_empty() && !there(&s) && !s.starts_with(['/', '~']) => (arg.to_string(), String::new()),
-                        r => r,
-                    }
-                };
+                if tag == "grep" {
+                    return self.grep(arg, there, res);
+                }
+                let (pat, place) = if tag == "glob" { chuck_tools::glob_spec(arg, |s| !s.contains(['*', '?']) && there(s)) } else { Default::default() };
                 let spot = if tag == "read" { target } else { &place };
                 let named = chuck_sandbox::resolve(spot, self.root);
                 // logins inside the folder it works in (outside it, `tool_outside` asks)
@@ -867,16 +909,10 @@ impl<'a> Exec<'a> {
                     (_, at) => {
                         let base = at.clone().unwrap_or_else(|| if place.is_empty() { self.root.to_path_buf() } else { self.root.join(&place) });
                         if !base.exists() { Err(format!("there is no {}", base.display())) }
-                            else if tag == "grep" { chuck_tools::grep_in(self.root, &base, &pat, hits) } else { chuck_tools::glob_in(self.root, &base, &pat, hits * 2) }
+                            else { chuck_tools::glob_in(self.root, &base, &pat, hits * 2) }
                     }
                 };
                 let (ok, text) = match out {
-                    // a search of a wide folder never shows what is in the logins it holds
-                    Ok(o) if tag == "grep" => (true, match &outside {
-                        Some(dir) if !secret_path(dir) => o.lines().filter(|l| !secret_path(&self.root.join(l.split(':').next().unwrap_or("")))).collect::<Vec<_>>().join("\n"),
-                        Some(_) => o, // looked for in there on purpose, with a yes
-                        None => self.hide_secrets(o),
-                    }),
                     Ok(o) => (true, o),
                     Err(e) => (false, format!("{tag} failed: {e}")),
                 };

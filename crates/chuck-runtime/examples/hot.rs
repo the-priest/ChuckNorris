@@ -68,7 +68,7 @@ fn main() {
     time("normalize_calls", 20, || chuck_tools::normalize_calls(&reply, tags));
     time("file_blocks + tool_blocks", 20, || (chuck_tools::file_blocks(&reply).len(), chuck_tools::tool_blocks(&reply, tags).len()));
     time("prose", 20, || chuck_tools::prose(&reply, tags));
-    time("runaway_at (every 512 bytes while streaming)", 200, || chuck_runtime::agent::runaway_at(&reply));
+    time("runaway_at (every 512 bytes while streaming)", 200, || chuck_runtime::loops::reply(&reply));
 
     println!("— a whole job —");
     // the big file streamed in 8-character pieces, as a model streams it

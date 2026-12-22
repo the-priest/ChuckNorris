@@ -282,7 +282,11 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
         // a million tokens, and what is sent again costs next to nothing: it remembers the whole job
         cfg.context_chars = 1_200_000;
     }
-    if account.local() {
+    let said = if s.map.contains_key("local_context") || !chuck_model::is_near(&account.base) { None } else { model.window(&cfg.models.main) };
+    if let Some(n) = said {
+        // (it says itself how much it holds)
+        cfg.context_chars = (n as usize / 2 * 3).min(1_200_000);
+    } else if account.local() {
         // half its context for what it reads, the rest for what it writes (about three characters to a token)
         cfg.context_chars = cfg.context_chars.min(crate::account::local_context(s) as usize / 2 * 3);
     }
@@ -298,6 +302,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.think_to_plan = thinking(s) == Thinking::Smart;
     // no thinking keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
     cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
+    cfg.check_facts = s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false);
     cfg.persist = s.map.get("keep_going").and_then(|v| v.as_bool()).unwrap_or(true);
     let mut usd = max_usd.unwrap_or_else(|| s.num("fleet_job_usd", 2.0, 0.01, 1000.0));
     // the window's evidence chain and day/month spend: one history, one budget

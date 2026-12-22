@@ -80,6 +80,29 @@ fn by_meaning_through_a_server() {
 }
 
 #[test]
+fn a_server_nobody_asks_is_stopped_and_starts_again_when_asked() {
+    let mut m = Manager::new();
+    m.idle = Duration::from_millis(400);
+    if !fake(&m) {
+        return;
+    }
+    let root = project("idle");
+    let first = m.client(&root, "python").expect("it starts");
+    assert_eq!(lsp::definitions(Some(&m), &root, "make_store", T).unwrap().0.len(), 1);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(first.alive(), "in use: it stays");
+    let gone = std::sync::Arc::downgrade(&first);
+    drop(first);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while gone.upgrade().is_some() {
+        assert!(std::time::Instant::now() < end, "it is never stopped");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(lsp::definitions(Some(&m), &root, "make_store", T).unwrap().0.len(), 1, "and is there again when asked");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_server_that_disagrees_with_the_file_changes_nothing() {
     let m = Manager::new();
     if !fake(&m) {

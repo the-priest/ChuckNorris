@@ -358,45 +358,21 @@ impl Convo {
     }
 }
 
-/// Where a reply that has started repeating itself (a model stuck in a
-/// loop, writing the same line thousands of times) should be cut: after its
-/// first copy of what repeats. None: it isn't. A short unit must repeat 30
-/// times and a long one 8 (a 22-row board literal is code, not a loop).
-pub fn runaway_at(s: &str) -> Option<usize> {
-    let n = s.len();
-    if n < 2000 {
-        return None;
-    }
-    let base = n.saturating_sub(24_000);
-    let b = &s.as_bytes()[base..];
-    let m = b.len();
-    // a unit up to a long one-liner (a `node -e "…"` check written again and again)
-    for l in 1..=1200usize {
-        if l * 8 > m {
-            break;
-        }
-        let unit = &b[m - l..];
-        let mut k = 1;
-        while (k + 1) * l <= m && &b[m - (k + 1) * l..m - k * l] == unit {
-            k += 1;
-        }
-        let span = k * l;
-        let looping = if l <= 64 { k >= 30 && span >= 2000 } else { k >= 8 && span >= 3000 };
-        if looping {
-            // where it really began: back through the whole reply, past the window looked at
-            let full = s.as_bytes();
-            let mut start = n - span;
-            while start >= l && &full[start - l..start] == unit {
-                start -= l;
-            }
-            let mut at = start + l;
-            while at < n && !s.is_char_boundary(at) {
-                at += 1;
-            }
-            return Some(at);
-        }
-    }
-    None
+/// A reply that has a whole block in it: something to run or write.
+fn did_something(text: &str, tags: &[&str]) -> bool {
+    !chuck_tools::tool_blocks(text, tags).is_empty() || !chuck_tools::file_blocks(text).is_empty()
+}
+
+/// Where a reply went round in circles.
+struct Stuck {
+    place: Place,
+    circle: crate::loops::Circle,
+}
+
+enum Place {
+    Thought,
+    Text,
+    Call(usize),
 }
 
 struct AgentSink<'a> {
@@ -406,7 +382,9 @@ struct AgentSink<'a> {
     /// call is stopped there).
     got: String,
     checked: usize,
-    runaway: Option<usize>,
+    stuck: Option<Stuck>,
+    /// The newest of its thoughts (a thought can go round in circles, too).
+    musing: String,
     /// When the call began, what has streamed in so far (characters of
     /// reasoning, of reply), and when the agent's line last said so.
     t0: std::time::Instant,
@@ -505,6 +483,32 @@ fn partial_field(json: &str, key: &str) -> Option<String> {
 }
 
 impl AgentSink<'_> {
+    /// What a reply caught in a loop leaves: what is worth keeping of it (""
+    /// when it had got nowhere), and which part of it looped.
+    fn unstick(&mut self, s: &Stuck, tags: &[&str]) -> (String, String) {
+        match s.place {
+            Place::Thought => (String::new(), "thinking".into()),
+            Place::Text => {
+                self.got.truncate(s.circle.at);
+                // words with nothing done in them aren't worth keeping: the next try says them better
+                let acted = did_something(&self.got, tags);
+                (if acted || tags.is_empty() { std::mem::take(&mut self.got) } else { String::new() }, "reply".into())
+            }
+            Place::Call(i) => {
+                let name = self.calls[i].0.clone();
+                let mut kept = std::mem::take(&mut self.got);
+                let mut acted = did_something(&kept, tags);
+                for (n, a) in self.calls.iter().take(i) {
+                    if let Some(b) = chuck_tools::native::call_block(n, a, tags) {
+                        kept.push_str(&format!("\n{b}\n"));
+                        acted = true;
+                    }
+                }
+                (if acted { kept } else { String::new() }, format!("`{name}` call"))
+            }
+        }
+    }
+
     /// What it says, shown as it says it (some seven times a second).
     fn live_words(&mut self) {
         if self.tags.is_empty() || self.typed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(140)) {
@@ -560,13 +564,28 @@ impl AgentSink<'_> {
 impl Sink for AgentSink<'_> {
     fn think(&mut self, c: &str) {
         self.thought += c.len();
+        self.musing.push_str(c);
+        if self.musing.len() > 48_000 {
+            let mut from = self.musing.len() - 24_000;
+            while !self.musing.is_char_boundary(from) {
+                from += 1;
+            }
+            self.musing.drain(..from);
+        }
+        if self.stuck.is_none() && self.thought >= self.checked + 1024 {
+            self.checked = self.thought;
+            self.stuck = crate::loops::text(&self.musing).map(|circle| Stuck { place: Place::Thought, circle });
+        }
         self.progress();
     }
     fn delta(&mut self, c: &str) {
+        if self.got.is_empty() {
+            self.checked = 0; // (counted its thoughts until now)
+        }
         self.got.push_str(c);
-        if self.runaway.is_none() && self.got.len() >= self.checked + 512 {
+        if self.stuck.is_none() && self.got.len() >= self.checked + 512 {
             self.checked = self.got.len();
-            self.runaway = runaway_at(&self.got);
+            self.stuck = crate::loops::reply(&self.got).map(|circle| Stuck { place: Place::Text, circle });
         }
         self.wrote += c.len();
         self.progress();
@@ -588,7 +607,12 @@ impl Sink for AgentSink<'_> {
         if self.calls[i].0.is_empty() {
             self.calls[i].0 = name.to_string();
         }
+        let had = self.calls[i].1.len();
         self.calls[i].1.push_str(piece);
+        let (named, args) = &self.calls[i];
+        if self.stuck.is_none() && args.len() / 256 > had / 256 {
+            self.stuck = crate::loops::call(named, args).map(|circle| Stuck { place: Place::Call(i), circle });
+        }
         self.wrote += piece.len();
         self.progress();
         if name == "write" || name == "append" || self.calls[i].0 == "write" || self.calls[i].0 == "append" {
@@ -606,7 +630,7 @@ impl Sink for AgentSink<'_> {
         self.ctx.events.emit(Event::Notice { id: self.id, text });
     }
     fn should_stop(&self) -> bool {
-        self.runaway.is_some() || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
+        self.stuck.is_some() || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
     }
 }
 
@@ -636,6 +660,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
     let mut round = 0;
     // how often the conversation was found too long for this model
     let mut shorter = 0;
+    // how often it went round in circles
+    let mut circles = 0;
     while round < 3 {
         within_limits(ctx, id).map_err(Halt::Killed)?;
         loop {
@@ -656,7 +682,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         req.max_tokens = if round == 0 { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
         // a continuation goes on as text (a cut function call can't be continued as one)
         req.tools = if round == 0 { tools.clone() } else { None };
-        let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, runaway: None,
+        req.unstick = circles > 0;
+        let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, musing: String::new(),
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
                                    live: None, live_at: None, fenced_write: false,
                                    tags: if round == 0 { tags } else { &[] }, typed: 0, typed_at: None };
@@ -665,16 +692,28 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             sink.live_file(true); // the file as the reply left it
         }
         ctx.kernel.release(id);
-        // a reply caught in a loop: stopped at once, what came before the loop kept, the agent told
-        let r = match (r, sink.runaway) {
-            (Ok(_) | Err(ModelError::Stopped), Some(at)) if !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id) => {
+        // a reply caught in a loop: stopped at once. What came before the loop is kept when there is something in it;
+        // when there isn't, it is asked again, and nobody has to read or run what it was writing
+        let r = match (r, sink.stuck.take()) {
+            (Ok(_) | Err(ModelError::Stopped), Some(stuck)) if !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id) => {
+                let usage = Usage::estimate(req.sent_chars(), sink.got.len() + sink.thought + sink.calls.iter().map(|c| c.1.len()).sum::<usize>());
+                let (kept, what) = sink.unstick(&stuck, if round == 0 { tags } else { &[] });
                 let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
-                crate::snag(&ctx.events, id, &who, "runaway reply", &format!("it began repeating itself after {} \
-                    characters: {}", at, chuck_core::evidence::clip(&sink.got[at..], 120)));
-                let kept = format!("{}\n\n[cut: this reply began repeating the same text over and over, so it was \
-                    stopped there]", &sink.got[..at]);
-                let usage = Usage::estimate(req.sent_chars(), sink.got.len());
-                Ok(chuck_model::Outcome { text: kept, usage: Some(usage), finish: Some("stop".into()),
+                let again = stuck.circle.shown();
+                crate::snag(&ctx.events, id, &who, "runaway reply", &format!("it began repeating itself ({what}): {again}"));
+                let note = format!("[Your {what} got stuck: it wrote the same thing over and over, so it was stopped. What repeated: \
+                    `{again}`. That part did not run. Don't write it again. Say in a line what you still need \
+                    to know or do, then do it a different, short way (each path or command once; many of a kind: a loop or a \
+                    pattern).]");
+                if kept.trim().is_empty() && circles < 2 {
+                    circles += 1;
+                    book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
+                    ctx.events.emit(Event::Notice { id, text: "the AI got stuck repeating itself — stopped, and asked again".into() });
+                    ctx.events.emit(Event::Typing { id, text: String::new() });
+                    msgs.push(json!({"role": "user", "content": note}));
+                    continue;
+                }
+                Ok(chuck_model::Outcome { text: format!("{}\n\n{note}", kept.trim_end()), usage: Some(usage), finish: Some("stop".into()),
                                           model: req.model.clone(), ..Default::default() })
             }
             (r, _) => r,
@@ -802,24 +841,6 @@ mod tests {
         let (m, any) = with_pictures(&msgs, "openai/gpt-oss-120b");
         assert!(!any && m[1]["content"].is_string());
         let _ = std::fs::remove_file(&d);
-    }
-
-    #[test]
-    fn a_reply_caught_in_a_loop_is_cut_and_code_is_not() {
-        // the reply in a real job: one call, written thousands of times
-        let good = "Let me read the hook section.\n```read index.html:760-800```\n";
-        let mut looped = good.to_string();
-        for _ in 0..400 {
-            looped.push_str("```read index.html:70300000```\n");
-        }
-        let at = runaway_at(&looped).expect("a loop");
-        assert!(looped[..at].starts_with(good) && looped[..at].matches("70300000").count() == 1, "{}", &looped[..at]);
-        assert!(runaway_at(&"0".repeat(5000)).is_some());
-        // a 22-row board literal and a long ordinary file are code
-        let board = format!("const board = [\n{}];\n", "  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],\n".repeat(22));
-        assert!(runaway_at(&board).is_none());
-        let code: String = (0..400).map(|i| format!("function f{i}(x) {{ return x + {i}; }}\n")).collect();
-        assert!(runaway_at(&code).is_none());
     }
 
     #[test]

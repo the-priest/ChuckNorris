@@ -105,35 +105,115 @@ fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(
     Ok((rows, hits))
 }
 
-/// `path:line:text` for each match of `pattern`, at most `max_hits`. Files
-/// are searched on every core; the results come in the walk's order.
-/// What a ```grep``` was asked, however it's written: (pattern, place). A
-/// quoted pattern is what's in the quotes, and the shell's own flags
-/// (`-rn`, `-i`) mean what they do there.
-pub fn grep_spec(arg: &str) -> (String, String) {
-    let mut arg = arg.trim();
-    let (mut fold, mut word) = (false, false);
-    while let Some((flag, rest)) = arg.split_once(char::is_whitespace)
-        .filter(|(f, _)| f.len() > 1 && f.starts_with('-') && f[1..].chars().all(|c| "rRnHiEwsI".contains(c)))
-    {
-        fold |= flag.contains('i');
-        word |= flag.contains('w');
-        arg = rest.trim_start();
+/// What a ```grep``` was asked, however it's written.
+#[derive(Debug, Default, PartialEq)]
+pub struct GrepAsk {
+    pub pattern: String,
+    /// Files and folders to look in (none: everywhere).
+    pub places: Vec<String>,
+    /// Only files with such a name (`*.py`).
+    pub only: Vec<String>,
+    /// Named as a place, and not there.
+    pub absent: Vec<String>,
+}
+
+/// A quoted pattern is what's in the quotes and all that follows is where to
+/// look; of words without quotes the last ones that are there are places. The
+/// shell's own flags (`-rn`, `-i`, `--include=*.py`) mean what they do there.
+pub fn grep_ask(arg: &str, there: impl Fn(&str) -> bool) -> GrepAsk {
+    let arg = arg.trim();
+    // (from, to, in quotes)
+    let mut words: Vec<(usize, usize, bool)> = Vec::new();
+    let mut at = 0;
+    while let Some(i) = arg[at..].find(|c: char| !c.is_whitespace()) {
+        let from = at + i;
+        let q = arg[from..].chars().next().filter(|q| matches!(q, '"' | '\''));
+        let end = q.and_then(|q| arg[from + 1..].char_indices().filter(|(i, c)| *c == q && !arg[from + 1..][..*i].ends_with('\\')).map(|(i, _)| from + 1 + i + 1)
+            .find(|e| arg[*e..].chars().next().is_none_or(char::is_whitespace)));
+        let to = end.unwrap_or_else(|| arg[from..].find(char::is_whitespace).map_or(arg.len(), |i| from + i));
+        words.push((from, to, end.is_some() && to - from > 2));
+        at = to;
     }
-    let quoted = arg.chars().next().filter(|q| matches!(q, '"' | '\'')).and_then(|q| {
-        let end = arg[1..].char_indices().filter(|(i, c)| *c == q && !arg[1..][..*i].ends_with('\\'))
-            .map(|(i, _)| i + 1).find(|e| arg[e + 1..].chars().next().is_none_or(char::is_whitespace))?;
-        Some((arg[1..end].replace(&format!("\\{q}"), &q.to_string()), arg[end + 1..].trim().to_string())).filter(|(p, _)| !p.is_empty())
-    });
-    let (mut pat, place) = quoted.unwrap_or_else(|| arg.rsplit_once(char::is_whitespace).map_or((arg.to_string(), String::new()),
-                                                                                          |(p, s)| (p.trim().to_string(), s.to_string())));
+    let bare = |w: &(usize, usize, bool)| arg[w.0..w.1].trim_matches(['"', '\'']).to_string();
+    let (mut fold, mut word, mut plain) = (false, false, false);
+    let mut ask = GrepAsk::default();
+    // how many words a flag takes, itself included (0: it isn't one)
+    let mut flag = |ws: &[(usize, usize, bool)], only: &mut Vec<String>| -> usize {
+        let Some(f) = ws.first().filter(|w| !w.2).map(|w| &arg[w.0..w.1]) else { return 0 };
+        let value = |v: &str| v.trim_matches(['"', '\'']).to_string();
+        if let Some(v) = f.strip_prefix("--include=").or(f.strip_prefix("--glob=")).filter(|v| !v.is_empty()) {
+            only.push(value(v));
+            return 1;
+        }
+        match (f, ws.get(1)) {
+            ("--include" | "--glob" | "-g", Some(v)) => { only.push(bare(v)); return 2 }
+            ("-A" | "-B" | "-C" | "-m" | "--exclude-dir" | "--exclude" | "-t" | "--type", Some(_)) => return 2,
+            ("--ignore-case", _) => fold = true,
+            ("--fixed-strings", _) => plain = true,
+            ("--word-regexp", _) => word = true,
+            _ if f.starts_with("--exclude") || f.starts_with("--color") || matches!(f, "--recursive" | "--line-number" | "--extended-regexp" | "--perl-regexp" | "--hidden") => {}
+            _ if f.len() > 2 && matches!(&f[..2], "-A" | "-B" | "-C" | "-m") && f[2..].bytes().all(|b| b.is_ascii_digit()) => {}
+            _ if f.len() > 1 && f.starts_with('-') && f[1..].chars().all(|c| "rRnHiEFPwsIol".contains(c)) => {
+                fold |= f.contains('i');
+                word |= f.contains('w');
+                plain |= f.contains('F');
+            }
+            _ => return 0,
+        }
+        1
+    };
+    let mut rest = &words[..];
+    loop {
+        let n = if rest.len() > 1 { flag(rest, &mut ask.only) } else { 0 };
+        if n == 0 || n >= rest.len() { break }
+        rest = &rest[n..];
+    }
+    let wild = |w: &str| w.contains('*') && (w.starts_with("*.") || w.starts_with("**/") || w[..w.find('*').unwrap_or(0)].rfind('/').is_some_and(|i| there(&w[..i.max(1)])));
+    match rest.first() {
+        None => {}
+        Some(w) if w.2 => {
+            let q = arg[w.0..].chars().next().unwrap_or('"');
+            ask.pattern = arg[w.0 + 1..w.1 - 1].replace(&format!("\\{q}"), &q.to_string());
+            rest = &rest[1..];
+            // (one name with spaces in it)
+            let all = rest.first().map(|f| arg[f.0..].trim_matches(['"', '\'']).to_string());
+            if let Some(one) = all.filter(|a| rest.len() > 1 && there(a)) {
+                ask.places.push(one);
+                rest = &[];
+            }
+            while let Some(w) = rest.first() {
+                let n = flag(rest, &mut ask.only);
+                if n == 0 {
+                    let b = bare(w);
+                    if there(&b) { ask.places.push(b) } else if wild(&b) { ask.only.push(b) } else { ask.absent.push(b) }
+                }
+                rest = &rest[n.clamp(1, rest.len())..];
+            }
+        }
+        Some(first) => {
+            let mut n = rest.len();
+            while n > 1 {
+                let b = bare(&rest[n - 1]);
+                if b.starts_with("--") && flag(&rest[n - 1..n], &mut ask.only) == 1 {}
+                else if there(&b) { ask.places.insert(0, b) }
+                else if wild(&b) { ask.only.push(b) }
+                else if b.starts_with(['/', '~']) && n == rest.len() { ask.absent.push(b) }
+                else { break }
+                n -= 1;
+            }
+            ask.pattern = arg[first.0..rest[n - 1].1].to_string();
+        }
+    }
+    if plain {
+        ask.pattern = regex::escape(&ask.pattern);
+    }
     if word {
-        pat = format!(r"\b(?:{pat})\b");
+        ask.pattern = format!(r"\b(?:{})\b", ask.pattern);
     }
     if fold {
-        pat = format!("(?i){pat}");
+        ask.pattern = format!("(?i){}", ask.pattern);
     }
-    (pat, place.trim_matches(|c| c == '"' || c == '\'').to_string())
+    ask
 }
 
 /// What a ```glob``` was asked: (pattern, place), however it's written:
@@ -158,6 +238,8 @@ pub fn glob_spec(arg: &str, there: impl Fn(&str) -> bool) -> (String, String) {
     (one, String::new())
 }
 
+/// `path:line:text` for each match of `pattern`, at most `max_hits`. Files
+/// are searched on every core; the results come in the walk's order.
 pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<String, String> {
     let base = if sub.trim().is_empty() { root.to_path_buf() } else { crate::fs::safe(root, sub).map_err(|e| e.to_string())? };
     grep_in(root, &base, pattern, max_hits)
@@ -166,26 +248,72 @@ pub fn grep(root: &Path, pattern: &str, sub: &str, max_hits: usize) -> Result<St
 /// The same in a file or folder anywhere; what is found is named as seen from
 /// `root` (in it, or by its full name), so it can be read by that name.
 pub fn grep_in(root: &Path, base: &Path, pattern: &str, max_hits: usize) -> Result<String, String> {
+    grep_over(root, &[base.to_path_buf()], &[], pattern, max_hits)
+}
+
+/// The same in several at once, and only in files named so.
+pub fn grep_over(root: &Path, bases: &[std::path::PathBuf], only: &[String], pattern: &str, max_hits: usize) -> Result<String, String> {
+    let mut names = globset::GlobSetBuilder::new();
+    for o in only {
+        // (`src/*.py` is a place and a name)
+        for g in if o.contains('/') { vec![o.trim_start_matches("./").to_string(), format!("**/{}", o.trim_start_matches("./"))] } else { vec![format!("**/{o}")] } {
+            names.add(globset::Glob::new(&g).map_err(|e| format!("bad glob: {e}"))?);
+        }
+    }
+    let names = names.build().map_err(|e| format!("bad glob: {e}"))?;
+    let look = |pattern: &str| -> Result<(Vec<String>, usize, String), String> {
+        let (mut rows, mut hits, mut notes) = (Vec::new(), 0, String::new());
+        let mut seen = std::collections::HashSet::new();
+        for b in bases {
+            let (r, n, note) = grep_rows(root, b, &|p| only.is_empty() || names.is_match(p), pattern, max_hits)?;
+            hits += n;
+            notes += &note;
+            // (a file named twice, once by its folder)
+            rows.extend(r.into_iter().filter(|r| bases.len() == 1 || seen.insert(r.clone()) || { hits -= 1; false }));
+        }
+        Ok((rows, hits, notes))
+    };
+    let (mut rows, mut hits, mut notes) = look(pattern)?;
+    // `a\|b` is "or" to the grep of a shell
+    let either = pattern.replace(r"\|", "|");
+    if rows.is_empty() && either != pattern && !either.contains("||") && !pattern.replace(r"\|", "").contains('|') {
+        if let Ok(r) = look(&either) {
+            (rows, hits, notes) = r;
+            if !rows.is_empty() {
+                notes += "\n[`\\|` was read as \"or\"; that is written `|` here]";
+            }
+        }
+    }
+    let kind = if only.is_empty() { String::new() } else { format!(" in {}", only.join(", ")) };
+    if rows.is_empty() {
+        return Ok(format!("no matches for /{pattern}/{kind}{notes}"));
+    }
+    rows.truncate(max_hits);
+    if hits > rows.len() {
+        rows.push(format!("… {} more matches (narrow the pattern or the path)", hits - rows.len()));
+    }
+    Ok(rows.join("\n") + &notes)
+}
+
+/// -> (what was found, how much there is, what to say about it)
+fn grep_rows(root: &Path, base: &Path, wanted: &dyn Fn(&Path) -> bool, pattern: &str, max_hits: usize) -> Result<(Vec<String>, usize, String), String> {
     let rx = regex::Regex::new(pattern).map_err(|e| format!("bad regex: {e}"))?;
     let whole = regex::RegexBuilder::new(pattern).multi_line(true).build().map_err(|e| format!("bad regex: {e}"))?;
     let t0 = std::time::Instant::now();
     if base.is_file() {
-        let (mut rows, hits) = if paper(base) {
+        // (named itself: looked in, whatever it is called)
+        return if paper(base) {
             let mut r = grep_file(&rx, &whole, root, base);
             let n = r.len();
             r.truncate(max_hits);
-            (r, n)
-        } else { grep_named(&rx, root, base, max_hits)? };
-        if rows.is_empty() {
-            return Ok(format!("no matches for /{pattern}/"));
-        }
-        if hits > rows.len() {
-            rows.push(format!("… {} more matches (narrow the pattern)", hits - rows.len()));
-        }
-        return Ok(rows.join("\n"));
+            Ok((r, n, String::new()))
+        } else { grep_named(&rx, root, base, max_hits).map(|(r, n)| (r, n, String::new())) };
     }
     let mut big = Vec::new();
     let files: Vec<std::path::PathBuf> = files_of(base).take_while(|_| t0.elapsed() < LIMIT).filter(|e| {
+        if !wanted(e.path().strip_prefix(root).unwrap_or(e.path())) {
+            return false;
+        }
         if e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| BINARY_EXT.contains(&x.to_lowercase().as_str())) && !paper(e.path()) {
             return false;
         }
@@ -229,14 +357,7 @@ pub fn grep_in(root: &Path, base: &Path, pattern: &str, max_hits: usize) -> Resu
     let unread = if late == 0 { unread } else { format!("{unread}\n[stopped after 20 s: {late} files weren't searched; name a smaller folder]") };
     found.sort_by_key(|(i, _)| *i);
     let hits: usize = found.iter().map(|(_, r)| r.len()).sum();
-    let mut rows: Vec<String> = found.into_iter().flat_map(|(_, r)| r).take(max_hits).collect();
-    if rows.is_empty() {
-        return Ok(format!("no matches for /{pattern}/{unread}"));
-    }
-    if hits > rows.len() {
-        rows.push(format!("… {} more matches (narrow the pattern or the path)", hits - rows.len()));
-    }
-    Ok(rows.join("\n") + &unread)
+    Ok((found.into_iter().flat_map(|(_, r)| r).take(max_hits).collect(), hits, unread))
 }
 
 /// Files matching a glob, relative to root.
@@ -296,7 +417,9 @@ mod tests {
 
     #[test]
     fn a_search_means_what_it_would_in_a_shell() {
-        let s = |a: &str| { let (p, w) = grep_spec(a); format!("{p} @ {w}") };
+        let there = |s: &str| ["~/big.log", "src", "src/a.rs", "My Documents", "package.json", "docs", ".", "tests", "web"].contains(&s);
+        let s = |a: &str| { let g = grep_ask(a, there); format!("{} @ {}{}{}", g.pattern, g.places.join(" + "),
+            if g.only.is_empty() { String::new() } else { format!(" only {}", g.only.join(" ")) }, if g.absent.is_empty() { String::new() } else { format!(" no {}", g.absent.join(" ")) }) };
         assert_eq!(s(r#""DISK ERROR" ~/big.log"#), "DISK ERROR @ ~/big.log");
         assert_eq!(s("fn \\w+ src"), "fn \\w+ @ src");
         assert_eq!(s("TODO"), "TODO @ ");
@@ -305,6 +428,36 @@ mod tests {
         // a quote that only starts a word stays what it is
         assert_eq!(s(r#""name": package.json"#), r#""name": @ package.json"#);
         assert_eq!(s("->next src"), "->next @ src");
+        assert_eq!(s("--offline docs src"), "--offline @ docs + src");
+        // several places, names, and what isn't there
+        assert_eq!(s(r#""offline" docs CHANGES.md src/a.rs"#), "offline @ docs + src/a.rs no CHANGES.md");
+        assert_eq!(s(r#"-rn "a b" --include="*.py" ."#), "a b @ . only *.py");
+        assert_eq!(s(r#"-rn --include=*.rs --include '*.toml' TODO src tests"#), "TODO @ src + tests only *.rs *.toml");
+        assert_eq!(s("'x' src/*.rs -i"), "(?i)x @  only src/*.rs");
+        assert_eq!(s("def main src web"), "def main @ src + web");
+        assert_eq!(s("def main"), "def main @ ");
+        assert_eq!(s("-F a.b( src"), r"a\.b\( @ src");
+        assert_eq!(s("-n -A 3 foo.*bar /nowhere"), "foo.*bar @  no /nowhere");
+        assert_eq!(s("import web/x"), "import web/x @ ");
+        assert_eq!(s("-i"), "-i @ ");
+    }
+
+    #[test]
+    fn several_places_are_searched_at_once() {
+        let d = std::env::temp_dir().join(format!("chuck-many-{}", std::process::id()));
+        for (f, t) in [("docs/a.md", "offline mode\n"), ("src/b.py", "x = 1\noffline = True\n"), ("src/c.txt", "offline\n"), ("CHANGES.md", "nothing\n")] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), t).unwrap();
+        }
+        let at = |l: &[&str]| l.iter().map(|p| d.join(p)).collect::<Vec<_>>();
+        let g = |l: &[&str], only: &[&str], p: &str| grep_over(&d, &at(l), &only.iter().map(|o| o.to_string()).collect::<Vec<_>>(), p, 80).unwrap();
+        assert_eq!(g(&["docs", "CHANGES.md", "src", "src/c.txt"], &[], "offline"), "docs/a.md:1:offline mode\nsrc/b.py:2:offline = True\nsrc/c.txt:1:offline");
+        assert_eq!(g(&["."], &["*.py"], "offline").lines().count(), 1);
+        assert_eq!(g(&["."], &["src/*.txt"], "offline").lines().count(), 1);
+        assert_eq!(g(&["src"], &["*.rs"], "offline"), "no matches for /offline/ in *.rs");
+        let r = g(&["src"], &[], r"True\|False");
+        assert!(r.starts_with("src/b.py:2:") && r.contains("read as \"or\""), "{r}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -318,7 +471,7 @@ mod tests {
         assert_eq!(grep(&d, "needle", "big.log", 80).unwrap(), "big.log:300001:the needle");
         let all = grep(&d, "needle", "", 80).unwrap();
         assert!(all.starts_with("no matches") && all.contains("not searched, over 2 MB: big.log"), "{all}");
-        assert!(grep(&d, "line", "big.log", 3).unwrap().ends_with("… 299997 more matches (narrow the pattern)"));
+        assert!(grep(&d, "line", "big.log", 3).unwrap().ends_with("… 299997 more matches (narrow the pattern or the path)"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

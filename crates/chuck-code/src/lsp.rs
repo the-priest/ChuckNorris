@@ -22,7 +22,7 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LspError(pub String);
@@ -198,6 +198,8 @@ pub struct Client {
     /// what the server last saw of each file
     opened: Mutex<HashMap<PathBuf, Seen>>,
     pgid: i32,
+    /// When it was last asked for.
+    used: Mutex<Instant>,
     _guard: chuck_tools::Service,
 }
 
@@ -309,7 +311,7 @@ impl Client {
             d.store(true, Ordering::SeqCst);
             wt.lock().unwrap_or_else(|e| e.into_inner()).clear(); // dropped senders wake every waiter
         }).map_err(|e| LspError(e.to_string()))?;
-        let c = Client { name, lang, root: root.clone(), stdin, waiting, next: AtomicU64::new(0), dead,
+        let c = Client { name, lang, root: root.clone(), stdin, waiting, next: AtomicU64::new(0), used: Mutex::new(Instant::now()), dead,
                          opened: Mutex::default(), pgid: pid, _guard: chuck_tools::Service::register(pid) };
         let caps = json!({
             "textDocument": {"definition": {"linkSupport": false}, "references": {}, "rename": {"prepareSupport": false},
@@ -427,16 +429,45 @@ impl Client {
     }
 }
 
-/// Servers per (folder, language), started on demand.
-#[derive(Default)]
+type Clients = Mutex<HashMap<(PathBuf, &'static str), Arc<Client>>>;
+
+/// Servers per (folder, language), started on demand, stopped when nobody
+/// has asked one for a while (rust-analyzer alone holds a gigabyte or two).
 pub struct Manager {
-    clients: Mutex<HashMap<(PathBuf, &'static str), Arc<Client>>>,
+    clients: Arc<Clients>,
+    /// How long one may sit unused.
+    pub idle: Duration,
     /// why a server wouldn't start (asked again only after a restart)
     pub failed: Mutex<HashMap<(PathBuf, &'static str), String>>,
     wrap: Mutex<Option<Wrap>>,
     wrap_key: Mutex<String>,
     /// language -> the server to use instead of looking for one
     servers: Mutex<HashMap<String, Vec<String>>>,
+}
+
+impl Default for Manager {
+    fn default() -> Manager {
+        Manager { clients: Arc::default(), idle: Duration::from_secs(300), failed: Mutex::default(), wrap: Mutex::default(),
+                  wrap_key: Mutex::default(), servers: Mutex::default() }
+    }
+}
+
+/// Stops the servers nobody uses; ends with the last of them.
+fn watch(clients: std::sync::Weak<Clients>, idle: Duration) {
+    loop {
+        std::thread::sleep((idle / 4).min(Duration::from_secs(20)));
+        let Some(all) = clients.upgrade() else { return };
+        let mut cs = all.lock().unwrap_or_else(|e| e.into_inner());
+        let old: Vec<_> = cs.iter().filter(|(_, c)| Arc::strong_count(c) == 1 && c.used.lock().unwrap().elapsed() >= idle).map(|(k, _)| k.clone()).collect();
+        let gone: Vec<Arc<Client>> = old.iter().filter_map(|k| cs.remove(k)).collect();
+        // (looked at under the lock: a server started after this gets a watcher of its own)
+        let none = cs.is_empty();
+        drop(cs);
+        gone.iter().for_each(|c| c.close());
+        if none {
+            return;
+        }
+    }
 }
 
 impl Manager {
@@ -469,6 +500,7 @@ impl Manager {
         let key = (root.canonicalize().ok()?, lang);
         let mut cs = self.clients.lock().unwrap();
         if let Some(c) = cs.get(&key).filter(|c| c.alive()) {
+            *c.used.lock().unwrap() = Instant::now();
             return Some(c.clone());
         }
         if self.failed.lock().unwrap().contains_key(&key) {
@@ -480,6 +512,10 @@ impl Manager {
         match Client::start(argv, &key.0, lang, wrap.as_ref()) {
             Ok(c) => {
                 let c = Arc::new(c);
+                if cs.is_empty() {
+                    let (all, idle) = (Arc::downgrade(&self.clients), self.idle);
+                    let _ = std::thread::Builder::new().name("lsp-idle".into()).spawn(move || watch(all, idle));
+                }
                 cs.insert(key, c.clone());
                 Some(c)
             }

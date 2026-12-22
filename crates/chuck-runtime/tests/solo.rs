@@ -171,8 +171,8 @@ fn a_reply_stuck_repeating_itself_is_cut_and_the_job_goes_on() {
                            "```read index.html:70300000```\n".repeat(600));
         }
         let last = last_user(req);
-        assert!(req.messages.iter().any(|m| text(m).contains("[cut: this reply began repeating")), "it is told");
-        assert!(!req.messages.iter().any(|m| text(m).matches("70300000").count() > 1), "the loop isn't kept: {last}");
+        assert!(req.messages.iter().any(|m| text(m).contains("reply got stuck: it wrote the same thing over and over")), "it is told");
+        assert!(!req.messages.iter().any(|m| text(m).matches("70300000").count() > 2), "the loop isn't kept: {last}");
         "```write a.txt\n1\n```\n```test grep -qx 1 a.txt```\n```done\na says 1 (grep passes).\n```".into()
     }));
     let (tx, rx) = channel();
@@ -180,6 +180,51 @@ fn a_reply_stuck_repeating_itself_is_cut_and_the_job_goes_on() {
     let (report, _) = run_within(30, rt, Job::new("make a say 1", &dir));
     assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
     assert!(rx.try_iter().any(|e| matches!(e, Event::Snag { kind, .. } if kind == "runaway reply")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_command_repeated_hundreds_of_times_is_never_run_and_is_asked_for_again() {
+    use chuck_model::{ChatModel, ChatRequest, ModelError, Sink};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // a user's own case: a function call whose command is the same `ls` again and again
+    struct Stuck { calls: AtomicUsize, sent: AtomicUsize }
+    impl ChatModel for Stuck {
+        fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<chuck_model::Outcome, ModelError> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            let done = |t: &str| Ok(chuck_model::Outcome { text: t.into(), finish: Some("stop".into()), model: req.model.clone(), ..Default::default() });
+            if n == 0 {
+                sink.call(0, "bash", "{\"command\": \"touch ran; ");
+                for _ in 0..5000 {
+                    if sink.should_stop() {
+                        return Err(ModelError::Stopped);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                    self.sent.fetch_add(1, Ordering::SeqCst);
+                    sink.call(0, "bash", "ls -la ~/.local/share/launcher/../launcher/../launcher 2>/dev/null; echo ---; ");
+                }
+                panic!("nobody stopped it");
+            }
+            assert!(req.unstick || n > 1, "asked again with a penalty on repeating");
+            if n == 1 {
+                let told = text(req.messages.last().unwrap());
+                assert!(told.contains("`bash` call got stuck") && told.contains("ls -la") && told.len() < 900, "{told}");
+            } else {
+                assert!(!req.messages.iter().any(|m| text(m).contains("got stuck")), "nothing of it stays in the conversation");
+            }
+            done("```write a.txt\n1\n```\n```criteria\n- a says 1 :: verify: grep -qx 1 a.txt\n```\n```test grep -qx 1 a.txt```\n```done\na says 1 (grep passes).\n```")
+        }
+    }
+    let dir = tmp("circles");
+    let model = Arc::new(Stuck { calls: AtomicUsize::new(0), sent: AtomicUsize::new(0) });
+    let (tx, rx) = channel();
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events(Some(tx)));
+    let (report, _) = run_within(30, rt, Job::new("make a say 1", &dir));
+    assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
+    let seen: Vec<Event> = rx.try_iter().collect();
+    assert!(seen.iter().any(|e| matches!(e, Event::Notice { text, .. } if text.contains("stuck repeating itself"))));
+    assert!(!seen.iter().any(|e| matches!(e, Event::Running { cmd, .. } if cmd.contains("launcher"))) && !dir.join("ran").exists(), "never run");
+    assert!(model.sent.load(Ordering::SeqCst) < 200, "stopped soon: {}", model.sent.load(Ordering::SeqCst));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

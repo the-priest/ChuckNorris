@@ -25,16 +25,16 @@ pub fn edit(path: &Path, pairs: &[(String, String)]) -> Result<String, String> {
 }
 
 /// One paragraph: its pieces of text, where each stands in the file.
-struct Para {
-    text: String,
+pub(crate) struct Para {
+    pub text: String,
     /// (from, to in the file; where it begins in `text`)
     parts: Vec<(usize, usize, usize)>,
     /// The whole of it in the file.
-    from: usize,
-    to: usize,
+    pub from: usize,
+    pub to: usize,
 }
 
-fn paras(x: &str, ext: &str) -> Vec<Para> {
+pub(crate) fn paras(x: &str, ext: &str) -> Vec<Para> {
     let odf = ext.starts_with("od");
     let mut out: Vec<Para> = Vec::new();
     let mut open: Vec<Para> = Vec::new();
@@ -69,10 +69,30 @@ fn paras(x: &str, ext: &str) -> Vec<Para> {
 
 /// Marks an AI may copy from the text it was shown (`**`, `- `, `# `).
 fn bare(s: &str) -> String {
+    crate::md::plain(&crate::md::inline(line(s)))
+}
+
+fn line(s: &str) -> &str {
     let l = s.trim();
     let l = l.trim_start_matches('#').trim_start();
-    let l = l.strip_prefix("- ").unwrap_or(l);
-    crate::md::plain(&crate::md::inline(l))
+    l.strip_prefix("- ").unwrap_or(l)
+}
+
+/// What differs, when both say what is bold: each part against its own, so
+/// that the bold words of a translation are bold too.
+fn by_parts(a: &str, b: &str) -> Option<Vec<(usize, usize, String)>> {
+    let (a, b) = (crate::md::inline(line(a)), crate::md::inline(line(b)));
+    let look = |s: &crate::md::Span| (s.bold, s.italic);
+    if a.len() < 2 || a.len() != b.len() || !a.iter().zip(&b).all(|(x, y)| look(x) == look(y)) {
+        return None;
+    }
+    let mut at = 0;
+    let mut out = Vec::new();
+    for (x, y) in a.iter().zip(&b) {
+        out.extend(differs(&x.text, &y.text).into_iter().map(|(s, e, n)| (s + at, e + at, n)));
+        at += x.text.len();
+    }
+    Some(out)
 }
 
 fn words(files: &mut [Entry], pairs: &[(String, String)], ext: &str) -> Result<String, String> {
@@ -82,6 +102,10 @@ fn words(files: &mut [Entry], pairs: &[(String, String)], ext: &str) -> Result<S
     for (old, new) in pairs {
         // several paragraphs at once: one by one
         let (o, n): (Vec<&str>, Vec<&str>) = (old.lines().filter(|l| !l.trim().is_empty()).collect(), new.lines().filter(|l| !l.trim().is_empty()).collect());
+        if crate::rows::are(&o) && (n.is_empty() || crate::rows::are(&n)) {
+            said.push(table(files, &o, &n, &holds, ext)?);
+            continue;
+        }
         if ext.starts_with("do") && o.len() != n.len() && !o.is_empty() {
             said.push(paragraphs(files, &o, &n)?);
             continue;
@@ -93,6 +117,10 @@ fn words(files: &mut [Entry], pairs: &[(String, String)], ext: &str) -> Result<S
             else if o.len() > 1 { return Err(format!("the old text is {} paragraphs and the new one {}: change as many as there are (they can't be added this way here)", o.len(), n.len())) }
             else { vec![(old.trim_matches('\n').to_string(), new.trim_matches('\n').to_string())] };
         for (a, b) in steps {
+            if crate::rows::is(&a) && crate::rows::is(&b) {
+                said.push(table(files, &[&a], &[&b], &holds, ext)?);
+                continue;
+            }
             let mut found = Vec::new();
             for (fi, f) in files.iter().enumerate().filter(|(_, f)| f.name.ends_with(".xml") && holds(&f.name)) {
                 let x = String::from_utf8_lossy(&f.data).into_owned();
@@ -101,10 +129,12 @@ fn words(files: &mut [Entry], pairs: &[(String, String)], ext: &str) -> Result<S
                 }
             }
             let (mut a, mut b) = (a, b);
+            let mut steps = None;
             if b.contains("**") && !a.contains("**") {
                 b = crate::md::plain(&crate::md::inline(&b));
             }
             if found.is_empty() && bare(&a) != a && !bare(&a).is_empty() {
+                steps = by_parts(&a, &b);
                 (a, b) = (bare(&a), bare(&b));
                 for (fi, f) in files.iter().enumerate().filter(|(_, f)| f.name.ends_with(".xml") && holds(&f.name)) {
                     let x = String::from_utf8_lossy(&f.data).into_owned();
@@ -122,12 +152,24 @@ fn words(files: &mut [Entry], pairs: &[(String, String)], ext: &str) -> Result<S
                 }
                 last = Some(fi);
                 let x = String::from_utf8_lossy(&files[fi].data).into_owned();
-                files[fi].data = swap(&x, &a, &b, ext).into_bytes();
+                files[fi].data = swap_by(&x, &a, steps.as_deref().unwrap_or(&differs(&a, &b)), ext).into_bytes();
             }
             said.push(format!("\"{}\" → \"{}\"{}", crate::cut(&a, 60), crate::cut(&b, 60), if n > 1 { format!(" in {n} places") } else { String::new() }));
         }
     }
     Ok(said.join("\n"))
+}
+
+/// Rows of a table: the first one that has them.
+fn table(files: &mut [Entry], old: &[&str], new: &[&str], holds: &dyn Fn(&str) -> bool, ext: &str) -> Result<String, String> {
+    for f in files.iter_mut().filter(|f| f.name.ends_with(".xml") && holds(&f.name)) {
+        if let Some(r) = crate::rows::change(&String::from_utf8_lossy(&f.data), ext, old, new) {
+            let (x, said) = r?;
+            f.data = x.into_bytes();
+            return Ok(said);
+        }
+    }
+    Err(format!("no table in it has the row{} \"{}\": read the file again and copy whole rows, from the first | to the last", if old.len() > 1 { "s from" } else { "" }, crate::cut(old[0], 80)))
 }
 
 /// Paragraphs of a Word document put in, or taken out: those that stay keep
@@ -267,8 +309,11 @@ fn differs(a: &str, b: &str) -> Vec<(usize, usize, String)> {
 
 /// `a` made `b` wherever it stands. Only the words that differ are touched:
 /// a new one looks like the one it stands for, or like the one before it.
-fn swap(x: &str, a: &str, b: &str, ext: &str) -> String {
-    let steps = differs(a, b);
+pub(crate) fn swap(x: &str, a: &str, b: &str, ext: &str) -> String {
+    swap_by(x, a, &differs(a, b), ext)
+}
+
+fn swap_by(x: &str, a: &str, steps: &[(usize, usize, String)], ext: &str) -> String {
     let mut change: Vec<(usize, usize, String)> = Vec::new();
     for p in paras(x, ext) {
         let todo: Vec<(usize, usize, &str)> = p.text.match_indices(a).flat_map(|(i, _)| steps.iter().map(move |(s, e, n)| (i + s, i + e, n.as_str()))).collect();
@@ -601,6 +646,9 @@ mod tests {
         edit(&g, &p("€950", "€1,000 or more")).unwrap();
         edit(&g, &p("We pay", "They paid")).unwrap();
         assert_eq!(crate::read::read(&g).unwrap(), "They paid **€1,000 or more** a month from May, *always*.");
+        let h = at("bold2.docx", &crate::docx::make(&crate::md::parse("- Delivery within **six weeks** of your order.\n"), Path::new(".")).0);
+        edit(&h, &p("- Delivery within **six weeks** of your order.", "- Lieferung innerhalb von **sechs Wochen** nach Ihrer Bestellung.")).unwrap();
+        assert_eq!(crate::read::read(&h).unwrap(), "- Lieferung innerhalb von **sechs Wochen** nach Ihrer Bestellung.");
         edit(&f, &p("# Offer\n\nIt was 90 & more.", "# The offer\n\nIt was **80**.")).unwrap();
         assert!(crate::read::read(&f).unwrap().starts_with("# The offer\n\nIt was"));
         assert!(edit(&f, &p("not there", "x")).unwrap_err().contains("isn't in it"));
@@ -614,6 +662,29 @@ mod tests {
         let f = at("a.pptx", &b);
         edit(&f, &p("old", "new")).unwrap();
         assert!(crate::read::read(&f).unwrap().contains("- new point"));
+    }
+
+    #[test]
+    fn rows_of_a_table_change_come_and_go() {
+        let src = "Offer\n\n| Item | Quantity | Price |\n|---|--:|--:|\n| Table, *oak* | 1 | €1,240 |\n| Chairs | 6 | €1,080 |\n| Notes |  |  |\n| **Total** |  | **€2,320** |\n";
+        let f = at("t.docx", &crate::docx::make(&crate::md::parse(src), Path::new(".")).0);
+        let said = edit(&f, &p("| Item | Quantity | Price |\n|---|---|---|\n| Table, *oak* | 1 | €1,240 |", "| Artikel | Menge | Preis |\n|---|---|---|\n| Tisch, Eiche | 1 | 1.240 € |")).unwrap();
+        assert_eq!(said, "table: 5 cells changed");
+        // one row more, one less, an empty cell filled in, the sum still bold
+        edit(&f, &p("| Chairs | 6 | €1,080 |\n| Notes |  |  |\n| **Total** |  | **€2,320** |", "| Chairs | 6 | €1,080 |\n| Bench & more | 2 | €300 |\n| Notes | by May |  |\n| **Total** |  | **€2,620** |")).unwrap();
+        let t = crate::read::read(&f).unwrap();
+        assert!(t.contains("| Artikel | Menge | Preis |\n|---|---|---|\n| Tisch, *Eiche* | 1 | 1.240 € |\n| Chairs | 6 | €1,080 |\n| Bench & more | 2 | €300 |\n| Notes | by May |  |\n| **Total** |  | **€2,620** |") || t.contains("| Tisch, Eiche | 1 |"), "{t}");
+        assert!(edit(&f, &p("| Notes | by May |  |", "")).unwrap().contains("1 row taken out"));
+        assert!(edit(&f, &p("| Nothing | 1 |", "| x | 2 |")).unwrap_err().contains("no table in it has the row"));
+        // the words of one cell, without its row
+        edit(&f, &p("Bench & more", "Bench")).unwrap();
+        let t = crate::read::read(&f).unwrap();
+        assert!(t.contains("| Bench | 2 | €300 |\n| **Total** |"), "{t}");
+        // on a slide too
+        let f = at("t.pptx", &crate::pptx::make(&crate::md::parse(&format!("# Deck\n## One\n{src}")), Path::new(".")).unwrap().0);
+        edit(&f, &p("| Chairs | 6 | €1,080 |\n| Notes |  |  |", "| Chairs | 8 | €1,440 |\n| Bench | 2 | €300 |\n| Notes | by May |  |")).unwrap();
+        let t = crate::read::read(&f).unwrap();
+        assert!(t.contains("| Chairs | 8 | €1,440 |\n| Bench | 2 | €300 |\n| Notes | by May |  |\n"), "{t}");
     }
 
     #[test]

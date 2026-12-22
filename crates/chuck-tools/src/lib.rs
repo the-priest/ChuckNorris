@@ -7,6 +7,7 @@ pub mod native;
 pub mod snapshot;
 pub mod fs;
 pub mod patch;
+pub mod path;
 pub mod run;
 pub mod search;
 
@@ -17,4 +18,4 @@ pub use snapshot::{changes_between, diff_between, ChangeKind, Snapshot};
 pub use fs::{append_file, delete_file, edit_file, edit_office, read_page, safe, unified, write_file, Change, FsError};
 pub use run::{bash, kill_all, kill_env, kill_session, pids_with_env, readable, running, session, session_pids, tag, RunOpts, RunResult, Service, Wrap,
     SESSION_VAR};
-pub use search::{fingerprint, glob, glob_in, glob_spec, grep, grep_in, grep_spec, listing};
+pub use search::{fingerprint, glob, glob_in, glob_spec, grep, grep_in, grep_ask, grep_over, listing};

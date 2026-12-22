@@ -104,7 +104,7 @@ impl<'a> Hands<'a> {
                 }
                 let mut w = self.ssh("ssh");
                 w.extend(["-T".into(), "--".into(), target.clone(),
-                          if self.dev.os == Os::Windows { windows_line(cmd) } else { unix_line(&self.dev.shell, cmd) }]);
+                          if self.dev.os == Os::Windows { windows_line(cmd) } else { unix_line(&self.dev.shell, &format!("{}\n{cmd}", chuck_tools::path::remote())) }]);
                 w
             }
             Link::Adb { serial } => vec![crate::found::adb(), "-s".into(), serial.clone(), "shell".into(), cmd.to_string()],

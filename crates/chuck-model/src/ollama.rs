@@ -32,10 +32,14 @@ impl Ollama {
             }
             o
         }).collect();
-        json!({"model": req.model, "messages": messages, "stream": true, "options": {
+        let mut p = json!({"model": req.model, "messages": messages, "stream": true, "options": {
             "num_ctx": self.ctx, "temperature": req.temperature,
             // half the context at most: the rest is for what it reads
-            "num_predict": req.max_tokens.min(self.ctx / 2)}})
+            "num_predict": req.max_tokens.min(self.ctx / 2)}});
+        if req.unstick {
+            p["options"]["repeat_penalty"] = json!(1.2);
+        }
+        p
     }
 }
 

@@ -170,6 +170,22 @@ fn ends_looking(cmd: &str) -> bool {
     !last.is_empty() && !proves_nothing(last) && chuck_daemon::read_only_problem(last, true).is_empty()
 }
 
+/// Can it run once more with nothing changed by it? (What is inside `$(…)`
+/// counts as well. Not a wall: it ran already.)
+fn only_asks(cmd: &str) -> bool {
+    static IN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let inner = IN.get_or_init(|| regex::Regex::new(r"\$\(([^()]*)\)").expect("valid regex"));
+    let mut c = cmd.to_string();
+    while let Some(m) = inner.captures(&c) {
+        if !chuck_daemon::read_only_problem(&m[1], true).is_empty() {
+            return false;
+        }
+        let r = m.get(0).map(|r| r.range()).unwrap_or_default();
+        c.replace_range(r, "x");
+    }
+    chuck_daemon::read_only_problem(&c.replace("! ", ""), true).is_empty()
+}
+
 impl Exec<'_> {
     /// Only looks, whatever it names?
     fn looks(&self, cmd: &str) -> bool {
@@ -375,7 +391,13 @@ impl Exec<'_> {
         };
         let script = if real { opened(&cmd).unwrap_or(script) } else { script };
         let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
+        let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), format!("set -x\n{script}")));
         let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, real);
+        // `test -z "$(git status --porcelain)"` fails without a word: what it compared
+        if let Some((wrap, script)) = silent.filter(|_| !r.ok() && !r.timed_out && r.output.trim().is_empty()) {
+            let t = self.run_cmd(&cmd, &script, wrap, None, real).0;
+            r.output = t.output.lines().filter(|l| l.starts_with('+')).collect::<Vec<_>>().join("\n");
+        }
         r.output = crate::make::hide(&self.env, r.output);
         let files_changed = watch && fingerprint(self.root) != before;
         let changed = files_changed || real && self.whole;
@@ -400,6 +422,9 @@ impl Exec<'_> {
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
+        if let Some(h) = (!r.ok()).then(|| crate::hints::hint(&cmd, &r.output, self.root)).flatten() {
+            res.feedback.push(format!("[{h}]"));
+        }
         if r.ok() && (place == Place::Look || real && ends_looking(&cmd) && !r.output.trim().is_empty()) {
             res.looked = true;
         }
@@ -565,19 +590,6 @@ impl Exec<'_> {
             res.feedback.push(format!("[`{}` can't fail, so it proves nothing and doesn't count as a test — \
                 run the real tests, build, linter or the program itself]", clip(cmd, 80)));
         }
-        // a check wrapped in a pipe or a chain (`… | grep`, `…; echo $?`) can't count: its exit status is
-        // the wrapper's. Say so, and how it does count, rather than leave the agent guessing
-        if !is_check {
-            let g = self.gate.lock().unwrap();
-            let inside: Vec<String> = g.criteria.iter().filter_map(|c| c.verify.as_ref().map(|v| (c.id, v)))
-                .filter(|(_, v)| v.trim().len() >= 4 && cmd.contains(v.trim()))
-                .map(|(id, v)| format!("{id} `{}`", clip(v, 80))).collect();
-            if !inside.is_empty() {
-                res.feedback.push(format!("[that ran a criterion's check inside a longer command, so it doesn't \
-                    count as verification (a pipeline's or chain's exit status isn't the check's). Run each one \
-                    on its own — ```test <its command>``` — for: {}]", inside.join(", ")));
-            }
-        }
     }
 
     /// The jail for a project command. (None, …): it runs as it is. Err: it
@@ -628,6 +640,16 @@ mod tests {
         }
         for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x"] {
             assert!(!ends_looking(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_check_that_only_asks_can_be_asked_again() {
+        for c in ["test -z \"$(git status --porcelain)\" && ! test -e .git/MERGE_HEAD", "[ $(ls | wc -l) = 3 ]", "test \"$(cat $(ls))\" = x"] {
+            assert!(only_asks(c), "{c}");
+        }
+        for c in ["test -z \"$(make)\"", "npm test", "test -e x || touch x", "test $(rm x) = y"] {
+            assert!(!only_asks(c), "{c}");
         }
     }
 

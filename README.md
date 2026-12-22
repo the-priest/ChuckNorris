@@ -73,6 +73,14 @@ model on your own machine.
 - leftover TODOs and stubs block the finish;
 - saying "all done" without proof doesn't end the job, and running out of budget is never called done.
 
+**Its answers are checked too.** Before you see one, Chuck holds it against what was really run and read.
+A link that leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked
+up, or "done" when the last thing it tried failed: each goes back to be put right first. This catches what
+can be checked, not everything an AI can get wrong. (Settings › AI turns it off.)
+
+**It doesn't go round in circles.** An AI that gets stuck writing the same thing over and over is stopped,
+what it wrote is not run, and it is asked again.
+
 **It keeps going.** There is no limit on steps or time. If it gets stuck, it starts over from what it
 knows and tries another way. When the AI service is down, it waits, for up to six hours. A job stops
 early only when its budget runs out ($2 a job, yours to change), when nothing it tries works, or when you

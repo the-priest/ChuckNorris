@@ -31,7 +31,7 @@ use side::*;
 use slash::*;
 use talks::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,12 +42,15 @@ use voice::*;
 use welcome::*;
 
 /// A lane shows this many of its latest actions; the rest fold into a
-/// "N earlier steps" row you can open. Nothing is ever removed.
+/// "N earlier steps" row you can open (drawn when you do).
 const LANE_KEEP: usize = 10;
 /// How much of what a command printed is kept with its line.
 const PRINTED: usize = 1800;
 /// A long conversation opens at its end; the rest is a click away.
 const SHOWN_AT_FIRST: usize = 80;
+/// While you follow the end of a long one, so many of its parts are on the
+/// screen at most, and so many stay when the oldest go behind "Show earlier".
+const ON_SCREEN: (usize, usize) = (140, 90);
 
 /// How the window is started: normally from the settings; a test or a
 /// screenshot can hand it a model and a scripted session.
@@ -161,10 +164,12 @@ struct Ui {
 struct Lane {
     older: gtk::Expander,
     older_box: gtk::Box,
+    /// The steps behind it: what they were, not what drew them.
+    folded: Rc<RefCell<Vec<Entry>>>,
     recent: gtk::Box,
+    shown: VecDeque<Entry>,
     /// The commands at work, under what was done.
     now: gtk::Box,
-    folded: usize,
 }
 
 struct State {
@@ -192,6 +197,12 @@ struct State {
     names: HashMap<AgentId, (String, Role)>,
     models: HashMap<AgentId, String>,
     lane: Option<Lane>,
+    /// The parts of the conversation on the screen, oldest first, each with the entry it shows.
+    drawn: VecDeque<(gtk::Widget, usize)>,
+    /// The entry being drawn, when it isn't a new one.
+    drawing: Option<usize>,
+    /// "Show N earlier", above them.
+    more: Option<gtk::Button>,
     /// The file being written live: (who, its path, the card's head, its newest lines).
     writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
     /// The cards of files being written this reply: gone once the reply is in (its action lines say what was
@@ -403,11 +414,19 @@ impl State {
     }
 }
 
+/// Take one part of the conversation off the screen (it may be gone already).
+fn off_screen(st: &mut State, w: &gtk::Widget) {
+    st.drawn.retain(|d| d.0 != *w);
+    if w.parent().as_ref() == Some(st.ui.transcript.upcast_ref()) {
+        st.ui.transcript.remove(w);
+    }
+}
+
 /// The cards of files written this reply, and the words as they came, leave
 /// the conversation: what was said and done takes their place.
 fn clear_live(st: &mut State) {
     for c in std::mem::take(&mut st.live_cards).into_iter().chain(st.typing.take()) {
-        st.ui.transcript.remove(&c);
+        off_screen(st, c.upcast_ref());
     }
     st.writing = None;
 }
@@ -579,6 +598,12 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
 }
 
 fn finished(st: &mut State, report: JobReport, shared: &Shared) {
+    // what the job used is over: what it leaves unused goes back to the system
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    glib::timeout_add_seconds_local_once(3, || {
+        // SAFETY: may be called at any time, from any thread
+        unsafe { libc::malloc_trim(0) };
+    });
     clear_live(st);
     for (_, l) in st.at_work.drain() {
         l.gone();
@@ -617,7 +642,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         if matches!(st.saved.entries.last(), Some(Entry::Lead { text, .. }) if text.trim() == reply.trim()) {
             st.saved.entries.pop();
             if let Some(w) = st.ui.transcript.last_child() {
-                st.ui.transcript.remove(&w);
+                off_screen(st, &w);
             }
         }
         let mut text = reply.clone();
@@ -1447,7 +1472,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, new_panel, running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
+        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),

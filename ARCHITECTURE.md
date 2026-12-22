@@ -37,6 +37,9 @@ Three ideas hold it together:
 | `lead` | the job itself: turns, what is sent back, being stuck, pausing |
 | `exec`, `command` | carrying out a reply; where a command runs and what is asked first |
 | `agent` | a model call, and the conversation kept within the model's context |
+| `loops` | finds a reply, a thought or a call that repeats itself, and where it began to |
+| `facts` | holds an answer against what was run and read, before the user sees it |
+| `hints` | the fact that goes with a failure: who holds the port, what the command is called |
 | `hands` | other devices, the screen, health checks, programs left running, the plan |
 | `browse` | the browser, open for the whole job |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
@@ -52,6 +55,14 @@ Three ideas hold it together:
 of their own (DeepSeek's DSML, `<tool_call>`, `<read x>`), are turned into the same blocks by
 `chuck-tools::native`, so everything after that sees one thing. A call that can't be read is reported to
 the model, never dropped.
+
+**A reply that repeats itself** (`loops`) is cut while it streams. What came before the circle is kept
+when it is worth something. Otherwise the model is told what repeated and asked again, with a penalty on
+repeating. A call cut that way is never run.
+
+**An answer is checked once** (`facts`) against the conversation and the disk. Doubts go back as a list, and
+the words are shown to the user only when they stand. The second answer is final: a check that is wrong
+costs one turn, never the job.
 
 **A full conversation** doesn't end a job. Chuck writes itself notes (what is asked, done, open, learned),
 and goes on with those and the latest turns.

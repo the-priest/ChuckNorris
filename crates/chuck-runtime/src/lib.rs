@@ -12,8 +12,11 @@ pub mod daemon;
 pub mod events;
 pub mod exec;
 pub mod extras;
+pub mod facts;
 pub mod hands;
+mod hints;
 pub mod lead;
+pub mod loops;
 mod make;
 pub mod papers;
 pub mod programs;
@@ -120,6 +123,9 @@ pub struct RuntimeConfig {
     /// Tokens of thinking for a turn after something went wrong, even with
     /// thinking off otherwise (0: none).
     pub think_when_stuck: u32,
+    /// Hold what an answer says against what was seen before the user gets
+    /// it (see [`facts`]).
+    pub check_facts: bool,
 }
 
 pub fn default_store() -> PathBuf {
@@ -186,6 +192,7 @@ impl Default for RuntimeConfig {
             image_model: None,
             think_to_plan: false,
             think_when_stuck: 0,
+            check_facts: false,
         }
     }
 }

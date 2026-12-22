@@ -13,6 +13,7 @@ pub mod num;
 mod parts;
 pub mod pptx;
 pub mod read;
+mod rows;
 pub mod see;
 pub mod xlsx;
 pub mod xml;

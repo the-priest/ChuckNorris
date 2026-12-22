@@ -321,15 +321,20 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         let b = gtk::Button::builder().child(&row).halign(gtk::Align::Start).build();
         b.add_css_class("did");
         col.append(&b);
-        let text = label(out.trim_end(), &["panel-mono"]);
-        text.set_selectable(true);
-        let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        frame.add_css_class("did-out");
-        frame.append(&text);
-        let r = gtk::Revealer::builder().transition_duration(140).child(&frame).build();
+        // (what it printed is drawn the first time it's opened: most never are)
+        let r = gtk::Revealer::builder().transition_duration(140).build();
         col.append(&r);
+        let out = out.trim_end().to_string();
         b.connect_clicked(move |_| {
             let open = !r.reveals_child();
+            if open && r.child().is_none() {
+                let text = label(&out, &["panel-mono"]);
+                text.set_selectable(true);
+                let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                frame.add_css_class("did-out");
+                frame.append(&text);
+                r.set_child(Some(&frame));
+            }
             r.set_reveal_child(open);
             more.set_icon_name(Some(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" }));
         });
@@ -338,6 +343,21 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         col.add_css_class("did-failed");
     }
     col
+}
+
+/// A line of the lane: something done, or a note among the steps.
+fn step_row(e: &Entry) -> Option<gtk::Box> {
+    match e {
+        Entry::Did { tool, arg, ok, summary, out } => Some(did_row(tool, arg, *ok, summary, out)),
+        Entry::Note { kind, text } => Some(note_row(kind, &label(text, &[]))),
+        Entry::Act { markup: m } => {
+            // kept by an older Chuck, in its own colours: the words are what matters
+            static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+            let rx = COLOUR.get_or_init(|| regex::Regex::new(r#" foreground="[^"]*""#).expect("a fixed pattern"));
+            Some(note_row("dim", &markup(&rx.replace_all(m, ""), &[])))
+        }
+        _ => None,
+    }
 }
 
 /// A command at work: what it is, and the last lines it printed.
@@ -521,7 +541,16 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     let (c, body, foot) = card(kind, if critical { "crit-card" } else { "ask-card" });
     let cmd = label(&command, &["cmd-text", "cmd-block"]);
     cmd.set_selectable(true);
-    body.append(&cmd);
+    // a long one scrolls inside the card: all of it can be read, and the buttons stay in sight
+    let (lines, chars) = (command.lines().count(), command.chars().count());
+    if lines > 12 || chars > 900 {
+        body.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
+            .max_content_height(230).child(&cmd).build());
+        body.append(&label(&format!("It's a long one ({}): scroll to see all of it.", if lines > 1 { format!("{lines} lines") } else { format!("{chars} characters") }),
+                           &["card-why"]));
+    } else {
+        body.append(&cmd);
+    }
     let mut first = why.chars();
     let why_line = first.next().map(|c| c.to_uppercase().collect::<String>() + first.as_str()).unwrap_or_default();
     body.append(&label(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?']) { "" } else { "." }), &["card-why"]));
@@ -784,6 +813,8 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
 impl State {
     pub(super) fn append(&mut self, w: &impl IsA<gtk::Widget>) {
         self.ui.transcript.append(w);
+        let at = self.drawing.unwrap_or(self.saved.entries.len());
+        self.drawn.push_back((w.clone().upcast(), at));
         if !self.behind {
             self.ui.stack.set_visible_child_name("chat");
         }
@@ -794,6 +825,44 @@ impl State {
         self.draw(&e);
         self.saved.entries.push(e);
         self.unsaved = true;
+        self.shed();
+    }
+
+    /// The oldest parts of a long conversation leave the screen (and the
+    /// memory they take) while you follow its end: they are kept, a click away.
+    fn shed(&mut self) {
+        // (never while you're reading further up, or something waits for you)
+        if self.drawn.len() <= ON_SCREEN.0 || !(self.follow.get() || self.behind) || self.waiting.iter().any(Waits::open) {
+            return;
+        }
+        while self.drawn.len() > ON_SCREEN.1 {
+            if let Some((w, _)) = self.drawn.pop_front() {
+                if w.parent().as_ref() == Some(self.ui.transcript.upcast_ref()) {
+                    self.ui.transcript.remove(&w);
+                }
+            }
+        }
+        let from = self.drawn.front().map_or(0, |d| d.1);
+        self.earlier(from);
+    }
+
+    /// "Show N earlier", above what is shown.
+    fn earlier(&mut self, from: usize) {
+        if let Some(b) = self.more.take().filter(|b| b.parent().is_some()) {
+            self.ui.transcript.remove(&b);
+        }
+        if from == 0 {
+            return;
+        }
+        let more = gtk::Button::with_label(&format!("Show {from} earlier"));
+        more.add_css_class("pill-sm");
+        more.set_halign(gtk::Align::Center);
+        more.set_margin_top(12);
+        if let Some(go) = self.go.clone() {
+            more.connect_clicked(move |_| go(Do::Earlier(from)));
+        }
+        self.ui.transcript.prepend(&more);
+        self.more = Some(more);
     }
 
     /// Record an entry that's already on screen (an answered card).
@@ -834,28 +903,42 @@ impl State {
             older.add_css_class("lane-older");
             older.set_child(Some(&older_box));
             older.set_visible(false);
+            let folded: Rc<RefCell<Vec<Entry>>> = Rc::default();
+            let (steps, into) = (folded.clone(), older_box.clone());
+            older.connect_expanded_notify(move |x| {
+                while let Some(c) = into.first_child() {
+                    into.remove(&c);
+                }
+                if x.is_expanded() {
+                    steps.borrow().iter().filter_map(step_row).for_each(|w| into.append(&w));
+                }
+            });
             root.append(&older);
             let recent = gtk::Box::new(gtk::Orientation::Vertical, 1);
             root.append(&recent);
             let now = gtk::Box::new(gtk::Orientation::Vertical, 1);
             root.append(&now);
             self.append(&root);
-            self.lane = Some(Lane { older, older_box, recent, now, folded: 0 });
+            self.lane = Some(Lane { older, older_box, folded, recent, shown: VecDeque::new(), now });
         }
     }
 
     /// One more line in it, folding the oldest once it's long: still there,
     /// one click away.
-    fn step(&mut self, w: &impl IsA<gtk::Widget>) {
+    fn step(&mut self, e: &Entry) {
         self.lane();
-        let Some(lane) = self.lane.as_mut() else { return };
-        lane.recent.append(w);
-        if lane.recent.observe_children().n_items() as usize > LANE_KEEP {
-            if let Some(first) = lane.recent.first_child() {
+        let (Some(lane), Some(w)) = (self.lane.as_mut(), step_row(e)) else { return };
+        lane.recent.append(&w);
+        lane.shown.push_back(e.clone());
+        if lane.shown.len() > LANE_KEEP {
+            if let (Some(first), Some(was)) = (lane.recent.first_child(), lane.shown.pop_front()) {
                 lane.recent.remove(&first);
-                lane.older_box.append(&first);
-                lane.folded += 1;
-                lane.older.set_label(Some(&format!("{} earlier step{}", lane.folded, if lane.folded == 1 { "" } else { "s" })));
+                if lane.older.is_expanded() {
+                    lane.older_box.append(&first);
+                }
+                lane.folded.borrow_mut().push(was);
+                let n = lane.folded.borrow().len();
+                lane.older.set_label(Some(&format!("{n} earlier step{}", if n == 1 { "" } else { "s" })));
                 lane.older.set_visible(true);
             }
         }
@@ -936,14 +1019,7 @@ impl State {
                 self.append(&row);
                 self.lane = None;
             }
-            Entry::Did { tool, arg, ok, summary, out } => self.step(&did_row(tool, arg, *ok, summary, out)),
-            Entry::Note { kind, text } => self.step(&note_row(kind, &label(text, &[]))),
-            Entry::Act { markup: m } => {
-                // kept by an older Chuck, in its own colours: the words are what matters
-                static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-                let rx = COLOUR.get_or_init(|| regex::Regex::new(r#" foreground="[^"]*""#).expect("a fixed pattern"));
-                self.step(&note_row("dim", &markup(&rx.replace_all(m, ""), &[])));
-            }
+            Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
             Entry::Card { kind, class, text } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });
@@ -1028,20 +1104,15 @@ impl State {
         self.lane = None;
         self.typing = None;
         self.at_work.clear();
-        if from > 0 {
-            let more = gtk::Button::with_label(&format!("Show {from} earlier"));
-            more.add_css_class("pill-sm");
-            more.set_halign(gtk::Align::Center);
-            more.set_margin_top(12);
-            if let Some(go) = self.go.clone() {
-                more.connect_clicked(move |_| go(Do::Earlier(from)));
-            }
-            self.ui.transcript.append(&more);
-        }
+        self.drawn.clear();
+        self.more = None;
+        self.earlier(from);
         let entries = std::mem::take(&mut self.saved.entries);
-        for e in &entries[from.min(entries.len())..] {
+        for (i, e) in entries.iter().enumerate().skip(from) {
+            self.drawing = Some(i);
             self.draw(e);
         }
+        self.drawing = None;
         self.saved.entries = entries;
         if !self.behind {
             self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });

@@ -432,3 +432,55 @@ fn a_check_that_writes_a_report_each_time_can_finish() {
     let report = rt.run(Job::new("write the reports", &dir));
     assert!(matches!(report.outcome, Outcome::Done { .. }) && model.calls() == 1, "{:?}", report.outcome);
 }
+
+/// `test -z "$(…)"` fails without a word: the agent is shown what it compared.
+#[test]
+fn a_check_that_fails_silently_shows_what_it_saw() {
+    let dir = home().join("silent");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("left.txt"), "over").unwrap();
+    let model = Arc::new(Scripted::new().replies(["```test test -z \"$(ls)\"```", "It isn't empty."]));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { access: Access::Full, ..cfg("silent") }, Events(None));
+    rt.run(Job::new("is it empty?", &dir));
+    let seen = model.seen.lock().unwrap().last().unwrap().messages.last().unwrap().to_string();
+    assert!(seen.contains("test -z left.txt"), "{seen}");
+}
+
+#[test]
+fn what_an_answer_makes_up_goes_back_before_the_user_sees_it() {
+    let cfg = || RuntimeConfig { store: home().join("store-facts"), access: Access::Full, check_facts: true, ..RuntimeConfig::default() };
+    // said to be done, with nothing run: it hears that, does it, and only then is it said
+    let model = Arc::new(Scripted::new().respond(|req| match req.messages.len() {
+        2 => "I've created `Documents/hello.txt` for you.".into(),
+        4 => {
+            assert!(said(req).contains("nothing has run or been read in this job"), "{}", said(req));
+            "```bash\nprintf hi > ~/Documents/hello.txt; cat ~/Documents/hello.txt\n```".into()
+        }
+        6 => "```bash\nls -l ~/Documents/hello.txt\n```".into(),
+        _ => "It's there: `~/Documents/hello.txt` says hi.".into(),
+    }));
+    let (rep, _, all) = run(cfg(), &model, "make a hello file", Some(vec![]));
+    assert!(matches!(rep.outcome, Outcome::Done { .. }), "{:?}", rep.outcome);
+    let told: Vec<&String> = all.iter().filter_map(|e| if let Event::Said { text, .. } = e { Some(text) } else { None }).collect();
+    assert!(told.len() == 1 && told[0].contains("It's there"), "{told:?}");
+
+    // a sum done in its head: computed, then told
+    let _ = std::fs::write(home().join("Documents/sales.csv"), "north,41250\nsouth,32877\neast,18904\n");
+    let model = Arc::new(Scripted::new().respond(|req| match req.messages.len() {
+        2 => "```bash\ncat ~/Documents/sales.csv\n```".into(),
+        4 => "North 41,250, south 32,877, east 18,904: 92,031 in all.".into(),
+        6 => {
+            assert!(said(req).contains("92,031") && !said(req).contains("41,250"), "{}", said(req));
+            "```bash\nawk -F, '{s+=$2} END {print s}' ~/Documents/sales.csv\n```".into()
+        }
+        _ => "93,031 in all.".into(),
+    }));
+    let (rep, _, all) = run(cfg(), &model, "how much did we sell?", Some(vec![]));
+    assert!(matches!(&rep.outcome, Outcome::Answered { text } if text.contains("93,031")), "{:?}", rep.outcome);
+    assert!(!all.iter().any(|e| matches!(e, Event::Said { text, .. } if text.contains("92,031"))), "the wrong one was never said");
+
+    // the same doubt isn't raised twice: it may stand by what it said
+    let model = Arc::new(Scripted::new().respond(|_| "I checked the disk and it is fine.".into()));
+    let (rep, ..) = run(cfg(), &model, "is my disk ok?", Some(vec![]));
+    assert!(matches!(rep.outcome, Outcome::Answered { .. }) && model.calls() == 2, "{:?} {}", rep.outcome, model.calls());
+}

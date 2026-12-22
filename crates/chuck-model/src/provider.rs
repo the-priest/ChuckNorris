@@ -109,6 +109,14 @@ pub fn is_local(base: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
+/// A server on this machine or in the same house: one that can be asked how
+/// much it holds.
+pub fn is_near(base: &str) -> bool {
+    let host = crate::openai::host(base);
+    is_local(base) || !host.is_empty() && !host.contains('.') || [".local", ".lan", ".home.arpa", ".internal"].iter().any(|e| host.ends_with(e))
+        || host.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_private())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +146,7 @@ mod tests {
     #[test]
     fn local_means_this_machine() {
         assert!(is_local("http://127.0.0.1:8080/v1") && is_local("http://localhost/v1") && is_local("http://[::1]:1/v1"));
+        assert!(is_near("http://192.168.1.4:8000/v1") && is_near("http://gpu.local:8000/v1") && is_near("http://tower:1234/v1") && !is_near("https://api.siliconflow.com/v1") && !is_near("http://8.8.8.8/v1"));
         assert!(!is_local("https://api.openai.com/v1") && !is_local("https://localhost.evil.com/v1"));
     }
 }

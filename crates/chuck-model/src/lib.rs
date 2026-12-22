@@ -20,7 +20,7 @@ pub use pricing::{fmt_tokens, fmt_usd, price_for, sees_images, Usage};
 pub use anthropic::Anthropic;
 pub use ollama::Ollama;
 pub use openai::OpenAi;
-pub use provider::{is_local, provider, Api, Provider, PROVIDERS};
+pub use provider::{is_local, is_near, provider, Api, Provider, PROVIDERS};
 pub use scripted::Scripted;
 
 use serde_json::Value;
@@ -57,12 +57,15 @@ pub struct ChatRequest {
     /// written out as text. A server that refuses them gets the request
     /// without them.
     pub tools: Option<Value>,
+    /// The last reply to this went round in circles: sent with a penalty on
+    /// what was already written.
+    pub unstick: bool,
 }
 
 impl ChatRequest {
     pub fn new(model: impl Into<String>, messages: Vec<Value>) -> ChatRequest {
         ChatRequest { model: model.into(), messages, temperature: 0.35, max_tokens: 8192,
-                      reasoning: Reasoning::default(), tools: None }
+                      reasoning: Reasoning::default(), tools: None, unstick: false }
     }
 
     pub fn sent_chars(&self) -> usize {
@@ -198,6 +201,12 @@ pub trait ChatModel: Send + Sync {
     /// The models this key can use (to choose from, and to check the chosen one).
     fn list_models(&self) -> Result<Vec<String>, ModelError> {
         Ok(Vec::new())
+    }
+
+    /// How many tokens a server on this computer or in this house holds for
+    /// `model`, where it says so.
+    fn window(&self, _model: &str) -> Option<u32> {
+        None
     }
 
     /// The address it asks ("" for a scripted one).

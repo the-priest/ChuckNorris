@@ -240,7 +240,20 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
     }
 }
 
+/// glibc keeps a pool of memory for every thread that asks, eight per core,
+/// and gives little of it back: with a thread per job and per model call that
+/// adds up. Two are plenty for a program that mostly waits.
+fn thrifty() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: called before any other thread exists; it only sets a number
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
 fn main() {
+    thrifty();
+    chuck_tools::path::complete();
     chuck_runtime::keep_private();
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();

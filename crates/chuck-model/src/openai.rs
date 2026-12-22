@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-fn host(base: &str) -> String {
+pub(crate) fn host(base: &str) -> String {
     base.split("://").nth(1).unwrap_or(base).split(['/', ':']).next().unwrap_or("").to_lowercase()
 }
 
@@ -49,6 +49,8 @@ pub struct OpenAi {
     no_tools: Mutex<HashSet<String>>,
     /// Models that choose their own temperature.
     no_temp: Mutex<HashSet<String>>,
+    /// Models that take no penalty on repeating.
+    no_penalty: Mutex<HashSet<String>>,
     /// Models whose reply limit is called `max_completion_tokens`.
     new_max: Mutex<HashSet<String>>,
     /// The most `max_tokens` a model's server took, once it refused more.
@@ -66,7 +68,7 @@ impl OpenAi {
         OpenAi {
             agent: net::agent(&base, stall), siliconflow: is_siliconflow(&base), base, key: key.trim().to_string(),
             no_stream_opts: AtomicBool::new(false), no_think_opts: Mutex::default(), no_tools: Mutex::default(),
-            no_temp: Mutex::default(), new_max: Mutex::default(), max_cap: Mutex::default(), stall,
+            no_temp: Mutex::default(), no_penalty: Mutex::default(), new_max: Mutex::default(), max_cap: Mutex::default(), stall,
         }
     }
 
@@ -110,6 +112,9 @@ impl OpenAi {
         if !openai && !has(&self.no_temp) {
             p["temperature"] = json!(req.temperature.clamp(0.0, 1.5));
         }
+        if req.unstick && !has(&self.no_penalty) {
+            p["frequency_penalty"] = json!(0.4);
+        }
         if !self.no_stream_opts.load(Ordering::Relaxed) {
             p["stream_options"] = json!({"include_usage": true});
         }
@@ -133,10 +138,11 @@ impl OpenAi {
                 Dial::Template => p["chat_template_kwargs"] = json!({"thinking": budget > 0, "enable_thinking": budget > 0}),
                 Dial::None => {}
             }
-            // DeepSeek thinks at the settings it was trained and measured with; cooler, a thought tends to go round in circles
-            if budget > 0 && p.get("temperature").is_some() && req.model.to_lowercase().contains("deepseek") {
-                (p["temperature"], p["top_p"]) = (json!(1.0), json!(0.95));
-            }
+        }
+        // DeepSeek runs at the settings it was trained and measured with, thinking or not: cooler, it tends to go
+        // round in circles (the same line, or the same command, hundreds of times)
+        if p.get("temperature").is_some() && req.model.to_lowercase().contains("deepseek") {
+            (p["temperature"], p["top_p"]) = (json!(1.0), json!(0.95));
         }
         p
     }
@@ -165,6 +171,9 @@ impl OpenAi {
         }
         if sent.get("temperature").is_some() && low.contains("temperature") {
             return drop(&self.no_temp, "temperature");
+        }
+        if sent.get("frequency_penalty").is_some() && low.contains("penalty") {
+            return drop(&self.no_penalty, "frequency_penalty");
         }
         if sent.get("stream_options").is_some() && (low.contains("stream_options") || low.contains("include_usage")) {
             self.no_stream_opts.store(true, Ordering::Relaxed);
@@ -254,9 +263,26 @@ impl ChatModel for OpenAi {
         drawn.map(|d| (model, d)).ok_or_else(|| ModelError::Declined("the service answered without a picture".into()))
     }
 
+    fn window(&self, model: &str) -> Option<u32> {
+        let ask = |url: String| self.get(&url).call().ok().filter(|r| r.status().is_success()).and_then(|r| crate::anthropic::whole(r).ok());
+        let list = ask(format!("{}/models", self.base))?;
+        // vLLM and SGLang say it in the list
+        if let Some(n) = list["data"].as_array().and_then(|a| a.iter().find(|m| m["id"] == model)).and_then(held) {
+            return Some(n);
+        }
+        let root = self.base.trim_end_matches('/').trim_end_matches("/v1");
+        // LM Studio in a list of its own, llama.cpp among its settings
+        ask(format!("{root}/api/v0/models")).and_then(|v| v["data"].as_array().and_then(|a| a.iter().find(|m| m["id"] == model)).and_then(held))
+            .or_else(|| ask(format!("{root}/props")).and_then(|v| held(&v["default_generation_settings"])))
+    }
+
     fn base(&self) -> &str {
         &self.base
     }
+}
+
+fn held(m: &serde_json::Value) -> Option<u32> {
+    ["max_model_len", "loaded_context_length", "n_ctx", "context_length", "context_window"].iter().find_map(|k| m[*k].as_u64()).filter(|n| *n >= 2048).map(|n| n as u32)
 }
 
 /// Who draws: the best of the text-to-image models an account lists, the
@@ -401,7 +427,7 @@ mod tests {
         };
         let v41 = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
         let p = ask("https://api.siliconflow.com/v1", v41, 0, true);
-        assert!(p["enable_thinking"] == json!(false) && p.get("top_p").is_none(), "{p}");
+        assert!(p["enable_thinking"] == json!(false) && p["temperature"] == json!(1.0), "{p}");
         let p = ask("https://api.siliconflow.com/v1", v41, 4096, true);
         assert!(p["thinking_budget"] == json!(4096) && p["temperature"] == json!(1.0) && p["top_p"] == json!(0.95), "{p}");
         // stopped for thinking too long: asked again without

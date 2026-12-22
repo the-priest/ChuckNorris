@@ -107,14 +107,23 @@ fn call(ctx: &Ctx, id: AgentId, root: &Path, tag: &str, what: &str, body: &str) 
         }
         "grep" | "glob" => {
             let there = |s: &str| chuck_sandbox::resolve(s, root).unwrap_or_else(|| root.join(s)).exists();
-            let (pat, sub) = if tag == "glob" { chuck_tools::glob_spec(what, |s| !s.contains(['*', '?']) && there(s)) } else {
-                match chuck_tools::grep_spec(what) { (_, s) if !s.is_empty() && !there(&s) => (what.to_string(), String::new()), r => r }
-            };
+            if tag == "grep" {
+                let ask = chuck_tools::grep_ask(what, there);
+                let mut bases = Vec::new();
+                for p in if ask.places.is_empty() { vec![".".to_string()] } else { ask.places } {
+                    match spot(root, &p) {
+                        Err(e) => return e,
+                        Ok((dir, name)) => bases.push(if name.is_empty() { dir } else { dir.join(name) }),
+                    }
+                }
+                return logins_out(root, chuck_tools::grep_over(root, &bases, &ask.only, &ask.pattern, 80).unwrap_or_else(|e| format!("[grep: {e}]")));
+            }
+            let (pat, sub) = chuck_tools::glob_spec(what, |s| !s.contains(['*', '?']) && there(s));
             match spot(root, if sub.is_empty() { "." } else { &sub }) {
                 Err(e) => e,
                 Ok((dir, name)) => {
                     let base = if name.is_empty() { dir } else { dir.join(name) };
-                    logins_out(root, if tag == "grep" { chuck_tools::grep_in(root, &base, &pat, 80) } else { chuck_tools::glob_in(root, &base, &pat, 200) }
+                    logins_out(root, chuck_tools::glob_in(root, &base, &pat, 200)
                         .unwrap_or_else(|e| format!("[{tag}: {e}]")))
                 }
             }
