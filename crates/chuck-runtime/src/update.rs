@@ -1,8 +1,8 @@
 //! Is this the newest Chuck? The installer records the commit it built
-//! (~/.local/share/chucknorris/rust-commit); the branch's newest commit is
+//! (~/.local/share/chucknorris/rust-commit); the newest tested build's is
 //! asked of GitHub at most once a day (Settings can turn that off). "Update
 //! now" runs the branch's installer without touching system packages or
-//! the voice models, which replaces the binary; a restart opens the new one.
+//! the voice models, which puts the ready-made build in; a restart opens the new one.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -25,19 +25,30 @@ pub fn installed() -> Option<String> {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).http_status_as_error(false)
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
         .build().new_agent()
 }
 
-/// The branch's newest commit.
+fn get(url: &str, accept: &str) -> Result<(u16, String), String> {
+    let mut r = agent().get(url).header("Accept", accept).header("User-Agent", "chuck").call().map_err(|e| e.to_string())?;
+    Ok((r.status().as_u16(), r.body_mut().read_to_string().map_err(|e| e.to_string())?))
+}
+
+fn is_sha(s: &str) -> bool {
+    s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The newest commit there is a tested, ready-made build of (what the
+/// installer puts in), else the branch's newest.
 pub fn latest() -> Result<String, String> {
-    let mut r = agent().get(&format!("https://api.github.com/repos/{REPO}/commits/{BRANCH}"))
-        .header("Accept", "application/vnd.github.sha").header("User-Agent", "chuck").call()
-        .map_err(|e| e.to_string())?;
-    let status = r.status().as_u16();
-    let body = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    if let Ok((200, t)) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*") {
+        if let Some(sha) = t.lines().next().and_then(|l| l.strip_prefix("commit ")).map(str::trim).filter(|s| is_sha(s)) {
+            return Ok(sha.to_string());
+        }
+    }
+    let (status, body) = get(&format!("https://api.github.com/repos/{REPO}/commits/{BRANCH}"), "application/vnd.github.sha")?;
     let sha = body.trim().to_string();
-    if status != 200 || sha.len() < 7 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+    if status != 200 || !is_sha(&sha) {
         return Err(format!("GitHub answered HTTP {status}"));
     }
     Ok(sha)
@@ -103,7 +114,7 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
     let mut cmd = Command::new("bash");
     chuck_tools::tag(&mut cmd);
     let mut child = cmd.arg(&script)
-        .env("CHUCK_DEPS", "0").env("CHUCK_VOICE", "0").env("CHUCK_BRANCH", BRANCH).env("NO_COLOR", "1")
+        .env("CHUCK_DEPS", "0").env("CHUCK_VOICE", "0").env("CHUCK_CAMOUFOX", "0").env("CHUCK_BRANCH", BRANCH).env("NO_COLOR", "1")
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let err = child.stderr.take();
     let errs = std::thread::spawn(move || err.map(|e| BufReader::new(e).lines().map_while(Result::ok).collect::<Vec<_>>()));

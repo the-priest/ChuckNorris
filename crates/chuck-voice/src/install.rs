@@ -75,7 +75,7 @@ fn tail(err: &[u8], out: &[u8], n: usize) -> String {
 pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str)) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false)
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
         .build().into();
     let mut r = agent.get(url).header("User-Agent", "chuck").call().map_err(|e| format!("{label}: {e}"))?;
     if !r.status().is_success() {

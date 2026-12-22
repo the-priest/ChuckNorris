@@ -10,6 +10,12 @@ description = "Chuck: an AI agent for your computer. It checks, fixes, researche
 name = "chuck"
 path = "src/main.rs"
 
+[features]
+default = ["window"]
+# the GTK window. Without it (`--no-default-features`) Chuck is a terminal
+# program that needs nothing installed, and can be one static file.
+window = ["dep:chuck-ui"]
+
 [dependencies]
 chuck-code = { version = "18.0.0", path = "../chuck-code" }
 chuck-daemon = { version = "18.0.0", path = "../chuck-daemon" }
@@ -21,7 +27,7 @@ chuck-runtime = { version = "18.0.0", path = "../chuck-runtime" }
 chuck-sandbox = { version = "18.0.0", path = "../chuck-sandbox" }
 chuck-store = { version = "18.0.0", path = "../chuck-store" }
 chuck-tools = { version = "18.0.0", path = "../chuck-tools" }
-chuck-ui = { version = "18.0.0", path = "../chuck-ui" }
+chuck-ui = { version = "18.0.0", path = "../chuck-ui", optional = true }
 chuck-voice = { version = "18.0.0", path = "../chuck-voice" }
 libc = "0.2.191"
 serde_json = "1.0.154"

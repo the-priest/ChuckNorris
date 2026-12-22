@@ -239,11 +239,13 @@ dependencies = [
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",
+ "chuck-voice",
  "chuck-web",
  "libc",
  "regex",
  "serde",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -310,13 +312,13 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "ureq",
 ]
 
 [[package]]
 name = "chuck-voice"
 version = "18.0.0"
 dependencies = [
+ "chuck-model",
  "chuck-store",
  "chuck-tools",
  "fancy-regex",
@@ -331,6 +333,7 @@ name = "chuck-web"
 version = "18.0.0"
 dependencies = [
  "base64",
+ "chuck-model",
  "chuck-tools",
  "encoding_rs",
  "libc",

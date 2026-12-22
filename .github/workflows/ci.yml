@@ -1,0 +1,111 @@
+# Every push to main is tested; what passes becomes the ready-made builds
+# install.sh and `chuck update` use (the "builds" release: a window for GTK
+# 4.14+, and one static file for a terminal on any Linux, for PCs and for ARM).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: 5
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the tests use
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb bubblewrap poppler-utils ripgrep >/dev/null
+          # (Ubuntu keeps sandboxes from starting unless it knows the program)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ hashFiles('Cargo.lock') }}
+      - name: Tests
+        run: |
+          cargo test --workspace --locked --no-run
+          timeout 1200 xvfb-run -a cargo test --workspace --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
+
+  build:
+    needs: test
+    if: github.event_name == 'push'
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: What building takes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev musl-tools >/dev/null
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add "$(uname -m)-unknown-linux-musl"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: build-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: The window
+        run: |
+          cargo build --release --locked -p chuck
+          tools/package.sh window target/release/chuck "$GITHUB_SHA" dist
+      - name: The terminal, in one file
+        run: |
+          t="$(uname -m)-unknown-linux-musl"
+          cargo build --release --locked -p chuck --no-default-features --target "$t"
+          tools/package.sh terminal "target/$t/release/chuck" "$GITHUB_SHA" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Publish
+        run: |
+          cd dist
+          { echo "commit $GITHUB_SHA"; cat ./*.line; } > latest
+          cat latest
+          rm ./*.line
+          gh release view builds >/dev/null 2>&1 || gh release create builds --prerelease --target "$GITHUB_SHA" --title "Ready-made builds" \
+            --notes "The newest Chuck that passed its tests, as install.sh and chuck update fetch it. To install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | bash"
+          # what `latest` names is there before it says so
+          gh release upload builds ./*.tar.gz --clobber
+          gh release upload builds latest --clobber
+          # the last three commits' builds stay; older ones go
+          gh release view builds --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[12:] | .[].name' \
+            | while read -r old; do gh release delete-asset builds "$old" --yes; done

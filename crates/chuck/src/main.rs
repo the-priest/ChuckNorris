@@ -244,6 +244,7 @@ fn main() {
     chuck_runtime::setup::migrate();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let word = |i: usize| args.get(i).map(String::as_str);
+    #[cfg(feature = "window")]
     let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
     let code = match word(0) {
         Some("run") => job::run_cmd(&args[1..], false),
@@ -302,22 +303,22 @@ fn main() {
             if mcp.configured() {
                 mcp.start_all();
             }
-            let checks = chuck_ui::doctor::run(folder.as_deref(), Some(&mcp));
+            let checks = chuck_runtime::doctor::run(folder.as_deref(), Some(&mcp));
             for k in &checks {
-                println!("{} {:<16} {}", match k.state { chuck_ui::doctor::State::Ok => "✓", chuck_ui::doctor::State::Warn => "!",
-                    chuck_ui::doctor::State::Fail => "✗" }, k.name, k.detail);
+                println!("{} {:<16} {}", match k.state { chuck_runtime::doctor::State::Ok => "✓", chuck_runtime::doctor::State::Warn => "!",
+                    chuck_runtime::doctor::State::Fail => "✗" }, k.name, k.detail);
             }
             mcp.stop_all();
             chuck_tools::kill_all();
-            i32::from(checks.iter().any(|k| k.state == chuck_ui::doctor::State::Fail))
+            i32::from(checks.iter().any(|k| k.state == chuck_runtime::doctor::State::Fail))
         }
-        Some("update") => match chuck_ui::update::check() {
+        Some("update") => match chuck_runtime::update::check() {
             Err(e) => fail(&format!("couldn't ask GitHub: {e}")),
-            Ok(chuck_ui::update::Found::UpToDate(_)) => {
+            Ok(chuck_runtime::update::Found::UpToDate(_)) => {
                 println!("This is the newest Chuck.");
                 0
             }
-            Ok(_) => match chuck_ui::update::run(&mut |l| println!("  {l}")) {
+            Ok(_) => match chuck_runtime::update::run(&mut |l| println!("  {l}")) {
                 Ok(()) => {
                     println!("Updated. Open Chuck again to use the new version.");
                     0
@@ -331,9 +332,10 @@ fn main() {
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),
         Some("ledger") => cmd_ledger(args.get(1).and_then(|n| n.parse().ok()).unwrap_or(15)),
         Some("version" | "--version" | "-V") => {
-            println!("chuck {VERSION}");
+            println!("chuck {VERSION}{}", if cfg!(feature = "window") { "" } else { " (terminal)" });
             0
         }
+        #[cfg(feature = "window")]
         None if screen => chuck_ui::run(chuck_ui::Options::default()),
         None if tty::is_tty() => job::chat_cmd(&[]),
         None | Some("help" | "--help" | "-h") => {

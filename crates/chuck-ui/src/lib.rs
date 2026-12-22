@@ -4,8 +4,6 @@
 mod chat;
 mod glyphs;
 mod icons;
-pub mod doctor;
-pub mod update;
 mod md;
 mod media;
 mod palette;

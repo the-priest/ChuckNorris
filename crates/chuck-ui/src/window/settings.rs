@@ -749,9 +749,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
 
     let about_page = page("About", "about", "info");
     let updates = adw::SwitchRow::builder().title("Check for a new version once a day")
-        .subtitle(match crate::update::installed() {
+        .subtitle(match chuck_runtime::update::installed() {
             Some(h) => format!("This is {} from the {} branch ({}) · /update installs the newest", env!("CARGO_PKG_VERSION"),
-                               crate::update::BRANCH, &h[..10.min(h.len())]),
+                               chuck_runtime::update::BRANCH, &h[..10.min(h.len())]),
             None => format!("This is {} built from source", env!("CARGO_PKG_VERSION")),
         })
         .active(s.map.get("check_updates").and_then(|v| v.as_bool()) != Some(false)).build();

@@ -175,11 +175,11 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             let (tx, rx) = channel();
             let (folder, mcp) = (Some(st.folder.clone()), st.mcp.clone());
             std::thread::Builder::new().name("doctor".into()).spawn(move || {
-                let checks = crate::doctor::run(folder.as_deref(), Some(&mcp));
-                let bad = checks.iter().filter(|c| c.state != crate::doctor::State::Ok).count();
+                let checks = chuck_runtime::doctor::run(folder.as_deref(), Some(&mcp));
+                let bad = checks.iter().filter(|c| c.state != chuck_runtime::doctor::State::Ok).count();
                 let _ = tx.send(Entry::Card { kind: if bad == 0 { "ALL GOOD".into() } else { format!("{bad} TO LOOK AT") },
                                               class: if bad == 0 { "done-card".into() } else { "gap-card".into() },
-                                              text: crate::doctor::report(&checks) });
+                                              text: chuck_runtime::doctor::report(&checks) });
             }).ok();
             st.later.push(rx);
         }
@@ -193,15 +193,15 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             let (ntx, nrx) = channel();
             std::thread::Builder::new().name("update".into()).spawn(move || {
                 let done = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text };
-                let e = match crate::update::check() {
+                let e = match chuck_runtime::update::check() {
                     Err(e) => done("UPDATE", "gap-card", format!("Couldn't ask GitHub: {e}")),
-                    Ok(crate::update::Found::UpToDate(_)) => done("UP TO DATE", "done-card", "This is the newest Chuck.".into()),
-                    Ok(_) => match crate::update::run(&mut |l| { let _ = ntx.send(l.chars().take(140).collect()); }) {
+                    Ok(chuck_runtime::update::Found::UpToDate(_)) => done("UP TO DATE", "done-card", "This is the newest Chuck.".into()),
+                    Ok(_) => match chuck_runtime::update::run(&mut |l| { let _ = ntx.send(l.chars().take(140).collect()); }) {
                         Ok(()) => done("UPDATED", "done-card", "The newest Chuck is installed. Type `/restart` to open it \
                             (your conversation is saved).".into()),
                         Err(e) => done("UPDATE FAILED", "gap-card", format!("{e}\n\nNothing changed: this Chuck still works. \
                             The full installer is: `curl -fsSL https://raw.githubusercontent.com/{}/{}/install.sh | bash`",
-                            crate::update::REPO, crate::update::BRANCH)),
+                            chuck_runtime::update::REPO, chuck_runtime::update::BRANCH)),
                     },
                 };
                 let _ = tx.send(e);

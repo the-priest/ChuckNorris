@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chuck-model = { version = "18.0.0", path = "../chuck-model" }
 base64 = "0.23"
 chuck-tools = { version = "18.0.0", path = "../chuck-tools" }
 libc = "0.2.191"

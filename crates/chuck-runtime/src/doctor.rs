@@ -2,7 +2,7 @@
 //! real (the API answers, the sandbox runs, a search comes back), each with
 //! what to do when it doesn't.
 
-use chuck_runtime::setup;
+use crate::setup;
 use chuck_store::Settings;
 use std::path::Path;
 
@@ -48,7 +48,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }
     // the model API, for real
     let probe = folder.map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    match chuck_runtime::account::account(&s) {
+    match crate::account::account(&s) {
         Err(e) => out.push(c("The AI", State::Fail, e)),
         Ok(a) => match a.check(&s) {
             Err(e) => out.push(c("The AI", State::Fail, e)),

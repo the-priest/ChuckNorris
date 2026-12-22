@@ -1642,10 +1642,10 @@ pub fn build(app: &adw::Application, opts: Options) {
     let sh = shared.clone();
     glib::timeout_add_local_once(Duration::from_secs(3), move || daemon_tick(&sh));
     // once a day: is there a newer Chuck? (Settings can turn this off; scripted runs never ask)
-    if opts.model.is_none() && crate::update::due() {
+    if opts.model.is_none() && chuck_runtime::update::due() {
         let (tx, rx) = channel();
         std::thread::Builder::new().name("update-check".into()).spawn(move || {
-            if let Ok(crate::update::Found::Newer { latest, .. }) = crate::update::check() {
+            if let Ok(chuck_runtime::update::Found::Newer { latest, .. }) = chuck_runtime::update::check() {
                 let _ = tx.send(format!("A newer Chuck is out ({}): type /update to install it", &latest[..10.min(latest.len())]));
             }
         }).ok();

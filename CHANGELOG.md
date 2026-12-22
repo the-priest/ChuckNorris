@@ -30,6 +30,9 @@
 - **It isn't held back.** Full access is how it starts: it asks only before what nothing could bring back,
   before reading saved logins or typing a password or key into a website, and before setting up a job that
   runs later by itself. *No limits* never asks. *Asks first* and *Look only* are there too.
+- **Installed in seconds.** Every version is tested on GitHub, and the newest one that passed comes
+  ready-made, for PCs and ARM. An older Linux, a server or a Raspberry Pi gets one file that needs nothing
+  installed. The voice and the extra browser come last, when Chuck already opens.
 - **Any AI.** SiliconFlow with DeepSeek V4.1 is what it's tuned for. Claude, GPT, Gemini, OpenRouter,
   DeepSeek, Groq, Mistral, Grok, Ollama, LM Studio or any address of your own work as well.
 - **More to work with.** Helpers that look into several things at once, a second look at its own work,

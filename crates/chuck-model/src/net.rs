@@ -16,13 +16,27 @@ pub type Reply = ureq::http::Response<ureq::Body>;
 /// A stream that broke: why, and what had arrived.
 pub type StreamErr = Box<(ModelError, Option<Outcome>)>;
 
+/// Whose word is taken for who a server is: the system's trust store (a
+/// company's inspecting proxy lives there), and Mozilla's list only on a
+/// machine that has none (a bare server, a phone's terminal).
+pub fn roots() -> ureq::tls::RootCerts {
+    use std::path::Path;
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let has = *HAS.get_or_init(|| {
+        let full = |p: &Path| p.is_file() || std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_some());
+        ["SSL_CERT_FILE", "SSL_CERT_DIR"].iter().any(|v| std::env::var_os(v).is_some_and(|p| full(Path::new(&p))))
+            || ["/etc/ssl/certs", "/etc/pki/tls/certs", "/etc/pki/ca-trust/extracted/pem", "/etc/ssl/cert.pem", "/etc/ca-certificates/extracted",
+                "/usr/share/ca-certificates", "/data/data/com.termux/files/usr/etc/tls/cert.pem"].iter().any(|p| full(Path::new(p)))
+    });
+    if has { ureq::tls::RootCerts::PlatformVerifier } else { ureq::tls::RootCerts::WebPki }
+}
+
 pub fn agent(base: &str, stall: Duration) -> ureq::Agent {
     let mut cfg = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_per_read(Some(stall.max(Duration::from_secs(1))))
-        // the system's trust store (a company's inspecting proxy lives there), not a bundled one
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots()).build());
     if is_local(base) {
         cfg = cfg.proxy(None);
     }

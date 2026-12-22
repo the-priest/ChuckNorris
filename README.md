@@ -225,19 +225,28 @@ The same Chuck, with the same settings, conversations and limits.
 
 ## Install, update, uninstall
 
-The one line at the top works on Arch, CachyOS, Debian, Ubuntu and Fedora. It installs the system
-packages it needs (you're asked for your password), Rust if yours is missing or older than 1.88, Chuck
-itself, built from the newest source, a browser for reading pages that turn bots away (about 300 MB), and
-the voice (about 600 MB). `CHUCK_CAMOUFOX=0` and `CHUCK_VOICE=0` skip the last two.
+The one line at the top takes seconds. GitHub tests every version, and the newest one that passed is
+downloaded ready-made and checked, with whatever system packages are missing (then you're asked for your
+password). After that Chuck opens, and the installer goes on with two extras: a browser for pages that
+turn bots away (about 300 MB) and the natural voice (about 600 MB). Ctrl-C skips them, and so do
+`CHUCK_CAMOUFOX=0` and `CHUCK_VOICE=0`.
+
+| Your machine | What you get |
+|---|---|
+| Arch, CachyOS, Fedora 40+, Ubuntu 24.04+, Debian 13+, openSUSE Tumbleweed, on a PC or ARM | the window, and `chuck` in a terminal |
+| an older Linux, a server, a Raspberry Pi (64-bit) | `chuck` in a terminal: one file that needs nothing installed, and does all the same work |
 
 To read it first:
 
 ```bash
-git clone https://github.com/the-priest/ChuckNorris.git && cd ChuckNorris && ./install.sh
+curl -fsSLO https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh && less install.sh
 ```
 
-**It needs** Linux with GTK 4.14+ and libadwaita 1.5+: Arch, CachyOS, Fedora 40+, Ubuntu 24.04+, Debian
-13+ or newer.
+```bash
+bash install.sh
+```
+
+To build it yourself, clone the repository and run its `./install.sh` (Rust 1.88+, GTK 4.14+, libadwaita 1.5+).
 
 **Updating.** Chuck looks once a day for a newer version. `/update` or `chuck update` installs it.
 Settings, keys, conversations and memory stay.
@@ -281,12 +290,16 @@ MCP and language servers, and says what to do about each problem.
 | *The daily (or monthly) spending limit is reached* | Your own limit. Raise it in Settings › Jobs |
 | The voice sounds robotic | espeak-ng is speaking. Run `chuck voice install` for the natural one |
 | Pages can't be read | The site turns bots away. Run the installer again if `/doctor` says Camoufox is missing |
-| The build failed while installing | The log is `~/.local/share/chucknorris/rust-build.log`. The Chuck you had keeps working |
+| It was built here and that failed | The log is `~/.local/share/chucknorris/rust-build.log`. The Chuck you had keeps working |
 
 ## Building and testing
 
 ```bash
 cargo build --release -p chuck
+```
+
+```bash
+cargo build --release -p chuck --no-default-features   # the terminal only, no GTK needed
 ```
 
 ```bash

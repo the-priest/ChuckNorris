@@ -2,6 +2,8 @@
 //! one model) answers it or does it, on the computer or in a project, and
 //! finishes only when the work is done and checked.
 
+pub mod doctor;
+pub mod update;
 pub mod account;
 pub mod agent;
 pub mod browse;

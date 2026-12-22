@@ -158,3 +158,11 @@ shows. Checkpoints are a git repository of Chuck's own, never the project's.
 forgets to close them, invents the user's next line and stops halfway, as real ones do. A local server
 stands in for the web, a fake `adb` for a phone. `cargo run -p chuck-ui --example shot -- run out.png`
 draws the real window mid-job (`CHUCK_SHOT_SCALE=2` for pictures people look at).
+
+## Builds
+
+`.github/workflows/ci.yml` runs every test on each push to `main`. What passes is built for x86_64 and
+ARM as two archives (`tools/package.sh`): `window` (needs GTK 4.14+) and `terminal` (static, needs
+nothing), and goes to the release called `builds` with a small file, `latest`: the commit, and each
+archive's checksum. `install.sh` and `chuck update` read that file; without a build that fits they
+compile from the source. `release.yml` makes the numbered releases, by hand.

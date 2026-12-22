@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 # ============================================================================
 #  Chuck installer: an AI agent for your computer, and the ones around it
-#  (Arch / CachyOS first; Debian, Ubuntu and Fedora too)
+#  (Arch / CachyOS first; Debian, Ubuntu, Fedora, openSUSE and any other Linux too)
 #
 #  One line:
 #    curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | bash
 #
-#  Chuck is built from the branch's source into ~/.local/bin/chuck, and the
-#  menu entry and the `chucknorris` command open it, replacing whatever Chuck
-#  was installed before (the old Python app included).
+#  Seconds, not minutes: GitHub builds and tests every version, and the newest
+#  one that passed is put into ~/.local/bin/chuck. Where there is none for this
+#  computer it is built from the source here. The menu entry and the
+#  `chucknorris` command open it, replacing whatever Chuck was there before.
 #
-#  Installs GTK4 + libadwaita, a screenshot tool,
-#  polkit, pacman-contrib, pciutils, pkgfile, poppler (PDFs), espeak-ng (voice)
-#  and yt-dlp (video), then the app, its icon, a launcher and a .desktop entry.
+#  A computer with GTK 4.14+ gets the window. An older one, or a server, gets
+#  the Chuck for the terminal: one file that needs nothing installed.
+#
+#  Then the extras, while you can already use it: a natural voice, and a
+#  browser for pages that turn bots away.
+#
+#    CHUCK_WINDOW=0|1   the terminal Chuck · the window, whatever this finds
+#    CHUCK_SOURCE=1     build it here, from the source
+#    CHUCK_DEPS=0       no system packages · CHUCK_VOICE=0, CHUCK_CAMOUFOX=0: not those
+#
 #  It thinks with the AI service you give it a key for (SiliconFlow first), or
 #  a model on this machine. It works on its own; what nothing could bring back
 #  (a disk wipe, a script piped into a shell) waits for your yes.
@@ -41,130 +49,178 @@ ok(){   printf '%s✓ %s%s\n' "$c2" "$1" "$c0"; }
 info(){ printf '%s  %s%s\n' "$cd" "$1" "$c0"; }
 die(){  printf '%s✗ %s%s\n' "$cr" "$1" "$c0" >&2; exit 1; }
 
-mkdir -p "$ASSET_DIR" "${HOME}/.local/bin" "${HOME}/.local/share/applications"
+mkdir -p "$ASSET_DIR" "${HOME}/.local/bin" "${HOME}/.local/share/applications" "${DATA_DIR}/voices"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+SUDO=""
+[ "$(id -u)" = "0" ] || SUDO="sudo"
 
-if [ "${CHUCK_DEPS:-1}" = "0" ]; then
-  info "system packages skipped (CHUCK_DEPS=0: an update from inside Chuck)"
-else
-step "installing GTK4 + tools (screenshot, polkit, cleanup, GPU, pkgfile, voice, video)"
+# ── a window, or a terminal? ────────────────────────────────────────────────
 SESS="${XDG_SESSION_TYPE:-}"; DE="${XDG_CURRENT_DESKTOP:-}"
-if command -v pacman >/dev/null; then
-  PKGS="gcc pkgconf python gtk4 libadwaita adwaita-icon-theme polkit pciutils pacman-contrib pkgfile espeak-ng poppler yt-dlp alsa-utils python-pip whois bind traceroute wget openbsd-netcat nodejs shellcheck ruff bubblewrap gtk3 dbus-glib libxt nss"
-  if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
-  case "$DE" in *KDE*|*kde*|*plasma*|*Plasma*) PKGS="$PKGS spectacle" ;; esac
-  # shellcheck disable=SC2086
-  # -Syu, never -Sy: a bare -Sy installs against a freshly-synced database
-  # without upgrading, which is the partial-upgrade footgun the app itself
-  # rewrites away. The installer must not do what the app forbids.
-  sudo pacman -Syu --needed --noconfirm $PKGS || die "pacman install failed"
-  sudo pkgfile --update 2>/dev/null || true
-elif command -v apt-get >/dev/null; then
-  sudo apt-get update
-  PKGS="build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3-venv adwaita-icon-theme libgtk-4-1 libadwaita-1-0 policykit-1 pciutils espeak-ng poppler-utils yt-dlp whois dnsutils traceroute wget netcat-openbsd bubblewrap"
-  if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
-  # shellcheck disable=SC2086
-  sudo apt-get install -y $PKGS || die "apt install failed"
-  # what Camoufox (Firefox) needs; a name a release doesn't have must not stop the install
-  sudo apt-get install -y libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 libnss3 >/dev/null 2>&1 \
-    || info "some of Camoufox's libraries didn't install (libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2) — it may not start"
-elif command -v dnf >/dev/null; then
-  PKGS="gcc pkgconf-pkg-config gtk4-devel libadwaita-devel python3 gtk4 libadwaita adwaita-icon-theme polkit pciutils espeak-ng poppler-utils yt-dlp whois bind-utils traceroute wget nmap-ncat bubblewrap"
-  if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then PKGS="$PKGS grim"; else PKGS="$PKGS scrot"; fi
-  # shellcheck disable=SC2086
-  sudo dnf install -y $PKGS || die "dnf install failed"
-  sudo dnf install -y gtk3 dbus-glib libXt alsa-lib nss >/dev/null 2>&1 \
-    || info "some of Camoufox's libraries didn't install (gtk3 dbus-glib libXt alsa-lib) — it may not start"
-else
-  die "unknown package manager — install a C compiler, pkg-config, GTK4 + libadwaita (with headers), python3, bubblewrap, espeak-ng, poppler-utils, yt-dlp, grim/scrot"
-fi
-ok "dependencies ready"
-fi
-
-# code verifier linters (best-effort — the verifier degrades gracefully without them)
-if ! command -v ruff >/dev/null; then
-  pip install --user --break-system-packages ruff >/dev/null 2>&1 \
-    || pip install --user pyflakes >/dev/null 2>&1 \
-    || info "ruff/pyflakes not installed — Python lint will use the stdlib compiler only"
-fi
-command -v shellcheck >/dev/null || info "shellcheck not found — shell lint falls back to 'bash -n' (syntax only)"
-mkdir -p "${DATA_DIR}/voices"
-
-# Camoufox: a Firefox build sites can't tell from a person, the browser Chuck
-# reads blocked pages with. In an environment of its own (no system Python is
-# touched). Set up once: an install or update finds it ready and leaves it
-# alone (upgrading the package would make it want a different browser build,
-# which it would then try to download on every page Chuck reads).
-# CHUCK_CAMOUFOX=0 skips it; CHUCK_CAMOUFOX_UPGRADE=1 moves it to the newest release.
-CF_VENV="${DATA_DIR}/camoufox"
-CF_LOG="${DATA_DIR}/camoufox-setup.log"
-# is the package there with the browser build it pairs with? (looks only: downloads nothing)
-cf_ready() {
-  [ -x "${CF_VENV}/bin/python" ] && "${CF_VENV}/bin/python" - >/dev/null 2>&1 <<'PY'
-from camoufox.pkgman import camoufox_path, launch_path
-path = camoufox_path(download_if_missing=False)
-try:
-    launch_path(path)
-except TypeError:
-    launch_path()
-PY
-}
-if [ "${CHUCK_CAMOUFOX:-1}" = "1" ]; then
-  if cf_ready && [ "${CHUCK_CAMOUFOX_UPGRADE:-0}" != "1" ]; then
-    info "Camoufox: already set up"
+WINDOW="${CHUCK_WINDOW:-}"
+if [ -z "$WINDOW" ]; then
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${DE}" ] || ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop >/dev/null 2>&1; then
+    WINDOW=1
   else
-    step "setting up Camoufox (the browser for pages that turn bots away; about 300 MB, once)"
-    : >"$CF_LOG"
-    cf_ok=1
-    if [ ! -x "${CF_VENV}/bin/python" ]; then
-      { python3 -m venv "$CF_VENV" && "${CF_VENV}/bin/python" -m pip install -q -U pip; } >>"$CF_LOG" 2>&1 || cf_ok=0
-    fi
-    if [ "$cf_ok" = "1" ]; then
-      if [ "${CHUCK_CAMOUFOX_UPGRADE:-0}" = "1" ]; then
-        "${CF_VENV}/bin/python" -m pip install -q -U 'camoufox[geoip]' >>"$CF_LOG" 2>&1 || cf_ok=0
-      elif ! "${CF_VENV}/bin/python" -c "import camoufox" >/dev/null 2>&1; then
-        "${CF_VENV}/bin/python" -m pip install -q 'camoufox[geoip]' >>"$CF_LOG" 2>&1 || cf_ok=0
-      fi
-    fi
-    # the browser build this package pairs with (and its add-on): only when it isn't there
-    if [ "$cf_ok" = "1" ] && ! cf_ready; then
-      "${CF_VENV}/bin/python" -m camoufox fetch >>"$CF_LOG" 2>&1 || true
-    fi
-    if cf_ready; then
-      ok "Camoufox ready"
-    elif [ "$cf_ok" = "1" ]; then
-      info "Camoufox is installed, but its browser didn't download (see ${CF_LOG}) — run: ${CF_VENV}/bin/python -m camoufox fetch"
-    else
-      info "Camoufox couldn't be set up (see ${CF_LOG}) — Chuck uses Brave/Chromium/Chrome instead"
-    fi
+    WINDOW=0
+    info "no desktop here: the Chuck for the terminal"
   fi
-fi
-BROWSER_FOUND=""
-for b in brave brave-browser chromium chromium-browser google-chrome google-chrome-stable microsoft-edge vivaldi; do
-  if command -v "$b" >/dev/null 2>&1; then BROWSER_FOUND="$b"; break; fi
-done
-if [ -n "$BROWSER_FOUND" ]; then
-  info "browser: $BROWSER_FOUND — the Lead's page checks and script-only pages will use it"
-else
-  info "no Brave/Chromium/Chrome found — page checks and pages that need JavaScript stay off until one is installed (e.g. pacman -Syu chromium)"
+  # an update keeps what is there
+  if [ "${CHUCK_DEPS:-1}" = "0" ] && "${HOME}/.local/bin/chuck" version 2>/dev/null | grep -q '(terminal)'; then WINDOW=0; fi
 fi
 
-step "getting Chuck's source"
-SRC_TMP="$(mktemp -d)"
-trap 'rm -rf "$SRC_TMP"' EXIT
+# ── the newest build that passed its tests ─────────────────────────────────
+ARCH="$(uname -m)"
+case "$ARCH" in amd64) ARCH=x86_64 ;; arm64) ARCH=aarch64 ;; esac
+BUILDS="${CHUCK_BUILDS:-https://github.com/${REPO}/releases/download/builds}"
+COMMIT=""
 # A local tree only when THIS script was run from a clone (./install.sh):
 # piped from curl, BASH_SOURCE is empty, and a Cargo.toml that merely
 # happens to be in the current folder must not be built over the latest release.
 SELF_DIR=""
-RUST_SRC=""
-RUST_OK=0
-# the branch's newest commit, asked first so the archive is exactly that commit
-COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' \
-          "https://api.github.com/repos/${REPO}/commits/${BRANCH}" 2>/dev/null | tr -cd '0-9a-f' | head -c 40 || true)"
-[ "${#COMMIT}" = "40" ] || COMMIT=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  { [ -f "$SELF_DIR/Cargo.toml" ] && [ -d "$SELF_DIR/crates/chuck" ]; } || SELF_DIR=""
 fi
-if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/Cargo.toml" ] && [ -d "$SELF_DIR/crates/chuck" ]; then
+if [ -z "$SELF_DIR" ] && [ "${CHUCK_SOURCE:-0}" != "1" ] && [ "$BRANCH" = "main" ] \
+   && curl -fsSL --retry 2 --max-time 30 "${BUILDS}/latest" -o "${TMP}/latest" 2>/dev/null; then
+  COMMIT="$(sed -n 's/^commit \([0-9a-f]\{40\}\)$/\1/p' "${TMP}/latest" | head -n 1)"
+fi
+
+# get_ready window|terminal: downloaded, its checksum right, unpacked in $TMP/<kind>
+get_ready() {
+  local kind="$1" line sum name
+  [ -n "$COMMIT" ] || return 1
+  [ -x "${TMP}/${kind}/chuck" ] && return 0
+  line="$(grep -E "^[0-9a-f]{64}  chuck-${kind}-${ARCH}-[0-9a-f]+\.tar\.gz$" "${TMP}/latest" | head -n 1)"
+  [ -n "$line" ] || return 1
+  sum="${line%% *}"; name="${line##* }"
+  curl -fsSL --retry 2 "${BUILDS}/${name}" -o "${TMP}/${name}" || return 1
+  if [ "$(sha256sum "${TMP}/${name}" | cut -d' ' -f1)" != "$sum" ]; then
+    info "the download doesn't match its checksum: not used"
+    return 1
+  fi
+  mkdir -p "${TMP}/${kind}" && tar -xzf "${TMP}/${name}" -C "${TMP}/${kind}" && [ -x "${TMP}/${kind}/chuck" ]
+}
+HAVE_READY=0
+if [ "$WINDOW" = "1" ]; then K=window; else K=terminal; fi
+if [ -n "$COMMIT" ]; then
+  step "getting Chuck (${COMMIT:0:12})"
+  if get_ready "$K"; then HAVE_READY=1; ok "downloaded, and its checksum is right"; else info "no ready-made build for this computer (${ARCH})"; fi
+fi
+
+# ── what it uses ───────────────────────────────────────────────────────────
+# Packages already here are left alone, and without any missing nothing asks
+# for a password. One that a release doesn't have never stops the install.
+if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then SHOT=grim; else SHOT=scrot; fi
+[ "$WINDOW" = "1" ] || SHOT=""
+want() { # want <what for> <package>…: install those that are missing
+  local why="$1" p missing=""; shift
+  if [ "${CHUCK_DEPS:-1}" = "0" ]; then return 0; fi
+  if command -v pacman >/dev/null; then
+    missing="$(pacman -T "$@" 2>/dev/null | tr '\n' ' ')"
+    [ -n "${missing// /}" ] || return 0
+    step "installing ${why}"
+    # -Syu, never -Sy: a bare -Sy installs against a freshly-synced database
+    # without upgrading, which is the partial-upgrade footgun the app itself
+    # rewrites away. The installer must not do what the app forbids.
+    # shellcheck disable=SC2086
+    $SUDO pacman -Syu --needed --noconfirm $missing || info "pacman couldn't install: ${missing}"
+  elif command -v apt-get >/dev/null; then
+    for p in "$@"; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing="${missing} ${p}"; done
+    [ -n "${missing// /}" ] || return 0
+    step "installing ${why}"
+    if [ -z "${APT_FRESH:-}" ]; then $SUDO apt-get update -qq || true; APT_FRESH=1; fi
+    local there=""
+    for p in $missing; do if [ -n "$(apt_version "$p")" ]; then there="${there} ${p}"; fi; done
+    [ -n "${there// /}" ] || return 0
+    # shellcheck disable=SC2086
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $there >/dev/null || info "apt couldn't install:${there}"
+  elif command -v dnf >/dev/null; then
+    for p in "$@"; do rpm -q --whatprovides "$p" >/dev/null 2>&1 || missing="${missing} ${p}"; done
+    [ -n "${missing// /}" ] || return 0
+    step "installing ${why}"
+    # shellcheck disable=SC2086
+    $SUDO dnf install -y -q --setopt=strict=0 --setopt=skip_unavailable=1 $missing || info "dnf couldn't install:${missing}"
+  elif command -v zypper >/dev/null; then
+    for p in "$@"; do rpm -q --whatprovides "$p" >/dev/null 2>&1 || missing="${missing} ${p}"; done
+    [ -n "${missing// /}" ] || return 0
+    step "installing ${why}"
+    for p in $missing; do $SUDO zypper -n -q install "$p" >/dev/null 2>&1 || info "zypper couldn't install ${p}"; done
+  else
+    info "this package manager isn't one Chuck knows: ${why} (GTK 4.14+ and libadwaita 1.5+ for the window) if they aren't here yet"
+  fi
+  return 0
+}
+apt_version() { # the version apt would install (nothing: it has none)
+  apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ && $2 != "(none)" {print $2}'
+}
+# on a release whose GTK is too old for the window: the terminal one, at once
+if [ "$WINDOW" = "1" ] && [ -z "${CHUCK_WINDOW:-}" ] && [ "${CHUCK_DEPS:-1}" != "0" ] && command -v apt-get >/dev/null; then
+  v="$(apt_version libadwaita-1-0)"
+  if [ -z "$v" ]; then $SUDO apt-get update -qq || true; APT_FRESH=1; v="$(apt_version libadwaita-1-0)"; fi
+  if [ -z "$v" ] || ! dpkg --compare-versions "$v" ge 1.5; then
+    info "this release's libadwaita is ${v:-missing}; the window needs 1.5 (Ubuntu 24.04, Debian 13 or newer)"
+    info "so this is the Chuck for the terminal, which does everything the window does"
+    WINDOW=0; K=terminal; HAVE_READY=0
+    get_ready terminal && HAVE_READY=1
+  fi
+fi
+if [ "$WINDOW" = "1" ]; then
+  if command -v pacman >/dev/null; then want "GTK 4 and libadwaita" gtk4 libadwaita adwaita-icon-theme
+  elif command -v apt-get >/dev/null; then want "GTK 4 and libadwaita" libgtk-4-1 libadwaita-1-0 adwaita-icon-theme
+  elif command -v dnf >/dev/null; then want "GTK 4 and libadwaita" gtk4 libadwaita adwaita-icon-theme
+  elif command -v zypper >/dev/null; then want "GTK 4 and libadwaita" libgtk-4-1 libadwaita-1-0 adwaita-icon-theme
+  else want "GTK 4 and libadwaita" x; fi
+fi
+if command -v pacman >/dev/null; then
+  case "$DE" in *KDE*|*kde*|*plasma*|*Plasma*) [ "$WINDOW" = "1" ] && SHOT="$SHOT spectacle" ;; esac
+  # shellcheck disable=SC2086
+  want "what Chuck works with (git, PDFs, network and hardware tools, voice)" git python polkit pciutils pacman-contrib pkgfile bubblewrap poppler \
+    espeak-ng alsa-utils yt-dlp whois bind traceroute wget openbsd-netcat shellcheck ruff $SHOT
+  [ "${CHUCK_DEPS:-1}" = "0" ] || [ -e /var/cache/pkgfile/core.files ] || $SUDO pkgfile --update >/dev/null 2>&1 || true
+elif command -v apt-get >/dev/null; then
+  # shellcheck disable=SC2086
+  want "what Chuck works with (git, PDFs, network and hardware tools, voice)" git python3-venv polkitd pkexec pciutils bubblewrap poppler-utils \
+    espeak-ng alsa-utils yt-dlp whois dnsutils traceroute wget netcat-openbsd shellcheck $SHOT
+elif command -v dnf >/dev/null; then
+  # shellcheck disable=SC2086
+  want "what Chuck works with (git, PDFs, network and hardware tools, voice)" git python3 polkit pciutils bubblewrap poppler-utils espeak-ng \
+    alsa-utils yt-dlp whois bind-utils traceroute wget nmap-ncat ShellCheck $SHOT
+elif command -v zypper >/dev/null; then
+  # shellcheck disable=SC2086
+  want "what Chuck works with (git, PDFs, network and hardware tools, voice)" git python3 polkit pciutils bubblewrap poppler-tools espeak-ng \
+    alsa-utils yt-dlp whois bind-utils traceroute wget ShellCheck $SHOT
+fi
+
+# ── Chuck ──────────────────────────────────────────────────────────────────
+OK=0
+place() { # replace, never swap under a running copy: a new file, then a rename
+  install -m 755 "$1" "${HOME}/.local/bin/.chuck.new" && mv -f "${HOME}/.local/bin/.chuck.new" "${HOME}/.local/bin/chuck"
+  # which commit this is, so Chuck can tell when a newer one is out
+  if [ -n "$COMMIT" ]; then printf '%s\n' "$COMMIT" > "${DATA_DIR}/rust-commit"; else rm -f "${DATA_DIR}/rust-commit"; fi
+  OK=1
+  ok "$("${HOME}/.local/bin/chuck" version) installed"
+}
+if [ "$HAVE_READY" = "1" ]; then
+  if "${TMP}/${K}/chuck" version >/dev/null 2>"${TMP}/why"; then
+    cp "${TMP}/${K}"/assets/chucknorris-icon*.png "${ASSET_DIR}/" 2>/dev/null || true
+    place "${TMP}/${K}/chuck"
+  else
+    info "the ready-made window doesn't start here: $(head -n 1 "${TMP}/why" | cut -c1-200)"
+  fi
+fi
+
+if [ "$OK" = "0" ]; then
+step "getting Chuck's source"
+SRC_TMP="${TMP}/src"
+mkdir -p "$SRC_TMP"
+RUST_SRC=""
+# the branch's newest commit, asked first so the archive is exactly that commit
+[ -n "$COMMIT" ] || COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' \
+          "https://api.github.com/repos/${REPO}/commits/${BRANCH}" 2>/dev/null | tr -cd '0-9a-f' | head -c 40 || true)"
+[ "${#COMMIT}" = "40" ] || COMMIT=""
+if [ -n "$SELF_DIR" ]; then
   RUST_SRC="$SELF_DIR"                               # running from a clone
   COMMIT="$(git -C "$SELF_DIR" rev-parse HEAD 2>/dev/null || true)"
 elif curl -fsSL "https://codeload.github.com/${REPO}/tar.gz/${COMMIT:-refs/heads/${BRANCH}}" \
@@ -183,7 +239,27 @@ ok "source ready${COMMIT:+ (${COMMIT:0:12})}"
 # Chuck: built from the source, into ~/.local/bin/chuck.
 RUST_MIN="1.88.0"     # what its dependencies need (Cargo.toml's rust-version)
 RUST_WHY=""
-step "building Chuck from the ${BRANCH} branch (a few minutes the first time)"
+if command -v pacman >/dev/null; then want "a C compiler" gcc pkgconf
+elif command -v apt-get >/dev/null; then
+  want "a C compiler" build-essential pkg-config
+  if [ "$WINDOW" = "1" ]; then want "GTK's development files" libgtk-4-dev libadwaita-1-dev; fi
+elif command -v dnf >/dev/null; then
+  want "a C compiler" gcc pkgconf-pkg-config
+  if [ "$WINDOW" = "1" ]; then want "GTK's development files" gtk4-devel libadwaita-devel; fi
+elif command -v zypper >/dev/null; then
+  want "a C compiler" gcc pkgconf-pkg-config
+  if [ "$WINDOW" = "1" ]; then want "GTK's development files" gtk4-devel libadwaita-devel; fi
+fi
+# too old for the window: the terminal one needs none of it
+FEATURES=""
+if [ "$WINDOW" = "1" ] && { ! pkg-config --atleast-version=4.14 gtk4 2>/dev/null || ! pkg-config --atleast-version=1.5 libadwaita-1 2>/dev/null; }; then
+  info "the window needs GTK 4.14+ and libadwaita 1.5+ (found GTK $(pkg-config --modversion gtk4 2>/dev/null || echo none), libadwaita $(pkg-config --modversion libadwaita-1 2>/dev/null || echo none)): the Chuck for the terminal instead"
+  WINDOW=0
+  if get_ready terminal && "${TMP}/terminal/chuck" version >/dev/null 2>&1; then place "${TMP}/terminal/chuck"; fi
+fi
+[ "$WINDOW" = "1" ] || FEATURES="--no-default-features"
+if [ "$OK" = "0" ]; then
+step "building Chuck from the source (a few minutes the first time)"
 cargo_ok() {
   command -v cargo >/dev/null || return 1
   v="$(cargo --version 2>/dev/null | awk '{print $2}')"
@@ -198,8 +274,8 @@ if ! cargo_ok && command -v rustup >/dev/null; then
   rustup default stable >/dev/null 2>&1 || true
 fi
 if ! cargo_ok && ! command -v rustup >/dev/null; then
-  if command -v pacman >/dev/null; then sudo pacman -Syu --needed --noconfirm rust >/dev/null 2>&1 || true
-  elif command -v dnf >/dev/null; then sudo dnf install -y rust cargo >/dev/null 2>&1 || true
+  if command -v pacman >/dev/null; then $SUDO pacman -Syu --needed --noconfirm rust >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null; then $SUDO dnf install -y rust cargo >/dev/null 2>&1 || true
   fi
 fi
 if ! cargo_ok; then
@@ -214,40 +290,22 @@ if ! cargo_ok; then
 fi
 if ! cargo_ok; then
   RUST_WHY="Rust ${RUST_MIN} or newer couldn't be installed (cargo: $(cargo --version 2>/dev/null || echo none))"
-elif ! pkg-config --atleast-version=4.14 gtk4 2>/dev/null || ! pkg-config --atleast-version=1.5 libadwaita-1 2>/dev/null; then
-  RUST_WHY="Chuck needs GTK 4.14+ and libadwaita 1.5+ (found GTK $(pkg-config --modversion gtk4 2>/dev/null || echo none), \
-libadwaita $(pkg-config --modversion libadwaita-1 2>/dev/null || echo none)) — a newer distribution release has them"
 else
   TARGET="${HOME}/.cache/chuck/cargo-target"
   BUILD_LOG="${DATA_DIR}/rust-build.log"
-  if ( cd "$RUST_SRC" && CARGO_NET_RETRY=5 CARGO_TARGET_DIR="$TARGET" cargo build --release --locked -p chuck ) \
+  if ( cd "$RUST_SRC" && CARGO_NET_RETRY=5 CARGO_TARGET_DIR="$TARGET" cargo build --release --locked -p chuck $FEATURES ) \
        2>&1 | tee "$BUILD_LOG" | grep -E '^\s*(Compiling chuck|Finished|error)' ; [ "${PIPESTATUS[0]}" = "0" ] \
      && "${TARGET}/release/chuck" version >/dev/null 2>&1; then
-    # replace, never swap under a running copy: a new file, then a rename
-    install -m 755 "${TARGET}/release/chuck" "${HOME}/.local/bin/.chuck.new"
-    mv -f "${HOME}/.local/bin/.chuck.new" "${HOME}/.local/bin/chuck"
-    # which commit this is, so Chuck can tell when a newer one is out
-    if [ -n "$COMMIT" ]; then printf '%s\n' "$COMMIT" > "${DATA_DIR}/rust-commit"; else rm -f "${DATA_DIR}/rust-commit"; fi
-    RUST_OK=1
-    ok "$("${HOME}/.local/bin/chuck" version) installed"
+    place "${TARGET}/release/chuck"
   else
     RUST_WHY="the build failed — the last lines of ${BUILD_LOG}:
 $(grep -E '^error' -A6 "$BUILD_LOG" 2>/dev/null | head -n 20 || tail -n 15 "$BUILD_LOG")"
   fi
 fi
-[ "$RUST_OK" = "1" ] || die "Chuck wasn't installed: ${RUST_WHY}"
-
-# The natural voice (Kokoro) and voice input (Moonshine): both run on this
-# machine, in a private venv, set up by Chuck itself (`chuck voice install`,
-# also Settings › Voice › Set up). Safe to re-run: nothing whole is fetched twice.
-if [ "${CHUCK_VOICE:-1}" = "1" ]; then
-  step "setting up the natural voice + voice input (Kokoro + Moonshine, about 600 MB, all local)"
-  info "this is the big download; CHUCK_VOICE=0 skips it (then: chuck voice install)"
-  "${HOME}/.local/bin/chuck" voice install \
-    || info "voice setup didn't finish — Settings › Voice › Set up, or: chuck voice install"
-else
-  info "voice setup skipped (CHUCK_VOICE=0) — chuck voice install sets it up"
 fi
+[ "$OK" = "1" ] || die "Chuck wasn't installed: ${RUST_WHY}"
+fi
+
 
 # What "Chuck" opens: the menu entry and the `chucknorris` command are
 # rewritten on every install, so nothing is left pointing at an old build.
@@ -258,6 +316,7 @@ exec "${HOME}/.local/bin/chuck" "\$@"
 EOF
 COMMENT="An AI agent for your computer: ask for anything, it works until it is done"
 chmod +x "$LAUNCH"
+if [ "$WINDOW" = "1" ]; then
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
@@ -272,6 +331,7 @@ Categories=Utility;System;Development;
 Keywords=assistant;agent;ai;code;fix;repair;health;phone;
 StartupNotify=true
 EOF
+fi
 # the separate entry an earlier build of this branch added
 rm -f "${HOME}/.local/share/applications/org.thepriest.chuck.fleet.desktop"
 update-desktop-database "${HOME}/.local/share/applications" 2>/dev/null || true
@@ -339,9 +399,99 @@ fi
 [ -z "${OLD_PY// /}" ] && rm -rf "${APP_DIR}"
 
 # what opens, checked: the menu entry and `chucknorris` both reach the new binary
-grep -q "${HOME}/.local/bin/chuck\"" "$LAUNCH" && grep -q "^Exec=${LAUNCH}$" "$DESKTOP" \
+grep -q "${HOME}/.local/bin/chuck\"" "$LAUNCH" && { [ "$WINDOW" != "1" ] || grep -q "^Exec=${LAUNCH}$" "$DESKTOP"; } \
   || die "the launcher wasn't written as expected (${LAUNCH}, ${DESKTOP})"
-printf '\n%s%s installed (%s branch).%s  Open Chuck from your app menu, or run:  %schuck%s\n' \
-  "$c1" "$("${HOME}/.local/bin/chuck" version)" "$BRANCH" "$c0" "$c2" "$c0"
-info "the app menu's Chuck and the chucknorris command both open it"
-info "the first screen asks for an AI key; in a terminal: chuck setup"
+
+# ── the extras ─────────────────────────────────────────────────────────────
+# Chuck is there and opens; what follows makes it better, and stopping it
+# (Ctrl-C) leaves everything above in place.
+if [ "${CHUCK_CAMOUFOX:-1}" = "1" ] || [ "${CHUCK_VOICE:-1}" = "1" ]; then
+  printf '\n%s%s%s\n' "$c1" "Chuck is ready: you can open it now. The rest is extras (Ctrl-C skips them)." "$c0"
+fi
+if ! command -v ruff >/dev/null && [ "${CHUCK_DEPS:-1}" != "0" ]; then
+  pip install --user --break-system-packages ruff >/dev/null 2>&1 || true
+fi
+
+# Camoufox: a Firefox build sites can't tell from a person, the browser Chuck
+# reads blocked pages with. In an environment of its own (no system Python is
+# touched). Set up once: an install or update finds it ready and leaves it
+# alone (upgrading the package would make it want a different browser build,
+# which it would then try to download on every page Chuck reads).
+# CHUCK_CAMOUFOX=0 skips it; CHUCK_CAMOUFOX_UPGRADE=1 moves it to the newest release.
+CF_VENV="${DATA_DIR}/camoufox"
+CF_LOG="${DATA_DIR}/camoufox-setup.log"
+# is the package there with the browser build it pairs with? (looks only: downloads nothing)
+cf_ready() {
+  [ -x "${CF_VENV}/bin/python" ] && "${CF_VENV}/bin/python" - >/dev/null 2>&1 <<'PY'
+from camoufox.pkgman import camoufox_path, launch_path
+path = camoufox_path(download_if_missing=False)
+try:
+    launch_path(path)
+except TypeError:
+    launch_path()
+PY
+}
+if [ "${CHUCK_CAMOUFOX:-1}" = "1" ]; then
+  if cf_ready && [ "${CHUCK_CAMOUFOX_UPGRADE:-0}" != "1" ]; then
+    info "Camoufox: already set up"
+  else
+    step "setting up Camoufox (the browser for pages that turn bots away; about 300 MB, once)"
+    : >"$CF_LOG"
+    cf_ok=1
+    if [ ! -x "${CF_VENV}/bin/python" ]; then
+      if command -v apt-get >/dev/null; then want "what that browser needs" libgtk-3-0 libgtk-3-0t64 libdbus-glib-1-2 libxt6 libxt6t64 libasound2 libasound2t64 libnss3
+      elif command -v pacman >/dev/null; then want "what that browser needs" gtk3 dbus-glib libxt nss alsa-lib
+      elif command -v dnf >/dev/null; then want "what that browser needs" gtk3 dbus-glib libXt alsa-lib nss
+      fi
+      { python3 -m venv "$CF_VENV" && "${CF_VENV}/bin/python" -m pip install -q -U pip; } >>"$CF_LOG" 2>&1 || cf_ok=0
+    fi
+    if [ "$cf_ok" = "1" ]; then
+      if [ "${CHUCK_CAMOUFOX_UPGRADE:-0}" = "1" ]; then
+        "${CF_VENV}/bin/python" -m pip install -q -U 'camoufox[geoip]' >>"$CF_LOG" 2>&1 || cf_ok=0
+      elif ! "${CF_VENV}/bin/python" -c "import camoufox" >/dev/null 2>&1; then
+        "${CF_VENV}/bin/python" -m pip install -q 'camoufox[geoip]' >>"$CF_LOG" 2>&1 || cf_ok=0
+      fi
+    fi
+    # the browser build this package pairs with (and its add-on): only when it isn't there
+    if [ "$cf_ok" = "1" ] && ! cf_ready; then
+      "${CF_VENV}/bin/python" -m camoufox fetch >>"$CF_LOG" 2>&1 || true
+    fi
+    if cf_ready; then
+      ok "Camoufox ready"
+    elif [ "$cf_ok" = "1" ]; then
+      info "Camoufox is installed, but its browser didn't download (see ${CF_LOG}) — run: ${CF_VENV}/bin/python -m camoufox fetch"
+    else
+      info "Camoufox couldn't be set up (see ${CF_LOG}) — Chuck uses Brave/Chromium/Chrome instead"
+    fi
+  fi
+fi
+BROWSER_FOUND=""
+for b in brave brave-browser chromium chromium-browser google-chrome google-chrome-stable microsoft-edge vivaldi; do
+  if command -v "$b" >/dev/null 2>&1; then BROWSER_FOUND="$b"; break; fi
+done
+if [ -n "$BROWSER_FOUND" ]; then
+  info "browser: $BROWSER_FOUND — the Lead's page checks and script-only pages will use it"
+else
+  info "no Brave/Chromium/Chrome found — page checks and pages that need JavaScript stay off until one is installed (e.g. pacman -Syu chromium)"
+fi
+
+# The natural voice (Kokoro) and voice input (Moonshine): both run on this
+# machine, in a private venv, set up by Chuck itself (`chuck voice install`,
+# also Settings › Voice › Set up). Safe to re-run: nothing whole is fetched twice.
+if [ "${CHUCK_VOICE:-1}" = "1" ]; then
+  step "setting up the natural voice + voice input (Kokoro + Moonshine, about 600 MB, all local)"
+  info "this is the big download; CHUCK_VOICE=0 skips it (then: chuck voice install)"
+  "${HOME}/.local/bin/chuck" voice install \
+    || info "voice setup didn't finish — Settings › Voice › Set up, or: chuck voice install"
+else
+  info "voice setup skipped (CHUCK_VOICE=0) — chuck voice install sets it up"
+fi
+
+printf '\n%s%s is installed.%s\n' "$c1" "$("${HOME}/.local/bin/chuck" version)" "$c0"
+if [ "$WINDOW" = "1" ]; then
+  info "open Chuck from your app menu, or run: chuck"
+  info "the first screen asks for an AI key; in a terminal: chuck setup"
+else
+  info "connect it to an AI: chuck setup"
+  info "then tell it what you want: chuck \"check this machine and fix what is wrong\""
+fi

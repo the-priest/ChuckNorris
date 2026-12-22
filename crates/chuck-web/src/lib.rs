@@ -155,7 +155,7 @@ fn agent(cfg: &Config, timeout: Duration) -> ureq::Agent {
         .proxy(proxy)
         // the system's trust store, as every other program here uses (and a
         // company's inspecting proxy needs), not a bundled copy of Mozilla's
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
         .build()
         .new_agent()
 }
