@@ -120,3 +120,48 @@ fn browse_turned_off_or_offline_says_so() {
     assert!(fb.contains("sandboxed offline"), "{fb}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The page stays open between replies, a key goes into it without the model
+/// ever reading it, and the answer to "what's there" comes numbered.
+#[test]
+fn a_page_stays_open_and_takes_a_key_nobody_sees() {
+    if !have_browser() {
+        return;
+    }
+    let dir = tmp("open");
+    std::fs::write(dir.join("login.html"), "<title>Login</title><input id=u placeholder=User><input id=p placeholder=Token>\
+        <button onclick=\"document.title = p.value === 'tok-123456' ? 'welcome ' + u.value : 'wrong'\">Sign in</button>").unwrap();
+    let model = Arc::new(Scripted::new().replies(["```browse login.html```", "```secret SHOP_TOKEN\nto sign in\n```",
+        "```browse\nfill 1 ada\nfill 2 $SHOP_TOKEN\nclick Sign in\neval p.value\n```", "```browse click 1```", "```browse nowhere-to-go.html```", "Signed in."]));
+    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), ..RuntimeConfig::default() };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
+    let (atx, arx) = std::sync::mpsc::channel();
+    let mut job = Job::new("sign in there", &dir);
+    job.answers = Some(arx);
+    let t = std::thread::spawn(move || rt.run(job));
+    for e in rx.iter() {
+        match e {
+            Event::Secret { .. } => atx.send("tok-123456".into()).unwrap(),
+            Event::Finished(_) => break,
+            _ => {}
+        }
+    }
+    t.join().unwrap();
+    let seen = model.seen.lock().unwrap();
+    // (only what it reads: the pictures left out)
+    let read = |m: &serde_json::Value| match m["content"].as_array() {
+        Some(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<String>(),
+        None => text_of(m),
+    };
+    let turns: Vec<String> = seen.iter().map(|r| r.messages.iter().rev().find(|m| m["role"] == "user").map(read).unwrap_or_default()).collect();
+    assert!(turns[1].contains("[1] field \"User\"") && turns[1].contains("[3] button \"Sign in\""), "{}", turns[1]);
+    assert!(turns[3].contains("title: welcome ada"), "{}", turns[3]);
+    assert!(turns[3].contains("fill 2 $SHOP_TOKEN: ok") && turns[3].contains("‹SHOP_TOKEN›"), "{}", turns[3]);
+    assert!(turns[4].contains("title: welcome ada"), "still the same page: {}", turns[4]);
+    assert!(turns[5].contains("no such file"), "{}", turns[5]);
+    let all = seen.iter().flat_map(|r| r.messages.iter()).map(|m| m.to_string()).collect::<String>();
+    assert!(!all.contains("tok-123456"), "the model never reads it");
+    drop(seen);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -25,7 +25,7 @@ fn reserved(name: &str) -> bool {
 }
 
 /// `p`, or `p-2`, `p-3`… when there is one: what's there is never drawn over.
-fn unused(p: PathBuf) -> PathBuf {
+pub(crate) fn unused(p: PathBuf) -> PathBuf {
     let (stem, ext) = (p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p.extension().unwrap_or_default().to_string_lossy().into_owned());
     std::iter::once(p.clone()).chain((2..).map(|n| p.with_file_name(format!("{stem}-{n}.{ext}")))).find(|q| q.symlink_metadata().is_err()).unwrap_or(p)
 }

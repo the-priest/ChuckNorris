@@ -1,10 +1,11 @@
-//! ```browse <url|file> [WxH] [for c1 c2]``` (the lead's): load a page in a
-//! real browser, run the action lines under it, and hear back what broke —
-//! uncaught exceptions, console errors, failed requests — plus the visible
-//! text and what the page looks like. The lead model doesn't see images, so
-//! the screenshot goes to the vision model for a short, plain
-//! description (one cheap call); that look is evidence for the criteria it
-//! names, but only when the page loaded without errors.
+//! ```browse <url|file> [WxH] [for c1 c2]``` (the lead's): a page in a real
+//! browser. It stays open for the whole job, so ```browse``` with only action
+//! lines goes on with it, and the web's sign-ins are kept for the next job (in
+//! a profile of Chuck's own, never the user's browser). What comes back: what
+//! broke (exceptions, console errors, failed requests), what can be clicked,
+//! by number, the text, and a picture (a model that can't see gets the vision
+//! model's description). A look is evidence for the criteria it names, but
+//! only when the page loaded without errors.
 
 use crate::agent::{think, Convo, Ctx};
 use crate::events::Event;
@@ -12,14 +13,17 @@ use crate::exec::{split_for, LeadCall};
 use chuck_core::evidence::clip;
 use chuck_core::{AgentId, Caps, DoneGate, EvidenceKind, Role, SpawnSpec};
 use chuck_sandbox::Access;
-use chuck_web::browser::{self, Files, Net, Options};
+use chuck_web::browser::{self, Engine, Files, Net, Options, Report, Session};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// The action lines a browse may carry.
-const MAX_ACTIONS: usize = 20;
+const MAX_ACTIONS: usize = 60;
+/// How much of what can be clicked is listed.
+const ELEMENTS: usize = 120;
 
 const LOOK_PROMPT: &str = "You look at screenshots of web pages for a software agent that can't see. Say what the \
     page actually shows, plainly and briefly (at most 120 words): the layout, the main content, and anything that \
@@ -122,8 +126,25 @@ pub fn pasted(ctx: &Ctx, id: AgentId, images: &[PathBuf]) -> String {
     out.join("\n\n")
 }
 
+/// The browsers a job has open: one for the web, with its sign-ins of before,
+/// one for pages being worked on, which starts empty.
+#[derive(Default)]
+pub struct Open {
+    web: Option<Session>,
+    own: Option<Session>,
+    /// Which of the two was used last.
+    on_own: bool,
+}
+
+impl Open {
+    fn at(&mut self, own: bool) -> &mut Option<Session> {
+        self.on_own = own;
+        if own { &mut self.own } else { &mut self.web }
+    }
+}
+
 /// One ```browse```: what the lead reads back.
-pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call: &LeadCall) -> String {
+pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call: &LeadCall, open: &mut Open, asked: browser::Asked) -> String {
     let k = &ctx.kernel;
     if !k.can(id, Caps::NET) {
         k.syscall(id, "browse", &call.arg, 0.0, 0, true);
@@ -131,50 +152,85 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     }
     let (first, linked) = split_for(call.arg.trim());
     let mut lines: Vec<String> = call.body.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
-    let first = if first.is_empty() && !lines.is_empty() { lines.remove(0) } else { first };
-    let (target, size) = parse_target(&first);
-    if target.is_empty() {
-        return "[browse: give a URL or a file — ```browse <url|file> [WxH]``` with optional action lines under it: \
-            click <css|x,y>, type <text>, press <keys>, wait <ms>, scroll <px>, eval <js>, goto <url>, size <WxH>]".into();
+    let first = if first.is_empty() && !lines.is_empty() && !browser::is_action(&lines[0]) { lines.remove(0) } else { first };
+    let (mut target, size) = parse_target(&first);
+    // `show`: on the user's own screen, for what only they can do there (signing in)
+    let show = target == "show" || target.ends_with(" show");
+    if show {
+        target = target.trim_end_matches("show").trim().to_string();
+    }
+    // no page named: what to do on the one that's open (```browse click 3``` too)
+    if browser::is_action(&target) && !root.join(&target).exists() {
+        lines.insert(0, std::mem::take(&mut target));
+    }
+    if target.is_empty() && lines.is_empty() && !show {
+        return "[browse: ```browse <url|file> [WxH]``` opens a page; action lines under it work it, and ```browse``` with only action lines \
+            goes on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text>, select <number> <option>, type <text>, \
+            press <keys>, wait <ms|words>, scroll <px|bottom>, back, upload <number> <file>, pdf <file>, eval <js>, goto <url>]".into();
     }
     let more = lines.len().saturating_sub(MAX_ACTIONS);
     lines.truncate(MAX_ACTIONS);
     let Some(pref) = ctx.cfg.browser.as_deref() else {
         return "[browse: the browser is turned off in Settings › Research]".into();
     };
+    let named = if target.is_empty() { "the open page".to_string() } else { target.clone() };
+    let failed = |e: String| {
+        ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: named.clone(), ok: false, summary: e.clone() });
+        e
+    };
     let engine = match browser::pick(pref, browser::Purpose::Check) {
         Ok(e) => e,
-        Err(e) => {
-            ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: target.clone(), ok: false, summary: e.clone() });
-            return format!("[browse: {e}]");
-        }
+        Err(e) => return format!("[browse: {}]", failed(e)),
+    };
+    let full = ctx.cfg.access.full();
+    let own = if target.is_empty() { open.on_own } else {
+        browser::local(&target) || !target.contains("://") && (root.join(&target).exists() || Path::new(&target).exists())
     };
     let mut o = Options::new(engine);
     o.size = size;
     o.base = Some(root.to_path_buf());
     o.stop = Some(ctx.stop.clone());
     o.net = if ctx.cfg.access == Access::Sandbox { Net::Offline } else { Net::Any };
-    if !ctx.cfg.access.full() {
+    o.elements = ELEMENTS;
+    o.show = show;
+    o.timeout = Duration::from_secs(60 + 4 * lines.len() as u64);
+    if full {
+        o.downloads = Some(ctx.cfg.store.join("downloads"));
+        o.keep = (!own).then(|| ctx.cfg.store.join("browser"));
+    } else {
         // a restricted folder: its own files only, never the credentials the jail hides
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         o.files = Files { root: Some(root.to_path_buf()),
                           hidden: chuck_sandbox::jail::HIDE_DIRS.iter().chain(chuck_sandbox::jail::HIDE_FILES)
                               .map(|r| std::fs::canonicalize(home.join(r)).unwrap_or_else(|_| home.join(r))).collect() };
     }
-    ctx.events.emit(Event::Running { id, tool: "browse".into(), cmd: format!("{target}{}", if lines.is_empty() {
+    ctx.events.emit(Event::Running { id, tool: "browse".into(), cmd: format!("{named}{}", if lines.is_empty() {
         String::new() } else { format!(" ({} actions)", lines.len()) }) });
     k.note(id, "browsing");
     let t0 = std::time::Instant::now();
-    let r = browser::browse(&target, &lines, &o);
-    k.syscall(id, "browse", &target, t0.elapsed().as_secs_f64() * 1000.0, 0, false);
+    let r = if matches!(o.engine, Engine::Camoufox(_)) {
+        if target.is_empty() {
+            Err("Camoufox opens a page afresh each time: give the address too, with every action from the start (or have the user choose \
+                 Automatic in Settings › Research)".into())
+        } else {
+            browser::browse(&target, &lines, &o)
+        }
+    } else {
+        work(open.at(own), &target, &lines, &o, asked)
+    };
+    k.syscall(id, "browse", &named, t0.elapsed().as_secs_f64() * 1000.0, 0, false);
     let r = match r {
         Ok(r) => r,
-        Err(e) => {
-            ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: target.clone(), ok: false, summary: e.clone() });
-            return format!("[browse {target}: {e}]");
-        }
+        Err(e) => return format!("[browse {named}: {}]", failed(e)),
     };
-    let mut out = browser::report(&r, 1500);
+    let mut out = browser::report(&r, (crate::lead::page_size(ctx.cfg.context_chars) / 5).clamp(1500, 8000));
+    if o.keep.is_some() && !r.kept && matches!(o.engine, Engine::Chromium(_)) {
+        out.push_str("\n[another job has the browser with the user's sign-ins open: this one is signed in nowhere]");
+    }
+    if show {
+        out.push_str("\n[the page is on the user's screen now, for them to use: say what they should do there and ```ask``` them to tell you when it's \
+            done; then go on with it by ```browse``` and action lines. The sign-in is kept for next time]");
+    }
     if more > 0 {
         out.push_str(&format!("\n[{more} more action lines were left out: at most {MAX_ACTIONS} per browse]"));
     }
@@ -218,12 +274,42 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     }
     let summary = if r.errors.is_empty() { format!("no JS errors · {} ms", r.ms) } else {
         format!("{} JS error{}", r.errors.len(), if r.errors.len() == 1 { "" } else { "s" }) };
-    ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: target.clone(), ok: clean, summary });
+    ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: named, ok: clean, summary });
     ctx.events.emit(Event::Browsed { id, url: r.url.clone(), title: r.title.clone(), size: r.size, ms: r.ms,
                                      engine: r.engine.clone(), errors: r.errors.clone(), failed: r.failed.clone(),
                                      warnings: r.warnings.clone(), steps: r.steps.clone(), refused: r.refused.clone(),
                                      shot, look: seen });
     out
+}
+
+/// A turn in the browser that's open, or in a new one.
+fn work(at: &mut Option<Session>, target: &str, lines: &[String], o: &Options, asked: browser::Asked) -> Result<Report, String> {
+    // the same sign-ins, on the screen this time: only one browser can have them open
+    if o.show && at.as_ref().is_some_and(|s| !s.shown()) {
+        let here = at.as_mut().and_then(|s| s.address());
+        *at = None;
+        if target.is_empty() {
+            return match here {
+                Some(u) => work(at, &u, lines, o, asked),
+                None => Err("no page is open: say which one to show".into()),
+            };
+        }
+    }
+    let to = (!target.is_empty()).then_some(target);
+    if let Some(s) = at.as_mut() {
+        match s.turn(to, lines, o, asked) {
+            Err(e) if s.gone() => {
+                *at = None;
+                if to.is_none() {
+                    return Err(format!("the browser was closed ({e}): open the page again"));
+                }
+            }
+            r => return r,
+        }
+    } else if to.is_none() {
+        return Err("no page is open: ```browse <url|file>``` first".into());
+    }
+    at.insert(Session::start(o)?).turn(to, lines, o, asked)
 }
 
 #[cfg(test)]

@@ -9,6 +9,12 @@ LOOK
 ```search <query>```  ```fetch <url> [part]```   the web: read sources, not snippets
 ```team``` + lines `- <a question>` + ```   helpers look into each at the same time and report (they only look): several \
 things to research or a big codebase to explore, at once
+THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)
+```browse <url|file> [WxH]``` + optional action lines + ```   open a page and work it: what broke, what can be clicked (numbered), text, a look
+```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, \
+select <number> <option>, press <keys>, wait <ms|words to appear>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, goto <url>
+```browse <url> show```   on the user's screen, for them to sign in or do what only they can; then you go on
+Before what costs money or speaks for the user to others (buy, send, post) that they didn't plainly ask for: show them what it will be and ask.
 CHANGE FILES
 ```write path``` + the whole file + ```      (```` if the file itself contains ```)
 ```append path``` + more + ```               the rest of a big file
@@ -42,8 +48,6 @@ pub const PROJECT_TOOLS: &str = "\
 IN A PROJECT
 ```map```  ```def <name>```  ```refs <name>```  ```find <what the code does>```  ```rename <old> <new>```   understand and change code
 ```patch``` + a unified diff + ```           all or nothing
-```browse <url|file> [WxH]``` + optional lines (click <css|x,y>, type <text>, press <keys>, wait <ms>) + ```   a real browser: \
-errors, failed requests, a look
 ```criteria``` + lines `- <criterion> :: verify: <command>` + ```   what done means, each with its check
 ```done``` + a short summary for the user + ```   finish; checked against the criteria";
 

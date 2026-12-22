@@ -10,6 +10,7 @@ use chuck_device::reach::{Hands, Root};
 use chuck_device::screen::{self, Shot};
 use chuck_device::{health, look, Device, Link, Registry, Trust};
 use chuck_sandbox::{secret_path, secrets_named, Access};
+use chuck_web::browser::Want;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,8 @@ pub struct Held {
     shots: HashMap<String, Shot>,
     /// Commands left running, by name.
     running: HashMap<String, Running>,
+    /// The browsers it has open.
+    pub web: crate::browse::Open,
     /// The plan: each step, and whether it's done.
     pub plan: Vec<(String, bool)>,
 }
@@ -150,6 +153,59 @@ impl LeadRun<'_> {
                 Ok(())
             }
             crate::exec::Grant::Once => Ok(()),
+        }
+    }
+
+    /// ```browse```: the page that's open, and what only the user can give it.
+    pub(crate) fn browse(&mut self, call: &LeadCall) -> String {
+        let (ctx, root, gate) = (self.ctx, self.root.clone(), self.gate.clone());
+        let mut open = std::mem::take(&mut self.held.web);
+        let out = crate::browse::browse(ctx, self.id, &root, &gate, call, &mut open, &mut |w| self.wanted(w));
+        self.held.web = open;
+        out
+    }
+
+    /// A file or a key for a page.
+    fn wanted(&mut self, w: Want) -> Result<Option<String>, String> {
+        let bare = |e: String| e.trim_matches(['[', ']']).to_string();
+        let site = |url: &str| if chuck_web::browser::local(url) { None } else { Some(url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or("").to_string()) };
+        match w {
+            Want::Key(name, url) => {
+                let Some(v) = self.keys.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()) else {
+                    return Ok(None);
+                };
+                if let Some(site) = site(url) {
+                    self.allow(&format!("type your {name} into the page at {site}"), "that site gets it", Asks::Logins, &format!("key:{name}:{site}"),
+                               &format!("{name} on {site}, for this job")).map_err(bare)?;
+                }
+                Ok(Some(v))
+            }
+            Want::Give(file, url) => {
+                let p = chuck_sandbox::resolve(file, &self.root).unwrap_or_else(|| self.root.join(file));
+                let real = p.canonicalize().unwrap_or_else(|_| p.clone());
+                if !self.ctx.cfg.access.full() && !real.starts_with(self.root.canonicalize().unwrap_or_else(|_| self.root.clone())) {
+                    return Err(format!("{} is outside this folder (its access is restricted)", p.display()));
+                }
+                if secret_path(&p) || secret_path(&real) {
+                    self.allow(&format!("give {} to {}", p.display(), site(url).unwrap_or_else(|| "the page".into())), crate::exec::LOGINS, Asks::Logins, "", "").map_err(bare)?;
+                }
+                Ok(Some(p.display().to_string()))
+            }
+            Want::Write(file) => {
+                let p = chuck_sandbox::resolve(file, &self.root).unwrap_or_else(|| self.root.join(file));
+                if !self.ctx.cfg.access.full() && (self.ctx.cfg.access == Access::ReadOnly || !p.starts_with(&self.root)) {
+                    return Err(format!("{} may not be written here (this job's access)", p.display()));
+                }
+                if secret_path(&p) {
+                    return Err(format!("{} is where logins are kept", p.display()));
+                }
+                let p = crate::make::unused(p);
+                if let Some(d) = p.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                self.acted += 1;
+                Ok(Some(p.display().to_string()))
+            }
         }
     }
 

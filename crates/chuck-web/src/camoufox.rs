@@ -558,6 +558,7 @@ pub fn browse(target: &str, actions: &[String], o: &Options, install: &Install) 
         ms: t0.elapsed().as_millis() as u64,
         size,
         engine: "Camoufox".into(),
+        ..Report::default()
     })
 }
 

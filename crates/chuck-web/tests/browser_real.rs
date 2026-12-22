@@ -79,7 +79,7 @@ fn a_broken_page_reports_its_errors_and_acts() {
     assert!(r.warnings.iter().any(|w| w.contains("careful")), "{rep}");
     assert!(r.logs.iter().any(|l| l == "hello log"), "{rep}");
     assert!(r.steps[5].ends_with("→ \"2\""), "{rep}");
-    assert!(r.steps[6].contains("FAILED: no element matches"), "{rep}");
+    assert!(r.steps[6].contains("FAILED: nothing here matches"), "{rep}");
     assert!(r.steps[7].contains("unknown action"), "{rep}");
     assert_eq!(r.title, "entered hi", "{rep}");
     let png = r.shot.as_ref().expect("a screenshot");

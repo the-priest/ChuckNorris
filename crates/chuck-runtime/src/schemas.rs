@@ -67,10 +67,10 @@ fn one(tag: &str) -> Option<Value> {
         "videos" => block("videos", "Show the user videos.", "what of", "", &["arg"]),
         "snag" => block("snag", "Note what slowed you down, limited you or went wrong (it gets fixed); then carry on.",
                         "what, in one line", "", &["arg"]),
-        "browse" => block("browse", "Load a page or file in a real browser: JS errors, failed requests, text, a look.",
-                          "url or file, optional WxH, optional `for c1`",
-                          "optional action lines: click <css|x,y>, type <text>, press <keys>, wait <ms>, scroll <px>, \
-                           eval <js>, goto <url>", &["arg"]),
+        "browse" => block("browse", "A real browser that stays open and keeps its sign-ins: what broke, what can be clicked (numbered), text, a look.",
+                          "url or file (empty: the page that's open), optional WxH, optional `for c1`; `<url> show` puts it on the user's screen",
+                          "optional action lines: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, select <number> <option>, \
+                           press <keys>, wait <ms|words>, scroll <px|bottom>, back, upload <number> <file>, pdf <file>, eval <js>, goto <url>", &[]),
         "mcp" => block("mcp", "Call an MCP server's tool.", "server.tool", "the arguments as JSON", &["arg"]),
         "criteria" => block("criteria", "Set the acceptance criteria.", "",
                             "one per line: `- <criterion> :: verify: <command>`", &["body"]),

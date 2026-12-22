@@ -87,7 +87,9 @@ impl Access {
 pub const HIDE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", ".password-store", ".config/gh",
     ".config/chucknorris", ".local/share/keyrings", ".config/gcloud", ".azure", ".config/rclone", ".config/glab-cli",
     // browser profiles: cookies and saved passwords are logins
-    ".mozilla", ".config/BraveSoftware", ".config/chromium", ".config/google-chrome", ".thunderbird"];
+    ".mozilla", ".config/BraveSoftware", ".config/chromium", ".config/google-chrome", ".thunderbird",
+    // Chuck's own browser, signed in where the user signed it in
+    ".local/share/chucknorris/browser"];
 /// Single files that hold tokens: shown as empty.
 /// Some sit inside folders a build needs (cargo's registry token in ~/.cargo,
 /// git's credential store, Maven's and Gradle's publishing passwords).

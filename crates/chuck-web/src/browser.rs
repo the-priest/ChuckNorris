@@ -530,6 +530,8 @@ pub(crate) fn unpercent(s: &str) -> String {
 struct Browser {
     child: Child,
     profile: PathBuf,
+    /// The profile stays (its sign-ins with it), and this holds it for this browser.
+    kept: Option<std::fs::File>,
     _guard: chuck_tools::Service,
 }
 
@@ -540,24 +542,48 @@ impl Drop for Browser {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.profile);
+        if self.kept.is_none() {
+            let _ = std::fs::remove_dir_all(&self.profile);
+        }
     }
 }
 
-fn launch(exe: &Path, proxy: Option<&Proxy>, file_access: bool, startup: Duration) -> Result<(Browser, String), String> {
+/// The kept profile, for one browser at a time (None: another job has it).
+fn hold(dir: &Path) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).ok()?;
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    let f = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join("chuck.lock")).ok()?;
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return None;
+    }
+    // a browser that was killed leaves its own lock behind
+    for l in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {
+        let _ = std::fs::remove_file(dir.join(l));
+    }
+    Some(f)
+}
+
+fn launch(exe: &Path, proxy: Option<&Proxy>, file_access: bool, startup: Duration, keep: Option<&Path>, show: bool) -> Result<(Browser, String), String> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let profile = std::env::temp_dir().join(format!("chuck-browse-{}-{}-{:x}", std::process::id(),
-                                                    N.fetch_add(1, Ordering::SeqCst), random_u64() as u32));
+    let kept = keep.and_then(|d| hold(d).map(|f| (d.to_path_buf(), f)));
+    let (profile, kept) = match kept {
+        Some((d, f)) => (d, Some(f)),
+        None => (std::env::temp_dir().join(format!("chuck-browse-{}-{}-{:x}", std::process::id(), N.fetch_add(1, Ordering::SeqCst),
+                                                   random_u64() as u32)), None),
+    };
     std::fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
-    let mut args: Vec<String> = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
-        "--disable-gpu", "--hide-scrollbars", "--mute-audio", "--disable-background-timer-throttling",
+    let mut args: Vec<String> = if show { vec!["--window-size=1280,900"] } else { vec!["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio"] }
+        .into_iter().map(String::from).collect();
+    args.extend(["--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling",
         "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
         // no phoning home: component updates, metrics, safe-browsing pings
         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
         "--disable-domain-reliability", "--disable-client-side-phishing-detection", "--metrics-recording-only",
         "--no-pings", "--disable-breakpad", "--password-store=basic", "--use-mock-keychain",
         "--disable-features=Translate,MediaRouter,OptimizationHints"]
-        .iter().map(|s| s.to_string()).collect();
+        .iter().map(|s| s.to_string()));
     args.push(format!("--user-data-dir={}", profile.display()));
     if file_access {
         args.push("--allow-file-access-from-files".into()); // a local page's own assets
@@ -582,12 +608,14 @@ fn launch(exe: &Path, proxy: Option<&Proxy>, file_access: bool, startup: Duratio
         });
     }
     let mut child = c.spawn().map_err(|e| {
-        let _ = std::fs::remove_dir_all(&profile);
+        if kept.is_none() {
+            let _ = std::fs::remove_dir_all(&profile);
+        }
         format!("couldn't start {}: {e}", exe.display())
     })?;
     let guard = chuck_tools::Service::register(child.id() as i32);
     let err = child.stderr.take();
-    let browser = Browser { child, profile, _guard: guard };
+    let browser = Browser { child, profile, kept, _guard: guard };
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("browser-log".into()).spawn(move || {
         let Some(err) = err else { return };
@@ -621,6 +649,9 @@ struct Page {
     deadline: Instant,
     /// The top frame (from the first navigation).
     frame: Option<String>,
+    /// What the page's own questions ("Leave this page?") are answered, and those it asked.
+    answer: (bool, String),
+    asked: Vec<String>,
 }
 
 fn stopped(stop: &Option<Arc<AtomicBool>>) -> bool {
@@ -642,6 +673,16 @@ impl Page {
         }
         match msg.get("method").and_then(Value::as_str) {
             Some("Fetch.requestPaused") => self.decide(&msg["params"])?,
+            // unanswered, a dialog stops the page for good
+            Some("Page.javascriptDialogOpening") => {
+                let p = &msg["params"];
+                let what = p.get("type").and_then(Value::as_str).unwrap_or("alert");
+                let (yes, text) = if what == "alert" { (true, String::new()) } else { self.answer.clone() };
+                self.asked.push(format!("{what} \"{}\" → {}", html::cut(p.get("message").and_then(Value::as_str).unwrap_or(""), 200),
+                                        if !yes { "Cancel" } else { "OK" }));
+                let n = self.next_id();
+                self.ws.send(&json!({"id": n, "method": "Page.handleJavaScriptDialog", "params": {"accept": yes, "promptText": text}}).to_string())?;
+            }
             Some(_) => self.events.push(msg),
             None => {}
         }
@@ -730,7 +771,7 @@ impl Page {
                                                        "userGesture": true}), Duration::from_secs(15))?;
         if let Some(d) = r.get("exceptionDetails") {
             let msg = d.pointer("/exception/description").and_then(Value::as_str)
-                .or_else(|| d.get("text").and_then(Value::as_str)).unwrap_or("error");
+                .or_else(|| d.pointer("/exception/value").and_then(Value::as_str)).or_else(|| d.get("text").and_then(Value::as_str)).unwrap_or("error");
             return Err(msg.lines().next().unwrap_or("error").to_string());
         }
         Ok(r.pointer("/result/value").cloned().unwrap_or(Value::Null))
@@ -833,23 +874,43 @@ fn press(page: &mut Page, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A call of `page.js`: what it returns, or why it can't.
+fn js(page: &mut Page, call: &str) -> Result<Value, String> {
+    page.evaluate(&format!("{}.{call}", include_str!("page.js").trim())).map_err(|e| e.trim_start_matches("Uncaught ").to_string())
+}
+
+fn lit(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// "5 some text", "#id some text", "Email address = some text" -> (which, the text)
+fn which(arg: &str) -> Result<(&str, &str), String> {
+    arg.split_once(" = ").filter(|(w, _)| !w.starts_with(|c: char| c.is_ascii_digit()) || w.trim().parse::<u32>().is_ok())
+        .or_else(|| arg.split_once(char::is_whitespace)).map(|(w, t)| (w.trim(), t.trim())).filter(|(w, _)| !w.is_empty())
+        .ok_or_else(|| "say which field and what goes in it: `fill 5 some text`".to_string())
+}
+
 fn click(page: &mut Page, target: &str) -> Result<(), String> {
     static XY: OnceLock<regex::Regex> = OnceLock::new();
-    let (x, y) = if let Some(c) = XY.get_or_init(|| regex::Regex::new(r"^\s*(\d+)\s*[, ]\s*(\d+)\s*$").unwrap()).captures(target) {
+    let point = XY.get_or_init(|| regex::Regex::new(r"^\s*(\d+)\s*[, ]\s*(\d+)\s*$").unwrap()).captures(target);
+    let named = point.is_none();
+    let (x, y) = if let Some(c) = point {
         (c[1].parse::<f64>().unwrap_or(0.0), c[2].parse::<f64>().unwrap_or(0.0))
     } else {
-        let sel = serde_json::to_string(target).unwrap_or_default();
-        let b = page.evaluate(&format!("(()=>{{const e=document.querySelector({sel}); if(!e) return null; \
-            e.scrollIntoView({{block:'center'}}); const r=e.getBoundingClientRect(); \
-            return [r.left+r.width/2, r.top+r.height/2];}})()"))?;
-        match b.as_array() {
-            Some(a) if a.len() == 2 => (a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0)),
-            _ => return Err(format!("no element matches `{target}`")),
+        let b = js(page, &format!("place({})", lit(target)))?;
+        // something lies over it (a cookie banner): pressed all the same
+        if b.get(2).and_then(Value::as_bool) == Some(false) {
+            return js(page, &format!("press({})", lit(target))).map(|_| ());
         }
+        (b[0].as_f64().unwrap_or(0.0), b[1].as_f64().unwrap_or(0.0))
     };
     for t in ["mouseMoved", "mousePressed", "mouseReleased"] {
         page.call("Input.dispatchMouseEvent", json!({"type": t, "x": x, "y": y, "button": "left", "clickCount": 1}),
                   Duration::from_secs(10))?;
+    }
+    if named {
+        // (a page that has gone somewhere since got it)
+        let _ = js(page, &format!("missed({})", lit(target)));
     }
     Ok(())
 }
@@ -983,12 +1044,34 @@ pub struct Options {
     /// What "the text" is (default: the whole body).
     pub text_js: Option<String>,
     pub stop: Option<Arc<AtomicBool>>,
+    /// A profile that stays: what was signed in to is still, next time.
+    pub keep: Option<PathBuf>,
+    /// On the desktop, where the user sees it.
+    pub show: bool,
+    /// Where what the page downloads goes (None: nothing downloads).
+    pub downloads: Option<PathBuf>,
+    /// How much can be clicked, listed (0: not).
+    pub elements: usize,
 }
+
+/// What an action needs that isn't the browser's to decide.
+pub enum Want<'a> {
+    /// A file here, to give to the page at this address.
+    Give(&'a str, &'a str),
+    /// A file here, to write.
+    Write(&'a str),
+    /// The key of this name, to type into the page at this address (None: there's no such key, it's just text).
+    Key(&'a str, &'a str),
+}
+
+/// Answers a [`Want`]: the path or the key, nothing, or why not.
+pub type Asked<'a> = &'a mut dyn FnMut(Want) -> Result<Option<String>, String>;
 
 impl Options {
     pub fn new(engine: Engine) -> Options {
         Options { engine, size: (1280, 800), base: None, files: Files::default(), net: Net::Any, proxy: None, screenshot: true,
-                  settle: Duration::from_millis(600), timeout: Duration::from_secs(60), text_js: None, stop: None }
+                  settle: Duration::from_millis(600), timeout: Duration::from_secs(60), text_js: None, stop: None,
+                  keep: None, show: false, downloads: None, elements: 0 }
     }
 }
 
@@ -1015,6 +1098,14 @@ pub struct Report {
     pub ms: u64,
     pub size: (u32, u32),
     pub engine: String,
+    /// What can be clicked or typed into, numbered ("[3] button "Sign in""), and how many there are in all.
+    pub elements: Vec<String>,
+    pub all_elements: usize,
+    /// Files the page downloaded, and files written of it.
+    pub downloaded: Vec<PathBuf>,
+    pub wrote: Vec<PathBuf>,
+    /// It has the sign-ins of before.
+    pub kept: bool,
 }
 
 /// The largest side a screenshot is taken at (a model reads no more).
@@ -1031,111 +1122,392 @@ pub(crate) fn window_size(arg: &str) -> Option<(u32, u32)> {
 /// or the target can't be opened at all; an action failing is part of the
 /// report.
 pub fn browse(target: &str, actions: &[String], o: &Options) -> Result<Report, String> {
-    let exe = match &o.engine {
-        Engine::Chromium(exe) => exe,
-        Engine::Camoufox(install) => return crate::camoufox::browse(target, actions, o, install),
-    };
-    let t0 = Instant::now();
-    let url = to_url(target, o.base.as_deref(), &o.files)?;
-    let deadline = t0 + o.timeout;
-    let (_browser, bws) = launch(exe, o.proxy.as_ref(), o.files.root.is_none(), Duration::from_secs(20))?;
-    let ws = Ws::connect(&open_page(&bws)?, Duration::from_secs(10))?;
-    let mut page = Page { ws, next: 0, events: Vec::new(), judge: Judge::new(o.net.clone(), o.files.clone()),
-                          stop: o.stop.clone(), deadline: deadline + Duration::from_secs(20), frame: None };
-    let short = Duration::from_secs(10);
-    for d in ["Runtime", "Log", "Page", "Network"] {
-        page.call(&format!("{d}.enable"), json!({}), short)?;
+    match &o.engine {
+        Engine::Chromium(_) => Session::start(o)?.turn(Some(target), actions, o, &mut |_| Err("files can't be used here".into())),
+        Engine::Camoufox(install) => crate::camoufox::browse(target, actions, o, install),
     }
-    if o.net != Net::Any || o.files.root.is_some() {
-        page.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}), short)?;
-    }
-    // nothing downloads to the user's disk behind their back
-    let _ = page.call("Browser.setDownloadBehavior", json!({"behavior": "deny"}), short);
-    // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright
-    if let Ok(v) = page.call("Browser.getVersion", json!({}), short) {
-        if let Some(ua) = v.get("userAgent").and_then(Value::as_str).filter(|u| u.contains("Headless")) {
-            let _ = page.call("Network.setUserAgentOverride", json!({"userAgent": ua.replace("HeadlessChrome", "Chrome"),
-                                                                     "acceptLanguage": "en-US,en;q=0.9"}), short);
+}
+
+/// A browser that stays open, and the page it's on.
+pub struct Session {
+    page: Page,
+    size: (u32, u32),
+    exe: PathBuf,
+    /// What a new page is told once: how to behave in here.
+    shown: bool,
+    kept: bool,
+    downloads: Option<PathBuf>,
+    // (last: the page's connection closes before the browser is ended)
+    browser: Browser,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.kept {
+            // told to close, it writes its sign-ins down; killed, it might not
+            self.page.deadline = Instant::now() + Duration::from_secs(3);
+            self.page.stop = None;
+            let _ = self.page.call("Browser.close", json!({}), Duration::from_secs(1));
+            let end = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < end && matches!(self.browser.child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(30));
+            }
         }
     }
-    let metrics = |w: u32, h: u32, scale: f64| json!({"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false});
-    let mut size = o.size;
-    page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), short)?;
-    page.navigate(&url)?;
-    page.pump(o.settle)?;
-    let mut steps = Vec::new();
-    for raw in actions.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
-        if Instant::now() >= deadline {
-            steps.push(format!("{raw}: skipped (time limit)"));
-            continue;
+}
+
+const SHORT: Duration = Duration::from_secs(10);
+
+/// Links and scripts that open a new tab open it here: there is one page.
+const ONE_TAB: &str = "(show => { document.addEventListener('click', e => { const a = e.composedPath().find(x => x.tagName === 'A' || x.tagName === 'AREA'); \
+    if (a && a.target && a.target !== '_self') a.target = '_self'; }, true); \
+    document.addEventListener('submit', e => { if (e.target && e.target.target) e.target.target = '_self'; }, true); \
+    if (!show) window.open = u => { if (u) location.href = u; return window; }; })";
+
+fn metrics(w: u32, h: u32, scale: f64) -> Value {
+    json!({"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false})
+}
+
+impl Session {
+    /// The browser, started, on an empty page.
+    pub fn start(o: &Options) -> Result<Session, String> {
+        let Engine::Chromium(exe) = &o.engine else { return Err("only Chrome, Chromium or Brave can stay open".into()) };
+        if o.show && std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            return Err("there is no desktop here to show it on".into());
         }
+        let (browser, bws) = launch(exe, o.proxy.as_ref(), o.files.root.is_none(), Duration::from_secs(20), o.keep.as_deref(), o.show)?;
+        let ws = Ws::connect(&open_page(&bws)?, Duration::from_secs(10))?;
+        let mut page = Page { ws, next: 0, events: Vec::new(), judge: Judge::new(o.net.clone(), o.files.clone()),
+                              stop: o.stop.clone(), deadline: Instant::now() + Duration::from_secs(60), frame: None,
+                              answer: (true, String::new()), asked: Vec::new() };
+        for d in ["Runtime", "Log", "Page", "Network"] {
+            page.call(&format!("{d}.enable"), json!({}), SHORT)?;
+        }
+        if o.net != Net::Any || o.files.root.is_some() {
+            page.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}), SHORT)?;
+        }
+        // downloads go where they're wanted, or nowhere: never to the user's disk behind their back
+        let down = match &o.downloads {
+            Some(d) => json!({"behavior": "allow", "downloadPath": d.display().to_string()}),
+            None => json!({"behavior": "deny"}),
+        };
+        if let Some(d) = &o.downloads {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = page.call("Browser.setDownloadBehavior", down, SHORT);
+        // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright
+        if let Ok(v) = page.call("Browser.getVersion", json!({}), SHORT) {
+            if let Some(ua) = v.get("userAgent").and_then(Value::as_str).filter(|u| u.contains("Headless")) {
+                let _ = page.call("Network.setUserAgentOverride", json!({"userAgent": ua.replace("HeadlessChrome", "Chrome"),
+                                                                         "acceptLanguage": "en-US,en;q=0.9"}), SHORT);
+            }
+        }
+        if o.elements > 0 {
+            let _ = page.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": format!("{ONE_TAB}({})", o.show)}), SHORT);
+        }
+        if !o.show {
+            page.call("Emulation.setDeviceMetricsOverride", metrics(o.size.0, o.size.1, 1.0), SHORT)?;
+        }
+        let kept = browser.kept.is_some();
+        Ok(Session { page, size: o.size, exe: exe.clone(), shown: o.show, kept, downloads: o.downloads.clone(), browser })
+    }
+
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Has the browser ended (crashed, or the user closed it)?
+    pub fn gone(&mut self) -> bool {
+        !matches!(self.browser.child.try_wait(), Ok(None)) || self.address().is_none()
+    }
+
+    /// Where the page is now.
+    pub fn address(&mut self) -> Option<String> {
+        self.page.deadline = Instant::now() + Duration::from_secs(3);
+        self.page.stop = None;
+        self.page.evaluate("location.href").ok().and_then(|v| v.as_str().map(String::from))
+    }
+
+    /// Was it started to keep its sign-ins?
+    pub fn kept(&self) -> bool {
+        self.kept
+    }
+
+    /// Go to `target` (None: stay on the page it's on), run `actions`, report.
+    pub fn turn(&mut self, target: Option<&str>, actions: &[String], o: &Options, asked: Asked) -> Result<Report, String> {
+        let t0 = Instant::now();
+        let url = target.map(|t| to_url(t, o.base.as_deref(), &o.files)).transpose()?;
+        let deadline = t0 + o.timeout;
+        let page = &mut self.page;
+        (page.deadline, page.stop) = (deadline + Duration::from_secs(20), o.stop.clone());
+        // what happened while nobody looked is the last turn's story
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            let n = page.events.len();
+            page.pump(Duration::from_millis(5))?;
+            if page.events.len() == n {
+                break;
+            }
+        }
+        page.events.clear();
+        page.asked.clear();
+        page.judge.refused.clear();
+        page.answer = (true, String::new());
+        let before = files_in(self.downloads.as_deref());
+        if target.is_some() && o.size != self.size && !self.shown {
+            self.size = o.size;
+            page.call("Emulation.setDeviceMetricsOverride", metrics(o.size.0, o.size.1, 1.0), SHORT)?;
+        }
+        if let Some(u) = &url {
+            // a page being worked on is never shown from yesterday's cache
+            let own = json!(local(u));
+            let _ = page.call("Network.setCacheDisabled", json!({"cacheDisabled": own}), SHORT);
+            let _ = page.call("Network.setBypassServiceWorker", json!({"bypass": own}), SHORT);
+            page.navigate(u)?;
+        }
+        page.pump(if url.is_some() { o.settle } else { Duration::from_millis(100) })?;
+        let (mut steps, mut wrote) = (Vec::new(), Vec::new());
+        for raw in actions.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
+            if Instant::now() >= deadline {
+                steps.push(format!("{raw}: skipped (time limit)"));
+                continue;
+            }
+            let from = self.page.events.len();
+            let r = self.act(raw, o, &mut wrote, asked);
+            if r.as_ref().is_err_and(|e| e == "stopped") {
+                return Err("stopped".into());
+            }
+            self.arrive(from)?;
+            steps.push(format!("{raw}: {}", r.unwrap_or_else(|e| format!("FAILED: {e}"))));
+        }
+        let size = self.size;
+        let page = &mut self.page;
+        page.pump(Duration::from_millis(200))?;
+        let title = page.evaluate("document.title").ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let final_url = page.evaluate("location.href").ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let url = url.unwrap_or_else(|| final_url.clone());
+        let text = page.evaluate(o.text_js.as_deref().unwrap_or("document.body ? document.body.innerText : ''")).ok()
+            .and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let shot = if o.screenshot {
+            let scale = (SHOT_MAX / size.0.max(size.1) as f64).min(1.0);
+            if scale < 1.0 && !self.shown {
+                let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, scale), SHORT);
+            }
+            let png = page.call("Page.captureScreenshot", json!({"format": "png"}), Duration::from_secs(30)).ok()
+                .and_then(|r| r.get("data").and_then(Value::as_str).map(String::from))
+                .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok());
+            if scale < 1.0 && !self.shown {
+                let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), SHORT);
+            }
+            png
+        } else {
+            None
+        };
+        let list = if o.elements == 0 { Value::Null } else { js(page, &format!("list({})", o.elements)).unwrap_or(Value::Null) };
+        let elements = list["lines"].as_array().map(|a| a.iter().filter_map(|l| l.as_str().map(String::from)).collect()).unwrap_or_default();
+        steps.extend(page.asked.drain(..).map(|a| format!("the page asked: {a}")));
+        // a download that's still coming is waited for a while
+        let mut downloaded = new_files(self.downloads.as_deref(), &before);
+        let end = Instant::now() + Duration::from_secs(20);
+        while downloaded.iter().any(|p| partial(p)) && Instant::now() < end {
+            page.pump(Duration::from_millis(200))?;
+            downloaded = new_files(self.downloads.as_deref(), &before);
+        }
+        let (errors, warnings, logs, failed) = collect(&page.events);
+        let status = page.events.iter().rev().find(|e| e.get("method").and_then(Value::as_str) == Some("Network.responseReceived")
+            && e.pointer("/params/type").and_then(Value::as_str) == Some("Document")
+            && page.frame.as_deref().is_none_or(|f| e.pointer("/params/frameId").and_then(Value::as_str) == Some(f)))
+            .and_then(|e| e.pointer("/params/response/status").and_then(Value::as_u64)).map(|s| s as u16);
+        Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot,
+                    status, ms: t0.elapsed().as_millis() as u64, size, engine: engine_name(&self.exe), elements,
+                    all_elements: list["n"].as_u64().unwrap_or(0) as usize, downloaded, wrote, kept: self.kept })
+    }
+
+    /// After an action: a moment, and if it led to another page, that page loaded.
+    fn arrive(&mut self, from: usize) -> Result<(), String> {
+        let _ = self.page.pump(Duration::from_millis(150));
+        let is = |e: &Value, m: &str| e.get("method").and_then(Value::as_str) == Some(m);
+        let frame = self.page.frame.clone();
+        let leaves = self.page.events[from.min(self.page.events.len())..].iter().any(|e| {
+            (is(e, "Page.frameStartedLoading") || is(e, "Page.frameStartedNavigating") || is(e, "Page.frameRequestedNavigation"))
+                && frame.as_deref().is_none_or(|f| e.pointer("/params/frameId").and_then(Value::as_str) == Some(f))
+        });
+        if leaves {
+            let end = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < end && !self.page.events[from..].iter().any(|e| is(e, "Page.loadEventFired")
+                || (is(e, "Page.frameStoppedLoading") && frame.as_deref().is_none_or(|f| e.pointer("/params/frameId").and_then(Value::as_str) == Some(f))))
+            {
+                self.page.pump(Duration::from_millis(100))?;
+            }
+            self.page.pump(Duration::from_millis(300))?;
+        }
+        Ok(())
+    }
+
+    /// One action line.
+    fn act(&mut self, raw: &str, o: &Options, wrote: &mut Vec<PathBuf>, asked: Asked) -> Result<String, String> {
+        let page = &mut self.page;
         let (verb, arg) = raw.split_once(char::is_whitespace).map(|(v, a)| (v, a.trim())).unwrap_or((raw, ""));
         let num = |d: f64| -> Result<f64, String> {
             if arg.is_empty() { Ok(d) } else { arg.parse::<f64>().map_err(|_| format!("`{arg}` isn't a number")) }
         };
-        let r: Result<String, String> = (|| {
-            match verb.to_ascii_lowercase().as_str() {
-                "click" => click(&mut page, arg).map(|_| "ok".into()),
-                "type" => page.call("Input.insertText", json!({"text": arg}), short).map(|_| "ok".into()),
-                "press" | "key" => {
-                    for k in arg.split_whitespace() {
-                        press(&mut page, k)?;
+        match verb.to_ascii_lowercase().as_str() {
+            "look" => Ok("ok".into()),
+            "click" => click(page, arg).map(ok),
+            "fill" => {
+                let (w, text) = which(arg)?;
+                let mut text = text.to_string();
+                let mut key = false;
+                if let Some(name) = text.strip_prefix('$').filter(|n| is_name(n)) {
+                    let at = page.evaluate("location.href")?;
+                    if let Some(k) = asked(Want::Key(name, at.as_str().unwrap_or("")))? {
+                        (text, key) = (k, true);
                     }
-                    Ok("ok".into())
                 }
-                "wait" => page.pump(Duration::from_secs_f64((num(500.0)? / 1000.0).clamp(0.0, 10.0))).map(|_| "ok".into()),
-                "unblock" => {
-                    let end = Instant::now() + Duration::from_secs_f64((num(10000.0)? / 1000.0).clamp(0.0, 20.0));
-                    while Instant::now() < end && challenged(page.evaluate(CHALLENGE_PROBE)?.as_str().unwrap_or("")) {
-                        page.pump(Duration::from_millis(500))?;
+                if js(page, &format!("ready({}, {}, {key})", lit(w), lit(&text)))?.as_bool() == Some(true) {
+                    if text.is_empty() {
+                        press(page, "Backspace")?;
+                    } else {
+                        page.call("Input.insertText", json!({"text": text}), SHORT)?;
                     }
-                    Ok("ok".into())
                 }
-                "scroll" => page.evaluate(&format!("window.scrollBy(0, {})", num(600.0)? as i64)).map(|_| "ok".into()),
-                "eval" | "js" => page.evaluate(arg).map(|v| match v {
-                    Value::Null => "→ undefined".into(),
-                    v => format!("→ {}", html::cut(&v.to_string(), 1500)),
-                }),
-                "goto" | "open" => {
-                    let u = to_url(arg, o.base.as_deref(), &o.files)?;
-                    page.navigate(&u).map(|_| "ok".into())
-                }
-                "size" => {
-                    size = window_size(arg).ok_or("size wants WIDTHxHEIGHT")?;
-                    page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), short).map(|_| "ok".into())
-                }
-                other => Err(format!("unknown action `{other}` (click, type, press, wait, scroll, eval, goto, size)")),
+                Ok("ok".into())
             }
-        })();
-        if r.as_ref().is_err_and(|e| e == "stopped") {
-            return Err("stopped".into());
+            "select" => {
+                let (w, option) = which(arg)?;
+                js(page, &format!("select({}, {})", lit(w), lit(option))).map(|v| format!("chose \"{}\"", v.as_str().unwrap_or("")))
+            }
+            "hover" => {
+                let b = js(page, &format!("place({})", lit(arg)))?;
+                page.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": b[0], "y": b[1]}), SHORT).map(ok)
+            }
+            "upload" => {
+                let (w, f) = which(arg)?;
+                let at = page.evaluate("location.href")?;
+                let p = PathBuf::from(asked(Want::Give(f, at.as_str().unwrap_or("")))?.ok_or("no such file")?);
+                if !p.is_file() {
+                    return Err(format!("no such file: {}", p.display()));
+                }
+                let r = page.call("Runtime.evaluate", json!({"expression": format!("{}.file({})", include_str!("page.js").trim(), lit(w))}), SHORT)?;
+                let id = r.pointer("/result/objectId").and_then(Value::as_str).filter(|_| r.get("exceptionDetails").is_none())
+                    .ok_or_else(|| format!("`{w}` doesn't take files"))?;
+                page.call("DOM.setFileInputFiles", json!({"files": [p.display().to_string()], "objectId": id}), SHORT).map(ok)
+            }
+            "pdf" => {
+                let p = PathBuf::from(asked(Want::Write(if arg.is_empty() { "page.pdf" } else { arg }))?.ok_or("nowhere to write it")?);
+                let r = page.call("Page.printToPDF", json!({"printBackground": true, "preferCSSPageSize": true}), Duration::from_secs(60))?;
+                let b = base64::engine::general_purpose::STANDARD.decode(r.get("data").and_then(Value::as_str).unwrap_or("")).map_err(|e| e.to_string())?;
+                std::fs::write(&p, &b).map_err(|e| format!("{}: {e}", p.display()))?;
+                wrote.push(p.clone());
+                Ok(format!("wrote {} ({} KB)", p.display(), b.len().div_ceil(1024)))
+            }
+            "dialog" => {
+                page.answer = match arg.split_whitespace().next().unwrap_or("ok").to_ascii_lowercase().as_str() {
+                    "cancel" | "no" | "dismiss" => (false, String::new()),
+                    "ok" | "yes" | "accept" => (true, String::new()),
+                    _ => (true, arg.to_string()),
+                };
+                Ok("the next question of the page is answered so".into())
+            }
+            // this site as if never visited: its cookies and what it stored, gone
+            "fresh" => {
+                let origin = page.evaluate("location.origin")?;
+                page.evaluate("try { sessionStorage.clear(); localStorage.clear() } catch (_) {}")?;
+                page.call("Storage.clearDataForOrigin", json!({"origin": origin, "storageTypes": "all"}), SHORT)?;
+                page.call("Page.reload", json!({}), SHORT).map(ok)
+            }
+            "back" => page.evaluate("history.back()").map(ok),
+            "reload" => page.call("Page.reload", json!({}), SHORT).map(ok),
+            "type" => page.call("Input.insertText", json!({"text": arg}), SHORT).map(ok),
+            "press" | "key" => {
+                for k in arg.split_whitespace() {
+                    press(page, k)?;
+                }
+                Ok("ok".into())
+            }
+            "wait" => match arg.parse::<f64>() {
+                Err(_) if !arg.is_empty() => {
+                    // for something to be there
+                    let end = Instant::now() + Duration::from_secs(20);
+                    loop {
+                        match js(page, &format!("place({})", lit(arg))) {
+                            Ok(_) => return Ok("it's there".into()),
+                            Err(e) if Instant::now() >= end => return Err(format!("{e} after 20 s")),
+                            Err(_) => page.pump(Duration::from_millis(250))?,
+                        }
+                    }
+                }
+                n => page.pump(Duration::from_secs_f64((n.unwrap_or(500.0) / 1000.0).clamp(0.0, 30.0))).map(ok),
+            },
+            "unblock" => {
+                let end = Instant::now() + Duration::from_secs_f64((num(10000.0)? / 1000.0).clamp(0.0, 20.0));
+                while Instant::now() < end && challenged(page.evaluate(CHALLENGE_PROBE)?.as_str().unwrap_or("")) {
+                    page.pump(Duration::from_millis(500))?;
+                }
+                Ok("ok".into())
+            }
+            "scroll" => match arg.to_ascii_lowercase().as_str() {
+                "bottom" | "end" => page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)").map(ok),
+                "top" => page.evaluate("window.scrollTo(0, 0)").map(ok),
+                _ => page.evaluate(&format!("window.scrollBy(0, {})", num(600.0)? as i64)).map(ok),
+            },
+            "eval" | "js" => page.evaluate(arg).map(|v| match v {
+                Value::Null => "→ undefined".into(),
+                v => format!("→ {}", html::cut(&v.to_string(), if o.elements > 0 { 12_000 } else { 1500 })),
+            }),
+            "goto" | "open" => {
+                let u = to_url(arg, o.base.as_deref(), &o.files)?;
+                page.navigate(&u).map(ok)
+            }
+            "size" => {
+                self.size = window_size(arg).ok_or("size wants WIDTHxHEIGHT")?;
+                page.call("Emulation.setDeviceMetricsOverride", metrics(self.size.0, self.size.1, 1.0), SHORT).map(ok)
+            }
+            other => Err(format!("unknown action `{other}` (click, fill, select, type, press, hover, wait, scroll, back, reload, fresh, \
+                upload, pdf, dialog, eval, goto, size)")),
         }
-        let _ = page.pump(Duration::from_millis(150));
-        steps.push(format!("{raw}: {}", r.unwrap_or_else(|e| format!("FAILED: {e}"))));
     }
-    page.pump(Duration::from_millis(200))?;
-    let title = page.evaluate("document.title").ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-    let final_url = page.evaluate("location.href").ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| url.clone());
-    let text = page.evaluate(o.text_js.as_deref().unwrap_or("document.body ? document.body.innerText : ''")).ok()
-        .and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
-    let shot = if o.screenshot {
-        let scale = (SHOT_MAX / size.0.max(size.1) as f64).min(1.0);
-        if scale < 1.0 {
-            let _ = page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, scale), short);
-        }
-        page.call("Page.captureScreenshot", json!({"format": "png"}), Duration::from_secs(30)).ok()
-            .and_then(|r| r.get("data").and_then(Value::as_str).map(String::from))
-            .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
-    } else {
-        None
-    };
-    let (errors, warnings, logs, failed) = collect(&page.events);
-    let status = page.events.iter().rev().find(|e| e.get("method").and_then(Value::as_str) == Some("Network.responseReceived")
-        && e.pointer("/params/type").and_then(Value::as_str) == Some("Document")
-        && page.frame.as_deref().is_none_or(|f| e.pointer("/params/frameId").and_then(Value::as_str) == Some(f)))
-        .and_then(|e| e.pointer("/params/response/status").and_then(Value::as_u64)).map(|s| s as u16);
-    Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot,
-                status, ms: t0.elapsed().as_millis() as u64, size, engine: engine_name(exe) })
+}
+
+fn ok<T>(_: T) -> String {
+    "ok".into()
+}
+
+/// A page on this computer: one being worked on, not a site someone has an account at.
+pub fn local(url: &str) -> bool {
+    let u = url.trim().to_ascii_lowercase();
+    let host = u.split("://").nth(1).unwrap_or(&u).split(['/', '?', '#']).next().unwrap_or("");
+    let host = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[') } else { host.split(':').next().unwrap_or("") };
+    u.starts_with("file:") || host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+}
+
+/// A key's name: `API_TOKEN`.
+fn is_name(n: &str) -> bool {
+    !n.is_empty() && !n.starts_with(|c: char| c.is_ascii_digit()) && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Is this line something to do on a page (not a page to open)?
+pub fn is_action(line: &str) -> bool {
+    let (verb, rest) = line.trim().split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
+    let bare = ["back", "reload", "fresh", "wait", "scroll", "pdf", "dialog", "look"];
+    let with = ["click", "fill", "select", "type", "press", "key", "hover", "upload", "eval", "js", "goto", "open", "size", "unblock"];
+    let v = verb.to_ascii_lowercase();
+    bare.contains(&v.as_str()) || (with.contains(&v.as_str()) && !rest.trim().is_empty())
+}
+
+/// A download on its way.
+fn partial(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e == "crdownload" || e == "tmp")
+}
+
+fn files_in(d: Option<&Path>) -> std::collections::HashSet<PathBuf> {
+    d.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()
+}
+
+fn new_files(d: Option<&Path>, before: &std::collections::HashSet<PathBuf>) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = files_in(d).into_iter().filter(|p| !before.contains(p)).collect();
+    v.sort();
+    v
 }
 
 /// A page read in a real browser: its scripts run and a bot check is waited
@@ -1179,6 +1551,14 @@ pub fn report(r: &Report, text_cap: usize) -> String {
     }
     if !r.steps.is_empty() {
         out.push(format!("Actions:{}", r.steps.iter().map(|s| format!("\n  {s}")).collect::<String>()));
+    }
+    for p in &r.downloaded {
+        out.push(format!("Downloaded: {} ({} KB{})", p.display(), p.metadata().map_or(0, |m| m.len().div_ceil(1024)),
+                         if partial(p) { ", still coming" } else { "" }));
+    }
+    if !r.elements.is_empty() {
+        out.push(format!("On the page to click or fill (by number):\n  {}{}", r.elements.join("\n  "), if r.all_elements > r.elements.len() {
+            format!("\n  … {} more (click <its words> works too)", r.all_elements - r.elements.len()) } else { String::new() }));
     }
     let t = r.text.trim();
     out.push(format!("Visible text: {}", if t.is_empty() { "(none — a canvas page, or nothing rendered)".to_string() } else {

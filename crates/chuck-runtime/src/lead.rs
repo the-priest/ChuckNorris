@@ -756,7 +756,7 @@ impl<'a> LeadRun<'a> {
                                   outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars) };
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
-                        return crate::browse::browse(ctx, self.id, &self.root, &self.gate, call);
+                        return self.browse(call);
                     }
                     let before = (self.acted, std::mem::take(&mut self.looked));
                     let line = self.hand(&exec, call);
@@ -913,7 +913,7 @@ impl<'a> LeadRun<'a> {
 
 /// How much of a file, a page or an output comes back at once: more for a
 /// model that holds more (a million tokens: forty thousand characters).
-fn page_size(context_chars: usize) -> usize {
+pub(crate) fn page_size(context_chars: usize) -> usize {
     (context_chars / 30).clamp(6_000, 40_000)
 }
 
