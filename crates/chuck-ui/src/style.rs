@@ -1,293 +1,467 @@
-//! Chuck's look: near-black, one purple, room to breathe.
+//! Chuck's look, taken from its mark: a white gi and a black belt with a
+//! gold line. Ink, cotton and one line of colour — dark or light, as you like.
+//!
+//! Every colour the window uses is named here once; the stylesheet is written
+//! for a palette, and a palette is made from a ground (ink or cotton) and an
+//! accent.
 
-pub const CSS: &str = r#"
-@define-color bg        #0C0C10;
-@define-color side      #09090C;
-@define-color surface   #14141A;
-@define-color surface2  #1B1B23;
-@define-color surface3  #23232D;
-@define-color line      #23232C;
-@define-color line2     #30303C;
-@define-color term      #08080B;
-@define-color accent    #8B5CF6;
-@define-color accent_hi #A78BFA;
-@define-color accent_bg rgba(139,92,246,0.14);
-@define-color ink       #EDEDF3;
-@define-color body      #CFCFD9;
-@define-color mute      #8E8E9E;
-@define-color faint     #5F5F6E;
-@define-color good      #4ADE9A;
-@define-color bad       #F87171;
-@define-color warn      #F5B454;
+use chuck_store::Settings;
+use gtk::gdk;
+use std::cell::{Cell, RefCell};
 
-@define-color window_bg_color    #0C0C10;
-@define-color window_fg_color    #E6E6EE;
-@define-color view_bg_color      #0C0C10;
-@define-color view_fg_color      #E6E6EE;
-@define-color headerbar_bg_color #0C0C10;
-@define-color headerbar_fg_color #E6E6EE;
-@define-color headerbar_border_color #23232C;
-@define-color card_bg_color      #14141A;
-@define-color card_fg_color      #E6E6EE;
-@define-color dialog_bg_color    #111116;
-@define-color dialog_fg_color    #E6E6EE;
-@define-color popover_bg_color   #16161D;
-@define-color popover_fg_color   #E6E6EE;
-@define-color sidebar_bg_color   #09090C;
-@define-color accent_bg_color    #7C4DFF;
-@define-color accent_fg_color    #FFFFFF;
-@define-color accent_color       #A78BFA;
+/// The colours a widget can ask for by name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Palette {
+    pub dark: bool,
+    bg: &'static str,
+    side: &'static str,
+    surface: &'static str,
+    surface2: &'static str,
+    surface3: &'static str,
+    line: &'static str,
+    line2: &'static str,
+    term: &'static str,
+    ink: &'static str,
+    body: &'static str,
+    mute: &'static str,
+    faint: &'static str,
+    good: &'static str,
+    bad: &'static str,
+    warn: &'static str,
+    accent: &'static str,
+    accent_hi: &'static str,
+    /// What is written on the accent.
+    on_accent: &'static str,
+}
 
+const INK: Palette = Palette {
+    dark: true, bg: "#151413", side: "#0F0E0E", surface: "#1D1B1A", surface2: "#262422", surface3: "#322F2C",
+    line: "#2A2826", line2: "#3B3834", term: "#100F0E", ink: "#F5F2ED", body: "#D8D4CD", mute: "#A09A92", faint: "#7A746C",
+    good: "#74C79B", bad: "#F0857A", warn: "#EF9A5A", accent: "#E0A43A", accent_hi: "#F0BD5E", on_accent: "#1A1408",
+};
+const COTTON: Palette = Palette {
+    dark: false, bg: "#FCFCFB", side: "#F3F2F0", surface: "#FFFFFF", surface2: "#F0EEEA", surface3: "#E5E2DC",
+    line: "#E6E3DD", line2: "#D2CDC4", term: "#F6F5F2", ink: "#1C1A17", body: "#35322D", mute: "#69645C", faint: "#8A857C",
+    good: "#19784B", bad: "#BE3A2B", warn: "#A9530D", accent: "#B47B0F", accent_hi: "#8A5B05", on_accent: "#FFFFFF",
+};
+
+/// (setting, its name, on ink: the accent and its brighter self and what is
+/// written on it, on cotton: the same)
+type Accent = (&'static str, &'static str, [&'static str; 3], [&'static str; 3]);
+pub const ACCENTS: &[Accent] = &[
+    ("gold", "Gold", ["#E0A43A", "#F0BD5E", "#1A1408"], ["#B47B0F", "#8A5B05", "#FFFFFF"]),
+    ("violet", "Violet", ["#8B6CF0", "#B5A0FF", "#FFFFFF"], ["#6D4AE0", "#5634C4", "#FFFFFF"]),
+    ("blue", "Blue", ["#4F8FEA", "#8AB6F8", "#0B1626"], ["#2A6BC9", "#1C53A3", "#FFFFFF"]),
+    ("green", "Green", ["#4FB286", "#7FD3AC", "#08170F"], ["#1F8159", "#136344", "#FFFFFF"]),
+    ("red", "Red", ["#E5695B", "#F79A8E", "#210A07"], ["#C0402F", "#9C2E20", "#FFFFFF"]),
+];
+pub const LOOKS: &[(&str, &str)] = &[("dark", "Dark"), ("light", "Light"), ("system", "Same as the desktop")];
+
+impl Palette {
+    pub fn of(dark: bool, accent: &str) -> Palette {
+        let a = ACCENTS.iter().find(|a| a.0 == accent).unwrap_or(&ACCENTS[0]);
+        let ([accent, accent_hi, on_accent], ground) = if dark { (a.2, INK) } else { (a.3, COTTON) };
+        Palette { accent, accent_hi, on_accent, ..ground }
+    }
+
+    fn names(&self) -> [(&'static str, &'static str); 17] {
+        [("bg", self.bg), ("side", self.side), ("surface", self.surface), ("surface2", self.surface2), ("surface3", self.surface3),
+         ("line", self.line), ("line2", self.line2), ("term", self.term), ("ink", self.ink), ("body", self.body),
+         ("mute", self.mute), ("faint", self.faint), ("good", self.good), ("bad", self.bad), ("warn", self.warn),
+         ("accent", self.accent), ("accent_hi", self.accent_hi)]
+    }
+
+    /// The whole stylesheet in these colours.
+    pub fn css(&self) -> String {
+        let mut s = String::with_capacity(RULES.len() + 3000);
+        for (name, c) in self.names() {
+            s.push_str(&format!("@define-color {name} {c};\n"));
+        }
+        s.push_str(&format!("@define-color on_accent {};\n@define-color accent_bg alpha({}, {});\n", self.on_accent, self.accent,
+                            if self.dark { "0.14" } else { "0.12" }));
+        s.push_str(&format!("@define-color shade {};\n", if self.dark { "rgba(0,0,0,0.42)" } else { "rgba(60,50,30,0.13)" }));
+        for (theirs, ours) in [("window_bg_color", self.bg), ("window_fg_color", self.body), ("view_bg_color", self.surface),
+                               ("view_fg_color", self.body), ("headerbar_bg_color", self.bg), ("headerbar_fg_color", self.body),
+                               ("headerbar_border_color", self.line), ("headerbar_backdrop_color", self.bg),
+                               ("card_bg_color", self.surface), ("card_fg_color", self.body),
+                               ("dialog_bg_color", if self.dark { self.surface } else { self.bg }), ("dialog_fg_color", self.body),
+                               ("popover_bg_color", if self.dark { self.surface } else { self.surface }), ("popover_fg_color", self.body),
+                               ("sidebar_bg_color", self.side), ("sidebar_fg_color", self.body), ("sidebar_backdrop_color", self.side),
+                               ("accent_bg_color", self.accent), ("accent_fg_color", self.on_accent), ("accent_color", self.accent_hi)] {
+            s.push_str(&format!("@define-color {theirs} {ours};\n"));
+        }
+        for a in ACCENTS {
+            s.push_str(&format!(".swatch-{} {{ background-color: {}; background-image: none; }}\n", a.0, if self.dark { a.2[0] } else { a.3[0] }));
+        }
+        s.push_str(RULES);
+        s
+    }
+}
+
+/// `#RRGGBB` as cairo takes it.
+fn rgb(hex: &str) -> (f64, f64, f64) {
+    let at = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
+    (at(1), at(3), at(5))
+}
+
+thread_local! {
+    static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    static NOW: Cell<Palette> = const { Cell::new(INK) };
+}
+
+/// (the leading edge, the crest, the wake) of the ripple behind the first
+/// screen, in the colours in use.
+pub fn ripple() -> [(f64, f64, f64); 3] {
+    let p = NOW.with(|n| n.get());
+    [rgb(p.ink), rgb(p.accent), rgb(p.faint)]
+}
+
+/// Put the look the settings ask for on the window; follows the desktop when
+/// asked to. Call again when a setting changed.
+pub fn apply() {
+    let s = Settings::load();
+    let m = adw::StyleManager::default();
+    m.set_color_scheme(match s.str("look").unwrap_or("dark") {
+        "light" => adw::ColorScheme::ForceLight,
+        "system" => adw::ColorScheme::Default,
+        _ => adw::ColorScheme::ForceDark,
+    });
+    let first = PROVIDER.with(|p| p.borrow().is_none());
+    if first {
+        let provider = gtk::CssProvider::new();
+        if let Some(d) = gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+        PROVIDER.with(|p| *p.borrow_mut() = Some(provider));
+        m.connect_dark_notify(|_| paint());
+    }
+    paint();
+}
+
+fn paint() {
+    let s = Settings::load();
+    let p = Palette::of(adw::StyleManager::default().is_dark(), s.str("accent").unwrap_or("gold"));
+    NOW.with(|n| n.set(p));
+    PROVIDER.with(|x| {
+        if let Some(x) = x.borrow().as_ref() {
+            x.load_from_string(&p.css());
+        }
+    });
+}
+
+const RULES: &str = r#"
 window, .main-window { background-color: @bg; color: @body;
-    font-family: "Inter", "Cantarell", system-ui, sans-serif; }
-headerbar { background-color: @bg; border-bottom: 1px solid @line; box-shadow: none; min-height: 50px; padding: 0 6px; }
+    font-family: "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; }
+headerbar { background: transparent; border: none; box-shadow: none; min-height: 48px; padding: 0 8px; }
+.top-bar, toolbarview > .top-bar { background: transparent; box-shadow: none; }
+scrollbar { background: transparent; border: none; }
+scrollbar slider { background-color: alpha(@ink, 0.18); min-width: 6px; min-height: 6px; }
+scrollbar slider:hover { background-color: alpha(@ink, 0.34); }
+button:focus-visible, .chip-btn > button:focus-visible, entry:focus-within { outline: 2px solid alpha(@accent, 0.75); outline-offset: 1px; }
+button.suggested-action { background-color: @accent; color: @on_accent; background-image: none; box-shadow: none; }
+button.suggested-action:hover { background-color: @accent_hi; background-image: none; }
+button.suggested-action:disabled { background-color: @surface3; color: @mute; opacity: 1; }
+button.destructive-action { background-color: @bad; color: @bg; background-image: none; box-shadow: none; }
 
-.mark    { background-image: linear-gradient(145deg, #A78BFA, #6D3BF0); border-radius: 8px;
-           color: white; font-weight: 800; font-size: 12px; min-width: 24px; min-height: 24px; }
-.mark-lg { border-radius: 20px; font-size: 30px; min-width: 68px; min-height: 68px;
-           box-shadow: 0 0 0 7px alpha(@accent, 0.07), 0 20px 70px rgba(124,77,255,0.32); }
-.app-name { font-weight: 700; color: @ink; font-size: 14px; letter-spacing: 0.2px; }
-.sub     { color: @faint; font-size: 11px; }
-.hero    { font-weight: 800; color: @ink; font-size: 30px; letter-spacing: -0.4px; margin-top: 22px; }
-.lede    { color: @mute; font-size: 14px; margin-top: 8px; }
-
-.headerbtn { background: transparent; border-radius: 8px; min-width: 32px; min-height: 32px; color: @mute;
+.app-name { font-weight: 700; color: @ink; font-size: 15px; }
+.sub      { color: @mute; font-size: 12.5px; }
+.headerbtn { background: transparent; border-radius: 9px; min-width: 34px; min-height: 34px; padding: 0; color: @mute;
              box-shadow: none; border: none; }
-.headerbtn:hover { background-color: @surface2; color: @ink; }
-.headerbtn:checked { background: transparent; color: @accent_hi; }
-.meter { background-color: @surface; border: 1px solid @line; border-radius: 999px; padding: 3px 12px;
-         color: @body; font-size: 11.5px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.meter-cost { color: @accent_hi; font-weight: 700; }
+.headerbtn:hover { background-color: alpha(@ink, 0.07); color: @ink; }
+.headerbtn:checked { background-color: alpha(@ink, 0.07); color: @ink; }
+.speaking-on:checked { color: @accent_hi; background-color: transparent; }
+.speaking-on:checked:hover { background-color: alpha(@ink, 0.07); }
+.meter { color: @mute; font-size: 12.5px; padding: 0 8px; font-feature-settings: "tnum"; }
 
-.chat-scroll, .chat-scroll > viewport { background-color: @bg; }
-.user-row { margin-top: 14px; }
-.bot-row  { margin-top: 18px; }
-.user-bubble { background-color: #221C38; border: 1px solid alpha(@accent, 0.28); border-radius: 18px 18px 5px 18px;
-               padding: 10px 15px; }
-.user-bubble label { color: @ink; }
-.prose  { color: @body; }
-.prose link { color: @accent_hi; }
-.byline { color: @ink; font-size: 12.5px; font-weight: 700; }
-.byline-meta { color: @faint; font-size: 11px; }
-.read-aloud { min-height: 22px; min-width: 22px; padding: 0 4px; opacity: 0.55; }
-.read-aloud:hover { opacity: 1; }
-.panel-typing { color: alpha(@accent_hi, 0.85); font-family: monospace; font-size: 11px; }
-.avatar { background-image: linear-gradient(145deg, #A78BFA, #6D3BF0); border-radius: 7px; color: white;
-          font-size: 11px; font-weight: 800; min-width: 22px; min-height: 22px; }
-.lane   { margin-left: 9px; border-left: 2px solid @line2; padding: 6px 0 6px 21px; }
-.act    { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; color: @mute; }
-.act-who  { color: @faint; }
-.act-ok   { color: @good; }
-.act-bad  { color: @bad; }
-.act-task { color: @accent_hi; }
-.act-warn { color: @warn; }
-.thinking { color: @faint; font-size: 12px; font-style: italic; }
-
-.code-block { background-color: @term; border: 1px solid @line; border-radius: 10px; }
-.live-write { border-color: alpha(@accent_hi, 0.45); }
-.live-head  { color: @accent_hi; }
-.live-code  { color: #B8B8D0; font-size: 11.5px; }
-.md-table-frame { border: 1px solid @line; border-radius: 10px; padding: 2px 12px; }
-.md-cell { padding: 6px 4px; }
-.md-head { border-bottom: 1px solid @line; color: @ink; }
-.md-alt  { color: @body; }
-.code-body  { font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 12.5px;
-              color: #DCDCF0; padding: 10px 12px; }
-
-.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; }
-.card-head { padding: 11px 16px 0 16px; }
-.card-kind { color: @mute; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }
-.card-body { padding: 8px 16px 14px 16px; }
-.card-foot { padding: 0 16px 15px 16px; }
-.ask-card  { border-color: alpha(@accent, 0.45); }
-.ask-card .card-kind { color: @accent_hi; }
-.crit-card { border-color: alpha(@bad, 0.55); }
-.crit-card .card-kind { color: @bad; }
-.done-card { border-color: alpha(@good, 0.45); }
-.done-card .card-kind { color: @good; }
-.gap-card  { border-color: alpha(@warn, 0.5); }
-.gap-card .card-kind { color: @warn; }
-.chats { background-color: @side; border-right: 1px solid @line; }
-.chats .side-head { margin: 10px 10px 4px 10px; color: @faint; }
-.chats entry, .chats searchbar { background-color: @surface; border-radius: 10px; }
+/* the left side */
+.chats, .chats > * { background-color: @side; }
+.sidebar-pane { background-color: @side; border: none; }
+.side-row { border-radius: 10px; padding: 8px 10px; min-height: 20px; font-weight: 500; font-size: 13.5px; color: @body;
+            background: transparent; box-shadow: none; border: none; }
+.side-row:hover { background-color: alpha(@ink, 0.06); color: @ink; }
+.side-row:disabled, .headerbtn:disabled, .chip-btn > button:disabled { filter: none; opacity: 0.5; }
+.chip-btn:disabled { filter: none; opacity: 1; }
+.side-row image { color: @mute; }
+.side-key { color: @faint; font-size: 11.5px; font-weight: 400; }
+.chats entry { background-color: alpha(@ink, 0.05); border-radius: 10px; border: none; box-shadow: none; min-height: 34px; font-size: 13px; }
+.side-head { color: @faint; font-size: 12px; font-weight: 600; margin: 14px 10px 4px 10px; }
 .chat-row { border-radius: 10px; }
-.chat-row:hover { background-color: alpha(@surface2, 0.7); }
-.chat-current { background-color: alpha(@accent, 0.16); }
-.chat-open { padding: 7px 9px; border-radius: 10px; font-weight: 400; }
-.chat-title { color: @ink; font-size: 12.5px; font-weight: 500; }
-.chat-meta { color: @faint; font-size: 10.5px; }
-.chat-del { opacity: 0; min-width: 24px; min-height: 24px; padding: 2px; }
-.chat-row:hover .chat-del { opacity: 0.7; }
+.chat-row:hover { background-color: alpha(@ink, 0.05); }
+.chat-current { background-color: alpha(@ink, 0.09); }
+.chat-current:hover { background-color: alpha(@ink, 0.11); }
+.chat-open { padding: 7px 10px; border-radius: 10px; font-weight: 400; background: transparent; box-shadow: none; }
+.chat-title { color: @body; font-size: 13.5px; }
+.chat-current .chat-title { color: @ink; font-weight: 600; }
+.chat-meta { color: @faint; font-size: 12px; }
+.chat-del { opacity: 0; min-width: 26px; min-height: 26px; padding: 2px; margin-right: 4px; color: @mute; }
+.chat-row:hover .chat-del, .chat-del:focus-visible { opacity: 1; background-color: @surface3; }
+.chat-row:hover .chat-meta { opacity: 0; }
 .chat-del:hover { opacity: 1; color: @bad; }
-.gal-pic   { border-radius: 8px; }
-.gal-cap   { color: @mute; font-size: 11.5px; }
-.thumb-btn { padding: 0; border-radius: 8px; }
-.video-row { padding: 6px 0; border-bottom: 1px solid @line; }
-.cmd-text  { font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace; color: #E2E2F2; font-size: 12.5px; }
+.vitals { border-radius: 12px; padding: 10px 12px; background-color: alpha(@ink, 0.045); box-shadow: none; border: none; font-weight: 400; }
+.vitals:hover { background-color: alpha(@ink, 0.08); }
+.vitals-name { color: @ink; font-size: 13px; font-weight: 600; }
+.vitals-said { color: @mute; font-size: 12px; }
+.vitals-said.said-bad { color: @bad; }
+.vitals-said.said-warn { color: @warn; }
+.vital-name, .vital-value { color: @mute; font-size: 12px; font-feature-settings: "tnum"; }
+.belt, .belt trough { min-width: 40px; }
+.belt trough { min-height: 4px; border-radius: 99px; background-color: alpha(@ink, 0.12); border: none; }
+.belt progress { min-height: 4px; border-radius: 99px; background-color: alpha(@ink, 0.62); border: none; }
+.belt.full progress { background-color: @warn; }
+.belt.gold progress { background-color: @accent; }
 
-.composer { background-color: @surface; border: 1px solid @line2; border-radius: 20px; padding: 8px 9px 9px 11px;
-            box-shadow: 0 14px 44px rgba(0,0,0,0.38); transition: border-color 160ms ease; }
-.composer:focus-within { border-color: alpha(@accent, 0.6); }
-.composer textview, .composer text { background: transparent; color: @ink; font-size: 14.5px; }
-.sendbtn  { border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; margin-left: 4px; border: none; box-shadow: none; }
-.sendbtn.suggested-action { background-image: linear-gradient(145deg, #9B75FF, #6D3BF0); color: white; }
-.sendbtn.suggested-action:hover { background-image: linear-gradient(145deg, #AD8CFF, #7C4DFF); }
-.stopbtn { background-color: @surface3; color: @ink; }
-.stopbtn:hover { background-color: alpha(@bad, 0.85); color: white; }
-.statusbar { color: @mute; font-size: 11.5px; }
+/* the conversation */
+.chat-scroll, .chat-scroll > viewport { background-color: @bg; }
+.user-row { margin-top: 26px; }
+.bot-row  { margin-top: 16px; }
+.user-bubble { background-color: @surface2; border-radius: 18px 18px 6px 18px; padding: 11px 16px; }
+.user-bubble label { color: @ink; font-size: 15px; line-height: 1.12; }
+.prose  { color: @body; font-size: 15px; line-height: 1.22; }
+.prose link, .menu-sub link, .research-head link { color: @accent_hi; text-decoration-color: alpha(@accent_hi, 0.45); }
+.md-h   { color: @ink; }
+.quote  { border-left: 3px solid @line2; padding: 2px 0 2px 14px; }
+.quote label { color: @mute; }
+.md-rule { background-color: @line; min-height: 1px; margin: 8px 0; }
+.row-tools button { min-height: 26px; min-width: 26px; padding: 0; opacity: 0; color: @mute; background: transparent; box-shadow: none; }
+.bot-row:hover .row-tools button, .card:hover .row-tools button, .row-tools button:focus-visible { opacity: 0.75; }
+.row-tools button:hover, .row-tools button.reading { opacity: 1; color: @ink; }
+.row-tools button.reading { color: @accent_hi; }
 
-.side { background-color: @side; border-left: 1px solid @line; }
-.side-head { color: @accent_hi; font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; margin: 14px 14px 6px 14px; }
-.fleet-row { padding: 6px 14px; }
-.fleet-name { color: @ink; font-size: 12.5px; font-weight: 600; }
-.fleet-meta { color: @faint; font-size: 11px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.dot { min-width: 8px; min-height: 8px; border-radius: 99px; background-color: @faint; }
-.dot-run  { background-color: @accent_hi; }
-.dot-wait { background-color: @warn; }
-.dot-done { background-color: @good; }
-.dot-fail { background-color: @bad; }
-.crit-row { padding: 6px 14px; }
-.crit-id  { color: @accent_hi; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; font-weight: 700; }
-.crit-text { color: @body; font-size: 12px; }
-.chip { background-color: @surface2; border: 1px solid @line2; border-radius: 6px; padding: 1px 6px;
-        color: @mute; font-size: 10.5px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.chip-ok  { color: @good; border-color: alpha(@good, 0.35); }
-.chip-bad { color: @bad; border-color: alpha(@bad, 0.35); }
-.phase { color: @ink; font-weight: 700; font-size: 12.5px; margin: 0 14px; }
-.phase-incomplete { color: @warn; }
-.unmet { color: @mute; font-size: 11.5px; margin: 2px 14px; }
+.lane     { margin-top: 10px; }
+.did      { border-radius: 8px; padding: 3px 8px; margin-left: -8px; }
+button.did { background: transparent; box-shadow: none; border: none; font-weight: 400; min-height: 0; }
+button.did:hover { background-color: alpha(@ink, 0.05); }
+.did image { color: @faint; -gtk-icon-size: 15px; }
+.did-verb { color: @body; font-size: 13.5px; }
+.did-what { color: @mute; font-size: 13.5px; }
+.did-code { font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; font-size: 12.5px; }
+.did-result { color: @faint; font-size: 12.5px; font-feature-settings: "tnum"; }
+.did-failed .did-result, .did-failed image { color: @bad; }
+.did-note { color: @mute; font-size: 13.5px; }
+.did-warn image, .did-warn .did-note { color: @warn; }
+.did-step image { color: @accent_hi; }
+.did-live image { color: @accent_hi; }
+.did-live .did-verb { color: @ink; }
+.did-tail { margin: 2px 0 4px 26px; }
+.did-out { background-color: @term; border-radius: 10px; padding: 10px 12px; margin: 2px 0 6px 24px; }
+expander-widget > box > title { min-height: 0; border-radius: 8px; }
+expander-widget > box > title > expander { min-width: 12px; min-height: 12px; -gtk-icon-size: 12px; color: @faint; margin-right: 8px;
+    -gtk-icon-source: -gtk-icontheme("chuck-right-symbolic"); }
+expander-widget > box > title > expander:checked { -gtk-icon-source: -gtk-icontheme("chuck-down-symbolic"); -gtk-icon-transform: none; }
+expander-widget > box > title:hover > expander { color: @ink; }
+.lane-older > box > title { color: @mute; font-size: 13.5px; padding: 3px 0 3px 1px; }
+.lane-older > box > title:hover { color: @ink; }
 
-/* ── the right panel: sections you open ─────────────────────────────── */
-.side { background-color: @side; border-left: 1px solid @line; padding-bottom: 18px; }
-.sec { border-bottom: 1px solid @line; }
-.sec-head { padding: 11px 14px; border-radius: 0; min-height: 0; }
-.sec-head:hover { background-color: @surface; }
-.sec-chevron { color: @faint; -gtk-icon-size: 12px; }
-.sec-title { color: @accent_hi; font-size: 10.5px; font-weight: 800; letter-spacing: 1.2px; }
-.sec-summary { color: @mute; font-size: 11.5px; }
-.sec-strip { padding: 0 14px 11px 34px; }
-.sec-body { padding: 0 10px 12px 14px; }
-.plan-bar trough { min-height: 5px; border-radius: 99px; background-color: @surface3; }
-.plan-bar progress { min-height: 5px; border-radius: 99px; background-color: @accent; }
-.plan-now { color: @ink; font-size: 12px; }
-.plan-step { padding: 3px 4px 3px 20px; }
-.step-mark { font-size: 12px; min-width: 14px; }
-.step-text { font-size: 12.5px; }
-.step-done { color: @faint; }
-.micbtn { border-radius: 999px; }
+.code-block { background-color: @term; border: 1px solid @line; border-radius: 12px; }
+.code-lang  { color: @faint; font-size: 12px; }
+.code-copy  { min-height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: @mute; background: transparent; box-shadow: none; }
+.code-copy:hover { background-color: alpha(@ink, 0.07); color: @ink; }
+.code-body  { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 13px; line-height: 1.12;
+              color: @ink; padding: 10px 14px 12px 14px; }
+.live-write { border-color: alpha(@accent, 0.4); }
+.live-head  { color: @accent_hi; font-size: 13px; font-weight: 600; }
+.live-code  { color: @mute; font-size: 12.5px; }
+.md-table-frame { border: 1px solid @line; border-radius: 12px; padding: 2px 14px; }
+.md-cell { padding: 8px 4px; font-size: 14px; line-height: 1.1; }
+.md-head { border-bottom: 1px solid @line; color: @ink; }
+
+.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; }
+.card-head { padding: 14px 18px 0 18px; }
+.card-icon { border-radius: 99px; min-width: 24px; min-height: 24px; color: @mute; background-color: @surface2; -gtk-icon-size: 14px; }
+.card-kind { color: @ink; font-size: 14.5px; font-weight: 700; }
+.card-meta { color: @faint; font-size: 12.5px; font-feature-settings: "tnum"; }
+.card-body { padding: 8px 18px 16px 18px; }
+.card-foot { padding: 0 18px; }
+.card-foot > * { margin-bottom: 16px; }
+.done-card .card-icon { color: @bg; background-color: @good; }
+.ask-card { border-color: alpha(@accent, 0.42); }
+.ask-card .card-icon { color: @on_accent; background-color: @accent; }
+.info-card .card-icon { color: @accent_hi; background-color: @accent_bg; }
+.crit-card { border-color: alpha(@bad, 0.5); }
+.crit-card .card-icon { color: @bg; background-color: @bad; }
+.gap-card .card-icon { color: @warn; background-color: alpha(@warn, 0.16); }
+.card-btn { border-radius: 10px; padding: 6px 16px; min-height: 22px; font-size: 13.5px; font-weight: 600; box-shadow: none; }
+.card-btn:not(.suggested-action):not(.destructive-action) { background-color: @surface2; color: @ink; }
+.card-btn:not(.suggested-action):not(.destructive-action):hover { background-color: @surface3; }
+.card-why { color: @mute; font-size: 14px; }
+.cmd-text { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; color: @ink; font-size: 13px; }
+.cmd-block { background-color: @term; border: 1px solid @line; border-radius: 10px; padding: 10px 12px; }
+.answered { color: @mute; font-size: 13.5px; }
+.foot-note { color: @faint; font-size: 12.5px; margin-left: 4px; }
+.err-text { color: @bad; }
+.verdict { color: @ink; font-size: 17px; font-weight: 700; }
+.finding { padding: 10px 0; border-top: 1px solid @line; }
+.finding-mark { border-radius: 99px; min-width: 9px; min-height: 9px; margin-top: 6px; background-color: @faint; }
+.mark-bad { background-color: @bad; }
+.mark-warn { background-color: @warn; }
+.mark-good { background-color: @good; }
+.finding-title { color: @ink; font-size: 14px; font-weight: 600; }
+.finding-detail { color: @mute; font-size: 13.5px; }
+.finding-fix { color: @accent_hi; font-size: 13.5px; }
+.gal-pic   { border-radius: 10px; }
+.gal-cap   { color: @mute; font-size: 12.5px; }
+.thumb-btn { padding: 0; border-radius: 10px; }
+.video-row { padding: 8px 0; border-bottom: 1px solid @line; }
+.video-row:last-child { border-bottom: none; padding-bottom: 0; }
+.video-title { color: @ink; font-weight: 600; }
+.chip { background-color: @surface2; border-radius: 7px; padding: 2px 8px; color: @mute; font-size: 12px; }
+.chip-ok  { color: @good; background-color: alpha(@good, 0.13); }
+.chip-bad { color: @bad; background-color: alpha(@bad, 0.13); }
+.how-text { padding: 12px 16px; font-size: 13.5px; color: @body; }
+.ask-option { padding: 11px 14px; border-radius: 12px; font-weight: 400; background-color: @surface2; box-shadow: none; border: 1px solid transparent; }
+.ask-option:hover { background-color: @surface3; }
+.ask-option .prose { font-weight: 600; color: @ink; }
+.ask-option .sub { color: @mute; font-size: 13.5px; }
+.ask-pick { border-color: alpha(@accent, 0.6); background-color: @accent_bg; }
+.ask-pick:hover { background-color: alpha(@accent, 0.22); }
+.pick-tag { color: @accent_hi; font-size: 12.5px; font-weight: 600; }
+.jump-btn { background-color: @surface; border: 1px solid @line2; border-radius: 999px; color: @ink;
+            padding: 6px 14px; font-size: 13px; font-weight: 500; box-shadow: 0 6px 20px @shade; }
+.jump-btn:hover { background-color: @surface2; }
+.steer-note { color: @faint; font-size: 12px; }
+.steer-bubble { background-color: transparent; border: 1px solid @line2; }
+.pill-sm { background-color: @surface2; border: none; border-radius: 9px; padding: 5px 12px;
+           min-height: 0; color: @ink; font-size: 13px; font-weight: 500; box-shadow: none; }
+.pill-sm:hover { background-color: @surface3; }
+.pill-sm:disabled { opacity: 0.55; }
+
+/* what you type */
+.composer { background-color: @surface; border: 1px solid @line2; border-radius: 18px; padding: 10px 10px 9px 14px;
+            box-shadow: 0 8px 28px @shade; transition: border-color 160ms ease; }
+.composer:focus-within { border-color: alpha(@accent, 0.65); }
+.composer textview, .composer text { background: transparent; color: @ink; font-size: 15.5px; }
+.composer text selection { background-color: alpha(@accent, 0.35); }
+.composer-hint { color: @faint; font-size: 15.5px; }
+.sendbtn  { border-radius: 11px; min-width: 36px; min-height: 36px; padding: 0; margin-left: 4px; border: none; box-shadow: none; }
+.stopbtn { background-color: @ink; color: @bg; }
+.stopbtn:hover { background-color: @bad; color: @bg; }
+.statusbar { color: @mute; font-size: 13px; font-feature-settings: "tnum"; }
+.at-work { min-height: 2px; border-radius: 99px; background-color: alpha(@accent, 0.18);
+           background-image: linear-gradient(90deg, transparent, @accent, transparent); background-size: 34% 100%; background-repeat: no-repeat;
+           animation: belt 1.7s ease-in-out infinite alternate; }
+@keyframes belt { from { background-position: 0% 0; } to { background-position: 100% 0; } }
 .micbtn.mic-on { color: @accent_hi; background-color: @accent_bg; }
 .micbtn.mic-speech { color: @ink; background-color: alpha(@accent, 0.45); }
-.inbox-new { color: @ink; font-weight: 600; font-size: 12.5px; }
-.has-news { background-color: @accent_bg; box-shadow: inset 0 -2px 0 0 @accent_hi; }
-.badge-new { color: @accent_hi; font-weight: 600; }
-.research-ok { color: @accent_hi; -gtk-icon-size: 13px; }
-.research-fail { color: @warn; -gtk-icon-size: 13px; }
-.research-head { font-size: 12.5px; }
-.research-head link { color: @accent_hi; }
-.step-done.step-mark { color: @good; }
-.step-now { color: @ink; font-weight: 700; }
-.step-now.step-mark { color: @accent_hi; }
-.step-todo { color: @mute; }
-expander.panel-row, .panel-row { padding: 4px 4px; border-radius: 8px; }
-expander.panel-row > title { padding: 4px 6px; border-radius: 8px; }
-expander.panel-row > title:hover { background-color: @surface; }
-expander.panel-row > title > arrow { color: @faint; min-width: 12px; }
-.panel-detail { padding: 6px 4px 8px 22px; }
-.panel-dim  { color: @faint; font-size: 11.5px; padding: 4px 6px; }
-.panel-meta { color: @faint; font-size: 11px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.panel-text { color: @body; font-size: 12px; }
-.panel-warn { color: @warn; font-size: 11.5px; }
-.panel-sub  { color: @faint; font-size: 10px; font-weight: 700; letter-spacing: 1px; margin: 8px 6px 2px 6px; }
-.panel-mono { color: #BDBDD0; font-size: 11px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.task-id  { color: @accent_hi; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; font-weight: 700; }
-.task-title { color: @ink; font-size: 12.5px; }
-.agent-name { color: @ink; font-size: 12.5px; font-weight: 600; }
-.badge { border-radius: 6px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;
-         font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; background-color: @surface2; color: @mute; }
-.badge-running { color: @accent_hi; background-color: @accent_bg; }
-.badge-review  { color: @warn; background-color: alpha(@warn, 0.12); }
-.badge-queued  { color: @mute; }
-.badge-merged  { color: @good; background-color: alpha(@good, 0.12); }
-.badge-failed  { color: @bad; background-color: alpha(@bad, 0.12); }
-.cmd-live { color: @accent_hi; font-size: 11.5px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.cmd-done { color: @body; font-size: 11.5px; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
-.gate-phase { color: @ink; font-weight: 700; font-size: 12.5px; padding: 2px 6px 6px 6px; }
-.phase-done { color: @good; }
-.phase-incomplete { color: @warn; }
-.pill-sm { background-color: @surface2; border: 1px solid @line2; border-radius: 999px; padding: 4px 12px;
-           min-height: 0; color: @body; font-size: 11.5px; font-weight: 600; box-shadow: none; }
-.pill-sm:hover { border-color: alpha(@accent, 0.5); color: @ink; }
-
-/* ── chat details ───────────────────────────────────────────────────── */
-.jump-btn { background-color: @surface2; border: 1px solid alpha(@accent, 0.5); border-radius: 999px; color: @ink;
-            padding: 5px 14px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
-.jump-btn:hover { background-color: @surface3; }
-.steer-note { color: @faint; font-size: 10.5px; }
-.steer-bubble { border-style: dashed; border-color: alpha(@accent, 0.45); }
-expander.lane-older > title { color: @faint; font-size: 11px; }
-expander.lane-older > title:hover { color: @mute; }
-.composer-hint { color: @faint; font-size: 14.5px; }
-
-/* ── pasted screenshots ─────────────────────────────────────────────── */
-.attach-row { padding: 2px 4px 4px 4px; }
-.attach-shot { border-radius: 8px; border: 1px solid @line2; }
+.chip-btn > button { background: transparent; border-radius: 9px; padding: 4px 9px; min-height: 26px; color: @mute; box-shadow: none;
+            border: none; font-weight: 500; }
+.chip-btn > button:hover, .chip-btn > button:checked { background-color: alpha(@ink, 0.07); color: @ink; }
+.chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; }
+.chip-text { font-size: 13px; }
+.scope-chip .chip-text { font-size: 14px; }
+.scope-chip > button { color: @body; }
+.chip-full > button { color: @warn; }
+popover.menu > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; box-shadow: 0 14px 40px @shade; }
+popover.menu > arrow { background: none; border: none; }
+.menu-row { padding: 8px 12px 8px 9px; border-radius: 9px; font-weight: 400; background: transparent; box-shadow: none; }
+.menu-row:hover { background-color: alpha(@ink, 0.07); }
+.menu-tick { color: @accent_hi; }
+.menu-title { color: @ink; font-size: 14px; font-weight: 600; }
+.menu-sub { color: @mute; font-size: 13px; }
+.menu-head { color: @faint; font-size: 12px; font-weight: 600; margin: 10px 12px 4px 12px; }
+.attach-row { padding: 2px 4px 6px 4px; }
+.attach-shot, .pasted-shot { border-radius: 10px; border: 1px solid @line2; }
 .attach-x { min-width: 20px; min-height: 20px; padding: 0; margin: 3px; border-radius: 999px;
-            background-color: alpha(black, 0.65); color: white; box-shadow: none; }
+            background-color: rgba(0,0,0,0.65); color: white; box-shadow: none; }
 .attach-x:hover { background-color: @bad; }
 .pasted-btn { padding: 0; border-radius: 10px; }
 
-/* ── a question's options ───────────────────────────────────────────── */
-.ask-option { padding: 10px 14px; border-radius: 12px; font-weight: 400; }
-.ask-option .prose { font-weight: 600; }
-.ask-option .sub { color: @mute; }
-.ask-option.suggested-action .sub { color: alpha(white, 0.82); }
-.ask-option.suggested-action .prose { color: white; }
-.pasted-shot { border-radius: 10px; border: 1px solid alpha(@accent, 0.35); }
+/* the right side */
+.side-pane { background-color: @bg; border-left: 1px solid @line; }
+.side { padding: 0 8px 20px 8px; }
+.sec { margin-top: 4px; }
+.sec-head { padding: 9px 10px; border-radius: 10px; min-height: 0; background: transparent; box-shadow: none; }
+.sec-head:hover { background-color: alpha(@ink, 0.05); }
+.sec-chevron { color: @faint; -gtk-icon-size: 12px; }
+.sec-title { color: @ink; font-size: 13.5px; font-weight: 600; }
+.sec-summary { color: @mute; font-size: 12.5px; font-weight: 400; font-feature-settings: "tnum"; }
+.sec-body { padding: 2px 10px 12px 12px; }
+.step-icon { -gtk-icon-size: 14px; min-width: 18px; min-height: 18px; margin-top: 1px; color: @faint; }
+.step-icon.ok { color: @good; }
+.step-icon.now { color: @accent_hi; }
+.step-icon.no { color: @warn; }
+.step-text { font-size: 13.5px; color: @body; }
+.step-text.step-done { color: @faint; }
+.step-text.step-now { color: @ink; font-weight: 600; }
+.panel-row { padding: 5px 0; }
+expander-widget.panel-row > box > title { padding: 3px 0; }
+.panel-detail { padding: 6px 0 8px 20px; }
+.panel-dim, .panel-dim-in, .panel-meta { color: @mute; font-size: 12.5px; }
+.panel-text { color: @body; font-size: 13.5px; }
+.panel-warn { color: @warn; font-size: 13px; }
+.panel-sub  { color: @faint; font-size: 12px; font-weight: 600; margin: 8px 0 2px 0; }
+.panel-mono { color: @mute; font-size: 12px; font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; }
+.agent-name { color: @ink; font-size: 13.5px; font-weight: 600; }
+.cmd-line { color: @body; font-size: 12.5px; font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; }
+.dot { min-width: 9px; min-height: 9px; border-radius: 99px; background-color: @line2; }
+.dot-done { background-color: @good; }
+.dot-warn { background-color: @warn; }
+.dot-fail { background-color: @bad; }
+.inbox-new { color: @ink; font-weight: 600; font-size: 13.5px; }
+.has-news { color: @accent_hi; background-color: @accent_bg; }
+.badge-new { color: @accent_hi; font-weight: 600; }
+.research-ok { color: @mute; -gtk-icon-size: 14px; }
+.research-fail { color: @warn; -gtk-icon-size: 14px; }
+.research-head { font-size: 13.5px; color: @body; }
 
-/* ── the first screen ───────────────────────────────────────────────── */
+/* the first screen */
 .clear-scroll, .clear-scroll > viewport { background: transparent; }
-.welcome { padding: 24px 28px; }
-.ideas { margin-top: 30px; }
-.idea { background-color: alpha(@surface, 0.94); border: 1px solid @line; border-radius: 16px; padding: 15px 16px 16px 16px;
-        box-shadow: none; font-weight: 400; transition: all 160ms ease; }
-.idea:hover { background-color: @surface2; border-color: alpha(@accent, 0.55); }
-.idea-icon { color: @accent_hi; background-color: @accent_bg; border-radius: 10px; padding: 8px; margin-bottom: 5px; }
-.idea-title { color: @ink; font-size: 14px; font-weight: 700; }
-.idea-what { color: @mute; font-size: 12.5px; }
-.connect { background-color: alpha(#15121F, 0.97); border: 1px solid alpha(@accent, 0.45); border-radius: 18px; padding: 18px 20px;
-           margin-top: 28px; box-shadow: 0 18px 60px rgba(124,77,255,0.12); }
-
-/* ── the choices under your thumb ───────────────────────────────────── */
-.chip-btn > button { background: transparent; border-radius: 999px; padding: 4px 10px; min-height: 24px; color: @mute; box-shadow: none;
-            border: none; font-weight: 500; }
-.chip-btn > button:hover, .chip-btn > button:checked { background-color: @surface2; color: @ink; }
-.chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; }
-.chip-text { font-size: 12.5px; }
-.chip-full > button { color: @warn; }
-popover.menu > contents { padding: 6px; border-radius: 16px; border: 1px solid @line2; box-shadow: 0 18px 50px rgba(0,0,0,0.55); }
-popover.menu > arrow { background: none; border: none; }
-.menu-row { padding: 7px 12px 7px 9px; border-radius: 10px; font-weight: 400; }
-.menu-row:hover { background-color: @surface3; }
-.menu-tick { color: @accent_hi; }
-.menu-title { color: @ink; font-size: 13px; font-weight: 600; }
-.menu-sub { color: @mute; font-size: 12px; }
-.menu-sub link { color: @accent_hi; }
-.menu-head { color: @faint; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; margin: 9px 12px 4px 12px; }
-
-/* ── what waits for you, and what was found ─────────────────────────── */
-.card-btn { border-radius: 999px; padding: 5px 16px; min-height: 22px; font-size: 13px; font-weight: 600; box-shadow: none; }
-.card-why { color: @mute; font-size: 12.5px; }
-.cmd-block { background-color: @term; border: 1px solid @line; border-radius: 10px; padding: 10px 12px; }
-.answered { color: @mute; font-size: 12.5px; }
-.foot-note { color: @faint; font-size: 11.5px; margin-left: 4px; }
-.verdict { color: @ink; font-size: 15px; font-weight: 700; }
-.finding { padding: 7px 0; border-top: 1px solid @line; }
-.finding-mark { font-size: 13px; font-weight: 800; min-width: 14px; }
-.finding-title { color: @ink; font-size: 13px; font-weight: 600; }
-.finding-detail { color: @mute; font-size: 12.5px; }
-.finding-fix { color: @accent_hi; font-size: 12.5px; }
-.how-text { padding: 12px 16px; font-size: 12.5px; color: @body; }
-.typing label { color: alpha(@body, 0.92); }
-.panel-dim-in { color: @mute; font-size: 11.5px; }
-.dot-idle { background-color: @faint; }
+.hero    { font-weight: 700; color: @ink; font-size: 32px; letter-spacing: -0.6px; }
+.lede    { color: @mute; font-size: 15px; }
+flowboxchild { padding: 0; background: transparent; }
+.idea { background-color: alpha(@surface, 0.9); border: 1px solid @line; border-radius: 12px; padding: 8px 14px; box-shadow: none;
+        font-weight: 500; font-size: 13.5px; color: @body; }
+.idea image { color: @mute; }
+.idea:hover { background-color: @surface2; color: @ink; }
+.idea:hover image { color: @accent_hi; }
+.idea-title { color: @ink; font-size: 15px; font-weight: 700; }
+.connect { background-color: @surface; border: 1px solid alpha(@accent, 0.5); border-radius: 16px; padding: 18px 20px; }
+.look-swatch { min-width: 26px; min-height: 26px; border-radius: 99px; padding: 0; box-shadow: none; border: none; outline: 2px solid transparent; outline-offset: 2px; }
+.look-swatch:checked { outline-color: @ink; }
+.look-swatch:focus-visible { outline-color: @mute; }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn light(hex: &str) -> f64 {
+        let f = |c: f64| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let (r, g, b) = rgb(hex);
+        0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn everything_written_can_be_read_in_every_look() {
+        for dark in [true, false] {
+            for a in ACCENTS {
+                let p = Palette::of(dark, a.0);
+                for ground in [p.bg, p.side, p.surface] {
+                    for (what, c, least) in [("ink", p.ink, 12.0), ("body", p.body, 8.0), ("mute", p.mute, 4.5), ("faint", p.faint, 3.2),
+                                             ("good", p.good, 4.5), ("bad", p.bad, 4.5), ("warn", p.warn, 4.5), ("accent_hi", p.accent_hi, 4.5)] {
+                        let c = contrast(c, ground);
+                        assert!(c >= least, "{} dark={dark}: {what} on {ground} is {c:.2}", a.0);
+                    }
+                }
+                let c = contrast(p.on_accent, p.accent);
+                assert!(c >= 3.5, "{} dark={dark}: on the accent {c:.2}", a.0);
+            }
+        }
+    }
+
+    #[test]
+    fn every_colour_the_rules_name_is_defined() {
+        let css = Palette::of(true, "gold").css();
+        let rx = regex::Regex::new(r"@([a-z_0-9]+)\b").unwrap();
+        for m in rx.captures_iter(RULES) {
+            let n = &m[1];
+            assert!(n == "keyframes" || css.contains(&format!("@define-color {n} ")), "@{n}");
+        }
+        assert_eq!(RULES.matches('{').count(), RULES.matches('}').count());
+        assert_eq!(Palette::of(false, "nosuch"), Palette::of(false, "gold"));
+    }
+}

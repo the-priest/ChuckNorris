@@ -43,7 +43,7 @@ fn the_lead_browses_a_broken_page_and_hears_what_it_looks_like() {
                            "The page has two errors.".to_string()])
         .for_model(&glm, ["A white page with a heading \"Todo\" and a small Go button. Nothing looks broken.".to_string()]));
     let (tx, rx) = std::sync::mpsc::channel();
-    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), models, ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), models, ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
     rt.run(Job::new("does the page work?", &dir));
     let seen = model.seen.lock().unwrap();
@@ -87,7 +87,7 @@ fn a_clean_page_backs_its_criterion_and_a_broken_one_does_not() {
                            "Checked.".to_string()])
         .respond(|_| "A plain page.".to_string()));
     let (tx, rx) = std::sync::mpsc::channel();
-    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), ..RuntimeConfig::default() };
     Runtime::new(model.clone(), cfg, Events(Some(tx))).run(Job::new("check the pages", &dir));
     let fb = lead_turns(&model.seen.lock().unwrap(), &lead)[1].clone();
     assert_eq!(fb.matches("not counted for those criteria").count(), 1, "{fb}");
@@ -102,7 +102,7 @@ fn a_clean_page_backs_its_criterion_and_a_broken_one_does_not() {
 fn browse_turned_off_or_offline_says_so() {
     let dir = tmp("off");
     let model = Arc::new(Scripted::new().replies(["```browse https://example.org```", "ok"]));
-    let cfg = RuntimeConfig { store: dir.join(".store"), ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), ..RuntimeConfig::default() };
     Runtime::new(model.clone(), cfg, Events::none()).run(Job::new("look", &dir));
     let seen = model.seen.lock().unwrap();
     assert!(text_of(seen[1].messages.iter().rev().find(|m| m["role"] == "user").unwrap()).contains("turned off"));
@@ -112,7 +112,7 @@ fn browse_turned_off_or_offline_says_so() {
     }
     // a folder sandboxed offline: the browser reaches nothing on the network
     let model = Arc::new(Scripted::new().replies(["```browse https://example.org```", "ok"]));
-    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), access: chuck_sandbox::Access::Sandbox,
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), access: chuck_sandbox::Access::Sandbox,
                               ..RuntimeConfig::default() };
     Runtime::new(model.clone(), cfg, Events::none()).run(Job::new("look", &dir));
     let seen = model.seen.lock().unwrap();
@@ -133,7 +133,7 @@ fn a_page_stays_open_and_takes_a_key_nobody_sees() {
         <button onclick=\"document.title = p.value === 'tok-123456' ? 'welcome ' + u.value : 'wrong'\">Sign in</button>").unwrap();
     let model = Arc::new(Scripted::new().replies(["```browse login.html```", "```secret SHOP_TOKEN\nto sign in\n```",
         "```browse\nfill 1 ada\nfill 2 $SHOP_TOKEN\nclick Sign in\neval p.value\n```", "```browse click 1```", "```browse nowhere-to-go.html```", "Signed in."]));
-    let cfg = RuntimeConfig { store: dir.join(".store"), browser: Some("auto".into()), ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), ..RuntimeConfig::default() };
     let (tx, rx) = std::sync::mpsc::channel();
     let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
     let (atx, arx) = std::sync::mpsc::channel();

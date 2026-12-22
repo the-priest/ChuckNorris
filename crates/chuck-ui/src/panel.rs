@@ -1,5 +1,5 @@
-//! The right side: what Chuck is doing, in sections you open when you want
-//! them. Each shows a one-line summary while closed; a section with nothing
+//! The right side: what Chuck is doing, in plain words, in sections you open
+//! when you want them. Each shows a one-line summary while closed; a section with nothing
 //! in it yet stays out of sight. What you opened is remembered.
 
 use crate::md::escape;
@@ -34,7 +34,7 @@ fn one_line(s: &str, n: usize) -> String {
     if flat.chars().count() <= n { flat } else { format!("{}…", flat.chars().take(n.saturating_sub(1)).collect::<String>()) }
 }
 
-fn tail(s: &str, n: usize) -> String {
+pub fn tail(s: &str, n: usize) -> String {
     if s.len() <= n {
         return s.to_string();
     }
@@ -49,6 +49,23 @@ fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
     }
+}
+
+fn icon(name: &str, classes: &[&str]) -> gtk::Image {
+    let i = gtk::Image::from_icon_name(&format!("chuck-{name}-symbolic"));
+    i.set_valign(gtk::Align::Start);
+    for c in classes {
+        i.add_css_class(c);
+    }
+    i
+}
+
+fn money(x: f64) -> String {
+    if x < 0.00005 { "$0".into() } else { fmt_usd(x) }
+}
+
+fn plural(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 fn ago(t: Instant) -> String {
@@ -75,7 +92,6 @@ impl Section {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let chevron = gtk::Image::from_icon_name(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" });
         chevron.add_css_class("sec-chevron");
-        row.append(&chevron);
         let t = label(title, &["sec-title"]);
         t.set_wrap(false);
         row.append(&t);
@@ -85,6 +101,7 @@ impl Section {
         summary.set_xalign(1.0);
         summary.set_ellipsize(pango::EllipsizeMode::End);
         row.append(&summary);
+        row.append(&chevron);
         head.set_child(Some(&row));
         root.append(&head);
         let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -136,7 +153,6 @@ pub struct Panel {
     searches: usize,
     pages: usize,
     gate: Section,
-    gate_phase: gtk::Label,
     gate_unmet: gtk::Box,
     gate_criteria: gtk::Box,
     spend: Section,
@@ -157,33 +173,28 @@ impl Panel {
         side.add_css_class("side");
         let mk = |n: &'static str, t: &str| Section::new(n, t, is(n), on_toggle.clone());
 
-        let plan = mk("plan", "PLAN");
-        let devices = mk("devices", "DEVICES");
-        let commands = mk("commands", "COMMANDS");
+        let plan = mk("plan", "Steps");
+        let devices = mk("devices", "Devices");
+        let commands = mk("commands", "Commands");
         let running_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let recent_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        commands.body.append(&label("RUNNING NOW", &["panel-sub"]));
         commands.body.append(&running_box);
-        commands.body.append(&label("RECENT", &["panel-sub"]));
         commands.body.append(&recent_box);
-        running_box.append(&label("nothing running", &["panel-dim"]));
 
-        let research = mk("research", "RESEARCH");
+        let research = mk("research", "From the web");
         research.body.append(&label("Searches and the pages agents read appear here, with links.", &["panel-dim"]));
 
-        let gate = mk("gate", "CHECKS");
-        let gate_phase = label("No job yet", &["gate-phase"]);
+        let gate = mk("gate", "What done means");
         let gate_unmet = gtk::Box::new(gtk::Orientation::Vertical, 1);
         let gate_criteria = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        gate.body.append(&gate_phase);
-        gate.body.append(&gate_unmet);
         gate.body.append(&gate_criteria);
+        gate.body.append(&gate_unmet);
 
-        let spend = mk("spend", "SPEND");
-        let checkpoints = mk("checkpoints", "CHECKPOINTS");
-        let inbox = mk("inbox", "INBOX");
-        let daemons = mk("daemons", "REMINDERS");
-        let memory = mk("memory", "MEMORY");
+        let spend = mk("spend", "Spending");
+        let checkpoints = mk("checkpoints", "Go back to");
+        let inbox = mk("inbox", "Inbox");
+        let daemons = mk("daemons", "Reminders and jobs");
+        let memory = mk("memory", "What it remembers");
 
         for s in [&plan, &gate, &commands, &research, &devices, &inbox, &daemons, &spend, &checkpoints, &memory] {
             side.append(&s.root);
@@ -193,12 +204,10 @@ impl Panel {
             s.root.set_visible(false);
         }
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
+        root.add_css_class("side-pane");
         let p = Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_phase, gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory,
+                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory,
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false };
-        p.commands.summary.set_label("none yet");
-        p.research.summary.set_label("none");
-        p.gate.summary.set_label("no job");
         p
     }
 
@@ -213,11 +222,8 @@ impl Panel {
         self.gate.root.set_visible(false);
         clear(&self.research.body);
         (self.searches, self.pages) = (0, 0);
-        self.research.summary.set_label("none");
         clear(&self.gate_unmet);
         clear(&self.gate_criteria);
-        self.gate_phase.set_label("Phase: intake");
-        self.gate.summary.set_label("intake");
     }
 
     /// Show where a job got to (a conversation opened again).
@@ -239,18 +245,18 @@ impl Panel {
         let done = steps.iter().filter(|s| s.1).count();
         self.plan.summary.set_label(&format!("{done} of {}", steps.len()));
         let bar = gtk::ProgressBar::builder().fraction(done as f64 / steps.len() as f64).build();
-        bar.add_css_class("plan-bar");
-        bar.set_margin_bottom(6);
+        bar.add_css_class("belt");
+        bar.add_css_class("gold");
+        bar.set_margin_bottom(8);
         self.plan.body.append(&bar);
         let now = steps.iter().position(|s| !s.1);
         for (i, (text, ok)) in steps.iter().enumerate() {
-            let (mark, class) = if *ok { ("✓", "step-done") } else if Some(i) == now { ("▸", "step-now") } else { ("○", "step-todo") };
+            let (mark, look, class) = if *ok { ("check", "ok", "step-done") } else if Some(i) == now { ("now", "now", "step-now") }
+                else { ("circle", "todo", "step-todo") };
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let m = label(mark, &["step-mark", class]);
-            m.set_valign(gtk::Align::Start);
-            row.append(&m);
+            row.append(&icon(mark, &["step-icon", look]));
             row.append(&label(text, &["step-text", class]));
-            row.set_margin_top(2);
+            row.set_margin_top(5);
             self.plan.body.append(&row);
         }
     }
@@ -258,11 +264,11 @@ impl Panel {
     // ── devices ──
 
     /// This computer and what else Chuck can reach: (name, what it is, its
-    /// last check: (nothing broken, the verdict)).
+    /// last check: (nothing broken, what it found)).
     pub fn set_devices(&self, rows: &[(String, String, Option<(bool, String)>)], notes: &[String], checking: &[String],
                        on_check: Rc<dyn Fn(String)>, on_add: Rc<dyn Fn()>) {
         clear(&self.devices.body);
-        self.devices.summary.set_label(&match rows.len() { 0 | 1 => "this computer".to_string(), n => format!("{n} connected") });
+        self.devices.summary.set_label(&match rows.len() { 0 | 1 => "This computer".to_string(), n => format!("{} connected", n - 1) });
         for (name, what, last) in rows {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.add_css_class("panel-row");
@@ -292,7 +298,7 @@ impl Panel {
         for n in notes {
             self.devices.body.append(&label(n, &["panel-warn"]));
         }
-        let add = gtk::Button::with_label("Connect a phone or another PC…");
+        let add = gtk::Button::with_label("Connect a phone or PC…");
         add.add_css_class("pill-sm");
         add.set_halign(gtk::Align::Start);
         add.set_margin_top(6);
@@ -300,30 +306,28 @@ impl Panel {
         self.devices.body.append(&add);
     }
 
+    /// The command that has run the longest, if one runs now.
+    pub fn now(&self) -> Option<String> {
+        self.running.values().min_by_key(|c| c.started).map(|c| one_line(&c.cmd, 90))
+    }
+
     pub fn job_finished(&mut self) {
         clear(&self.running_box);
-        self.running_box.append(&label("nothing running", &["panel-dim"]));
         self.running.clear();
     }
 
     // ── research ──
 
-    /// A search or a page read: who, what, how it went. Pages link out.
-    pub fn research(&mut self, who: &str, tool: &str, what: &str, ok: bool, summary: &str) {
+    /// A search or a page read: what, how it went. Pages link out.
+    pub fn research(&mut self, tool: &str, what: &str, ok: bool, summary: &str) {
         if self.searches + self.pages == 0 {
             clear(&self.research.body);
             self.research.root.set_visible(true);
         }
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.add_css_class("panel-row");
-        let mark = gtk::Image::from_icon_name(match tool {
-            "search" => "chuck-search-symbolic",
-            "images" => "chuck-image-symbolic",
-            "videos" => "chuck-video-symbolic",
-            _ => "chuck-page-symbolic",
-        });
-        mark.add_css_class(if ok { "research-ok" } else { "research-fail" });
-        mark.set_valign(gtk::Align::Start);
+        let mark = icon(match tool { "search" => "search", "images" => "image", "videos" => "video", _ => "page" },
+                        &[if ok { "research-ok" } else { "research-fail" }]);
         mark.set_margin_top(2);
         row.append(&mark);
         let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
@@ -347,8 +351,7 @@ impl Panel {
         h.set_wrap(false);
         h.set_tooltip_text(Some(url));
         text.append(&h);
-        let _ = who;
-        let sub = if tool == "fetch" && ok { url.to_string() } else { summary.to_string() };
+        let sub = if tool == "fetch" && ok { chuck_web::domain(url) } else { summary.to_string() };
         let d = label(&sub, &["panel-dim"]);
         d.set_ellipsize(pango::EllipsizeMode::End);
         d.set_wrap(false);
@@ -361,8 +364,11 @@ impl Panel {
             }
         }
         let (s, p) = (self.searches, self.pages);
-        self.research.summary.set_label(&format!("{s} search{} · {p} page{}", if s == 1 { "" } else { "es" },
-                                                 if p == 1 { "" } else { "s" }));
+        self.research.summary.set_label(&match (s, p) {
+            (0, p) => plural(p, "page"),
+            (s, 0) => format!("{s} search{}", if s == 1 { "" } else { "es" }),
+            (s, p) => format!("{s} search{}, {}", if s == 1 { "" } else { "es" }, plural(p, "page")),
+        });
     }
 
     // ── commands ──
@@ -397,14 +403,20 @@ impl Panel {
 
     fn draw_running(&self) {
         clear(&self.running_box);
-        if self.running.is_empty() {
-            self.running_box.append(&label("nothing running", &["panel-dim"]));
-        }
         let mut cmds: Vec<&Cmd> = self.running.values().collect();
         cmds.sort_by_key(|c| c.started);
         for c in cmds {
-            let head = label(&format!("⏵ {}  {}", ago(c.started), one_line(&c.cmd, 64)), &["cmd-live"]);
-            let body = mono(if c.out.trim().is_empty() { "(no output yet)" } else { c.out.trim_end() });
+            let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            head.append(&icon("now", &["step-icon", "now"]));
+            let what = label(&one_line(&c.cmd, 90), &["cmd-line"]);
+            what.set_wrap(false);
+            what.set_ellipsize(pango::EllipsizeMode::End);
+            what.set_hexpand(true);
+            head.append(&what);
+            let t = label(&ago(c.started), &["panel-meta"]);
+            t.set_wrap(false);
+            head.append(&t);
+            let body = mono(if c.out.trim().is_empty() { "(nothing printed yet)" } else { c.out.trim_end() });
             self.running_box.append(&expander(head.upcast_ref(), body.upcast_ref()));
         }
     }
@@ -413,9 +425,9 @@ impl Panel {
     pub fn tick(&mut self) {
         let total = self.recent.len() + self.running.len();
         self.commands.summary.set_label(&match (self.running.len(), total) {
-            (_, 0) => "none yet".to_string(),
+            (_, 0) => String::new(),
             (0, t) => format!("{t} run"),
-            (r, t) => format!("{r} running · {t} run"),
+            (r, _) => format!("{r} running now"),
         });
         if !self.commands.open() {
             return;
@@ -426,67 +438,61 @@ impl Panel {
         if self.recent_dirty {
             self.recent_dirty = false;
             clear(&self.recent_box);
-            if self.recent.is_empty() {
-                self.recent_box.append(&label("none yet", &["panel-dim"]));
-            }
             for c in self.recent.iter().take(30) {
                 let (ok, sum) = c.result.clone().unwrap_or((true, String::new()));
-                let mark = if ok { "<span foreground=\"#4ADE9A\">✓</span>" } else { "<span foreground=\"#F87171\">✗</span>" };
-                let head = label("", &["cmd-done"]);
-                head.set_markup(&format!("{mark} <span foreground=\"#5F5F6E\">{}</span>  {}",
-                                         escape(&c.tool), escape(&one_line(&c.cmd, 58))));
+                let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                head.append(&icon(if ok { "check" } else { "warn" }, &["step-icon", if ok { "ok" } else { "no" }]));
+                let what = label(&one_line(&c.cmd, 90), &["cmd-line"]);
+                what.set_wrap(false);
+                what.set_ellipsize(pango::EllipsizeMode::End);
+                head.append(&what);
+                head.set_tooltip_text(Some(&c.tool));
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
                 body.add_css_class("panel-detail");
                 body.append(&mono(&c.cmd));
                 body.append(&label(&sum, &["panel-meta"]));
-                body.append(&mono(if c.out.trim().is_empty() { "(no output)" } else { c.out.trim_end() }));
+                body.append(&mono(if c.out.trim().is_empty() { "(it printed nothing)" } else { c.out.trim_end() }));
                 self.recent_box.append(&expander(head.upcast_ref(), body.upcast_ref()));
             }
         }
     }
 
-    // ── the Done gate ──
+    // ── what done means ──
 
+    /// Where the job stands: what still keeps it from being done.
     /// (Shown once there are criteria: a plain question has nothing to check.)
     pub fn set_gate(&self, phase: &str, unmet: &[String]) {
-        self.gate_phase.set_label(&format!("Phase: {phase}"));
-        self.gate_phase.remove_css_class("phase-incomplete");
-        self.gate_phase.remove_css_class("phase-done");
-        match phase {
-            "INCOMPLETE" => self.gate_phase.add_css_class("phase-incomplete"),
-            "done" => self.gate_phase.add_css_class("phase-done"),
-            _ => {}
-        }
-        self.gate.summary.set_label(&if unmet.is_empty() { phase.to_string() } else {
-            format!("{phase} · {} open", unmet.len())
-        });
         clear(&self.gate_unmet);
-        for u in unmet.iter().take(10) {
-            self.gate_unmet.append(&label(&format!("· {u}"), &["panel-warn"]));
+        if phase == "done" {
+            return;
+        }
+        // (a criterion that isn't shown yet says so itself, above)
+        for u in chuck_runtime::words::still_open(unmet).iter().filter(|u| !u.ends_with("not shown yet")).take(6) {
+            self.gate_unmet.append(&label(&chuck_runtime::words::plain(u), &["panel-warn"]));
         }
     }
 
     pub fn set_board(&self, criteria: &[(String, String, Option<String>, Vec<String>)]) {
         clear(&self.gate_criteria);
         self.gate.root.set_visible(!criteria.is_empty());
-        for (id, text, verify, ev) in criteria {
+        let proven = |ev: &[String]| ev.iter().any(|e| e.contains("pass"));
+        let shown = criteria.iter().filter(|c| proven(&c.3)).count();
+        self.gate.summary.set_label(&if shown == criteria.len() { "All shown".to_string() } else { format!("{shown} of {} shown", criteria.len()) });
+        for (_, text, verify, ev) in criteria {
+            let ok = proven(ev);
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            head.append(&label(id, &["crit-id"]));
-            let t = label(text, &["panel-text"]);
+            head.append(&icon(if ok { "check" } else { "circle" }, &["step-icon", if ok { "ok" } else { "todo" }]));
+            let t = label(text, &["step-text"]);
             t.set_hexpand(true);
             head.append(&t);
-            let proven = ev.iter().any(|e| e.contains("pass"));
-            let badge = label(if proven { "evidence" } else if ev.is_empty() { "none" } else { "partial" },
-                              &["badge", if proven { "badge-merged" } else { "badge-failed" }]);
-            badge.set_wrap(false);
-            head.append(&badge);
-            let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
             body.add_css_class("panel-detail");
             if let Some(v) = verify {
-                body.append(&label(&format!("verify: {v}"), &["panel-meta"]));
+                body.append(&label("Shown by", &["panel-meta"]));
+                body.append(&mono(v));
             }
             if ev.is_empty() {
-                body.append(&label("no evidence yet", &["panel-dim"]));
+                body.append(&label("Not shown yet", &["panel-dim"]));
             }
             for e in ev.iter().rev().take(12) {
                 body.append(&mono(e));
@@ -501,18 +507,17 @@ impl Panel {
                      cache: Option<f64>) {
         let job_usd: f64 = ps.iter().filter(|p| p.ppid.is_none()).map(|p| p.usd).sum::<f64>().max(0.0);
         let job_tok: u64 = ps.iter().filter(|p| p.ppid.is_none()).map(|p| p.tokens).sum();
-        let lim = |x: f64, l: f64| if l > 0.0 { format!("{} of {}", fmt_usd(x), fmt_usd(l)) } else { fmt_usd(x) };
-        self.spend.summary.set_label(&format!("{} this job · {} today", fmt_usd(job_usd), fmt_usd(today)));
+        let lim = |x: f64, l: f64| if l > 0.0 { format!("{} of {}", money(x), money(l)) } else { money(x) };
+        self.spend.summary.set_label(&format!("{} today", money(today)));
         if !self.spend.open() {
             return;
         }
         clear(&self.spend.body);
-        self.spend.body.append(&label(&format!("This job: {} · {} tokens", fmt_usd(job_usd), fmt_tokens(job_tok)), &["panel-text"]));
+        self.spend.body.append(&label(&format!("This job: {} ({} tokens)", money(job_usd), fmt_tokens(job_tok)), &["panel-text"]));
         self.spend.body.append(&label(&format!("Today: {}", lim(today, day_limit)), &["panel-text"]));
         self.spend.body.append(&label(&format!("This month: {}", lim(month, month_limit)), &["panel-text"]));
         if let Some(c) = cache {
-            self.spend.body.append(&label(&format!("Prompt cache: {:.0}% of what was sent was billed at the cached \
-                price", c * 100.0), &["panel-meta"]));
+            self.spend.body.append(&label(&format!("{:.0}% of what was sent cost the lower, cached price.", c * 100.0), &["panel-meta"]));
         }
     }
 
@@ -525,7 +530,7 @@ impl Panel {
         self.inbox.root.set_visible(!items.is_empty());
         let unread = items.iter().filter(|i| i.get("unread").and_then(|v| v.as_bool()) == Some(true)).count();
         self.inbox.summary.set_label(&match (items.len(), unread) {
-            (0, _) => "empty".into(),
+            (0, _) => String::new(),
             (n, 0) => format!("{n} report{}", if n == 1 { "" } else { "s" }),
             (_, u) => format!("{u} new"),
         });
@@ -576,7 +581,7 @@ impl Panel {
         self.daemons.root.set_visible(!items.is_empty());
         let on = items.iter().filter(|d| d.enabled()).count();
         self.daemons.summary.set_label(&match (items.len(), live.len()) {
-            (0, _) => "none".into(),
+            (0, _) => String::new(),
             (n, 0) => format!("{on} of {n} on"),
             (_, l) => format!("{l} at it now"),
         });
@@ -624,7 +629,7 @@ impl Panel {
         self.memory.root.set_visible(!facts.is_empty());
         let here = facts.iter().filter(|f| f.scope().is_empty() || f.scope() == folder).count();
         self.memory.summary.set_label(&match facts.len() {
-            0 => "nothing yet".into(),
+            0 => String::new(),
             n if here == n => format!("{n} fact{}", if n == 1 { "" } else { "s" }),
             n => format!("{here} here · {n} in all"),
         });
@@ -660,9 +665,8 @@ impl Panel {
         clear(&self.checkpoints.body);
         self.checkpoints.root.set_visible(!points.is_empty());
         self.checkpoints.summary.set_label(&match points.len() {
-            0 => "none yet".into(),
-            1 => "1".into(),
-            n => format!("{n}"),
+            0 => String::new(),
+            n => plural(n, "point"),
         });
         if points.is_empty() {
             self.checkpoints.body.append(&label("Chuck takes one before every step that changes a project.", &["panel-dim"]));
@@ -676,12 +680,14 @@ impl Panel {
             col.set_hexpand(true);
             col.append(&label(p.label.trim_start_matches("chuck: "), &["panel-text"]));
             let s = (now - p.at).max(0);
-            let when = if s < 60 { "just now".into() } else if s < 3600 { format!("{} min ago", s / 60) } else {
+            let when: String = if s < 60 { "Just now".into() } else if s < 3600 { format!("{} min ago", s / 60) } else if s < 172_800 {
                 format!("{} h ago", s / 3600)
-            };
-            col.append(&label(&format!("{} · {}", &p.sha[..10.min(p.sha.len())], when), &["panel-meta"]));
+            } else { format!("{} days ago", s / 86_400) };
+            let w = label(&when, &["panel-meta"]);
+            w.set_tooltip_text(Some(&p.sha[..10.min(p.sha.len())]));
+            col.append(&w);
             row.append(&col);
-            let b = gtk::Button::with_label("Rewind");
+            let b = gtk::Button::with_label("Go back");
             b.add_css_class("pill-sm");
             b.set_valign(gtk::Align::Center);
             b.set_sensitive(!busy);

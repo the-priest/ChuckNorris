@@ -41,7 +41,7 @@ fn thumb(path: &Path, w: i32, h: i32) -> gtk::Widget {
 /// The pictures, side by side; a click opens the page each came from.
 pub fn gallery(body: &gtk::Box, items: &[Picture]) {
     let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true)
-        .column_spacing(10).row_spacing(10).max_children_per_line(3).min_children_per_line(3).build();
+        .column_spacing(10).row_spacing(10).max_children_per_line(3).min_children_per_line(1).build();
     for it in items {
         let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let btn = gtk::Button::new();
@@ -140,7 +140,7 @@ pub fn videos(body: &gtk::Box, items: &[Video], proxy: Option<String>) {
         col.set_hexpand(true);
         let title = gtk::Label::builder().label(if v.title.is_empty() { &v.url } else { &v.title }).xalign(0.0).wrap(true)
             .wrap_mode(pango::WrapMode::WordChar).build();
-        title.add_css_class("cmd-text");
+        title.add_css_class("video-title");
         col.append(&title);
         let meta = gtk::Label::builder().label(format!("{}{}", chuck_web::domain(&v.url),
                                                        v.length.as_ref().map(|l| format!(" · {l}")).unwrap_or_default()))
@@ -159,8 +159,8 @@ pub fn videos(body: &gtk::Box, items: &[Video], proxy: Option<String>) {
         status.add_css_class("panel-dim");
         status.set_ellipsize(pango::EllipsizeMode::Middle);
         if ytdlp().is_none() {
-            dl.set_sensitive(false);
-            dl.set_tooltip_text(Some("Needs yt-dlp (pacman -Syu yt-dlp / apt install yt-dlp)"));
+            // (asked to download it, Chuck gets yt-dlp itself)
+            dl.set_visible(false);
         } else {
             dl.set_tooltip_text(Some(&format!("One video, at most 1080p and 2 GB, into {}", downloads().display())));
         }

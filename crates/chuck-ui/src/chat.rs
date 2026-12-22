@@ -21,7 +21,12 @@ pub enum Entry {
     Health { report: chuck_device::health::Report },
     /// Work an older Chuck proposed and left for you to send.
     Handoff { request: String },
-    /// One line of the work lane (Pango markup).
+    /// One thing Chuck did (said in words by `chuck_runtime::words`), and the
+    /// end of what a command printed.
+    Did { tool: String, arg: String, ok: bool, summary: String, #[serde(default)] out: String },
+    /// A line of the work lane that isn't an action: `warn`, `step` or `dim`.
+    Note { kind: String, text: String },
+    /// A line of the work lane as an older Chuck kept it (Pango markup).
     Act { markup: String },
     /// A card: DONE, INCOMPLETE, a question and its answer, a rewind.
     Card { kind: String, class: String, text: String },
@@ -117,7 +122,7 @@ pub fn markdown(s: &Saved) -> String {
     let mut out = format!("# Chuck — {}\n\n", if s.folder.is_empty() { "a conversation" } else { &s.folder });
     let mut in_lane = false;
     for e in &s.entries {
-        if !matches!(e, Entry::Act { .. }) && in_lane {
+        if !matches!(e, Entry::Act { .. } | Entry::Did { .. } | Entry::Note { .. }) && in_lane {
             out.push('\n');
             in_lane = false;
         }
@@ -127,6 +132,16 @@ pub fn markdown(s: &Saved) -> String {
             Entry::Steer { text } => out.push_str(&format!("**You (while it worked):** {}\n\n", text.trim())),
             Entry::Lead { text, model } => out.push_str(&format!("**Chuck**{}\n\n{}\n\n",
                 if model.is_empty() { String::new() } else { format!(" · {model}") }, text.trim())),
+            Entry::Did { tool, arg, ok, summary, .. } => {
+                in_lane = true;
+                let d = chuck_runtime::words::did(tool, arg, *ok, summary);
+                let line = [d.verb, d.what, d.result].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+                out.push_str(&format!("    {} {line}\n", if *ok { "✓" } else { "✗" }));
+            }
+            Entry::Note { text, .. } => {
+                in_lane = true;
+                out.push_str(&format!("    {}\n", text.trim()));
+            }
             Entry::Act { markup } => {
                 in_lane = true;
                 out.push_str(&format!("    {}\n", plain(markup).trim()));
@@ -410,10 +425,10 @@ pub fn reopen(l: &Listed) -> Result<PathBuf, String> {
 /// The heading a conversation is listed under.
 pub fn day(t: std::time::SystemTime) -> &'static str {
     match std::time::SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0) {
-        0..=43_200 => "TODAY",
-        43_201..=604_800 => "THIS WEEK",
-        604_801..=2_592_000 => "THIS MONTH",
-        _ => "EARLIER",
+        0..=43_200 => "Today",
+        43_201..=604_800 => "This week",
+        604_801..=2_592_000 => "This month",
+        _ => "Earlier",
     }
 }
 
@@ -454,6 +469,8 @@ mod tests {
                                       Entry::Health { report: chuck_device::health::Report { device: "phone".into(), ..Default::default() } },
                                       Entry::Handoff { request: "install rg".into() },
                                       Entry::Act { markup: "<b>x</b>".into() },
+                                      Entry::Did { tool: "bash".into(), arg: "ls".into(), ok: true, summary: "exit 0".into(), out: "a".into() },
+                                      Entry::Note { kind: "warn".into(), text: "slow".into() },
                                       Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into() }],
                         progress: Progress { finished: true, ..Default::default() } };
         save(&folder, &s);

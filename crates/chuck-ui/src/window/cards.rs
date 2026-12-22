@@ -8,9 +8,6 @@ use super::*;
 /// replies are read aloud by themselves or not: this is asked for).
 pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: &str) -> gtk::Button {
     let b = gtk::Button::from_icon_name("chuck-speaker-symbolic");
-    b.add_css_class("flat");
-    b.add_css_class("read-aloud");
-    b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some("Read this aloud"));
     let mine = Rc::new(std::cell::Cell::new(0u64));
     let (voice, status, text) = (voice.clone(), status.clone(), text.to_string());
@@ -26,6 +23,7 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
         }
         mine.set(voice.speak(&text, &p));
         b.set_icon_name("chuck-stop-symbolic");
+        b.add_css_class("reading");
         b.set_tooltip_text(Some("Stop reading"));
         // back to "read" when it's done (or another one started)
         let (b2, v2, m2) = (b.clone(), voice.clone(), mine.clone());
@@ -34,11 +32,36 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
                 return glib::ControlFlow::Continue;
             }
             b2.set_icon_name("chuck-speaker-symbolic");
+            b2.remove_css_class("reading");
             b2.set_tooltip_text(Some("Read this aloud"));
             glib::ControlFlow::Break
         });
     });
     b
+}
+
+/// A button that copies `text`, and says that it did.
+fn copy_button(text: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name("chuck-copy-symbolic");
+    b.set_tooltip_text(Some("Copy"));
+    let text = crate::shown(text).into_owned();
+    b.connect_clicked(move |b| {
+        b.clipboard().set_text(&text);
+        b.set_icon_name("chuck-ok-symbolic");
+        let b = b.clone();
+        glib::timeout_add_local_once(Duration::from_millis(1300), move || b.set_icon_name("chuck-copy-symbolic"));
+    });
+    b
+}
+
+/// What can be done with a text, there when you point at it.
+fn tools(st: &State, text: &str) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    row.add_css_class("row-tools");
+    row.set_valign(gtk::Align::Start);
+    row.append(&read_aloud(&st.voice, &st.ui.status, text));
+    row.append(&copy_button(text));
+    row
 }
 
 pub(super) fn markup(m: &str, classes: &[&str]) -> gtk::Label {
@@ -47,54 +70,93 @@ pub(super) fn markup(m: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
-/// A reply's prose and code, as widgets.
+/// A reply's words, lists, code and tables, as widgets.
 pub(super) fn render(text: &str) -> gtk::Box {
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let words = |m: &str| {
+        let l = markup(m, &["prose"]);
+        l.set_selectable(true);
+        l
+    };
     for p in md::parse(text) {
         match p {
-            Part::Prose(m) => {
-                let l = markup(&m, &["prose"]);
-                l.set_selectable(true);
+            Part::Prose(m) => b.append(&words(&m)),
+            Part::Heading { level, text } => {
+                let l = words(&format!("<span weight=\"bold\" size=\"{}\">{text}</span>", match level { 1 => "125%", 2 => "115%", _ => "104%" }));
+                l.add_css_class("md-h");
+                if b.first_child().is_some() {
+                    l.set_margin_top(8);
+                }
                 b.append(&l);
             }
-            Part::Code { lang, text } => {
-                let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                frame.add_css_class("code-block");
-                if !lang.is_empty() {
-                    let k = label(&lang.to_uppercase(), &["card-kind"]);
-                    k.set_margin_start(12);
-                    k.set_margin_top(6);
-                    frame.append(&k);
+            Part::List(items) => {
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 5);
+                for (depth, mark, m) in items {
+                    // the words hang beside their mark, however long they run
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    row.set_margin_start(4 + depth as i32 * 22);
+                    let k = label(&mark, &["prose"]);
+                    k.set_wrap(false);
+                    k.set_width_chars(2);
+                    k.set_xalign(if mark.ends_with('.') { 1.0 } else { 0.5 });
+                    k.set_valign(gtk::Align::Start);
+                    row.append(&k);
+                    let l = words(&m);
+                    l.set_hexpand(true);
+                    row.append(&l);
+                    col.append(&row);
                 }
+                b.append(&col);
+            }
+            Part::Quote(m) => {
+                let q = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                q.add_css_class("quote");
+                q.append(&words(&m));
+                b.append(&q);
+            }
+            Part::Rule => {
+                let r = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                r.add_css_class("md-rule");
+                b.append(&r);
+            }
+            Part::Code { lang, text } => {
                 let code = label(&text, &["code-body"]);
                 code.set_wrap(false);
                 code.set_selectable(true);
                 let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic)
                     .vscrollbar_policy(gtk::PolicyType::Never).child(&code).build();
-                frame.append(&sc);
+                let frame = gtk::Overlay::new();
+                frame.add_css_class("code-block");
+                frame.set_child(Some(&sc));
+                let copy = copy_button(&text);
+                copy.add_css_class("code-copy");
+                copy.set_halign(gtk::Align::End);
+                copy.set_valign(gtk::Align::Start);
+                copy.set_margin_top(5);
+                copy.set_margin_end(5);
+                copy.set_tooltip_text(Some(&if lang.is_empty() { "Copy".to_string() } else { format!("Copy ({lang})") }));
+                frame.add_overlay(&copy);
                 b.append(&frame);
             }
             Part::Table { head, rows } => {
                 let grid = gtk::Grid::builder().column_spacing(18).row_spacing(0).build();
                 grid.add_css_class("md-table");
-                let cell = |m: &str, head: bool, row: usize| {
+                let cell = |m: &str, head: bool| {
                     let l = markup(&if head { format!("<b>{m}</b>") } else { m.to_string() }, &["prose", "md-cell"]);
                     l.set_selectable(true);
                     l.set_max_width_chars(28);
                     l.set_valign(gtk::Align::Start);
                     if head {
                         l.add_css_class("md-head");
-                    } else if row % 2 == 1 {
-                        l.add_css_class("md-alt");
                     }
                     l
                 };
                 for (c, h) in head.iter().enumerate() {
-                    grid.attach(&cell(h, true, 0), c as i32, 0, 1, 1);
+                    grid.attach(&cell(h, true), c as i32, 0, 1, 1);
                 }
                 for (r, row) in rows.iter().enumerate() {
                     for (c, v) in row.iter().enumerate() {
-                        grid.attach(&cell(v, false, r), c as i32, r as i32 + 1, 1, 1);
+                        grid.attach(&cell(v, false), c as i32, r as i32 + 1, 1, 1);
                     }
                 }
                 // framed, as wide as it needs up to the chat's width (long cells wrap)
@@ -109,20 +171,54 @@ pub(super) fn render(text: &str) -> gtk::Box {
     b
 }
 
+/// What a card is about, in a calm voice: its name, and what stands beside it.
+/// (Conversations kept by an older Chuck have it in capitals.)
+fn heading(kind: &str) -> (String, String) {
+    let calm = |s: &str| {
+        let loud = s.chars().any(|c| c.is_uppercase()) && !s.chars().any(|c| c.is_lowercase()) && !s.contains('_');
+        if loud { capital(&s.to_lowercase()) } else { s.to_string() }
+    };
+    let (a, b) = kind.trim_start_matches("⏰ ").split_once(" · ").unwrap_or((kind.trim_start_matches("⏰ "), ""));
+    (calm(a), calm(b))
+}
+
+/// The picture beside a card's name.
+fn card_icon(title: &str, class: &str) -> &'static str {
+    let t = title.to_lowercase();
+    let named = [("health", "pulse"), ("picture", "image"), ("video", "video"), ("page", "globe"), ("remind", "bell"), ("schedul", "clock"),
+                 ("watcher", "eye"), ("key", "key"), ("password", "key"), ("command", "list"), ("back to", "undo"), ("rewound", "undo"),
+                 ("connected", "plug"), ("not finished", "pause"), ("stopped", "pause")];
+    named.iter().find(|n| t.contains(n.0)).map(|n| n.1).unwrap_or(match class {
+        "done-card" => "ok",
+        "ask-card" => "question",
+        "crit-card" | "gap-card" => "warn",
+        _ => "info",
+    })
+}
+
 pub(super) fn card(kind: &str, class: &str) -> (gtk::Box, gtk::Box, gtk::Box) {
     let c = gtk::Box::new(gtk::Orientation::Vertical, 0);
     c.add_css_class("card");
     if !class.is_empty() {
         c.add_css_class(class);
     }
-    c.set_margin_top(10);
-    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let (title, meta) = heading(kind);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     head.add_css_class("card-head");
-    let k = label(kind, &["card-kind"]);
+    let icon = gtk::Image::from_icon_name(&format!("chuck-{}-symbolic", card_icon(&title, class)));
+    icon.add_css_class("card-icon");
+    icon.set_valign(gtk::Align::Center);
+    head.append(&icon);
+    let k = label(&title, &["card-kind"]);
     k.set_wrap(false);
-    k.set_hexpand(true);
+    k.set_ellipsize(pango::EllipsizeMode::End);
     head.append(&k);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let m = label(&meta, &["card-meta"]);
+    m.set_wrap(false);
+    m.set_ellipsize(pango::EllipsizeMode::End);
+    m.set_hexpand(true);
+    head.append(&m);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.add_css_class("card-body");
     let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     foot.add_css_class("card-foot");
@@ -136,22 +232,21 @@ pub(super) fn card(kind: &str, class: &str) -> (gtk::Box, gtk::Box, gtk::Box) {
 /// what a vision model made of it, and the rest one click away.
 pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let n = b.errors.len();
-    let (c, body, _foot) = card("BROWSER", if n > 0 || !b.failed.is_empty() { "gap-card" } else { "ask-card" });
+    let (c, body, _foot) = card(&format!("Looked at the page · {}×{}, {:.1} s", b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() { "gap-card" } else { "info-card" });
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let chip = label(&if n > 0 { format!("{n} JS error{}", if n == 1 { "" } else { "s" }) } else { "no JS errors".into() },
+    let chip = label(&if n > 0 { format!("{n} JS error{}", if n == 1 { "" } else { "s" }) } else { "no errors".into() },
                      &["chip", if n > 0 { "chip-bad" } else { "chip-ok" }]);
     chip.set_wrap(false);
     chip.set_valign(gtk::Align::Center);
     top.append(&chip);
-    let what = label(&format!("{} · {}×{} · {:.1}s{}{}", b.url, b.size.0, b.size.1, b.ms as f64 / 1000.0,
-                              if b.engine.is_empty() { String::new() } else { format!(" · {}", b.engine) },
-                              if b.title.is_empty() { String::new() } else { format!(" · {}", b.title) }), &["cmd-text"]);
-    what.set_hexpand(true);
-    what.set_selectable(true);
+    let what = label(if b.title.is_empty() { &b.url } else { &b.title }, &["card-why"]);
+    what.set_wrap(false);
+    what.set_ellipsize(pango::EllipsizeMode::Middle);
+    what.set_tooltip_text(Some(&crate::shown(&format!("{}{}", b.url, if b.engine.is_empty() { String::new() } else { format!("\nin {}", b.engine) }))));
     top.append(&what);
     body.append(&top);
     for e in b.errors.iter().take(5) {
-        body.append(&markup(&format!("<span foreground=\"#F87171\">✗</span> {}", md::escape(e)), &["cmd-text"]));
+        body.append(&label(e, &["cmd-text", "err-text"]));
     }
     if let Some(p) = b.shot.as_deref().filter(|p| Path::new(p).is_file()) {
         let pic = gtk::Picture::for_filename(p);
@@ -165,8 +260,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
         body.append(&pic);
     }
     if let Some(l) = &b.look {
-        body.append(&markup(&format!("<span foreground=\"#8E8E9E\">What it looks like:</span> {}", md::escape(l.trim())),
-                            &["prose"]));
+        body.append(&label(l.trim(), &["card-why"]));
     }
     let more = |title: String, items: &[String]| {
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -189,13 +283,126 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     c
 }
 
-pub(super) fn mark(ok: bool) -> &'static str {
-    if ok { "<span foreground=\"#4ADE9A\">✓</span>" } else { "<span foreground=\"#F87171\">✗</span>" }
+/// One thing Chuck did, as a line: a picture, what it did in words, and how
+/// it went. With what a command printed one click away.
+fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Box {
+    let d = chuck_runtime::words::did(tool, arg, ok, summary);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let icon = gtk::Image::from_icon_name(&format!("chuck-{}-symbolic", d.icon));
+    icon.set_margin_end(2);
+    row.append(&icon);
+    let one = |text: &str, class: &[&str]| {
+        let l = label(text, class);
+        l.set_wrap(false);
+        l
+    };
+    row.append(&one(&d.verb, &["did-verb"]));
+    if !d.what.is_empty() {
+        let code = matches!(tool, "bash" | "sh" | "pc" | "test" | "on" | "write" | "append" | "edit" | "patch" | "read") || tool.starts_with("on ");
+        let w = one(&d.what, if code { &["did-what", "did-code"] } else { &["did-what"] });
+        w.set_ellipsize(pango::EllipsizeMode::End);
+        row.append(&w);
+    }
+    let result = if !ok && d.result.is_empty() { "didn't work" } else { &d.result };
+    if !result.is_empty() {
+        let l = one(result, &["did-result"]);
+        l.set_ellipsize(pango::EllipsizeMode::End);
+        row.append(&l);
+    }
+    row.set_tooltip_text(Some(&crate::shown(&format!("{}{}{}", if arg.is_empty() { &d.verb } else { arg }, if summary.is_empty() { "" } else { "\n" }, summary))));
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    if out.trim().is_empty() {
+        row.add_css_class("did");
+        col.append(&row);
+    } else {
+        let more = gtk::Image::from_icon_name("chuck-right-symbolic");
+        more.set_opacity(0.7);
+        row.append(&more);
+        let b = gtk::Button::builder().child(&row).halign(gtk::Align::Start).build();
+        b.add_css_class("did");
+        col.append(&b);
+        let text = label(out.trim_end(), &["panel-mono"]);
+        text.set_selectable(true);
+        let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        frame.add_css_class("did-out");
+        frame.append(&text);
+        let r = gtk::Revealer::builder().transition_duration(140).child(&frame).build();
+        col.append(&r);
+        b.connect_clicked(move |_| {
+            let open = !r.reveals_child();
+            r.set_reveal_child(open);
+            more.set_icon_name(Some(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" }));
+        });
+    }
+    if !ok {
+        col.add_css_class("did-failed");
+    }
+    col
+}
+
+/// A command at work: what it is, and the last lines it printed.
+pub(super) struct AtWork {
+    pub row: gtk::Box,
+    tail: gtk::Label,
+}
+
+impl AtWork {
+    fn new(tool: &str, cmd: &str) -> AtWork {
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        col.add_css_class("did-live");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("did");
+        let icon = gtk::Image::from_icon_name("chuck-now-symbolic");
+        icon.set_margin_end(2);
+        row.append(&icon);
+        let v = label(match tool { "test" => "Checking", _ => "Running" }, &["did-verb"]);
+        v.set_wrap(false);
+        row.append(&v);
+        let w = label(&one_line(cmd, 160), &["did-what", "did-code"]);
+        w.set_wrap(false);
+        w.set_ellipsize(pango::EllipsizeMode::End);
+        row.append(&w);
+        col.append(&row);
+        let tail = label("", &["panel-mono", "did-tail"]);
+        tail.set_wrap(false);
+        tail.set_ellipsize(pango::EllipsizeMode::End);
+        tail.set_visible(false);
+        col.append(&tail);
+        AtWork { row: col, tail }
+    }
+
+    pub fn printed(&self, all: &str) {
+        let last: Vec<&str> = all.lines().rev().map(str::trim_end).filter(|l| !l.is_empty()).take(4).collect();
+        let text = last.into_iter().rev().collect::<Vec<_>>().join("\n");
+        self.tail.set_label(&crate::shown(&text));
+        self.tail.set_visible(!text.is_empty());
+    }
+
+    pub fn gone(self) {
+        if let Some(p) = self.row.parent().and_downcast::<gtk::Box>() {
+            p.remove(&self.row);
+        }
+    }
+}
+
+/// A line among the steps that isn't one: a warning, a turn the job took.
+fn note_row(kind: &str, words: &gtk::Label) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class("did");
+    row.add_css_class(match kind { "warn" => "did-warn", "step" => "did-step", _ => "did-dim" });
+    let icon = gtk::Image::from_icon_name(match kind { "warn" => "chuck-warn-symbolic", "step" => "chuck-right-symbolic", _ => "chuck-info-symbolic" });
+    icon.set_valign(gtk::Align::Start);
+    icon.set_margin_top(2);
+    row.append(&icon);
+    words.add_css_class("did-note");
+    row.append(words);
+    row
 }
 
 /// The files a job made or changed that open by themselves (a page, a
-/// picture, a document): buttons that open them, and the folder.
-pub(super) fn result_row(folder: &Path, gate: &chuck_core::DoneGate) -> Option<gtk::Box> {
+/// picture, a document): buttons that open them, and the folder, at the foot
+/// of the card that says it is done.
+pub(super) fn result_buttons(foot: &gtk::Box, folder: &Path, gate: &chuck_core::DoneGate) {
     let mut files: Vec<String> = Vec::new();
     for e in &gate.evidence {
         if let chuck_core::EvidenceKind::Diff { files: f, .. } = &e.kind {
@@ -212,55 +419,45 @@ pub(super) fn result_row(folder: &Path, gate: &chuck_core::DoneGate) -> Option<g
     };
     let shown: Vec<&String> = files.iter().filter(|f| opens(f) && folder.join(f).is_file()).take(4).collect();
     if files.is_empty() {
-        return None;
+        return;
     }
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    row.add_css_class("result-row");
-    row.set_margin_top(6);
     for f in shown {
-        let b = gtk::Button::with_label(&format!("▶  Open {}", Path::new(f).file_name().map(|n| n.to_string_lossy())
+        let b = gtk::Button::with_label(&format!("Open {}", Path::new(f).file_name().map(|n| n.to_string_lossy())
             .unwrap_or_default()));
         b.add_css_class("suggested-action");
-        b.add_css_class("pill-sm");
+        b.add_css_class("card-btn");
         b.set_tooltip_text(Some(&folder.join(f).display().to_string()));
         let p = folder.join(f);
         b.connect_clicked(move |_| launch(p.clone()));
-        row.append(&b);
+        foot.append(&b);
     }
-    let dir = gtk::Button::with_label("Open folder");
-    dir.add_css_class("pill-sm");
+    let dir = gtk::Button::with_label("Open the folder");
+    dir.add_css_class("card-btn");
     let p = folder.to_path_buf();
     dir.connect_clicked(move |_| launch(p.clone()));
-    row.append(&dir);
-    Some(row)
+    foot.append(&dir);
 }
 
 /// Why a job paused, first and plainly, then what was still open.
 pub(super) fn paused_text(gaps: &[String]) -> String {
     let why = gaps.first().map(String::as_str).unwrap_or("it stopped");
-    let why = why.trim_start_matches("stopped by the kernel: ");
+    let why = why.trim_start_matches("stopped by the kernel: ").trim_end_matches('.');
     let cause = if why.contains("spending limit") {
-        format!("**Paused: {why}.** The work itself wasn't finished — your limit stopped it. Raise the limit in \
-            Settings › Spending limits (or set 0 for none), then press **Keep going**: it carries on exactly where it \
-            stopped.")
+        format!("Your spending limit stopped it ({why}). Raise the limit, or set it to 0 for none, then press **Keep going**.")
     } else if why.contains("budget") {
-        format!("**Paused: {why}.** This job's own budget was used up. **Keep going** gives it another one and carries on \
-            where it stopped (Settings › Jobs can do that on its own).")
+        "This job used up what one job may spend. **Keep going** gives it the same again.".to_string()
     } else if why.contains("stuck") {
-        format!("**Paused: {why}.** Chuck kept repeating itself after being told to replan. Say what to try differently \
-            and press **Keep going**, or type `/continue <your hint>`.")
+        "Chuck was going round in circles. Say what to try differently, or press **Keep going**.".to_string()
     } else if why.contains("stopped by you") || why == "stopped" {
-        "**Stopped by you.** **Keep going** carries on where it stopped.".to_string()
+        "You stopped it.".to_string()
     } else {
-        format!("**Paused: {why}.** **Keep going** carries on where it stopped.")
+        format!("It had to stop: {why}.")
     };
-    // what's still open, without what only the model needs to hear about it
-    let rest: Vec<String> = gaps.iter().skip(1).filter(|g| !g.contains("reviewed and accepted"))
-        .map(|g| g.split(" (run exactly").next().unwrap_or(g).to_string()).collect();
+    let rest = chuck_runtime::words::still_open(gaps.get(1..).unwrap_or(&[]));
     if rest.is_empty() {
         cause
     } else {
-        format!("{cause}\n\nStill open when it paused:\n{}", rest.iter().map(|g| format!("- {g}")).collect::<Vec<_>>().join("\n"))
+        format!("{cause}\n\nStill to do:\n{}", rest.iter().map(|g| format!("- {g}")).collect::<Vec<_>>().join("\n"))
     }
 }
 
@@ -290,6 +487,19 @@ pub(super) fn answered(foot: &gtk::Box, text: &str) {
         foot.remove(&c);
     }
     foot.append(&label(text, &["answered"]));
+    calm_down(foot);
+}
+
+/// An answered card no longer asks for attention.
+fn calm_down(foot: &gtk::Box) {
+    if let Some(c) = foot.parent() {
+        for class in ["ask-card", "crit-card"] {
+            if c.has_css_class(class) {
+                c.remove_css_class(class);
+                c.add_css_class("info-card");
+            }
+        }
+    }
 }
 
 /// Something waits for the user: Chuck pops up, and the desktop says so
@@ -302,7 +512,7 @@ pub(super) fn attention(st: &State, title: &str, text: &str) {
 
 /// May it? What it wants to do, why, and what each answer allows.
 pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: String, outside: Vec<String>, critical: bool, always: String) {
-    let kind = if critical { "THIS CAN'T BE UNDONE. SURE?" } else if outside.is_empty() { "NEEDS YOUR YES" } else { "OUTSIDE THE FOLDER. MAY IT?" };
+    let kind = if critical { "This can't be undone. Sure?" } else if outside.is_empty() { "May I do this?" } else { "This reaches outside the folder. May I?" };
     attention(st, "Chuck needs your yes", &command);
     let (c, body, foot) = card(kind, if critical { "crit-card" } else { "ask-card" });
     let cmd = label(&command, &["cmd-text", "cmd-block"]);
@@ -348,7 +558,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
 /// The password sudo wants: hidden, straight to sudo, kept nowhere.
 pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     attention(st, if key.is_some() { "Chuck needs a key of yours" } else { "Chuck needs your password" }, prompt);
-    let (c, body, foot) = card(&key.map_or("YOUR PASSWORD".to_string(), |k| format!("YOUR KEY · {k}")), "ask-card");
+    let (c, body, foot) = card(&key.map_or("Your password".to_string(), |k| format!("Your key · {k}")), "ask-card");
     body.append(&label(prompt, &["prose"]));
     let entry = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text(if key.is_some() { "Paste it here" } else { "Password" }).build();
     let (ok, no) = (foot_button("Continue", "suggested-action", ""), foot_button("Not now", "", if key.is_some() { "It looks for a way without it" } else { "The command isn't run" }));
@@ -387,7 +597,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
 pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Vec<chuck_runtime::events::Choice>) {
     speak(st, &question);
     attention(st, "Chuck has a question", &question);
-    let (c, body, foot) = card("CHUCK ASKS", "ask-card");
+    let (c, body, foot) = card("A question for you", "ask-card");
     body.append(&render(&question));
     let entry = gtk::Entry::builder().hexpand(true)
         .placeholder_text(if options.is_empty() { "Your answer" } else { "Or say what you want instead" }).build();
@@ -408,21 +618,31 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
         let (f2, sh, q) = (f2.clone(), sh.clone(), q.clone());
         glib::idle_add_local_once(move || {
             answered(&f2, &format!("You said: {a}"));
-            sh.borrow_mut().record(Entry::Card { kind: "CHUCK ASKED".into(), class: "ask-card".into(), text: format!("{q}\n\n**You:** {a}") });
+            sh.borrow_mut().record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(), text: format!("{q}\n\n**You:** {a}") });
         });
     });
-    for (i, o) in options.iter().enumerate() {
+    for o in &options {
         let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        row.append(&label(&format!("{}. {}{}", i + 1, o.label, if o.recommended { "  · recommended" } else { "" }), &["prose"]));
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let name = label(&o.label, &["prose"]);
+        name.set_hexpand(true);
+        top.append(&name);
+        if o.recommended {
+            let tag = label("Chuck's pick", &["pick-tag"]);
+            tag.set_wrap(false);
+            tag.set_valign(gtk::Align::Center);
+            top.append(&tag);
+        }
+        row.append(&top);
         if !o.why.is_empty() {
             row.append(&label(&o.why, &["sub"]));
         }
         let b = gtk::Button::builder().child(&row).hexpand(true).build();
         b.add_css_class("ask-option");
         if o.recommended {
-            b.add_css_class("suggested-action");
+            b.add_css_class("ask-pick");
         }
-        b.set_tooltip_text(Some(if o.recommended { "Chuck's pick: what it does if you don't answer" } else { "Go this way" }));
+        b.set_tooltip_text(Some(if o.recommended { "What it does if you don't answer" } else { "Go this way" }));
         let (s2, l) = (send.clone(), o.label.clone());
         b.connect_clicked(move |_| s2(l.clone()));
         picks.append(&b);
@@ -446,28 +666,29 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
     use chuck_device::health::Level;
     let (bad, warn) = (r.count(Level::Bad), r.count(Level::Warn));
     let here = r.device == chuck_device::THIS;
-    let (c, body, foot) = card(&format!("HEALTH CHECK · {}", if here { "THIS COMPUTER".to_string() } else { r.device.to_uppercase() }),
+    let (c, body, foot) = card(&format!("Health of {}", if here { "this computer" } else { &r.device }),
                                if bad > 0 { "crit-card" } else if warn > 0 { "gap-card" } else { "done-card" });
     body.append(&label(&r.verdict(), &["verdict"]));
     body.append(&label(&format!("{} · {}", r.what, r.when), &["sub"]));
     let row = |f: &chuck_device::health::Finding| {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.add_css_class("finding");
-        let m = label(f.level.mark(), &["finding-mark", match f.level { Level::Bad => "act-bad", Level::Warn => "act-warn",
-                                                                        Level::Good => "act-ok", Level::Info => "act-who" }]);
+        let m = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        for c in ["finding-mark", match f.level { Level::Bad => "mark-bad", Level::Warn => "mark-warn", Level::Good => "mark-good", Level::Info => "mark-info" }] {
+            m.add_css_class(c);
+        }
         m.set_valign(gtk::Align::Start);
-        m.set_wrap(false);
         row.append(&m);
         let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
         col.set_hexpand(true);
-        col.append(&label(&f.title, &["finding-title"]));
+        col.append(&label(&capital(&f.title), &["finding-title"]));
         if !f.detail.is_empty() {
-            let d = label(&f.detail, &["finding-detail"]);
+            let d = label(&capital(&f.detail), &["finding-detail"]);
             d.set_selectable(true);
             col.append(&d);
         }
         if !f.fix.is_empty() && f.level <= Level::Warn {
-            col.append(&label(&format!("→ {}", f.fix), &["finding-fix"]));
+            col.append(&label(&capital(&f.fix), &["finding-fix"]));
         }
         row.append(&col);
         row
@@ -481,7 +702,7 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
         for f in &fine {
             inner.append(&row(f));
         }
-        let e = gtk::Expander::new(Some(&format!("What's fine ({})", fine.len())));
+        let e = gtk::Expander::new(Some(&if bad + warn == 0 { "What was checked".to_string() } else { format!("The rest ({})", fine.len()) }));
         e.add_css_class("lane-older");
         e.set_child(Some(&inner));
         e.set_expanded(bad + warn == 0);
@@ -524,8 +745,63 @@ impl State {
         self.unsaved = true;
     }
 
-    pub(super) fn act(&mut self, m: String) {
-        self.add(Entry::Act { markup: m });
+    /// A line among the steps: `warn`, `step` or `dim`.
+    pub(super) fn say(&mut self, kind: &str, text: impl Into<String>) {
+        self.add(Entry::Note { kind: kind.into(), text: text.into() });
+    }
+
+    /// A command started: its line is there while it runs.
+    pub(super) fn running(&mut self, id: AgentId, tool: &str, cmd: &str) {
+        self.not_running(id);
+        let live = AtWork::new(tool, cmd);
+        self.lane();
+        if let Some(l) = &self.lane {
+            l.now.append(&live.row);
+        }
+        self.at_work.insert(id, live);
+    }
+
+    pub(super) fn not_running(&mut self, id: AgentId) {
+        if let Some(l) = self.at_work.remove(&id) {
+            l.gone();
+        }
+    }
+
+    /// The lane of steps under the last words, begun when there is none.
+    fn lane(&mut self) {
+        if self.lane.is_none() {
+            let root = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            root.add_css_class("lane");
+            let older_box = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            let older = gtk::Expander::new(Some(""));
+            older.add_css_class("lane-older");
+            older.set_child(Some(&older_box));
+            older.set_visible(false);
+            root.append(&older);
+            let recent = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            root.append(&recent);
+            let now = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            root.append(&now);
+            self.append(&root);
+            self.lane = Some(Lane { older, older_box, recent, now, folded: 0 });
+        }
+    }
+
+    /// One more line in it, folding the oldest once it's long: still there,
+    /// one click away.
+    fn step(&mut self, w: &impl IsA<gtk::Widget>) {
+        self.lane();
+        let Some(lane) = self.lane.as_mut() else { return };
+        lane.recent.append(w);
+        if lane.recent.observe_children().n_items() as usize > LANE_KEEP {
+            if let Some(first) = lane.recent.first_child() {
+                lane.recent.remove(&first);
+                lane.older_box.append(&first);
+                lane.folded += 1;
+                lane.older.set_label(Some(&format!("{} earlier step{}", lane.folded, if lane.folded == 1 { "" } else { "s" })));
+                lane.older.set_visible(true);
+            }
+        }
     }
 
     /// A button that does `what` when pressed, once.
@@ -576,7 +852,7 @@ impl State {
                 row.add_css_class("user-row");
                 row.set_halign(gtk::Align::End);
                 if steer {
-                    row.append(&label("to Chuck, while it works", &["steer-note"]));
+                    row.append(&label("while it worked", &["steer-note"]));
                 }
                 let bubble = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 bubble.add_css_class("user-bubble");
@@ -592,68 +868,34 @@ impl State {
                 self.lane = None;
             }
             Entry::Lead { text, model } => {
-                let col = gtk::Box::new(gtk::Orientation::Vertical, 6);
-                col.add_css_class("bot-row");
-                let by = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                let av = label("C", &["avatar"]);
-                av.set_xalign(0.5);
-                by.append(&av);
-                by.append(&label("Chuck", &["byline"]));
-                let meta = label(model, &["byline-meta"]);
-                meta.set_hexpand(true);
-                by.append(&meta);
-                by.append(&read_aloud(&self.voice, &self.ui.status, text));
-                col.append(&by);
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                row.add_css_class("bot-row");
                 let body = render(text);
-                body.set_margin_start(28);
-                col.append(&body);
-                self.append(&col);
+                body.set_hexpand(true);
+                row.append(&body);
+                let t = tools(self, text);
+                t.set_tooltip_text(Some(model).filter(|m| !m.is_empty()).map(|m| format!("Written by {m}")).as_deref());
+                row.append(&t);
+                self.append(&row);
                 self.lane = None;
             }
+            Entry::Did { tool, arg, ok, summary, out } => self.step(&did_row(tool, arg, *ok, summary, out)),
+            Entry::Note { kind, text } => self.step(&note_row(kind, &label(text, &[]))),
             Entry::Act { markup: m } => {
-                if self.lane.is_none() {
-                    let root = gtk::Box::new(gtk::Orientation::Vertical, 3);
-                    root.add_css_class("lane");
-                    root.set_margin_top(8);
-                    let older_box = gtk::Box::new(gtk::Orientation::Vertical, 3);
-                    let older = gtk::Expander::new(Some(""));
-                    older.add_css_class("lane-older");
-                    older.set_child(Some(&older_box));
-                    older.set_visible(false);
-                    root.append(&older);
-                    let recent = gtk::Box::new(gtk::Orientation::Vertical, 3);
-                    root.append(&recent);
-                    self.append(&root);
-                    self.lane = Some(Lane { older, older_box, recent, folded: 0 });
-                }
-                let lane = self.lane.as_mut().unwrap();
-                let l = markup(m, &["act"]);
-                lane.recent.append(&l);
-                // fold the oldest visible line once the lane is long: still there, one click away
-                let mut n = 0;
-                let mut c = lane.recent.first_child();
-                while let Some(w) = c {
-                    n += 1;
-                    c = w.next_sibling();
-                }
-                if n > LANE_KEEP {
-                    if let Some(first) = lane.recent.first_child() {
-                        lane.recent.remove(&first);
-                        lane.older_box.append(&first);
-                        lane.folded += 1;
-                        lane.older.set_label(Some(&format!("{} earlier actions", lane.folded)));
-                        lane.older.set_visible(true);
-                    }
-                }
+                // kept by an older Chuck, in its own colours: the words are what matters
+                static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+                let rx = COLOUR.get_or_init(|| regex::Regex::new(r#" foreground="[^"]*""#).expect("a fixed pattern"));
+                self.step(&note_row("dim", &markup(&rx.replace_all(m, ""), &[])));
             }
             Entry::Card { kind, class, text } => {
-                let (c, body, foot) = card(kind, class);
+                // (a question that has its answer doesn't ask any more)
+                let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });
                 body.append(&render(text));
                 if let Some(head) = c.first_child().and_downcast::<gtk::Box>() {
-                    head.append(&read_aloud(&self.voice, &self.ui.status, text));
+                    head.append(&tools(self, text));
                 }
                 self.limits(text, &foot);
-                if kind == "NOT CONNECTED" {
+                if kind.eq_ignore_ascii_case("not connected") {
                     let b = foot_button("Connect an AI…", "suggested-action", "");
                     if let Some(go) = self.go.clone() {
                         b.connect_clicked(move |_| go(Do::Settings("ai")));
@@ -667,7 +909,7 @@ impl State {
                 let (c, body, foot) = card(head, "gap-card");
                 body.append(&render(text));
                 if let Some(h) = c.first_child().and_downcast::<gtk::Box>() {
-                    h.append(&read_aloud(&self.voice, &self.ui.status, text));
+                    h.append(&tools(self, text));
                 }
                 let btn = foot_button("Keep going", "suggested-action", "Carry on exactly where it stopped, with another job budget");
                 let can = chuck_runtime::resume::load(&self.folder).is_some();
@@ -680,14 +922,14 @@ impl State {
                 self.lane = None;
             }
             Entry::Gallery { query, items } => {
-                let (c, body, _foot) = card(&format!("PICTURES · {}", items.len()), "ask-card");
+                let (c, body, _foot) = card(&format!("Pictures · {}", items.len()), "info-card");
                 body.append(&label(query, &["panel-dim"]));
                 crate::media::gallery(&body, items);
                 self.append(&c);
                 self.lane = None;
             }
             Entry::Videos { query, items } => {
-                let (c, body, _foot) = card(&format!("VIDEOS · {}", items.len()), "ask-card");
+                let (c, body, _foot) = card(&format!("Videos · {}", items.len()), "info-card");
                 body.append(&label(query, &["panel-dim"]));
                 let proxy = Settings::load().str("proxy").map(String::from);
                 crate::media::videos(&body, items, proxy);
@@ -700,7 +942,7 @@ impl State {
                 self.lane = None;
             }
             Entry::Handoff { request } => {
-                let (c, body, foot) = card("LEFT FOR YOU TO SEND", "ask-card");
+                let (c, body, foot) = card("Left for you to send", "info-card");
                 body.append(&render(request));
                 let btn = foot_button("Do it", "suggested-action", "");
                 self.does(&btn, Do::Send(request.clone()));
@@ -728,6 +970,7 @@ impl State {
         }
         self.lane = None;
         self.typing = None;
+        self.at_work.clear();
         if from > 0 {
             let more = gtk::Button::with_label(&format!("Show {from} earlier"));
             more.add_css_class("pill-sm");

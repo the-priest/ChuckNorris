@@ -23,7 +23,7 @@ fn read(r: &chuck_model::ChatRequest) -> String {
 fn run(dir: &Path, cfg: RuntimeConfig, replies: &[&str], ask: &str) -> (Vec<String>, Outcome, Vec<Event>) {
     let model = Arc::new(Scripted::new().replies(replies.iter().map(|s| s.to_string())));
     let (tx, rx) = std::sync::mpsc::channel();
-    let r = Runtime::new(model.clone(), RuntimeConfig { store: dir.with_extension("store"), checkpoints: Some(dir.with_extension("store").join("points")), ..cfg }, Events(Some(tx))).run(Job::new(ask, dir));
+    let r = Runtime::new(model.clone(), RuntimeConfig { store: dir.with_extension("store"), data: dir.with_extension("data"), checkpoints: Some(dir.with_extension("store").join("points")), ..cfg }, Events(Some(tx))).run(Job::new(ask, dir));
     let turns = model.seen.lock().unwrap().iter().map(read).collect();
     (turns, r.outcome, rx.try_iter().collect())
 }
@@ -43,6 +43,7 @@ fn a_program_that_asks_is_answered_in_its_terminal() {
     assert!(t[4].contains("ended with 130") && t[4].contains("nothing reads that"), "{}", t[4]);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
 #[test]
@@ -57,6 +58,7 @@ fn it_waits_for_what_a_program_says() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
 #[test]
@@ -72,25 +74,27 @@ fn the_user_can_end_a_wait() {
         let _ = tx.send("don't wait for that".into());
         std::thread::sleep(std::time::Duration::from_secs(20));
     });
-    Runtime::new(model.clone(), RuntimeConfig { store: dir.with_extension("store"), ..RuntimeConfig::default() }, Events::none()).run(job);
+    Runtime::new(model.clone(), RuntimeConfig { store: dir.with_extension("store"), data: dir.with_extension("data"), ..RuntimeConfig::default() }, Events::none()).run(job);
     assert!(t0.elapsed().as_secs() < 15, "{:?}", t0.elapsed());
     let t = read(&model.seen.lock().unwrap()[1]);
     assert!(t.contains("still running") && t.contains("don't wait for that"), "{t}");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
 #[test]
 fn earlier_conversations_are_found_again() {
     let dir = tmp("recall");
     let said = |a: &str, b: &str| vec![(true, a.to_string()), (false, b.to_string())];
-    chuck_store::chats::keep(&dir.with_extension("store"), Path::new("/srv/print"), "20260101-000000", &said("the printer prints blank", "The black cartridge was empty."), "m");
-    chuck_store::chats::keep(&dir.with_extension("store"), Path::new("/srv/x"), "20260102-000000", &said("rename the photos", "Renamed 40."), "m");
+    chuck_store::chats::keep(&dir.with_extension("data"), Path::new("/srv/print"), "20260101-000000", &said("the printer prints blank", "The black cartridge was empty."), "m");
+    chuck_store::chats::keep(&dir.with_extension("data"), Path::new("/srv/x"), "20260102-000000", &said("rename the photos", "Renamed 40."), "m");
     let (t, _, _) = run(&dir, RuntimeConfig::default(), &["```recall printer blank pages```\n```recall```\n```recall submarines```\n```recall #zzzzzz```", "It was the cartridge."], "what was it with the printer?");
     assert!(t[1].contains("cartridge was empty") && t[1].contains("/srv/print") && t[1].contains("rename the photos"), "{}", t[1]);
     assert!(t[1].contains("nothing about \"submarines\"") && t[1].contains("no conversation #zzzzzz"), "{}", t[1]);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
 #[test]
@@ -118,6 +122,7 @@ fn a_second_pair_of_eyes_sees_the_change_and_the_wrong_turn_is_undone() {
     assert!(!dir.join("extra.py").exists());
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
 #[test]
@@ -136,7 +141,7 @@ fn a_full_context_is_handed_over_not_forgotten() {
         }
         left.lock().unwrap().next().unwrap_or_else(|| "The number is 48151.".into())
     }));
-    let cfg = RuntimeConfig { store: dir.with_extension("store"), context_chars: 24_000, ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.with_extension("store"), data: dir.with_extension("data"), context_chars: 24_000, ..RuntimeConfig::default() };
     let r = Runtime::new(model.clone(), cfg, Events::none()).run(Job::new("find the magic number", &dir));
     assert!(matches!(r.outcome, Outcome::Answered { .. } | Outcome::Done { .. }), "{:?}", r.outcome);
     let seen = model.seen.lock().unwrap();
@@ -147,4 +152,14 @@ fn a_full_context_is_handed_over_not_forgotten() {
     drop(seen);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
+}
+
+/// What Chuck keeps is where the rest of Chuck looks for it: the conversations
+/// the window and a terminal save, and a browser no jailed command can read.
+#[test]
+fn what_is_kept_is_kept_where_it_is_found_and_hidden() {
+    let c = RuntimeConfig::default();
+    assert_eq!(c.data, chuck_store::ledger::data_dir());
+    assert!(chuck_sandbox::jail::secret_path(&c.data.join("browser").join("Default/Cookies")), "the signed-in browser is among the logins");
 }

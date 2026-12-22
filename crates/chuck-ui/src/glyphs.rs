@@ -7,8 +7,7 @@
 //! struck: a lobed wavefront (its own shape per strike, drifting as it
 //! travels) rolls out, pushing glyphs ahead of it out and pulling those
 //! behind back with a sideways weave; neighbours on the crest are joined by
-//! faint threads; a cool white leading edge, a violet crest and an indigo
-//! wake where characters keep decoding as it fades. Frames visit only the
+//! faint threads; an edge, a crest and a wake in the look's own colours, where characters keep decoding as it fades. Frames visit only the
 //! glyphs near each front, and the wake thins out when frames run long.
 //! Honours the desktop's reduce-animation setting.
 
@@ -42,8 +41,8 @@ const ANGLES: usize = 128;
 const LENS_R: f64 = 120.0;
 const LENS_FADE: f64 = 0.9;
 const STEP: i32 = 320;
-/// (lead, crest, wake) colours: cool white, violet, indigo.
-const BANDS: [(f64, f64, f64); 3] = [(0.86, 0.90, 1.00), (0.70, 0.55, 1.00), (0.42, 0.36, 0.86)];
+/// How many colours a front has: its lead, its crest, its wake (`style::ripple`).
+const BANDS: usize = 3;
 
 /// A strike's front: where, when, its seed, and which of FRONTS.
 type Front = (f64, f64, f64, u64, (f64, f64, u64, f64));
@@ -400,7 +399,9 @@ impl Field {
         }
         let gids = self.gids.as_ref().unwrap();
         let n = gids.len();
-        let mut buckets: Vec<Vec<Vec<cairo::Glyph>>> = (0..BANDS.len()).map(|_| (0..LEVELS).map(|_| Vec::new()).collect()).collect();
+        let bands = crate::style::ripple();
+        let ((tr, tg, tb), (nr, ng, nb)) = (bands[1], bands[2]);
+        let mut buckets: Vec<Vec<Vec<cairo::Glyph>>> = (0..BANDS).map(|_| (0..LEVELS).map(|_| Vec::new()).collect()).collect();
         let mut pos: HashMap<usize, (f64, f64, f64)> = HashMap::new();
         for (&key, l) in &hit {
             let Some(Some(g)) = self.rows.get(key >> 12).and_then(|r| r.get(key & 4095)) else { continue };
@@ -444,11 +445,11 @@ impl Field {
                 cr.move_to(x1, y1);
                 cr.line_to(x2, y2);
             }
-            cr.set_source_rgba(0.62, 0.52, 1.0, 0.10 + 0.12 * i as f64);
+            cr.set_source_rgba(tr, tg, tb, 0.10 + 0.12 * i as f64);
             let _ = cr.stroke();
         }
         for (band, levels) in buckets.iter().enumerate() {
-            let (br, bg, bb) = BANDS[band];
+            let (br, bg, bb) = bands[band];
             for (lvl, glyphs) in levels.iter().enumerate() {
                 if glyphs.is_empty() {
                     continue;
@@ -456,7 +457,7 @@ impl Field {
                 let t = (lvl as f64 + 0.5) / LEVELS as f64;
                 // dim glyphs lean neutral; bright ones take the band's colour
                 let mix = 0.35 + 0.65 * t;
-                cr.set_source_rgba(0.72 + (br - 0.72) * mix, 0.72 + (bg - 0.72) * mix, 0.80 + (bb - 0.80) * mix,
+                cr.set_source_rgba(nr + (br - nr) * mix, ng + (bg - ng) * mix, nb + (bb - nb) * mix,
                                    (0.14 + t * 0.85).min(0.95));
                 let _ = cr.show_glyphs(glyphs);
             }

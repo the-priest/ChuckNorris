@@ -19,6 +19,7 @@ pub mod schemas;
 pub mod scout;
 mod second;
 pub mod skills;
+pub mod words;
 
 /// Write a snag down and tell whoever watches (the panel's DEBUG section).
 pub fn snag(events: &events::Events, id: chuck_core::AgentId, who: &str, kind: &str, text: &str) {
@@ -70,6 +71,9 @@ pub struct RuntimeConfig {
     pub bwrap: bool,
     /// Where a job keeps its scratch files (the folder's starting snapshot).
     pub store: PathBuf,
+    /// Where what is kept for good is: the conversations, and the browser Chuck
+    /// is signed in with (which no jailed command sees).
+    pub data: PathBuf,
     /// Model calls in flight at once.
     pub slots: usize,
     /// The evidence ledger every command is recorded in (the window's).
@@ -143,6 +147,7 @@ impl Default for RuntimeConfig {
             access: chuck_sandbox::Access::Full,
             bwrap: chuck_sandbox::bwrap().is_some(),
             store: default_store(),
+            data: chuck_store::ledger::data_dir(),
             slots: 16, // the Lead, its helpers, the eyes, a daemon
             audit: None,
             spend: None,

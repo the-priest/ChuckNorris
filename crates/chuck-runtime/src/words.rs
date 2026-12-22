@@ -1,0 +1,179 @@
+//! What Chuck did, in words a person reads: every action becomes a verb, the
+//! thing it was done to and how it went — the same in the window and in a
+//! terminal — and what a job still lacks is said without the tools' names.
+
+/// One thing done.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Did {
+    /// Which picture goes with it (a name of the window's icons).
+    pub icon: &'static str,
+    pub verb: String,
+    pub what: String,
+    /// "+2 −0", "exit 1", "3 results": what came of it, when that says something.
+    pub result: String,
+}
+
+fn line(s: &str, n: usize) -> String {
+    let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= n { flat } else { format!("{}…", flat.chars().take(n.saturating_sub(1)).collect::<String>()) }
+}
+
+/// "created a.rs (+3 −0)" -> ("a.rs", "+3 −0")
+fn change(summary: &str) -> Option<(String, String)> {
+    let rest = ["created ", "changed ", "appended to ", "wrote "].iter().find_map(|p| summary.strip_prefix(p))?;
+    let (path, count) = rest.rsplit_once(" (").unwrap_or((rest, ""));
+    let count = count.trim_end_matches(')').replace(" -", " −");
+    Some((path.trim().to_string(), count.trim_end_matches(" −0").to_string()))
+}
+
+/// An action (as [`crate::Event::Action`] tells it) in words.
+pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
+    let (arg, summary) = (arg.trim(), summary.trim());
+    let first = arg.split_whitespace().next().unwrap_or("");
+    let rest = arg[first.len()..].trim();
+    let d = |icon, verb: &str, what: &str, result: &str| Did { icon, verb: verb.into(), what: line(what, 160), result: line(result, 70) };
+    // a plain success says nothing more
+    let exit = |s: &str| if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") { String::new() } else { s.to_string() };
+    let either = |a: &'static str, b: &'static str| if ok { a } else { b };
+    match tool {
+        "bash" | "sh" | "pc" => d("terminal", "Ran", arg, &exit(summary)),
+        "test" => d("check", either("Checked", "Check failed:"), arg, &exit(summary)),
+        "on" => d("computer", &format!("Ran on {first}"), rest, &exit(summary)),
+        t if t.starts_with("on ") => d("computer", &format!("Ran on {}", &t[3..]), arg, &exit(summary)),
+        "write" | "append" | "edit" | "patch" => match change(summary) {
+            Some((path, count)) => d("pencil", if summary.starts_with("created") { "Wrote" } else { "Edited" }, &path, &count),
+            None => d("pencil", either("Edited", "Couldn't edit"), if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
+        },
+        "rename" => d("pencil", "Renamed", arg, summary),
+        "read" => d("page", either("Read", "Couldn't read"), arg, if ok { "" } else { summary }),
+        "grep" | "find" | "glob" => d("search", "Looked for", arg, summary),
+        "map" => d("list", "Looked over the code", "", ""),
+        "def" => d("code", "Looked up", arg, summary),
+        "refs" => d("code", "Found the uses of", arg, summary),
+        "search" => d("globe", "Searched the web for", arg, summary),
+        "fetch" if ok => d("globe", "Read", if summary.is_empty() { arg } else { summary }, &chuck_web::domain(first)),
+        "fetch" => d("globe", "Couldn't open", arg, summary),
+        "images" => d("image", "Looked for pictures of", arg, summary),
+        "videos" => d("video", "Looked for videos of", arg, summary),
+        "browse" => d("globe", "Opened in the browser:", if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
+        "bg" => {
+            let (verb, name) = (first, rest.split_whitespace().next().unwrap_or(""));
+            let more = rest[name.len()..].trim();
+            match verb {
+                "start" => d("terminal", "Started", &if more.is_empty() { name.to_string() } else { format!("{name}: {more}") }, &exit(summary)),
+                "stop" => d("terminal", "Stopped", name, ""),
+                "send" => d("terminal", &format!("Typed into {name}:"), more, ""),
+                "key" => d("terminal", &format!("Pressed in {name}:"), more, ""),
+                "wait" => d("clock", "Waited for", if more.is_empty() { name } else { more }, summary),
+                "log" => d("terminal", "Read what it says:", name, ""),
+                _ => d("terminal", "Looked at what runs", "", ""),
+            }
+        }
+        "criteria" => {
+            let named = if summary.is_empty() { arg } else { summary };
+            let plain: Vec<&str> = named.split(" · ").map(|c| c.split_once(": ").filter(|(id, _)| id.len() < 5 && id.starts_with('c')).map_or(c, |x| x.1)).collect();
+            d("flag", "Set what done means:", &plain.join("; "), "")
+        }
+        "plan" => d("list", if arg.starts_with("done") { "Ticked off a step" } else { "Planned the steps" }, "", summary),
+        "folder" => d("folder", "Went to", if arg.is_empty() { summary } else { arg }, ""),
+        "team" => d("people", "Sent helpers to look into", if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
+        "devices" => d("phone", "Looked which devices there are", "", summary),
+        "push" => d("phone", "Copied to", arg, &exit(summary)),
+        "pull" => d("phone", "Copied from", arg, &exit(summary)),
+        "check" => d("pulse", "Checked the health of", if arg.is_empty() { "this computer" } else { arg }, summary),
+        "screen" => d("eye", "Looked at the screen", arg, ""),
+        "skill" => d("book", "Read how to", arg, ""),
+        "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary } else { arg }, if ok { "" } else { summary }),
+        "secret" => d("key", either("Got", "Wasn't given"), arg, ""),
+        "think" => d("spark", "Thought it over", "", ""),
+        "recall" => d("history", "Looked back for", if arg.is_empty() { "recent conversations" } else { arg }, summary),
+        "review" => d("eye", "Had it reviewed", "", summary),
+        "undo" => d("undo", "Put back", if arg.is_empty() { "(looked what it could)" } else { arg }, summary),
+        "remember" => d("bookmark", "Remembered", if arg.is_empty() { summary } else { arg }, ""),
+        "forget" => d("bookmark", "Forgot", if arg.is_empty() { summary } else { arg }, ""),
+        "remind" => d("bell", "Set a reminder:", if arg.is_empty() { summary } else { arg }, ""),
+        "daemon" | "routine" => d("bell", "Scheduled", if arg.is_empty() { summary } else { arg }, ""),
+        "mcp" => d("plug", "Used", arg, summary),
+        "done" => d("flag", either("Finished", "Not finished yet:"), if ok { "" } else { summary }, ""),
+        "ask" => d("question", "Asked you", arg, ""),
+        _ => d("spark", tool, if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
+    }
+}
+
+/// What a job still lacks, for a person: once each, without how the tools
+/// call it.
+pub fn still_open(gaps: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut unshown: Vec<&str> = Vec::new();
+    for g in gaps {
+        let id = g.split([' ', '\'']).next().unwrap_or("");
+        let is_id = id.len() > 1 && id.starts_with('c') && id[1..].chars().all(|c| c.is_ascii_digit());
+        let said = if g.contains("reviewed and accepted") || g.contains("acceptance criteria were written") {
+            continue
+        } else if let Some((_, text)) = g.split_once(" has no evidence: ").filter(|_| is_id) {
+            unshown.push(id);
+            format!("{} — not shown yet", text.trim().trim_end_matches('.'))
+        } else if is_id && g.contains("'s verification ") {
+            if unshown.contains(&id) {
+                continue; // the same thing, said once
+            }
+            let cmd = g.split('`').nth(1).unwrap_or("its check");
+            format!("`{cmd}` hasn't passed since the last change")
+        } else if g.starts_with("nothing was verified after the last change") {
+            "It hasn't been checked again since the last change".to_string()
+        } else {
+            g.split(" (run exactly").next().unwrap_or(g).to_string()
+        };
+        if !out.contains(&said) {
+            out.push(said);
+        }
+    }
+    out
+}
+
+/// Tokens of Markdown and code marks left out: for a line that isn't rendered.
+pub fn plain(s: &str) -> String {
+    s.replace("**", "").replace('`', "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_action_reads_like_a_sentence() {
+        let say = |tool: &str, arg: &str, ok: bool, sum: &str| {
+            let d = did(tool, arg, ok, sum);
+            [d.verb, d.what, d.result].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(say("bash", "cargo build", true, "exit 0"), "Ran cargo build");
+        assert_eq!(say("pc", "systemctl restart cups", false, "exit 5"), "Ran systemctl restart cups exit 5");
+        assert_eq!(say("edit", "src/a.rs", true, "changed src/a.rs (+2 -0)"), "Edited src/a.rs +2");
+        assert_eq!(say("write", "b.py", true, "created b.py (+10 −3)"), "Wrote b.py +10 −3");
+        assert_eq!(say("on", "pixel ls /sdcard", true, "exit 0"), "Ran on pixel ls /sdcard");
+        assert_eq!(say("search", "cups blank pages", true, "8 results"), "Searched the web for cups blank pages 8 results");
+        assert_eq!(say("fetch", "https://www.cups.org/doc", true, "CUPS help"), "Read CUPS help cups.org");
+        assert_eq!(say("bg", "send py print(1)", true, "sent"), "Typed into py: print(1)");
+        assert_eq!(say("bg", "start web npm run dev", true, ""), "Started web: npm run dev");
+        assert_eq!(say("criteria", "", true, "c1: it opens · c2: note: it saves"), "Set what done means: it opens; note: it saves");
+        assert_eq!(say("test", "pytest -q", false, "exit 1"), "Check failed: pytest -q exit 1");
+        // whatever comes, it says something and never panics
+        for t in crate::exec::LEAD_TAGS.iter().chain(&["write", "append", "edit", "patch", "nosuch"]) {
+            for (a, s) in [("", ""), ("ä", "ö"), ("start", ""), ("a b c", "x (")] {
+                for ok in [true, false] {
+                    assert!(!did(t, a, ok, s).verb.is_empty(), "{t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_open_is_said_once_and_plainly() {
+        let g = ["c1 has no evidence: the disk has room again".to_string(),
+                 "c1's verification `df -h /` hasn't passed since the last change (run exactly that with ```test```)".into(),
+                 "c2's verification `pytest -q` hasn't passed since the last change (run exactly that)".into(),
+                 "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into()];
+        assert_eq!(still_open(&g), ["the disk has room again — not shown yet", "`pytest -q` hasn't passed since the last change",
+                                    "It hasn't been checked again since the last change"]);
+    }
+}

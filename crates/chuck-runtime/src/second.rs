@@ -83,7 +83,7 @@ impl LeadRun<'_> {
 
     /// ```recall <words>``` / ```recall #id``` / ```recall```
     pub(crate) fn recall(&mut self, what: &str) -> (bool, String, String) {
-        let talks = chats::all(&self.ctx.cfg.store);
+        let talks = chats::all(&self.ctx.cfg.data);
         let page = page_size(self.ctx.cfg.context_chars);
         let what = what.trim();
         let place = |f: &str| if f.is_empty() || Path::new(f) == chuck_sandbox::jail::home() { String::new() } else { format!(" · {f}") };

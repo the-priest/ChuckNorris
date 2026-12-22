@@ -1,4 +1,4 @@
-//! Just enough Markdown for an engineer's replies: paragraphs, headings,
+//! Just enough Markdown for what a model writes: paragraphs, headings,
 //! lists, quotes, tables, **bold**, *italic*, `code`, links and fenced code
 //! blocks.
 
@@ -6,6 +6,11 @@
 #[derive(Debug, PartialEq)]
 pub enum Part {
     Prose(String),
+    Heading { level: u8, text: String },
+    /// Items that follow each other: how deep, the mark before it, the words.
+    List(Vec<(usize, String, String)>),
+    Quote(String),
+    Rule,
     Code { lang: String, text: String },
     /// A table: its header and rows, each cell as Pango markup.
     Table { head: Vec<String>, rows: Vec<Vec<String>> },
@@ -147,27 +152,54 @@ pub fn parse(text: &str) -> Vec<Part> {
         }
         let e = escape(line);
         let te = e.trim_start();
+        let depth = ((e.len() - te.len()) / 2).min(4);
         let numbered = te.split_once(['.', ')']).filter(|(n, r)| !n.is_empty() && n.len() <= 3
             && n.chars().all(|c| c.is_ascii_digit()) && r.starts_with(' '));
-        let rendered = if let Some(h) = ["#### ", "### ", "## ", "# "].iter().find_map(|p| te.strip_prefix(p)) {
-            format!("<b>{}</b>", inline(h))
-        } else if let Some(item) = te.strip_prefix("- ").or_else(|| te.strip_prefix("* ")).or_else(|| te.strip_prefix("+ ")) {
-            let item = item.strip_prefix("[ ] ").map(|r| format!("☐ {r}"))
-                .or_else(|| item.strip_prefix("[x] ").or_else(|| item.strip_prefix("[X] ")).map(|r| format!("☑ {r}")))
-                .unwrap_or_else(|| item.to_string());
-            // a nested item sits further in
-            let depth = (e.len() - te.len()) / 2;
-            format!("{}  •  {}", "    ".repeat(depth.min(4)), inline(&item))
-        } else if let Some((n, r)) = numbered {
-            format!("  {n}.  {}", inline(r.trim_start()))
-        } else if let Some(q) = te.strip_prefix("&gt; ").or_else(|| (te == "&gt;").then_some("")) {
-            format!("<span foreground=\"#9A97B0\">┃ <i>{}</i></span>", inline(q))
-        } else if !te.is_empty() && te.chars().all(|c| c == '-' || c == '*' || c == '_') && te.len() >= 3 {
-            "<span foreground=\"#3A3650\">────────────────────</span>".to_string()
+        let rule = te.len() >= 3 && ['-', '*', '_'].iter().any(|m| te.chars().all(|c| c == *m));
+        let item = if let Some(i) = ["- ", "* ", "+ ", "• "].iter().find_map(|m| te.strip_prefix(m)) {
+            let (mark, words) = if let Some(r) = i.strip_prefix("[ ] ") { ("☐", r) }
+                else if let Some(r) = i.strip_prefix("[x] ").or_else(|| i.strip_prefix("[X] ")) { ("☑", r) } else { ("•", i) };
+            Some((mark.to_string(), words))
         } else {
-            inline(&e)
+            numbered.map(|(n, r)| (format!("{n}."), r.trim_start()))
         };
-        prose.push(rendered);
+        if let Some((mark, words)) = item {
+            // one a blank line away is still the same list
+            let more = prose.iter().all(|l| l.trim().is_empty());
+            flush(&mut prose, &mut parts);
+            let it = (depth, mark, inline(words));
+            match parts.last_mut() {
+                Some(Part::List(l)) if more => l.push(it),
+                _ => parts.push(Part::List(vec![it])),
+            }
+        } else if let Some((n, h)) = ["# ", "## ", "### ", "#### ", "##### "].iter().find_map(|p| te.strip_prefix(p).map(|h| (p.len() - 1, h))) {
+            flush(&mut prose, &mut parts);
+            // a heading that is all bold says so twice
+            let h = h.trim();
+            let h = h.strip_prefix("**").and_then(|x| x.strip_suffix("**")).filter(|x| !x.contains("**")).unwrap_or(h);
+            parts.push(Part::Heading { level: n as u8, text: inline(h) });
+        } else if let Some(q) = te.strip_prefix("&gt; ").or_else(|| (te == "&gt;").then_some("")) {
+            let more = prose.iter().all(|l| l.trim().is_empty());
+            flush(&mut prose, &mut parts);
+            match parts.last_mut() {
+                Some(Part::Quote(w)) if more => {
+                    w.push('\n');
+                    w.push_str(&inline(q));
+                }
+                _ => parts.push(Part::Quote(inline(q))),
+            }
+        } else if rule {
+            flush(&mut prose, &mut parts);
+            parts.push(Part::Rule);
+        } else if let (Some(Part::List(l)), true) = (parts.last_mut(), prose.is_empty() && e.starts_with("  ") && !te.is_empty()) {
+            // the words of an item that go on, indented under it
+            if let Some(last) = l.last_mut() {
+                last.2.push('\n');
+                last.2.push_str(&inline(te));
+            }
+        } else {
+            prose.push(inline(&e));
+        }
     }
     flush(&mut prose, &mut parts);
     parts
@@ -177,11 +209,17 @@ pub fn parse(text: &str) -> Vec<Part> {
 mod tests {
     use super::*;
 
+    fn item(depth: usize, mark: &str, words: &str) -> (usize, String, String) {
+        (depth, mark.into(), words.into())
+    }
+
     #[test]
     fn prose_and_code() {
         let p = parse("# Plan\nUse **bold** and `a<b>` here.\n- one\n\n```rust\nfn main() {}\n```\nafter");
         assert_eq!(p, vec![
-            Part::Prose("<b>Plan</b>\nUse <b>bold</b> and <tt>a&lt;b&gt;</tt> here.\n  •  one".into()),
+            Part::Heading { level: 1, text: "Plan".into() },
+            Part::Prose("Use <b>bold</b> and <tt>a&lt;b&gt;</tt> here.".into()),
+            Part::List(vec![item(0, "•", "one")]),
             Part::Code { lang: "rust".into(), text: "fn main() {}".into() },
             Part::Prose("after".into()),
         ]);
@@ -200,7 +238,7 @@ mod tests {
     fn bold_around_code_and_tables_render() {
         assert_eq!(parse("**If on 8GB, drop to `qwen3.5:4b`** (3.3GB)"),
                    vec![Part::Prose("<b>If on 8GB, drop to <tt>qwen3.5:4b</tt></b> (3.3GB)".into())]);
-        assert_eq!(parse("- **`gemma4:e4b`** — April"), vec![Part::Prose("  •  <b><tt>gemma4:e4b</tt></b> — April".into())]);
+        assert_eq!(parse("- **`gemma4:e4b`** — April"), vec![Part::List(vec![item(0, "•", "<b><tt>gemma4:e4b</tt></b> — April")])]);
         assert_eq!(parse("`**not bold**`"), vec![Part::Prose("<tt>**not bold**</tt>".into())]);
         let p = parse("Why it wins\n| | Qwen 9B | Gemma |\n|---|---|:---:|\n| Size | **9B** | `a|b` |\n| Ctx | 256K |\nafter");
         assert_eq!(p[0], Part::Prose("Why it wins".into()));
@@ -210,13 +248,17 @@ mod tests {
         assert_eq!(p[2], Part::Prose("after".into()));
         // a line with pipes but no rule under it is prose
         assert_eq!(parse("a | b"), vec![Part::Prose("a | b".into())]);
-        assert_eq!(parse("1. one\n2) two\n> said\n---"), vec![Part::Prose("  1.  one\n  2.  two\n\
-            <span foreground=\"#9A97B0\">┃ <i>said</i></span>\n<span foreground=\"#3A3650\">────────────────────</span>".into())]);
+        assert_eq!(parse("1. one\n2) two\n> said\n---"), vec![
+            Part::List(vec![item(0, "1.", "one"), item(0, "2.", "two")]), Part::Quote("said".into()), Part::Rule]);
+        assert_eq!(parse("## **The fix**"), vec![Part::Heading { level: 2, text: "The fix".into() }]);
     }
 
     #[test]
-    fn a_list_first_keeps_its_indent() {
-        assert_eq!(parse("\n- one\n- two\n"), vec![Part::Prose("  •  one\n  •  two".into())]);
+    fn a_list_is_one_list_with_what_belongs_to_its_items() {
+        assert_eq!(parse("\n- one\n  - deeper\n    and on\n\n- [x] two\n"),
+                   vec![Part::List(vec![item(0, "•", "one"), item(1, "•", "deeper\nand on"), item(0, "☑", "two")])]);
+        assert_eq!(parse("- one\nthen\n- two").len(), 3);
+        assert_eq!(parse("> a\n> b"), vec![Part::Quote("a\nb".into())]);
     }
 
     #[test]
@@ -264,8 +306,9 @@ mod fuzz {
                 let parts = std::panic::catch_unwind(|| parse(&s)).unwrap_or_else(|_| panic!("parse panicked on {s:?}"));
                 for p in parts {
                     let marks: Vec<String> = match p {
-                        Part::Prose(m) => vec![m],
-                        Part::Code { .. } => vec![],
+                        Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => vec![m],
+                        Part::List(items) => items.into_iter().map(|i| i.2).collect(),
+                        Part::Code { .. } | Part::Rule => vec![],
                         Part::Table { head, rows } => head.into_iter().chain(rows.into_iter().flatten())
                             .chain(std::iter::once(String::new())).collect(),
                     };

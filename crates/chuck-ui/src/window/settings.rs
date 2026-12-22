@@ -441,6 +441,50 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
     page
 }
 
+/// Dark or light, and which colour: seen at once.
+fn look_page(s: &Settings) -> adw::PreferencesPage {
+    use crate::style::{ACCENTS, LOOKS};
+    let page = page("Look", "look", "palette");
+    let g = adw::PreferencesGroup::builder().title("Look").build();
+    let set = |key: &'static str, v: &str| {
+        let mut s = Settings::load();
+        s.set(key, v.into());
+        let _ = s.save();
+        crate::style::apply();
+    };
+    let now = s.str("look").unwrap_or("dark").to_string();
+    let ground = adw::ComboRow::builder().title("Dark or light")
+        .model(&gtk::StringList::new(&LOOKS.iter().map(|l| l.1).collect::<Vec<_>>())).build();
+    ground.set_selected(LOOKS.iter().position(|l| l.0 == now).unwrap_or(0) as u32);
+    ground.connect_selected_notify(move |r| set("look", LOOKS[(r.selected() as usize).min(LOOKS.len() - 1)].0));
+    g.add(&ground);
+    let colour = adw::ActionRow::builder().title("Colour").build();
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.set_valign(gtk::Align::Center);
+    let have = s.str("accent").unwrap_or("gold").to_string();
+    let mut first: Option<gtk::ToggleButton> = None;
+    for a in ACCENTS {
+        let b = gtk::ToggleButton::new();
+        b.add_css_class("look-swatch");
+        b.add_css_class(&format!("swatch-{}", a.0));
+        b.set_tooltip_text(Some(a.1));
+        b.set_group(first.as_ref());
+        b.set_active(a.0 == have || (a.0 == "gold" && !ACCENTS.iter().any(|x| x.0 == have)));
+        let name = a.0;
+        b.connect_toggled(move |b| {
+            if b.is_active() {
+                set("accent", name);
+            }
+        });
+        row.append(&b);
+        first.get_or_insert(b);
+    }
+    colour.add_suffix(&row);
+    g.add(&colour);
+    page.add(&g);
+    page
+}
+
 /// Settings, open at a page.
 pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let s = Settings::load();
@@ -483,6 +527,25 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     research.add(&browser);
     research.add(&stealth);
     web.add(&research);
+    let kept = chuck_store::ledger::data_dir().join("browser");
+    let signed = adw::PreferencesGroup::builder().title("Signed in on websites").build();
+    let row = adw::ActionRow::builder().title("Sites stay signed in between jobs")
+        .subtitle("In a browser profile only Chuck uses. You're asked before it types a password or a key").build();
+    let out = side_button("Sign out everywhere");
+    out.set_sensitive(kept.is_dir() && shared.borrow().running.is_none());
+    let sure = Cell::new(false);
+    out.connect_clicked(move |b| {
+        if !sure.replace(true) {
+            b.set_label("Sure? Every site");
+            return;
+        }
+        let gone = std::fs::remove_dir_all(&kept);
+        b.set_label(if gone.is_ok() { "Signed out" } else { "Couldn't: is it open?" });
+        b.set_sensitive(false);
+    });
+    row.add_suffix(&out);
+    signed.add(&row);
+    web.add(&signed);
 
     let talk = page("Voice", "voice", "mic");
     let vp = chuck_voice::Prefs::from(&s);
@@ -491,7 +554,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         .description("Spoken and heard on this computer: nothing is uploaded.").build();
     let tts = adw::SwitchRow::builder().title("Read replies aloud")
         .active(s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true)).build();
-    let engines = [("auto", "Automatic (the most natural installed)"), ("kokoro", "Kokoro — natural"),
+    let engines = [("auto", "The most natural"), ("kokoro", "Kokoro — natural"),
                    ("piper", "Piper"), ("espeak", "espeak-ng — robotic")];
     let engine = adw::ComboRow::builder().title("Engine")
         .model(&gtk::StringList::new(&engines.iter().map(|e| e.1).collect::<Vec<_>>())).build();
@@ -519,7 +582,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
             p.engine = engines[engine.selected() as usize].0.to_string();
             p.kokoro_voice = voices[kvoice.selected() as usize].0.to_string();
             p.speed = speed.value();
-            voice.speak("Chuck Norris approves this voice.", &p);
+            voice.speak("This is how I sound. I pause where a sentence ends, and I don't where it doesn't. How is the speed?", &p);
         });
     }
     vstatus.add_suffix(&test);
@@ -672,6 +735,8 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     skills.add(&where_);
     tools.add(&skills);
 
+    let look = look_page(&s);
+
     let about_page = page("About", "about", "info");
     let updates = adw::SwitchRow::builder().title("Check for a new version once a day")
         .subtitle(match crate::update::installed() {
@@ -694,9 +759,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
 
     let dialog = adw::PreferencesDialog::new();
     dialog.set_title("Settings");
-    dialog.set_content_width(760);
+    dialog.set_content_width(940);
     dialog.set_content_height(680);
-    for p in [&ai, &jobs, &devices, &web, &talk, &tools, &about_page] {
+    for p in [&ai, &jobs, &devices, &web, &talk, &tools, &look, &about_page] {
         dialog.add(p);
     }
     dialog.set_visible_page_name(at);

@@ -23,7 +23,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             heading = day;
             list.append(&label(day, &["side-head"]));
         }
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let row = gtk::Overlay::new();
         row.add_css_class("chat-row");
         if l.path == here {
             row.add_css_class("chat-current");
@@ -32,27 +32,31 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         open.add_css_class("flat");
         open.add_css_class("chat-open");
         open.set_hexpand(true);
-        let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        let t = gtk::Label::builder().label(&l.title).xalign(0.0).ellipsize(pango::EllipsizeMode::End)
-            .max_width_chars(26).build();
+        let col = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
         t.add_css_class("chat-title");
         col.append(&t);
         let place = if l.folder.is_empty() || Path::new(&l.folder) == home { "This computer".to_string() } else {
             Path::new(&l.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| l.folder.clone())
         };
-        let meta = format!("{place} · {}{}", chat::ago(l.modified), if l.kind == chat::Kind::Python { " · Python app" } else { "" });
-        let m = gtk::Label::builder().label(&meta).xalign(0.0).ellipsize(pango::EllipsizeMode::End).max_width_chars(30).build();
-        m.add_css_class("chat-meta");
-        col.append(&m);
+        // (where it was only says something when it was a project)
+        if place != "This computer" {
+            let m = gtk::Image::from_icon_name("chuck-folder-symbolic");
+            m.add_css_class("chat-meta");
+            m.set_tooltip_text(Some(&crate::shown(&place)));
+            col.append(&m);
+        }
         open.set_child(Some(&col));
-        open.set_tooltip_text(Some(&if l.folder.is_empty() { l.title.clone() } else { format!("{}\n{}", l.title, l.folder) }));
+        open.set_tooltip_text(Some(&crate::shown(&format!("{}\n{} · {}{}", l.title, if l.folder.is_empty() { &place } else { &l.folder }, chat::ago(l.modified),
+                                                           if l.kind == chat::Kind::Python { " · from the Python app" } else { "" }))));
         let (sh, item) = (shared.clone(), l.clone());
         open.connect_clicked(move |_| open_chat(&sh, &item));
-        row.append(&open);
+        row.set_child(Some(&open));
         let del = gtk::Button::from_icon_name("chuck-trash-symbolic");
         del.add_css_class("flat");
         del.add_css_class("chat-del");
         del.set_valign(gtk::Align::Center);
+        del.set_halign(gtk::Align::End);
         del.set_tooltip_text(Some(if l.kind == chat::Kind::Python { "Delete this Python-app chat" } else { "Delete this conversation" }));
         let (sh, item) = (shared.clone(), l.clone());
         del.connect_clicked(move |_| {
@@ -69,7 +73,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             }
             refresh_chats(&st, &sh);
         });
-        row.append(&del);
+        row.add_overlay(&del);
         list.append(&row);
     }
     if shown == 0 {
@@ -118,12 +122,11 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
     let Some(folder) = st.project() else { return };
     let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.restore(sha));
     let text = match r {
-        Ok((undo, changed)) => format!("{} is back to checkpoint `{}`: {} file(s) put back. This rewind is itself a \
-            checkpoint (`{}`), so it can be undone from the list.", folder.display(), &sha[..10.min(sha.len())], changed.len(),
-            &undo[..10.min(undo.len())]),
+        Ok((undo, changed)) => format!("{} is as it was at that point ({} file{} put back). To take this back too: the newest point in the \
+            list (`{}`).", folder.display(), changed.len(), if changed.len() == 1 { "" } else { "s" }, &undo[..10.min(undo.len())]),
         Err(e) => format!("Couldn't rewind: {e}"),
     };
-    st.add(Entry::Card { kind: "REWOUND".into(), class: "ask-card".into(), text });
+    st.add(Entry::Card { kind: "Rewound".into(), class: "info-card".into(), text });
     st.save();
     refresh_checkpoints(&st, shared);
     refresh_chats(&st, shared);
@@ -256,7 +259,7 @@ pub(super) fn wake(st: &mut State, id: i64, why: &str) {
     if d.kind() == "remind" {
         let text = d.brief().trim().to_string();
         st.inbox.file(&d, &chuck_daemon::describe(d.when()), &text, serde_json::json!({"status": 0}), false);
-        st.add(Entry::Card { kind: "⏰ REMINDER".into(), class: "ask-card".into(), text: text.clone() });
+        st.add(Entry::Card { kind: "Reminder".into(), class: "info-card".into(), text: text.clone() });
         speak(st, &format!("Reminder: {text}"));
         st.save();
         notify(st, &format!("chuck-remind-{id}"), "Reminder", &text);
@@ -398,7 +401,7 @@ pub(super) fn devices_poll(st: &mut State, shared: &Shared) {
                 st.health.insert(name, report.clone());
                 st.add(Entry::Health { report });
             }
-            Err(e) => st.add(Entry::Card { kind: format!("COULDN'T CHECK {}", name.to_uppercase()), class: "gap-card".into(), text: e }),
+            Err(e) => st.add(Entry::Card { kind: format!("Couldn't check {}", if name == chuck_device::THIS { "this computer" } else { &name }), class: "gap-card".into(), text: e }),
         }
     }
     if any {
@@ -415,13 +418,16 @@ fn last_check(d: &Device) -> Option<chuck_device::health::Report> {
 
 pub(super) fn refresh_devices(st: &State, shared: &Shared) {
     let rows: Vec<_> = st.devices.iter().map(|d| {
-        let what = if d.name == chuck_device::THIS { "not checked yet".to_string() } else {
+        let what = if d.name == chuck_device::THIS { "Not checked yet".to_string() } else {
             format!("{} · {}", if d.about.is_empty() { d.os.label().to_string() } else { d.about.clone() }, d.via()) };
         let last = st.health.get(&d.name).map(|r| (r.count(chuck_device::health::Level::Bad) == 0,
                                                    format!("{} ({})", r.verdict(), r.when)));
         (d.name.clone(), what, last)
     }).collect();
     let checking: Vec<String> = st.checks.iter().map(|c| c.0.clone()).collect();
+    use chuck_device::health::Level;
+    st.ui.vitals.last(st.health.get(chuck_device::THIS).map(|r| (r.count(Level::Bad), r.count(Level::Warn))),
+                      checking.iter().any(|c| c == chuck_device::THIS));
     let (w1, w2) = (Rc::downgrade(shared), Rc::downgrade(shared));
     st.panel.set_devices(&rows, &st.device_notes, &checking,
         Rc::new(move |n| if let Some(sh) = w1.upgrade() {
@@ -438,7 +444,7 @@ pub(super) fn check_device(st: &mut State, shared: &Shared, name: &str) {
     let found = st.devices.iter().find(|d| d.name == name).cloned().or_else(|| Registry::load().find(name));
     let Some(dev) = found else {
         let have: Vec<String> = st.devices.iter().map(|d| d.name.clone()).collect();
-        st.add(Entry::Card { kind: "NO SUCH DEVICE".into(), class: "gap-card".into(), text: format!("No device is called {name}. There is: {}.\n\n\
+        st.add(Entry::Card { kind: "No such device".into(), class: "gap-card".into(), text: format!("No device is called {name}. There is: {}.\n\n\
             Connect another one in Settings › Devices.", have.join(", ")) });
         return;
     };
@@ -450,8 +456,7 @@ pub(super) fn check_device(st: &mut State, shared: &Shared, name: &str) {
     std::thread::Builder::new().name("health".into()).spawn(move || {
         let _ = tx.send(chuck_device::health::check(&d, None));
     }).ok();
-    st.act(format!("<span foreground=\"#A78BFA\">checking {}: it changes nothing…</span>",
-                   if dev.name == chuck_device::THIS { "this computer".into() } else { md::escape(&dev.name) }));
+    st.say("step", format!("Checking {}. This changes nothing.", if dev.name == chuck_device::THIS { "this computer" } else { &dev.name }));
     st.checks.push((dev.name, rx));
     refresh_devices(st, shared);
 }

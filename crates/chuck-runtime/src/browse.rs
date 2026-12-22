@@ -196,7 +196,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     o.timeout = Duration::from_secs(60 + 4 * lines.len() as u64);
     if full {
         o.downloads = Some(ctx.cfg.store.join("downloads"));
-        o.keep = (!own).then(|| ctx.cfg.store.join("browser"));
+        o.keep = (!own).then(|| ctx.cfg.data.join("browser"));
     } else {
         // a restricted folder: its own files only, never the credentials the jail hides
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();

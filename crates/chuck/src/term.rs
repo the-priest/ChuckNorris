@@ -104,17 +104,14 @@ impl View {
                 }
             }
             Event::Action { id, tool, arg, ok, summary } => {
-                let who = self.who(*id);
+                let _ = id;
                 let mark = if *ok { st.good("✓") } else { st.bad("✗") };
-                let what = match tool.as_str() {
-                    "bash" | "pc" | "test" => format!("{} → {}", one_line(arg, 70), one_line(summary, 40)),
-                    "search" => format!("“{}” → {}", one_line(arg, 60), one_line(summary, 40)),
-                    "fetch" => format!("{} → {}", one_line(arg, 70), one_line(summary, 60)),
-                    _ if summary.is_empty() => one_line(arg, 90),
-                    _ => one_line(summary, 110),
-                };
-                let _ = who;
-                format!("  {mark} {} {}", tool, st.dim(&what))
+                let d = chuck_runtime::words::did(tool, arg, *ok, summary);
+                format!("  {mark} {} {}{}", d.verb, st.dim(&one_line(&d.what, 90)), match (ok, d.result.as_str()) {
+                    (true, "") => String::new(),
+                    (true, r) => format!(" {}", st.dim(r)),
+                    (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
+                })
             }
             Event::Snag { who, kind, text, .. } => st.dim(&format!("  ⚠ {who} · {kind}: {}", one_line(text, 140))),
             Event::Gallery { query, items } => {
@@ -251,8 +248,13 @@ impl View {
             Outcome::Done { summary } => format!("\n{}  {spend}\n{}", st.good(&st.bold("DONE")), summary.trim()),
             Outcome::Answered { .. } => format!("\n{spend}"),
             Outcome::Paused { gaps } => {
-                let mut s = format!("\n{}  {spend}\nNot finished. What is still missing:", st.warn(&st.bold("INCOMPLETE")));
-                for g in gaps {
+                let why = gaps.first().map_or("it stopped", |g| g.trim_start_matches("stopped by the kernel: "));
+                let mut s = format!("\n{}  {spend}\n{}", st.warn(&st.bold("NOT FINISHED")), why);
+                let open = chuck_runtime::words::still_open(gaps.get(1..).unwrap_or(&[]));
+                if !open.is_empty() {
+                    s.push_str("\nStill to do:");
+                }
+                for g in open {
                     s.push_str(&format!("\n  - {g}"));
                 }
                 s
@@ -310,12 +312,12 @@ mod tests {
         v.show(&Event::Said { id: lead, text: "On it.".into() });
         v.show(&Event::Action { id: lead, tool: "write".into(), arg: "a.rs".into(), ok: true, summary: "created a.rs (+3 −0)".into() });
         v.show(&Event::Usage { id: lead, tokens: 1500, usd: 0.001, prompt: 1200, cached: 600 });
-        v.show(&Event::Finished(Outcome::Paused { gaps: vec!["c1 has no evidence".into()] }));
+        v.show(&Event::Finished(Outcome::Paused { gaps: vec!["this job's budget ran out".into(), "c1 has no evidence: it opens".into()] }));
         let s = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(s.contains("On it."));
-        assert!(s.contains("✓ write created a.rs (+3 −0)"), "{s}");
-        assert!(s.contains("INCOMPLETE"));
-        assert!(s.contains("- c1 has no evidence"));
+        assert!(s.contains("✓ Wrote a.rs +3"), "{s}");
+        assert!(s.contains("NOT FINISHED") && s.contains("this job's budget ran out"), "{s}");
+        assert!(s.contains("- it opens — not shown yet"), "{s}");
         assert!(!s.contains('\x1b'));
     }
 
@@ -348,7 +350,7 @@ mod tests {
         v.show(&Event::Finished(Outcome::Answered { text: "Use `rg -S`.".into() }));
         let s = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(!s.contains("+ chuck"), "{s}");
-        assert!(s.contains("✓ search “rg smart case” → 5 results"), "{s}");
+        assert!(s.contains("✓ Searched the web for rg smart case 5 results"), "{s}");
         assert!(s.contains("1. find it\n    2. fix it") && s.contains("1 of 2 done · next: fix it"), "{s}");
         assert!(s.contains("? OK to do this?\n  sudo pacman -Syu\n  it changes the computer"), "{s}");
         assert!(s.contains("\nUse `rg -S`."));

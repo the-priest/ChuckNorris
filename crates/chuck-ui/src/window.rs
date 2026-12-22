@@ -1,7 +1,8 @@
-//! The Chuck window: the conversation in the middle, with what Chuck did in
-//! a lane under each reply; your conversations on the left; the plan, the
-//! checks, the commands and the devices on the right, in sections you open
-//! when you want them. One Chuck, whatever you ask of it.
+//! The Chuck window: the conversation in the middle, with what Chuck did as
+//! plain lines between its words; your conversations and this computer's
+//! vital signs on the left; the steps, the checks, the commands and the
+//! devices on the right, in sections you open when you want them. One
+//! Chuck, whatever you ask of it.
 
 mod attach;
 mod cards;
@@ -39,8 +40,10 @@ use voice::*;
 use welcome::*;
 
 /// A lane shows this many of its latest actions; the rest fold into a
-/// "N earlier actions" row you can open. Nothing is ever removed.
-const LANE_KEEP: usize = 12;
+/// "N earlier steps" row you can open. Nothing is ever removed.
+const LANE_KEEP: usize = 10;
+/// How much of what a command printed is kept with its line.
+const PRINTED: usize = 1800;
 /// A long conversation opens at its end; the rest is a click away.
 const SHOWN_AT_FIRST: usize = 80;
 
@@ -123,9 +126,11 @@ struct Ui {
     hint: gtk::Label,
     send: gtk::Button,
     stop: gtk::Button,
-    busy: gtk::Spinner,
     status: gtk::Label,
     meter: gtk::Label,
+    /// The line of colour that moves while Chuck works.
+    belt: gtk::Box,
+    vitals: crate::vitals::Vitals,
     /// Where Chuck works, what it may do, which model thinks.
     scope_btn: gtk::MenuButton,
     scope: gtk::Label,
@@ -137,7 +142,7 @@ struct Ui {
     mic: gtk::Button,
     speaker: gtk::ToggleButton,
     side_btn: gtk::ToggleButton,
-    /// Chuck himself, popping up with what he has to say.
+    split: adw::OverlaySplitView,
     /// The first-run card: no AI is connected yet.
     connect: gtk::Box,
     /// The conversations on the left, and their search.
@@ -151,6 +156,8 @@ struct Lane {
     older: gtk::Expander,
     older_box: gtk::Box,
     recent: gtk::Box,
+    /// The commands at work, under what was done.
+    now: gtk::Box,
     folded: usize,
 }
 
@@ -172,6 +179,9 @@ struct State {
     live_cards: Vec<gtk::Box>,
     /// The reply being written, as it comes.
     typing: Option<gtk::Box>,
+    /// What each running command printed so far (its end), for its line in the lane.
+    printed: HashMap<AgentId, String>,
+    at_work: HashMap<AgentId, AtWork>,
     /// The feet of cards that wait for an answer.
     waiting: Vec<gtk::Box>,
     /// Screenshots pasted for the next message.
@@ -281,12 +291,11 @@ impl State {
 
     fn set_running(&mut self, on: bool) {
         self.ui.stop.set_visible(on);
-        self.ui.busy.set_visible(on);
-        self.ui.busy.set_spinning(on);
+        self.ui.belt.set_visible(on);
         self.ui.send.set_tooltip_text(Some(if on { "Tell Chuck (it reads it at its next step)" } else {
             "Send (Enter). New line: Shift+Enter" }));
-        self.ui.hint.set_label(if on { "Add something, or change its mind. Esc stops it" } else {
-            "Ask for anything: fix it, find it, make it, build it" });
+        self.ui.hint.set_label(if on { "Add something, or change its mind" } else {
+            "Describe the job, or ask a question" });
         self.ui.scope_btn.set_sensitive(!on);
         self.ui.new_btn.set_sensitive(!on);
         if !on {
@@ -326,8 +335,8 @@ impl State {
 
     fn refresh_meter(&self) {
         self.ui.meter.set_visible(self.tokens > 0);
-        self.ui.meter.set_markup(&format!("{} · <span foreground=\"#A78BFA\" weight=\"bold\">{}</span>",
-                                          fmt_tokens(self.tokens), fmt_usd(self.spent)));
+        self.ui.meter.set_label(&fmt_usd(self.spent));
+        self.ui.meter.set_tooltip_text(Some(&format!("Spent since this window opened: {} ({} tokens)", fmt_usd(self.spent), fmt_tokens(self.tokens))));
     }
 
     /// A folder's conversation, its checkpoints and its plan.
@@ -383,6 +392,10 @@ impl State {
     /// The side panel is there while there's something in it to see, unless
     /// you closed it.
     fn show_panel(&self) {
+        // (in a narrow window it would lie over the conversation)
+        if self.ui.split.is_collapsed() {
+            return;
+        }
         if self.opts.open.is_some() || Settings::load().map.get("side_panel").and_then(|v| v.as_bool()) != Some(false) {
             self.ui.side_btn.set_active(true);
         }
@@ -399,7 +412,6 @@ fn clear_live(st: &mut State) {
 }
 
 fn on_event(st: &mut State, e: Event, shared: &Shared) {
-    let esc = md::escape;
     match e {
         Event::AgentStarted { id, role, name, model, task } => {
             st.names.insert(id, (name.clone(), role));
@@ -414,7 +426,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 st.add(Entry::Lead { text: text.clone(), model });
                 st.save(); // a reply is never lost, even if the app is killed
             } else {
-                st.act(format!("<span foreground=\"#5F5F6E\">{:<6} │ {}</span>", esc(&who), esc(&one_line(&text, 160))));
+                st.say("dim", format!("{who}: {}", one_line(&text, 200)));
             }
         }
         Event::Typing { id, text } if st.is_lead(id) => {
@@ -439,7 +451,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Typing { .. } => {}
         Event::Folder { path } => {
             // a job on the computer that opened a project of its own: its checkpoints and changes are there
-            st.act(format!("<span foreground=\"#A78BFA\">▸ working in {}</span>", esc(&tilde(&path))));
+            st.say("step", format!("Working in {}", tilde(&path)));
             st.saved.progress.work = (!chuck_sandbox::whole_computer(&path)).then(|| path.display().to_string());
             refresh_checkpoints(st, shared);
         }
@@ -455,29 +467,35 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Running { id, tool, cmd } => {
             st.panel.command_started(id, &tool, &cmd);
+            st.printed.remove(&id);
+            st.running(id, &tool, &cmd);
         }
-        Event::Output { id, chunk } => st.panel.output(id, &chunk),
+        Event::Output { id, chunk } => {
+            st.panel.output(id, &chunk);
+            let kept = st.printed.entry(id).or_default();
+            kept.push_str(&chunk);
+            if kept.len() > 2 * PRINTED {
+                *kept = crate::panel::tail(kept, PRINTED);
+            }
+            if let Some(l) = st.at_work.get(&id) {
+                l.printed(kept);
+            }
+        }
         Event::Action { id, tool, arg, ok, summary } => {
-            let who = st.who(id);
-            let what = match tool.as_str() {
-                "bash" | "pc" | "test" => format!("{} → {}", one_line(&arg, 80), one_line(&summary, 40)),
-                "search" => format!("“{}” → {}", one_line(&arg, 70), one_line(&summary, 40)),
-                "fetch" if ok => format!("{} ({})", one_line(&summary, 70), chuck_web::domain(&arg)),
-                "fetch" => format!("{} → {}", one_line(&arg, 70), one_line(&summary, 70)),
-                _ if summary.is_empty() => one_line(&arg, 100),
-                _ => one_line(&summary, 120),
-            };
+            let mut out = String::new();
+            st.not_running(id);
             if matches!(tool.as_str(), "bash" | "pc" | "test" | "mcp" | "browse") || tool.starts_with("on") {
                 st.panel.command_finished(id, ok, &summary);
+                out = st.printed.remove(&id).unwrap_or_default();
             }
             if matches!(tool.as_str(), "search" | "fetch" | "images" | "videos") {
-                st.panel.research(&who, &tool, &arg, ok, &summary);
+                st.panel.research(&tool, &arg, ok, &summary);
             }
-            st.act(format!("{} {} <span foreground=\"#8E8E9E\">{}</span>", mark(ok), esc(&tool), esc(&what)));
+            st.add(Entry::Did { tool, arg, ok, summary, out });
         }
         Event::Notice { id, text } => {
             let _ = id;
-            st.act(format!("<span foreground=\"#F5B454\">! {}</span>", esc(&text)));
+            st.say("warn", text);
         }
         Event::Usage { id, tokens, usd, prompt, cached } => {
             let _ = id;
@@ -515,8 +533,8 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Schedule { kind, when, what } => {
             let folder = if kind == "remind" { String::new() } else { st.folder.display().to_string() };
             let d = st.daemons.add("", when, &what, &folder, &kind, 150_000);
-            let title = match d.sort() { "reminder" => "REMINDER SET", "job" => "JOB SCHEDULED", _ => "WATCHER SET" };
-            st.add(Entry::Card { kind: title.into(), class: "ask-card".into(),
+            let title = match d.sort() { "reminder" => "Reminder set", "job" => "Job scheduled", _ => "Watcher set" };
+            st.add(Entry::Card { kind: title.into(), class: "info-card".into(),
                                  text: format!("{}: {what}{}", chuck_daemon::describe(d.when()), slash::only_open()) });
             refresh_daemons(st, shared);
         }
@@ -524,7 +542,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Snag { .. } => {}
         Event::Writing { id, path, lines, tail, done } => {
             // the file as the model writes it: one card per file, its newest lines rolling in
-            let head_text = format!("{} {path} · {lines} line{}", if done { "WROTE" } else { "WRITING" },
+            let head_text = format!("{} {path} · {lines} line{}", if done { "Wrote" } else { "Writing" },
                                     if lines == 1 { "" } else { "s" });
             // (the words before it stay above it, as they came)
             let same = st.writing.as_ref().is_some_and(|(w, p, _, _)| *w == id && *p == path);
@@ -532,10 +550,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 let c = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 c.add_css_class("code-block");
                 c.add_css_class("live-write");
-                c.set_margin_top(8);
-                let head = label(&head_text, &["card-kind", "live-head"]);
-                head.set_margin_start(12);
-                head.set_margin_top(6);
+                c.set_margin_top(12);
+                let head = label(&head_text, &["live-head"]);
+                head.set_margin_start(14);
+                head.set_margin_top(10);
                 let code = label(&tail, &["code-body", "live-code"]);
                 code.set_wrap(false);
                 code.set_ellipsize(pango::EllipsizeMode::End);
@@ -558,6 +576,9 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
 
 fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     clear_live(st);
+    for (_, l) in st.at_work.drain() {
+        l.gone();
+    }
     // the job's final state, read before it is let go
     if let Some(k) = st.running.as_ref().and_then(|r| r.kernel.as_ref()) {
         st.last_ps = k.ps(true);
@@ -571,10 +592,10 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         chuck_store::crashlog::record("job failed", error);
     }
     let (kind, class) = match &report.outcome {
-        Outcome::Done { .. } => ("DONE", "done-card"),
+        Outcome::Done { .. } => ("Done", "done-card"),
         Outcome::Answered { .. } => ("", ""),
-        Outcome::Paused { .. } => ("NOT FINISHED", "gap-card"),
-        Outcome::Failed { .. } => ("FAILED", "gap-card"),
+        Outcome::Paused { .. } => ("Not finished yet", "gap-card"),
+        Outcome::Failed { .. } => ("It couldn't go on", "gap-card"),
     };
     let reply = match &report.outcome {
         Outcome::Done { summary } => summary.clone(),
@@ -585,10 +606,12 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     let worked = (!chuck_sandbox::whole_computer(&report.folder)).then(|| report.folder.clone());
     st.saved.progress.work = worked.as_ref().filter(|w| **w != st.folder).map(|w| w.display().to_string());
     if !kind.is_empty() {
-        let head = format!("{kind} · {} tokens · {}", fmt_tokens(report.tokens), fmt_usd(report.usd));
+        let took = st.running.as_ref().map_or(0, |r| r.started.elapsed().as_secs());
+        let head = format!("{kind} · {} · {}", if took < 60 { format!("{} s", took.max(1)) } else if took < 3600 { format!("{} min", took / 60) }
+            else { format!("{} h {} min", took / 3600, took % 3600 / 60) }, fmt_usd(report.usd));
         let mut text = reply.clone();
         if report.checkpoint.is_some() {
-            text.push_str("\n\nSee every change: `/diff`. Put it all back as it was: `/undo`.");
+            text.push_str("\n\n`/diff` shows every change, `/undo` puts it all back.");
         }
         if report.resume.is_some() {
             st.add(Entry::Paused { head, text });
@@ -597,8 +620,8 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         }
         // what it made, one click away: a page or a picture opens, the folder too
         if matches!(report.outcome, Outcome::Done { .. }) {
-            if let Some(row) = result_row(&report.folder, &report.gate) {
-                st.append(&row);
+            if let Some(foot) = st.ui.transcript.last_child().and_then(|c| c.last_child()).and_downcast::<gtk::Box>() {
+                result_buttons(&foot, &report.folder, &report.gate);
             }
         }
     }
@@ -607,8 +630,8 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         let s = Settings::load();
         let day = s.num("budget_day_usd", 0.0, 0.0, 1e5);
         if s.map.get("fleet_auto_continue").and_then(|v| v.as_bool()) == Some(true) && day > 0.0 && r.runs < 200 {
-            st.act(format!("<span foreground=\"#A78BFA\">↻ the job's budget ran out: carrying on in 5 s with another \
-                (the daily limit of {} still holds). Esc keeps it paused</span>", fmt_usd(day)));
+            st.say("step", format!("This job used up what one job may spend. It carries on in 5 seconds with the same again (the daily limit \
+                of {} still holds). Esc keeps it paused.", fmt_usd(day)));
             let sh = shared.clone();
             let cancelled = st.auto_cancel.clone();
             cancelled.set(false);
@@ -642,6 +665,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     }
     let done = matches!(report.outcome, Outcome::Done { .. });
     st.panel.job_finished();
+    st.panel.tick();
     refresh_daemons(st, shared);
     st.saved.progress.finished = done;
     st.saved.history.push(("lead".into(), reply));
@@ -690,7 +714,7 @@ fn start(shared: &Shared, text: String) {
         Some(rest) => match paused {
             Some(r) => Some((r, rest.trim().to_string())),
             None => {
-                st.add(Entry::Card { kind: "NOTHING TO CONTINUE".into(), class: "gap-card".into(),
+                st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(),
                                      text: "No job is paused here. Say what you'd like done.".into() });
                 st.save();
                 return;
@@ -724,7 +748,7 @@ fn start(shared: &Shared, text: String) {
     });
     if scripted.is_none() {
         if let Err(e) = chuck_runtime::account::account(&settings) {
-            st.add(Entry::Card { kind: "NOT CONNECTED".into(), class: "gap-card".into(), text: e });
+            st.add(Entry::Card { kind: "Not connected".into(), class: "gap-card".into(), text: e });
             st.save();
             return;
         }
@@ -786,7 +810,7 @@ fn pump(shared: &Shared) -> bool {
         Ok(Ok((kernel, notes))) => {
             run.kernel = Some(kernel);
             for n in notes {
-                st.act(format!("<span foreground=\"#F5B454\">! {}</span>", md::escape(&n)));
+                st.say("warn", n);
             }
         }
         Ok(Err(e)) => {
@@ -794,7 +818,7 @@ fn pump(shared: &Shared) -> bool {
             st.set_running(false);
             // it was never answered: the next message doesn't build on it
             st.saved.history.pop();
-            st.add(Entry::Card { kind: "CAN'T START".into(), class: "gap-card".into(), text: e });
+            st.add(Entry::Card { kind: "Can't start".into(), class: "gap-card".into(), text: e });
             st.save();
             return false;
         }
@@ -860,12 +884,21 @@ fn tick(shared: &Shared) {
             _ => "working".to_string(),
         }).unwrap_or_else(|| "starting".into());
         let cmds = chuck_tools::running();
-        let mut s = format!("{}:{:02}  ·  {doing}", elapsed / 60, elapsed % 60);
-        if cmds > 0 {
-            s.push_str(&format!("  ·  {cmds} command{} running", if cmds == 1 { "" } else { "s" }));
+        let doing = match st.panel.now() {
+            Some(cmd) if !doing.starts_with("waiting") => format!("Running {cmd}"),
+            _ if doing == "acting" => "Working".into(),
+            _ => capital(&doing),
+        };
+        let mut s = format!("{}:{:02}  {doing}", elapsed / 60, elapsed % 60);
+        if cmds > 1 {
+            s.push_str(&format!(" and {} more", cmds - 1));
         }
         st.ui.status.set_label(&s);
         st.last_ps = ps;
+    }
+    // the vital signs, every five seconds while they can be seen
+    if st.ticks % 10 == 0 && st.ui.vitals.root.is_mapped() {
+        st.ui.vitals.show(&crate::vitals::read());
     }
     if st.running.is_none() && st.ticks % 20 != 1 {
         return; // nothing is being spent
@@ -936,7 +969,7 @@ fn save_shot(window: &adw::ApplicationWindow, path: &std::path::Path) -> Result<
 fn panel_open_from_settings() -> Vec<String> {
     Settings::load().map.get("fleet_panel_open").and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-        .unwrap_or_else(|| vec!["plan".into(), "devices".into(), "commands".into()])
+        .unwrap_or_else(|| vec!["plan".into(), "gate".into(), "commands".into()])
 }
 
 /// Every action there is, found by typing.
@@ -1021,13 +1054,38 @@ fn head_toggle(icon: &str, tip: &str) -> gtk::ToggleButton {
     b
 }
 
-pub fn build(app: &adw::Application, opts: Options) {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(crate::style::CSS);
-    if let Some(d) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+/// A line of the left side you can press.
+fn side_row(icon: &str, text: &str, key: &str, tip: &str) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+    let l = label(text, &[]);
+    l.set_wrap(false);
+    l.set_hexpand(true);
+    row.append(&l);
+    if !key.is_empty() {
+        let k = label(key, &["side-key"]);
+        k.set_wrap(false);
+        row.append(&k);
     }
-    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    let b = gtk::Button::builder().child(&row).build();
+    b.add_css_class("side-row");
+    if !tip.is_empty() {
+        b.set_tooltip_text(Some(tip));
+    }
+    b
+}
+
+/// Chuck's mark: the white gi, its black belt.
+fn gi(size: i32) -> gtk::Image {
+    thread_local!(static MARK: Option<gdk::Texture> =
+        gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!("../../../assets/gi-224.png"))).ok());
+    let im = gtk::Image::from_paintable(MARK.with(|m| m.clone()).as_ref());
+    im.set_pixel_size(size);
+    im
+}
+
+pub fn build(app: &adw::Application, opts: Options) {
+    crate::style::apply();
     crate::icons::install();
     let settings = Settings::load();
 
@@ -1037,47 +1095,35 @@ pub fn build(app: &adw::Application, opts: Options) {
     window.add_css_class("main-window");
     let slot: Rc<RefCell<Option<Shared>>> = Rc::new(RefCell::new(None));
 
-    // header: your conversations, a new one, where Chuck works; what it costs, the panel, the voice, settings
+    // over the conversation: where Chuck works; what it cost, its voice, the right side
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
-    let chats_btn = head_toggle("chats", "Your conversations");
+    let chats_btn = head_toggle("chats", "Show your conversations");
     header.pack_start(&chats_btn);
-    let new_btn = head_button("new", "New conversation (Ctrl+N). This one is kept");
-    header.pack_start(&new_btn);
-    let mark = label("C", &["mark"]);
-    mark.set_xalign(0.5);
-    mark.set_valign(gtk::Align::Center);
-    mark.set_margin_start(6);
-    header.pack_start(&mark);
-    let name = label("Chuck", &["app-name"]);
-    name.set_wrap(false);
-    header.pack_start(&name);
     let (scope_btn, scope) = chip("computer", false);
+    scope_btn.add_css_class("scope-chip");
     header.pack_start(&scope_btn);
-    let gear = head_button("settings", "Settings");
-    header.pack_end(&gear);
-    let speaker = head_toggle("speaker", "Read replies aloud");
-    header.pack_end(&speaker);
-    let side_btn = head_toggle("panel", "The plan, the checks, the commands, the devices");
+    let side_btn = head_toggle("panel", "The steps, the checks, the commands, the devices");
     header.pack_end(&side_btn);
+    let speaker = head_toggle("speaker", "Read replies aloud");
+    speaker.add_css_class("speaking-on");
+    header.pack_end(&speaker);
     let meter = label("", &["meter"]);
     meter.set_wrap(false);
     meter.set_valign(gtk::Align::Center);
-    meter.set_tooltip_text(Some("Tokens and money spent since this window opened"));
     header.pack_end(&meter);
 
     // the conversation
     let transcript = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    transcript.set_margin_start(28);
-    transcript.set_margin_end(28);
-    // room under the newest message for Chuck when he pops up, so he never covers what was just said
-    transcript.set_margin_bottom(96);
-    let clamp = adw::Clamp::builder().maximum_size(860).child(&transcript).build();
+    transcript.set_margin_start(24);
+    transcript.set_margin_end(24);
+    transcript.set_margin_bottom(28);
+    let clamp = adw::Clamp::builder().maximum_size(840).child(&transcript).build();
     let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
     scroller.add_css_class("chat-scroll");
     // follow the conversation while you're at the bottom; stay where you are when you scrolled up
     // to read, with a button back down
-    let jump = gtk::Button::with_label("↓  new activity");
+    let jump = gtk::Button::with_label("More below");
     jump.add_css_class("jump-btn");
     jump.set_halign(gtk::Align::Center);
     jump.set_valign(gtk::Align::End);
@@ -1113,14 +1159,13 @@ pub fn build(app: &adw::Application, opts: Options) {
     overlay.add_overlay(&jump);
     let stack = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(160).build();
     let first = welcome(&slot);
-    // behind the welcome: the net of code glyphs that ripples where you click
+    // behind the first screen: the net of code glyphs that ripples where you click
     let field = crate::glyphs::GlyphField::new();
-    let first_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&first.root).build();
-    first_scroll.add_css_class("clear-scroll");
-    let welcome_holder = gtk::Overlay::new();
-    welcome_holder.set_child(Some(&field.area));
-    welcome_holder.add_overlay(&first_scroll);
-    field.listen(&welcome_holder);
+    let first_scroll = |w: &gtk::Box| {
+        let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).vexpand(true).child(w).build();
+        s.add_css_class("clear-scroll");
+        s
+    };
     if let Some((x, y)) = opts.poke {
         let f = field.clone();
         glib::timeout_add_local_once(Duration::from_millis(250), move || {
@@ -1128,9 +1173,10 @@ pub fn build(app: &adw::Application, opts: Options) {
             f.poke(x, y);
         });
     }
-    stack.add_named(&welcome_holder, Some("welcome"));
+    stack.add_named(&first_scroll(&first.root), Some("welcome"));
     stack.add_named(&overlay, Some("chat"));
     stack.set_vexpand(true);
+    let below = first_scroll(&first.ideas);
 
     // the composer: what you type, and under it what goes with it
     let input = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).hexpand(true)
@@ -1139,7 +1185,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     hint.set_can_target(false);
     hint.set_valign(gtk::Align::Start);
     hint.set_margin_top(6);
-    hint.set_margin_start(4);
+    hint.set_margin_start(6);
     let in_overlay = gtk::Overlay::new();
     in_overlay.set_child(Some(&input));
     in_overlay.add_overlay(&hint);
@@ -1152,7 +1198,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     attach.set_visible(false);
     comp.append(&attach);
     let insc = gtk::ScrolledWindow::builder().child(&in_overlay).hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true).max_content_height(220).hexpand(true).build();
+        .propagate_natural_height(true).min_content_height(36).max_content_height(220).hexpand(true).build();
     comp.append(&insc);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let clip = head_button("clip", "Add pictures or files (or paste with Ctrl+V, or drop them here)");
@@ -1183,23 +1229,41 @@ pub fn build(app: &adw::Application, opts: Options) {
     let status = label("", &["statusbar"]);
     status.set_wrap(false);
     status.set_ellipsize(pango::EllipsizeMode::End);
-    let busy = gtk::Spinner::new();
-    busy.set_visible(false);
+    let belt = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    belt.add_css_class("at-work");
+    belt.set_margin_start(16);
+    belt.set_margin_end(16);
+    belt.set_visible(false);
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     line.set_margin_start(6);
-    line.set_height_request(20);
-    line.append(&busy);
+    line.set_height_request(22);
     line.append(&status);
     let bottom = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    bottom.set_margin_start(28);
-    bottom.set_margin_end(28);
+    bottom.set_margin_start(24);
+    bottom.set_margin_end(24);
     bottom.set_margin_bottom(16);
     bottom.append(&line);
+    bottom.append(&belt);
     bottom.append(&comp);
-    let bclamp = adw::Clamp::builder().maximum_size(860).child(&bottom).build();
-    let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    main.append(&stack);
-    main.append(&bclamp);
+    let bclamp = adw::Clamp::builder().maximum_size(840).child(&bottom).build();
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    column.append(&stack);
+    column.append(&bclamp);
+    // on the first screen what you type is in the middle, with ideas under it; in a conversation it's at the foot
+    column.append(&below);
+    let main = gtk::Overlay::new();
+    main.set_child(Some(&field.area));
+    main.add_overlay(&column);
+    main.set_measure_overlay(&column, true);
+    field.listen(&main);
+    let area = field.area.clone();
+    let first_look = move |s: &gtk::Stack| {
+        let first = s.visible_child_name().as_deref() == Some("welcome");
+        below.set_visible(first);
+        area.set_visible(first);
+    };
+    first_look(&stack);
+    stack.connect_visible_child_name_notify(first_look);
 
     // the right side: what Chuck is doing, in sections you open
     let open = Rc::new(RefCell::new(opts.open.clone().unwrap_or_else(panel_open_from_settings)));
@@ -1220,8 +1284,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     let panel = Panel::new(&open.borrow(), on_toggle);
     let side_on = settings.map.get("side_panel").and_then(|v| v.as_bool()) == Some(true);
     let split = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::End).sidebar(&panel.root)
-        .content(&main).show_sidebar(side_on).min_sidebar_width(300.0).max_sidebar_width(360.0)
-        .sidebar_width_fraction(0.28).build();
+        .content(&main).show_sidebar(side_on).min_sidebar_width(300.0).max_sidebar_width(350.0)
+        .sidebar_width_fraction(0.27).build();
     side_btn.set_active(side_on);
     side_btn.bind_property("active", &split, "show-sidebar").bidirectional().build();
     side_btn.connect_clicked(|b| {
@@ -1230,31 +1294,71 @@ pub fn build(app: &adw::Application, opts: Options) {
         let _ = s.save();
     });
 
-    // the left side: every conversation, newest first
-    let chats_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    // the left side: who this is, a new conversation, every one you had, and how this computer is doing
+    let chats_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     chats_box.add_css_class("chats");
-    let chats_search = gtk::SearchEntry::builder().placeholder_text("Search").build();
-    chats_search.set_margin_top(10);
-    chats_search.set_margin_start(10);
-    chats_search.set_margin_end(10);
+    chats_box.set_margin_start(8);
+    chats_box.set_margin_end(8);
+    let new_btn = side_row("new", "New conversation", "Ctrl+N", "The one that's open is kept");
+    chats_box.append(&new_btn);
+    let find_btn = side_row("search", "Find any command", "Ctrl+K", "Everything Chuck can do, found by typing");
+    chats_box.append(&find_btn);
+    let chats_search = gtk::SearchEntry::builder().placeholder_text("Search conversations").build();
+    chats_search.set_margin_top(8);
     chats_box.append(&chats_search);
-    let chats_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    chats_list.set_margin_start(6);
-    chats_list.set_margin_end(6);
+    let chats_list = gtk::Box::new(gtk::Orientation::Vertical, 1);
     chats_list.set_margin_bottom(8);
     let chats_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true)
         .child(&chats_list).build();
     chats_box.append(&chats_scroll);
+    let vitals = crate::vitals::Vitals::new();
+    vitals.root.set_margin_top(6);
+    chats_box.append(&vitals.root);
+    let gear = side_row("settings", "Settings", "", "");
+    gear.set_margin_top(4);
+    gear.set_margin_bottom(8);
+    chats_box.append(&gear);
+    let brand = adw::HeaderBar::new();
+    brand.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+    let who = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+    who.set_margin_start(8);
+    who.append(&gi(24));
+    let name = label("Chuck", &["app-name"]);
+    name.set_wrap(false);
+    who.append(&name);
+    brand.pack_start(&who);
+    let hide_btn = head_button("chats", "Hide this side");
+    brand.pack_end(&hide_btn);
+    let pane = adw::ToolbarView::new();
+    pane.add_css_class("sidebar-pane");
+    pane.add_top_bar(&brand);
+    pane.set_content(Some(&chats_box));
     let show_chats = settings.map.get("chats_sidebar").and_then(|v| v.as_bool()).unwrap_or(true);
-    let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&chats_box)
-        .content(&split).show_sidebar(show_chats).min_sidebar_width(220.0).max_sidebar_width(270.0)
-        .sidebar_width_fraction(0.2).build();
-    chats_btn.set_active(show_chats);
-    chats_btn.bind_property("active", &outer, "show-sidebar").bidirectional().build();
-    chats_btn.connect_clicked(|b| {
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&header);
+    content.set_content(Some(&split));
+    let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&pane)
+        .content(&content).show_sidebar(show_chats).min_sidebar_width(240.0).max_sidebar_width(280.0)
+        .sidebar_width_fraction(0.21).build();
+    // (one button at a time: the one that hides it is on it)
+    outer.bind_property("show-sidebar", &chats_btn, "visible").invert_boolean().sync_create().build();
+    let keep = |on: bool| {
         let mut s = Settings::load();
-        s.set("chats_sidebar", b.is_active().into());
+        s.set("chats_sidebar", on.into());
         let _ = s.save();
+    };
+    let o = outer.clone();
+    chats_btn.connect_clicked(move |b| {
+        b.set_active(false);
+        o.set_show_sidebar(true);
+        keep(true);
+    });
+    let o = outer.clone();
+    hide_btn.connect_clicked(move |_| {
+        o.set_show_sidebar(false);
+        if !o.is_collapsed() {
+            keep(false);
+        }
     });
     // a narrow window: the sides slide over the conversation instead of squeezing it
     for (width, splits) in [(1120.0, vec![&split]), (820.0, vec![&split, &outer])] {
@@ -1266,10 +1370,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         window.add_breakpoint(b);
     }
 
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&outer));
-    window.set_content(Some(&view));
+    window.set_content(Some(&outer));
 
     // where: asked for, else the project this was started in, else where you were last, else the whole computer
     let home = chuck_sandbox::jail::home();
@@ -1277,9 +1378,9 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| std::env::current_dir().ok().filter(|d| *d != home && !home.starts_with(d) && d != Path::new("/")))
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
-    let ui = Ui { window: window.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), busy,
-                  status, meter, scope_btn, scope, access_btn, access, model_btn, model, new_btn: new_btn.clone(), mic: mic.clone(),
-                  speaker: speaker.clone(), side_btn: side_btn.clone(), connect: first.connect, chats: chats_list,
+    let ui = Ui { window: window.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
+                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, new_btn: new_btn.clone(), mic: mic.clone(),
+                  speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
     let mcp = Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path()));
@@ -1289,7 +1390,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::default(), running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None, waiting: Vec::new(),
+        models: HashMap::new(), lane: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         daemons: chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()),
@@ -1458,6 +1559,18 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     let sh = shared.clone();
     gear.connect_clicked(move |_| settings_dialog(&sh, "ai"));
+    let sh = shared.clone();
+    find_btn.connect_clicked(move |_| open_palette(&sh, ""));
+    let sh = shared.clone();
+    shared.borrow().ui.vitals.root.connect_clicked(move |_| {
+        let busy = sh.borrow().running.is_some();
+        let mut st = sh.borrow_mut();
+        if busy {
+            st.ui.status.set_label("Checked once this job is done");
+        } else {
+            check_device(&mut st, &sh, chuck_device::THIS);
+        }
+    });
     let sh = shared.clone();
     new_btn.connect_clicked(move |_| sh.borrow_mut().new_chat(&sh));
     let sh = shared.clone();

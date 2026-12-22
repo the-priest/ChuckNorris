@@ -11,6 +11,7 @@ mod media;
 mod palette;
 mod panel;
 mod style;
+mod vitals;
 mod window;
 
 pub use window::Options;

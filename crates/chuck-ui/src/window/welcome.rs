@@ -5,19 +5,22 @@ use chuck_model::PROVIDERS;
 use chuck_runtime::account;
 
 pub(super) struct Welcome {
+    /// Over the box you type in: who this is.
     pub root: gtk::Box,
+    /// Under it: ways to begin.
+    pub ideas: gtk::Box,
     /// Hidden once an AI is connected.
     pub connect: gtk::Box,
 }
 
-/// (icon, title, what it means, what pressing it does)
+/// (icon, what it says, what it means, what pressing it does)
 const IDEAS: &[(&str, &str, &str, Idea)] = &[
-    ("pulse", "Check this computer", "What's wrong and what's fine. Free, and it changes nothing.", Idea::Run("/check")),
-    ("phone", "Phones and other PCs", "Plug a phone in, or connect a laptop, and it works on that.", Idea::Devices),
-    ("wrench", "Fix a problem", "Say what's wrong. It finds the cause and repairs it.", Idea::Type("Fix this: ")),
-    ("search", "Find something out", "It reads the web and names its sources.", Idea::Type("Find out ")),
-    ("page", "Get desk work done", "Documents, spreadsheets, files, pictures, PDFs.", Idea::Type("Make me ")),
-    ("code", "Build or fix software", "Writes it, runs it, and is done when the checks pass.", Idea::Type("Build ")),
+    ("pulse", "Check this computer", "What's wrong and what's fine. Free, and it changes nothing", Idea::Run("/check")),
+    ("wrench", "Fix a problem", "Say what's wrong. It finds the cause and repairs it", Idea::Type("Fix this: ")),
+    ("search", "Find something out", "It reads the web and names its sources", Idea::Type("Find out ")),
+    ("page", "Make a document", "Documents, spreadsheets, pictures, PDFs", Idea::Type("Make me ")),
+    ("code", "Build software", "Writes it, runs it, and is done when the checks pass", Idea::Type("Build ")),
+    ("phone", "Connect a phone or PC", "Plug a phone in, or connect a laptop, and it works on that", Idea::Devices),
 ];
 
 #[derive(Clone, Copy)]
@@ -29,39 +32,41 @@ enum Idea {
 
 pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    b.add_css_class("welcome");
-    b.set_valign(gtk::Align::Center);
+    b.set_valign(gtk::Align::End);
     b.set_halign(gtk::Align::Center);
-    let mark = label("C", &["mark", "mark-lg"]);
-    mark.set_xalign(0.5);
+    b.set_margin_top(16);
+    b.set_margin_bottom(10);
+    b.set_margin_start(24);
+    b.set_margin_end(24);
+    let mark = gi(92);
     mark.set_halign(gtk::Align::Center);
     b.append(&mark);
-    let hero = label("What do you need done?", &["hero"]);
+    let hero = label("What needs doing?", &["hero"]);
     hero.set_xalign(0.5);
+    hero.set_justify(gtk::Justification::Center);
+    hero.set_margin_top(16);
     b.append(&hero);
-    let lede = label("Your computer, your phone, the web, documents, code. It keeps going until the job is finished, and shows you \
-        what it did.", &["lede"]);
+    let lede = label("Your computer, your phone, the web, documents, code. I keep going until it's done.", &["lede"]);
     lede.set_xalign(0.5);
     lede.set_justify(gtk::Justification::Center);
-    lede.set_max_width_chars(64);
+    lede.set_max_width_chars(90);
+    lede.set_margin_top(8);
     b.append(&lede);
     let connect = connect_card(slot);
+    connect.set_margin_top(24);
     b.append(&connect);
-    let grid = gtk::Grid::builder().column_spacing(10).row_spacing(10).column_homogeneous(true).build();
-    grid.add_css_class("ideas");
-    for (i, (icon, title, what, idea)) in IDEAS.iter().enumerate() {
-        let col = gtk::Box::new(gtk::Orientation::Vertical, 5);
-        let im = gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic"));
-        im.add_css_class("idea-icon");
-        im.set_halign(gtk::Align::Start);
-        col.append(&im);
-        col.append(&label(title, &["idea-title"]));
-        let w = label(what, &["idea-what"]);
-        w.set_max_width_chars(26);
-        w.set_width_chars(22);
-        col.append(&w);
-        let btn = gtk::Button::builder().child(&col).build();
+    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).row_spacing(8).column_spacing(8)
+        .max_children_per_line(3).min_children_per_line(1).homogeneous(true).build();
+    for (icon, title, what, idea) in IDEAS {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+        row.set_halign(gtk::Align::Center);
+        row.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+        let t = label(title, &[]);
+        t.set_wrap(false);
+        row.append(&t);
+        let btn = gtk::Button::builder().child(&row).build();
         btn.add_css_class("idea");
+        btn.set_tooltip_text(Some(what));
         let (slot, idea) = (slot.clone(), *idea);
         btn.connect_clicked(move |_| {
             let Some(sh) = slot.borrow().clone() else { return };
@@ -76,10 +81,21 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
                 }
             }
         });
-        grid.attach(&btn, (i % 3) as i32, (i / 3) as i32, 1, 1);
+        flow.insert(&btn, -1);
+        // (the button takes the focus, not the cell around it)
+        if let Some(cell) = btn.parent() {
+            cell.set_focusable(false);
+        }
     }
-    b.append(&grid);
-    Welcome { root: b, connect }
+    let ideas = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    ideas.set_valign(gtk::Align::Start);
+    ideas.set_margin_top(4);
+    ideas.set_margin_bottom(24);
+    // as wide as the box above it
+    flow.set_margin_start(24);
+    flow.set_margin_end(24);
+    ideas.append(&adw::Clamp::builder().maximum_size(840).child(&flow).build());
+    Welcome { root: b, ideas, connect }
 }
 
 /// From nothing to a first job: which service, its key, does it work.

@@ -17,7 +17,7 @@ when disk / is above 90%, when ~/src changes); it only looks, and reports to the
 - `/doctor`: does everything Chuck needs work? · `/update` · `/restart`
 - `/export`: this conversation as Markdown · `/cost`: what was spent · `/clear`: a new conversation
 - `/snags`: what keeps getting in Chuck's way\n\n\
-Ctrl+P finds any of these. Ctrl+M talks. Esc stops everything.";
+Ctrl+K finds any of these. Ctrl+M talks. Esc stops everything.";
 
 pub(super) enum Slash {
     /// It isn't one: a message like any other.
@@ -92,9 +92,9 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
                 _ => ("WATCHER SET", format!("I'll look {when}: {what}\n\nIt costs nothing while it waits. When it wakes it only looks, \
                     and files a report in the Inbox on the right.")),
             };
-            Entry::Card { kind: title.into(), class: "ask-card".into(), text: format!("{say}{}", only_open()) }
+            Entry::Card { kind: title.into(), class: "info-card".into(), text: format!("{say}{}", only_open()) }
         }
-        Err(e) => Entry::Card { kind: "NOT SET".into(), class: "gap-card".into(), text: format!("{e}\n\nFor example: \
+        Err(e) => Entry::Card { kind: "Not set".into(), class: "gap-card".into(), text: format!("{e}\n\nFor example: \
             `{cmd} in 20m: check the oven`, `{cmd} every day at 9: check the disk`, `{cmd} when a service fails: find out why`.") },
     };
     st.add(card);
@@ -105,7 +105,7 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
 fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
     let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text };
     match cmd {
-        "/help" | "/?" => st.add(card("COMMANDS", "ask-card", HELP.into())),
+        "/help" | "/?" => st.add(card("Commands", "info-card", HELP.into())),
         "/clear" | "/new" => {
             let sh = shared.clone();
             glib::idle_add_local_once(move || {
@@ -129,14 +129,14 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 t.push_str(&format!("\nThe whole log: `{}`.", p.display()));
                 t
             };
-            st.add(card("SNAGS", "ask-card", text));
+            st.add(card("Snags", "info-card", text));
         }
         "/cost" => {
             let spend = chuck_store::Spend::at(&chuck_store::Spend::default_path());
             let now = chuck_sandbox::now_secs();
             let s = Settings::load();
             let lim = |v: f64| if v > 0.0 { format!(" of {}", fmt_usd(v)) } else { String::new() };
-            st.add(card("SPEND", "ask-card", format!("This window: {} tokens, {}\n\nToday: {}{}\nThis month: {}{}",
+            st.add(card("Spend", "info-card", format!("This window: {} tokens, {}\n\nToday: {}{}\nThis month: {}{}",
                 fmt_tokens(st.tokens), fmt_usd(st.spent), fmt_usd(spend.today(now)), lim(s.num("budget_day_usd", 0.0, 0.0, 1e5)),
                 fmt_usd(spend.month(now)), lim(s.num("budget_month_usd", 0.0, 0.0, 1e6)))));
         }
@@ -145,20 +145,20 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 else { PathBuf::from(arg) };
             let path = dir.join(format!("chuck-chat-{}.md", chuck_store::ledger::local_stamp("%Y%m%d-%H%M")));
             let out = match std::fs::write(&path, chat::markdown(&st.saved)) {
-                Ok(()) => card("EXPORTED", "ask-card", format!("The conversation is in `{}`.", path.display())),
-                Err(e) => card("NOT EXPORTED", "gap-card", format!("Couldn't write `{}`: {e}", path.display())),
+                Ok(()) => card("Exported", "info-card", format!("The conversation is in `{}`.", path.display())),
+                Err(e) => card("Not exported", "gap-card", format!("Couldn't write `{}`: {e}", path.display())),
             };
             st.add(out);
         }
         "/undo" | "/diff" => {
             let (Some(folder), Some(cp)) = (st.project(), st.saved.progress.checkpoint.clone()) else {
-                st.add(card("NOTHING TO SHOW", "gap-card", "The last job changed no project. (What it did to the computer itself \
+                st.add(card("Nothing to show", "gap-card", "The last job changed no project. (What it did to the computer itself \
                     is in the conversation, command by command: ask Chuck to put it back.)".into()));
                 return true;
             };
             if cmd == "/undo" {
                 if st.running.is_some() {
-                    st.add(card("NOT NOW", "gap-card", "A job is running: stop it first (Esc).".into()));
+                    st.add(card("Not now", "gap-card", "A job is running: stop it first (Esc).".into()));
                     return true;
                 }
                 let sh = shared.clone();
@@ -166,12 +166,12 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             } else {
                 let diff = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store())
                     .map(|s| s.diff_since(&cp, 60_000)).unwrap_or_else(|e| format!("(couldn't read the checkpoint: {e})"));
-                st.add(card("CHANGES SINCE THE LAST JOB STARTED", "ask-card", if diff.trim().is_empty() {
+                st.add(card("Changes since the last job started", "info-card", if diff.trim().is_empty() {
                     "Nothing has changed.".into() } else { format!("```diff\n{}\n```", diff.trim_end()) }));
             }
         }
         "/doctor" => {
-            st.add(card("CHECKING", "ask-card", "Checking everything Chuck depends on…".into()));
+            st.add(card("Checking", "info-card", "Checking everything Chuck depends on…".into()));
             let (tx, rx) = channel();
             let (folder, mcp) = (Some(st.folder.clone()), st.mcp.clone());
             std::thread::Builder::new().name("doctor".into()).spawn(move || {
@@ -185,10 +185,10 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
         }
         "/update" => {
             if st.running.is_some() {
-                st.add(card("NOT NOW", "gap-card", "A job is running: update when it's done.".into()));
+                st.add(card("Not now", "gap-card", "A job is running: update when it's done.".into()));
                 return true;
             }
-            st.add(card("UPDATING", "ask-card", "Looking for a newer Chuck…".into()));
+            st.add(card("Updating", "info-card", "Looking for a newer Chuck…".into()));
             let (tx, rx) = channel();
             let (ntx, nrx) = channel();
             std::thread::Builder::new().name("update".into()).spawn(move || {
@@ -211,7 +211,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
         }
         "/restart" => {
             if st.running.is_some() {
-                st.add(card("NOT NOW", "gap-card", "A job is running: stop it first (Esc).".into()));
+                st.add(card("Not now", "gap-card", "A job is running: stop it first (Esc).".into()));
                 return true;
             }
             let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
