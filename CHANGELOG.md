@@ -41,6 +41,9 @@
   year on 24 December: for reminders, watchers and jobs. `chuck remind "friday at 9: call the bank"`
   and `chuck job "every sunday at 19: tidy my Downloads"` set one from a terminal, with no AI. And what you set
   waits for its time: it no longer goes off once right away.
+- **No more holes in a conversation.** Empty lines a model or a web page sends by the dozen, also those made of
+  characters nobody can see, are one small space now. A test measures the real window for them. Sources written
+  like `[[1]](…)`, addresses with brackets, `&nbsp;`, `<br>` and tables without a frame are read as they are meant.
 - **It says what is dangerous.** Before something that can't be undone, the question names the danger and the
   line it is in, however long the command.
 - **It keeps going.** Stuck, it starts over from what it knows and tries another way. When a conversation

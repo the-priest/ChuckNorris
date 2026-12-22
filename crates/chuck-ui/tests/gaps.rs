@@ -1,0 +1,242 @@
+//! No empty stretches in a conversation: the real window with everything a
+//! chat can hold, at several widths, measured piece by piece. Between one
+//! thing you can see and the next there is never more than a line or two of
+//! nothing, and nothing runs off the side. Needs a display (`xvfb-run`).
+
+use gtk::prelude::*;
+use gtk::{glib, graphene};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// More nothing than this, one above the other, is a hole.
+const HOLE: f32 = 52.0;
+
+struct Ink { top: f32, bottom: f32, right: f32, what: String }
+
+/// What can be seen in `w` and below it: lines of words, pictures, buttons.
+fn ink(w: &gtk::Widget, root: &gtk::Widget, out: &mut Vec<Ink>) {
+    if !w.is_visible() || !w.is_child_visible() || w.opacity() == 0.0 {
+        return;
+    }
+    let at = |x: f32, y: f32| w.compute_point(root, &graphene::Point::new(x, y)).map_or((0.0, 0.0), |p| (p.x(), p.y()));
+    let mut seen = |top: f32, bottom: f32, right: f32, what: String| {
+        let ((_, t), (r, b)) = (at(0.0, top), at(right, bottom));
+        out.push(Ink { top: t, bottom: b, right: r, what });
+    };
+    if let Some(l) = w.downcast_ref::<gtk::Label>() {
+        let (layout, (_, oy)) = (l.layout(), l.layout_offsets());
+        let text = layout.text();
+        let mut it = layout.iter();
+        loop {
+            if let Some(line) = it.line_readonly() {
+                let from = line.start_index() as usize;
+                let words = text.get(from..from + line.length() as usize).unwrap_or("");
+                if words.chars().any(|c| !c.is_whitespace() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' | '\u{2800}' | '\u{3164}' | '\u{ad}')) {
+                    let (_, r) = it.line_extents();
+                    let k = gtk::pango::SCALE as f32;
+                    seen(oy as f32 + r.y() as f32 / k, oy as f32 + (r.y() + r.height()) as f32 / k, w.width() as f32, words.chars().take(50).collect());
+                }
+            }
+            if !it.next_line() {
+                break;
+            }
+        }
+        return;
+    }
+    let solid = ["GtkImage", "GtkPicture", "GtkProgressBar", "GtkSpinner", "GtkDrawingArea", "GtkCheckButton"];
+    if solid.contains(&w.type_().name()) || w.has_css_class("md-rule") {
+        seen(0.0, w.height() as f32, w.width() as f32, w.type_().name().to_string());
+        return;
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        ink(&x, root, out);
+        c = x.next_sibling();
+    }
+}
+
+fn find(w: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
+    if w.has_css_class(class) {
+        return Some(w.clone());
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        if let Some(f) = find(&x, class) {
+            return Some(f);
+        }
+        c = x.next_sibling();
+    }
+    None
+}
+
+/// The holes in the conversation on screen, in words.
+fn holes(win: &gtk::Window, least: usize) -> Vec<String> {
+    let Some(sc) = find(win.upcast_ref(), "chat-scroll").and_downcast::<gtk::ScrolledWindow>() else { return vec!["no conversation on screen".into()] };
+    let root = sc.child().and_then(|v| v.first_child()).expect("the conversation");
+    let mut all = Vec::new();
+    ink(&root, &root, &mut all);
+    all.sort_by(|a, b| a.top.total_cmp(&b.top));
+    let mut out = Vec::new();
+    let (mut low, mut last) = (0.0f32, String::from("the top"));
+    for i in &all {
+        if i.top - low > HOLE {
+            out.push(format!("{:.0} px of nothing between «{last}» and «{}»", i.top - low, i.what));
+        }
+        if i.bottom > low {
+            (low, last) = (i.bottom, i.what.clone());
+        }
+        if i.right > sc.width() as f32 + 1.0 && !i.what.contains("a very long line of code") {
+            out.push(format!("«{}» runs {:.0} px off the side", i.what, i.right - sc.width() as f32));
+        }
+    }
+    if !out.is_empty() && std::env::var_os("CHUCK_GAPS_TELL").is_some() {
+        let mut c = root.first_child().and_then(|t| t.first_child());
+        while let Some(x) = c {
+            eprintln!("  {:?} {} high, visible {}", x.css_classes(), x.height(), x.is_visible());
+            c = x.next_sibling();
+        }
+        eprintln!("  --");
+    }
+    let end = root.height() as f32 - low;
+    // (a conversation shorter than the window leaves the rest of it free)
+    if end > HOLE + 40.0 && root.height() > sc.height() + 1 {
+        out.push(format!("{end:.0} px of nothing after the last thing, «{last}»"));
+    }
+    if all.len() < least {
+        out.push(format!("only {} things on screen", all.len()));
+    }
+    out
+}
+
+/// A conversation with everything in it, the way models really write.
+fn conversation(folder: &str, pics: &[String]) -> Value {
+    let user = |t: &str| json!({"k": "user", "text": t});
+    let lead = |t: &str| json!({"k": "lead", "text": t, "model": "DeepSeek-V4.1-Flash"});
+    let did = |tool: &str, arg: &str, ok: bool, s: &str| json!({"k": "did", "tool": tool, "arg": arg, "ok": ok, "summary": s, "out": ""});
+    let url = "https://news.example.org/2026/12/22/world/europe/a-very-long-address-that-has-no-place-to-break-in-it-anywhere?utm_source=feed&utm_medium=rss&id=8842017";
+    let gallery = |n: usize| json!({"k": "gallery", "query": "the storm", "items": (0..n).map(|i| json!({"path": pics[i % pics.len()], "src": url, "page": url,
+        "title": "A headline that is a good deal longer than the picture is wide, as they are"})).collect::<Vec<_>>()});
+    let mut e = vec![
+        user("whats the news today"),
+        did("search", "world news 22 December 2026", true, "8 results"), did("fetch", url, true, "12k characters"), did("fetch", url, false, "403"),
+        lead("Here is what happened today.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n**1. The storm.** It reached the coast this morning.\n\n\n\n\n\n\n\n\n\nThat is all.\n\n\n\n\n\n\n\n\n\n"),
+        user("thanks, and sport?"),
+        // lines that look empty and aren't
+        lead("Sport:\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\n<br>\n<br>\n<br>\n<br/>\n<br>\n \u{a0}\n \u{a0}\n \u{a0}\n \u{a0}\n \u{a0}\nTwo matches were played.\n\u{feff}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}"),
+        user("and the money?"),
+        lead(&format!("## Markets\n\n| What | Today | Why | Source |\n|---|---|---|---|\n| Shares in the large companies of the country | −1.2 % | Worries about energy prices after the storm closed two ports and a refinery | [News]({url}) |\n| Gold | +0.4 % | A safe place, people say | {url} |\n\n---\n\n### Sources\n- {url}\n- [The same]({url})\n\n1. one\n2. two\n\n> Quoted words that go on for a while, so that they need more than one line even in a wide window, which this one is not always.\n\n```\na very long line of code {}\n```", "x".repeat(300))),
+        did("images", "the storm", true, "6 pictures"), gallery(6), gallery(1), gallery(2), gallery(4),
+        json!({"k": "videos", "query": "the storm", "items": [{"title": "The storm, from the air, and everything that was said about it on the evening news", "url": url, "thumb": pics[0], "length": "3:12"},
+               {"title": "No picture", "url": url, "thumb": null, "length": null}]}),
+        lead("Above are the pictures."),
+        user(&format!("{url}\n\n\n\n\n\n\n\n\n\n\n\n\nwhat about this one?\n\n\n\n\n\n\n\n")),
+        lead(""), lead("\n\n\n"), lead("A short one."), user("ok"),
+        json!({"k": "card", "kind": "Done · 12 s · $0.01", "class": "done-card", "text": "It is done.\n\n\n\n\n\n\n\n\n\n\nReally.\n\n\n\n\n\n\n\n\n\n"}),
+        json!({"k": "card", "kind": "Question", "class": "ask-card", "text": "Which one?\n\nYou: the first"}),
+        json!({"k": "paused", "head": "Not finished yet", "text": "It stopped.\n\n\n\n\n\n\n\n\n\n- this is missing"}),
+        json!({"k": "steer", "text": "be quick\n\n\n\n\n\n\n\n\n\n"}), json!({"k": "note", "kind": "warn", "text": "\n\n\n\n\n\nThe model was slow.\n\n\n\n\n\n\n"}),
+        json!({"k": "pasted", "paths": [pics[1], pics[0]]}),
+        json!({"k": "browser", "url": url, "title": "The news", "size": [1280, 9000], "ms": 900, "engine": "Chrome", "errors": [], "failed": [], "warnings": [], "steps": ["open"], "refused": [], "shot": pics[1], "look": "A page.\n\n\n\n\n\n\n\n\n\n\nWith news."}),
+        json!({"k": "browser", "url": url, "title": "", "size": [1280, 800], "ms": 900, "engine": "Chrome", "errors": ["x is not defined"], "failed": [url], "warnings": [url], "steps": [], "refused": [], "shot": pics[0], "look": null}),
+    ];
+    for i in 0..14 {
+        e.push(did("bash", &format!("step {i}"), i % 5 != 0, "exit 0"));
+    }
+    e.push(lead("The end."));
+    e.push(user("bye"));
+    json!({"folder": folder, "id": "gaps", "history": [], "entries": e})
+}
+
+fn main() {
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("skipped: no display (run it under xvfb-run)");
+        return;
+    }
+    let home = std::env::temp_dir().join(format!("chuck-gaps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let proj = home.join("code/demo");
+    std::fs::create_dir_all(&proj).unwrap();
+    for (k, v) in [("HOME", home.clone()), ("XDG_CONFIG_HOME", home.join(".config")), ("XDG_DATA_HOME", home.join(".local/share")),
+                   ("XDG_CACHE_HOME", home.join(".cache")), ("XDG_RUNTIME_DIR", home.clone())] {
+        std::env::set_var(k, v);
+    }
+    // a wide picture, and a very tall one
+    let pics: Vec<String> = [(1600, 700), (500, 4000)].iter().enumerate().map(|(i, (w, h))| {
+        let p = home.join(format!("{i}.ppm"));
+        let mut b = format!("P6\n{w} {h}\n255\n").into_bytes();
+        b.resize(b.len() + w * h * 3, 120);
+        std::fs::write(&p, b).unwrap();
+        p.display().to_string()
+    }).collect();
+    let chats = home.join(".local/share/chucknorris/fleet-chats");
+    std::fs::create_dir_all(&chats).unwrap();
+    let key = chuck_store::checkpoint::sha1_hex(proj.to_string_lossy().as_bytes());
+    std::fs::write(chats.join(format!("{}.json", &key[..16])), conversation(&proj.display().to_string(), &pics).to_string()).unwrap();
+
+    let found: Rc<RefCell<Vec<String>>> = Rc::default();
+    let widths = [1280, 1000, 760, 480];
+    for (i, w) in widths.into_iter().enumerate() {
+        let f = found.clone();
+        let win = || gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible());
+        glib::timeout_add_local_once(Duration::from_millis(900 + 700 * i as u64), move || if let Some(x) = win() { x.set_default_size(w, 860) });
+        glib::timeout_add_local_once(Duration::from_millis(1500 + 700 * i as u64), move || {
+            let Some(x) = win() else { return };
+            let mut h = holes(&x, 30);
+            if (x.width() - w).abs() > 60 {
+                h.push(format!("the window is {} wide", x.width()));
+            }
+            f.borrow_mut().extend(h.into_iter().map(|h| format!("{w} wide: {h}")));
+        });
+    }
+    let model = chuck_model::Scripted::new().replies(["ok"]);
+    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), 900 + 700 * widths.len() as u64 + 300)),
+                                      width: 1280, height: 860, ..Default::default() });
+    if let Some(keep) = std::env::var_os("CHUCK_GAPS_SHOT") {
+        let _ = std::fs::copy(home.join("end.png"), keep);
+    }
+
+    // the same while it happens: words as they come, files as they are written, commands, results, a question, an end
+    let proj = home.join("code/live");
+    std::fs::create_dir_all(&proj).unwrap();
+    let gap = "\n \n\n\u{200b}\n&nbsp;\n<br>\n\n\t\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n";
+    let model = chuck_model::Scripted::new().respond(move |r| {
+        let said = r.messages.iter().filter(|m| m["role"] == "user").map(|m| m["content"].to_string()).collect::<String>();
+        let turns = r.messages.iter().rev().take_while(|m| m["role"] != "user" || m["content"].to_string().contains("tool_result")).filter(|m| m["role"] == "assistant").count();
+        match (said.contains("and sport"), turns) {
+            (false, 0) => format!("I'll look.{gap}```bash\nfor i in 1 2 3; do echo $i; sleep 0.2; done\n```{gap}```write notes.md\n# Notes\n{}```{gap}Then more.{gap}", "a line\n".repeat(60)),
+            (false, _) => format!("**The storm** reached the coast.{gap}Two ports are closed.{gap}"),
+            (true, 0) => format!("{gap}```criteria\n- there :: verify: test -s notes.md\n```{gap}```test test -s notes.md```{gap}```done\nAll is well.{gap}Really.{gap}\n```{gap}"),
+            _ => "ok".into(),
+        }
+    });
+    let live = found.clone();
+    let n = Rc::new(std::cell::Cell::new(0));
+    let counted = n.clone();
+    let mut before = Vec::<String>::new();
+    glib::timeout_add_local(Duration::from_millis(110), move || {
+        let win = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible());
+        let Some(x) = win.filter(|x| find(x.upcast_ref(), "user-bubble").is_some_and(|b| b.height() > 0)) else { return glib::ControlFlow::Continue };
+        counted.set(counted.get() + 1);
+        // (one that is gone a moment later was between a change and its layout, never on the screen)
+        let now = holes(&x, 1);
+        for h in now.iter().filter(|h| before.contains(h)).map(|h| format!("live: {h}")) {
+            if !live.borrow().contains(&h) {
+                live.borrow_mut().push(h);
+            }
+        }
+        before = now;
+        glib::ControlFlow::Continue
+    });
+    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), send: Some("whats the news".into()), shot: Some((home.join("live.png"), 6000)),
+                                      then: vec![(3000, "say and sport?".to_string())], width: 1100, height: 860, ..Default::default() });
+    if let Some(keep) = std::env::var_os("CHUCK_GAPS_LIVE") {
+        let _ = std::fs::copy(home.join("live.png"), keep);
+    }
+    assert!(n.get() > 20, "looked {} times", n.get());
+    let _ = std::fs::remove_dir_all(home);
+    let found = found.borrow();
+    assert!(found.is_empty(), "{} holes:\n{}", found.len(), found.join("\n"));
+    println!("no holes in the conversation, at {} widths: ok", widths.len());
+}

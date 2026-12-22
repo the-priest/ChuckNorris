@@ -27,7 +27,7 @@ fn inline(line: &str) -> String {
     let mut codes = Vec::new();
     let mut held = String::new();
     // the placeholders' own characters, should a reply contain them, can't pose as one
-    let line = line.replace(['\u{E000}', '\u{E001}'], "\u{FFFD}");
+    let line = line.replace(['\u{E000}', '\u{E001}', '\u{E002}', '\u{E003}'], "\u{FFFD}");
     let mut rest = line.as_str();
     while let Some(a) = rest.find('`') {
         let Some(b) = rest[a + 1..].find('`') else { break };
@@ -80,36 +80,125 @@ fn table_rule(line: &str) -> bool {
     })
 }
 
-fn emphasis(s: &str) -> String {
-    use std::sync::OnceLock;
-    static RX: OnceLock<(regex::Regex, regex::Regex)> = OnceLock::new();
-    let (bold, italic) = RX.get_or_init(|| (
-        // **x** with no space just inside the marks; *x* standing alone, not part of ** or a word
-        regex::Regex::new(r"\*\*([^*\s](?:[^*]*?[^*\s])?)\*\*").unwrap(),
-        regex::Regex::new(r"(^|[^*\w])\*([^*\s](?:[^*]*?[^*\s])?)\*($|[^*\w])").unwrap(),
-    ));
-    let b = bold.replace_all(s, "<b>$1</b>");
-    links(&italic.replace_all(&b, "$1<i>$2</i>$3"))
+/// Its tags open and close as they should (what Pango wants, or it shows nothing).
+fn balanced(m: &str) -> bool {
+    let mut open: Vec<&str> = Vec::new();
+    let mut rest = m;
+    while let Some(a) = rest.find('<') {
+        let Some(b) = rest[a..].find('>') else { return false };
+        let tag = &rest[a + 1..a + b];
+        match tag.strip_prefix('/') {
+            Some(t) => if open.pop() != Some(t) { return false },
+            None => open.push(tag.split(' ').next().unwrap_or("")),
+        }
+        rest = &rest[a + b + 1..];
+    }
+    open.is_empty()
 }
 
-/// `[text](https://…)` and bare https:// addresses, as links you can click.
+fn emphasis(s: &str) -> String {
+    use std::sync::OnceLock;
+    static RX: OnceLock<[(regex::Regex, &str); 6]> = OnceLock::new();
+    let rx = RX.get_or_init(|| [
+        // ***x***, **x** with no space just inside the marks; *x* standing alone, not part of ** or a word; the same with _
+        (r"\*\*\*([^*\s](?:[^*]*?[^*\s])?)\*\*\*", "<b><i>$1</i></b>"),
+        (r"\*\*([^*\s](?:(?:[^*]|\*[^*])*?[^*\s])?)\*\*", "<b>$1</b>"),
+        (r"(^|[^*\w])\*([^*\s](?:[^*]*?[^*\s])?)\*($|[^*\w])", "$1<i>$2</i>$3"),
+        (r"(^|[^_\w/])__([^_\s](?:[^_]*?[^_\s])?)__($|[^_\w/])", "$1<b>$2</b>$3"),
+        (r"(^|[^_\w/])_([^_\s](?:[^_]*?[^_\s])?)_($|[^_\w/])", "$1<i>$2</i>$3"),
+        (r"~~([^~\s](?:[^~]*?[^~\s])?)~~", "<s>$1</s>"),
+    ].map(|(p, to)| (regex::Regex::new(p).expect("a fixed pattern"), to)));
+    // links step aside first: nothing in an address is a mark
+    let mut held = Vec::new();
+    let plain = links(s, &mut held);
+    let mut m = plain.clone();
+    for (r, to) in rx {
+        let next = r.replace_all(&m, *to).into_owned();
+        // (marks that cross each other stay as they were written)
+        if balanced(&next) {
+            m = next;
+        }
+    }
+    for (i, l) in held.iter().enumerate() {
+        m = m.replacen(&format!("\u{E002}{i}\u{E003}"), l, 1);
+    }
+    m
+}
+
+/// `[text](https://…)`, `![picture](…)`, `<https://…>` and bare https://
+/// addresses, as links you can click, each held back behind a placeholder.
 /// (The line is already escaped, so an address's `&` is `&amp;` — as Pango wants it.)
-fn links(s: &str) -> String {
+fn links(s: &str, held: &mut Vec<String>) -> String {
     use std::sync::OnceLock;
     static RX: OnceLock<regex::Regex> = OnceLock::new();
-    let rx = RX.get_or_init(|| regex::Regex::new(
-        r#"\[([^\]]+)\]\((https?://[^\s)"\x{E000}\x{E001}]+)\)|(https?://[^\s<>()"\x{E000}\x{E001}]*[^\s<>()".,;:!?'\x{E000}\x{E001}])"#)
-        .unwrap()); // (an address ends where code begins: the code's placeholder is never part of a link)
-    rx.replace_all(s, |c: &regex::Captures| match (c.get(1), c.get(2), c.get(3)) {
-        (Some(t), Some(u), _) => format!("<a href=\"{}\">{}</a>", u.as_str(), t.as_str()),
-        (_, _, Some(u)) => format!("<a href=\"{0}\">{0}</a>", u.as_str()),
-        _ => c[0].to_string(),
+    let rx = RX.get_or_init(|| regex::Regex::new(concat!(
+        // (a source's number may stand in brackets of its own: [[1]](https://…))
+        r#"!?\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((?:&lt;)?(https?://(?:[^\s()"\x{E000}-\x{E003}]|\([^\s()"\x{E000}-\x{E003}]*\))+?)(?:&gt;)?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)"#,
+        r#"|&lt;(https?://[^\s"\x{E000}-\x{E003}]+?)&gt;"#,
+        r#"|(https?://(?:[^\s<>()"\x{E000}-\x{E003}]|\([^\s<>()"\x{E000}-\x{E003}]*\))*(?:[^\s<>()".,;:!?'*_\x{E000}-\x{E003}]|\([^\s<>()"\x{E000}-\x{E003}]*\)))"#)).expect("a fixed pattern"));
+    // (an address ends where code begins: the code's placeholder is never part of a link)
+    rx.replace_all(s, |c: &regex::Captures| {
+        let (url, words) = match (c.get(1), c.get(2), c.get(3).or(c.get(4))) {
+            (Some(t), Some(u), _) => (u.as_str(), t.as_str().to_string()),
+            (_, _, Some(u)) => (u.as_str(), String::new()),
+            _ => return c[0].to_string(),
+        };
+        // (an escaped character at a bare address's end isn't its own: https://a.org&gt;)
+        let cut = if words.is_empty() { ["&gt;", "&lt;", "&quot;"].iter().filter_map(|e| url.find(e)).min().unwrap_or(url.len()) } else { url.len() };
+        let (url, after) = url.split_at(cut);
+        // (one that is nothing but an address in brackets shows the address)
+        held.push(format!("<a href=\"{url}\">{}</a>", if words.trim().is_empty() { url.to_string() } else { marked(&words) }));
+        format!("\u{E002}{}\u{E003}{after}", held.len() - 1)
     }).into_owned()
+}
+
+/// A link's own words: bold and italic, no links in them.
+fn marked(words: &str) -> String {
+    let w = words.replace("https://", "https:/\u{200b}/").replace("http://", "http:/\u{200b}/");
+    if w.contains(['*', '_', '~']) { emphasis(&w) } else { w }
+}
+
+/// What a web page's text brings along: `&nbsp;`, `&#39;`, `<br>`, `<b>…</b>`.
+/// A line with `code` in it is left alone.
+fn unhtml(line: &str) -> std::borrow::Cow<'_, str> {
+    use std::sync::OnceLock;
+    if line.contains('`') || !line.contains(['&', '<']) {
+        return line.into();
+    }
+    static RX: OnceLock<(regex::Regex, regex::Regex, Vec<(regex::Regex, &str)>)> = OnceLock::new();
+    let (char, br, tags) = RX.get_or_init(|| {
+        let re = |p: &str| regex::Regex::new(p).expect("a fixed pattern");
+        let mut tags = vec![(re(r"(?i)<(?:/?details|summary)>"), ""), (re(r"(?i)</summary>"), "")];
+        for (t, mark) in [("b", "**$1**"), ("strong", "**$1**"), ("i", "*$1*"), ("em", "*$1*"), ("s", "~~$1~~"), ("del", "~~$1~~"), ("u", "$1"), ("sub", "$1"), ("sup", "$1"),
+                          ("small", "$1"), ("center", "$1"), ("span", "$1"), ("div", "$1"), ("font", "$1"), ("p", "$1"), ("mark", "$1"), ("kbd", "$1")] {
+            tags.push((re(&format!(r"(?i)<{t}(?:\s[^<>]*)?>([^<>]*)</{t}>")), mark));
+        }
+        (re(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]{2,8});"), re(r"(?i)\s*<br\s*/?>\s*"), tags)
+    });
+    let mut t = line.to_string();
+    for (r, to) in tags {
+        t = r.replace_all(&t, *to).into_owned();
+    }
+    let t = br.replace_all(&t, "\n");
+    char.replace_all(&t, |c: &regex::Captures| {
+        let n = &c[1];
+        let code = n.strip_prefix('#').and_then(|n| n.strip_prefix(['x', 'X']).map_or_else(|| n.parse().ok(), |h| u32::from_str_radix(h, 16).ok()));
+        match (code.and_then(char::from_u32), n) {
+            (Some(ch), _) if !ch.is_control() => ch.to_string(),
+            (_, "nbsp") => " ".into(), (_, "amp") => "&".into(), (_, "lt") => "<".into(), (_, "gt") => ">".into(), (_, "quot") => "\"".into(), (_, "apos") => "'".into(),
+            (_, "ndash") => "–".into(), (_, "mdash") => "—".into(), (_, "hellip") => "…".into(), (_, "lsquo") => "‘".into(), (_, "rsquo") => "’".into(),
+            (_, "ldquo") => "“".into(), (_, "rdquo") => "”".into(), (_, "bull") => "•".into(), (_, "middot") => "·".into(), (_, "euro") => "€".into(),
+            (_, "pound") => "£".into(), (_, "deg") => "°".into(), (_, "times") => "×".into(), (_, "copy") => "©".into(), (_, "reg") => "®".into(), (_, "trade") => "™".into(),
+            _ => c[0].to_string(),
+        }
+    }).into_owned().into()
 }
 
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
-    let text = &*crate::shown(text);
+    // (no holes: a news page's empty lines, a model's endless ones)
+    let text = &*chuck_tools::close_up(&crate::shown(text));
+    let cell = |c: &String| inline(&escape(&unhtml(c)));
     let mut parts = Vec::new();
     let mut prose: Vec<String> = Vec::new();
     let mut lines = text.lines().peekable();
@@ -124,13 +213,14 @@ pub fn parse(text: &str) -> Vec<Part> {
     while let Some(line) = lines.next() {
         let t = line.trim_start();
         // a table: a row of cells, then its rule line, then rows
-        if t.starts_with('|') && lines.peek().is_some_and(|n| table_rule(n)) {
+        let framed = t.starts_with('|');
+        if line.contains('|') && lines.peek().is_some_and(|n| table_rule(n) && (framed || n.contains('|'))) {
             flush(&mut prose, &mut parts);
-            let head: Vec<String> = cells(line).iter().map(|c| inline(&escape(c))).collect();
+            let head: Vec<String> = cells(line).iter().map(cell).collect();
             lines.next();
             let mut rows = Vec::new();
-            while let Some(n) = lines.peek().filter(|n| n.trim_start().starts_with('|')) {
-                let mut r: Vec<String> = cells(n).iter().map(|c| inline(&escape(c))).collect();
+            while let Some(n) = lines.peek().filter(|n| if framed { n.trim_start().starts_with('|') } else { n.contains('|') }) {
+                let mut r: Vec<String> = cells(n).iter().map(cell).collect();
                 r.resize(head.len().max(r.len()), String::new());
                 rows.push(r);
                 lines.next();
@@ -138,19 +228,26 @@ pub fn parse(text: &str) -> Vec<Part> {
             parts.push(Part::Table { head, rows });
             continue;
         }
-        if let Some(lang) = t.strip_prefix("```") {
+        let ticks = t.chars().take_while(|c| *c == '`').count();
+        if ticks >= 3 && !t[ticks..].contains('`') {
+            let lang = &t[ticks..];
             flush(&mut prose, &mut parts);
             let mut code = Vec::new();
             for l in lines.by_ref() {
-                if l.trim_start().starts_with("```") {
+                // (it ends where a line has nothing but as many ticks: a longer fence holds shorter ones)
+                if l.trim().len() >= ticks && l.trim().chars().all(|c| c == '`') {
                     break;
                 }
                 code.push(l);
             }
-            parts.push(Part::Code { lang: lang.trim().to_string(), text: code.join("\n") });
+            let (from, to) = (code.iter().take_while(|l| l.trim().is_empty()).count(), code.iter().rev().take_while(|l| l.trim().is_empty()).count());
+            let code = if from < code.len() { &code[from..code.len() - to] } else { &[][..] };
+            if !code.is_empty() {
+                parts.push(Part::Code { lang: lang.trim().to_string(), text: code.join("\n") });
+            }
             continue;
         }
-        let e = escape(line);
+        let e = escape(&unhtml(line));
         let te = e.trim_start();
         let depth = ((e.len() - te.len()) / 2).min(4);
         let numbered = te.split_once(['.', ')']).filter(|(n, r)| !n.is_empty() && n.len() <= 3
@@ -172,7 +269,7 @@ pub fn parse(text: &str) -> Vec<Part> {
                 Some(Part::List(l)) if more => l.push(it),
                 _ => parts.push(Part::List(vec![it])),
             }
-        } else if let Some((n, h)) = ["# ", "## ", "### ", "#### ", "##### "].iter().find_map(|p| te.strip_prefix(p).map(|h| (p.len() - 1, h))) {
+        } else if let Some((n, h)) = ["# ", "## ", "### ", "#### ", "##### ", "###### "].iter().find_map(|p| te.strip_prefix(p).map(|h| (p.len() - 1, h))) {
             flush(&mut prose, &mut parts);
             // a heading that is all bold says so twice
             let h = h.trim();
@@ -262,6 +359,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_page_brings_along_is_read_not_shown() {
+        for (t, m) in [("AT&amp;T said &quot;no&quot;&nbsp;&#8211; it&#39;s off", "AT&amp;T said \"no\" – it's off"), ("a<br>b<br/>c", "a\nb\nc"), ("<b>Now</b> and <em>then</em>", "<b>Now</b> and <i>then</i>"),
+                       ("a **b *c* d** e", "a <b>b <i>c</i> d</b> e"), ("***x***, __y__, _z_, ~~w~~", "<b><i>x</i></b>, <b>y</b>, <i>z</i>, <s>w</s>"), ("snake_case_name and _x", "snake_case_name and _x"),
+                       ("use `<br>` or `&nbsp;`", "use <tt>&lt;br&gt;</tt> or <tt>&amp;nbsp;</tt>"), ("a <p> tag, x < y", "a &lt;p&gt; tag, x &lt; y"), ("a &foo; b", "a &amp;foo; b"),
+                       ("one\n\n \n\u{200b}\n&nbsp;\n<br>\n\n\ntwo\n\u{feff}\n\n", "one\n\ntwo")] {
+            assert_eq!(parse(t), vec![Part::Prose(m.into())], "{t}");
+        }
+        assert_eq!(parse("Team | Points\n--- | ---\nA | 3<br>of 4\nafter"), vec![Part::Table { head: vec!["Team".into(), "Points".into()], rows: vec![vec!["A".into(), "3\nof 4".into()]] },
+                                                                              Part::Prose("after".into())]);
+        assert_eq!(parse("````md\n```\nx\n```\n````\nafter"), vec![Part::Code { lang: "md".into(), text: "```\nx\n```".into() }, Part::Prose("after".into())]);
+        assert_eq!(parse("```\n\n\n  x\n\n\n\n```"), vec![Part::Code { lang: "".into(), text: "  x".into() }]);
+    }
+
+    #[test]
     fn links_are_clickable() {
         assert_eq!(parse("see [the docs](https://docs.python.org/3/library/functions.html#int)."),
                    vec![Part::Prose("see <a href=\"https://docs.python.org/3/library/functions.html#int\">the docs</a>.".into())]);
@@ -269,6 +380,17 @@ mod tests {
                    vec![Part::Prose("from <a href=\"https://a.org/x?q=1&amp;r=2\">https://a.org/x?q=1&amp;r=2</a>, and \
                                      <a href=\"http://b.org\">http://b.org</a>.".into())]);
         assert_eq!(parse("`https://in.code`"), vec![Part::Prose("<tt>https://in.code</tt>".into())]);
+        // the ways a source is given
+        let a = |u: &str, t: &str| format!("<a href=\"{u}\">{t}</a>");
+        for (t, m) in [("It rained [[1]](https://a.org/x).", format!("It rained {}.", a("https://a.org/x", "[1]"))),
+                       ("[Foo](https://en.wikipedia.org/wiki/Foo_(bar)), next", format!("{}, next", a("https://en.wikipedia.org/wiki/Foo_(bar)", "Foo"))),
+                       ("see https://en.wikipedia.org/wiki/Foo_(bar).", format!("see {}.", a("https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"))),
+                       ("(see https://a.org/b)", format!("(see {})", a("https://a.org/b", "https://a.org/b"))), ("<https://a.org/b>", a("https://a.org/b", "https://a.org/b")),
+                       ("[A](https://a.org/b \"The title\")", a("https://a.org/b", "A")), ("![A cat](https://a.org/c.png)", a("https://a.org/c.png", "A cat")),
+                       ("[**Bold** one](https://a.org/a_b_c)", a("https://a.org/a_b_c", "<b>Bold</b> one")), ("**[A](https://a.org/_x_)**", format!("<b>{}</b>", a("https://a.org/_x_", "A"))),
+                       ("**Source:** https://a.org/x**", format!("<b>Source:</b> {}**", a("https://a.org/x", "https://a.org/x")))] {
+            assert_eq!(parse(t), vec![Part::Prose(m)], "{t}");
+        }
         assert_eq!(parse("[not a link](javascript:alert(1))"), vec![Part::Prose("[not a link](javascript:alert(1))".into())]);
     }
 }
@@ -291,7 +413,8 @@ mod fuzz {
         "|---|---|\n", "|:--|--:|\n", "\\|", "# ", "## ", "#### ", "- ", "  - ", "* ", "+ ", "1. ", "2) ", "> ", "&gt; ", "---",
         "[x] ", "[ ] ", "<", ">", "&", "&amp;", "<b>", "</i>", "<span>", "\"", "'", "[", "](", ")", "(", "https://a.org/x?q=1&r=2",
         "[t](https://b.org)", "[t](javascript:x)", "é", "😀", "中", "\u{0}", "\u{E000}", "\u{E001}", "\u{E000}0\u{E001}",
-        "word", "Qwen3.5", "9B", ":", "~", "\t", "\r"];
+        "word", "Qwen3.5", "9B", ":", "~", "\t", "\r", "~~", "__", "***", "<br>", "&nbsp;", "&#39;", "&#60;", "&#x3c;b&#x3e;", "[[1]](https://c.org/a_(b)_c)", "![x](https://d.org)",
+        "<https://e.org>", "\u{E002}0\u{E003}", "````", "<b>x</b>", "</summary>", "\u{200b}", "\u{2028}"];
 
     /// Whatever a model writes, every piece of markup handed to a label is
     /// markup Pango accepts (else the label shows nothing, or raw tags).

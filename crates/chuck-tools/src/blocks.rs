@@ -497,8 +497,61 @@ pub fn prose(text: &str, tags: &[&str]) -> String {
     // a turn's own end mark, written out by a server that should have kept it
     static MARK: OnceLock<regex::Regex> = OnceLock::new();
     let out = MARK.get_or_init(|| re(r"<｜(?:begin▁of▁sentence|end▁of▁sentence|Assistant)｜>|</?think>")).replace_all(&out, "");
-    static NL: OnceLock<regex::Regex> = OnceLock::new();
-    NL.get_or_init(|| re(r"\n{3,}")).replace_all(out.trim(), "\n\n").to_string()
+    close_up(&out)
+}
+
+/// Nothing to see in it: spaces, characters without a shape, a web page's
+/// own empty lines (`&nbsp;`, `<br>`).
+fn blank(line: &str) -> bool {
+    let unseen = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}');
+    if line.chars().all(unseen) {
+        return true;
+    }
+    static HTML: OnceLock<regex::Regex> = OnceLock::new();
+    line.len() < 400 && line.contains(['&', '<']) && HTML.get_or_init(|| re(r"(?i)&nbsp;|&#160;|&#8203;|&#x200b;|&zwnj;|&ZeroWidthSpace;|</?(?:br|p|div|span)\s*/?>"))
+        .replace_all(line, "").chars().all(unseen)
+}
+
+/// Words without holes: never more than one empty line in a row (whatever
+/// it is made of), none at the ends, and no endless run of spaces. What is
+/// in a code fence stays as it is.
+pub fn close_up(text: &str) -> String {
+    // (the other characters that begin a line)
+    let text = text.replace("\r\n", "\n").replace(['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], "\n");
+    let mut out = String::with_capacity(text.len());
+    let (mut empty, mut fence) = (false, None::<usize>);
+    for l in text.lines() {
+        let ticks = l.trim_start().chars().take_while(|c| *c == '`').count();
+        match fence {
+            Some(n) => if ticks >= n && l.trim().len() == ticks { fence = None },
+            None if ticks >= 3 && !l.trim_start()[ticks..].contains('`') => {
+                if empty && !out.is_empty() {
+                    out.push('\n');
+                }
+                fence = Some(ticks);
+            }
+            None => {
+                if blank(l) {
+                    empty = true;
+                    continue;
+                }
+                if empty && !out.is_empty() {
+                    out.push('\n');
+                }
+                empty = false;
+                static WIDE: OnceLock<regex::Regex> = OnceLock::new();
+                out.push_str(&WIDE.get_or_init(|| re(r"(\S)[\s\u{200b}\u{2800}\u{3164}]{9,}")).replace_all(l.trim_end(), "$1    "));
+                out.push('\n');
+                continue;
+            }
+        }
+        empty = false;
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.truncate(out.trim_end().len());
+    out
 }
 
 #[cfg(test)]
@@ -513,6 +566,17 @@ mod tests {
         assert_eq!(written_from(v[0].0), Some(("~/Spending.xlsx", "/tmp/plan.txt")));
         assert_eq!(written_from(v[1].0), Some(("b.docx", "notes.md")));
         assert_eq!(written_from("letters from home.txt"), Some(("letters", "home.txt"))); // (only when it has no body of its own)
+    }
+
+    #[test]
+    fn words_have_no_holes_in_them() {
+        for (t, s) in [("a\n\n\n\n\nb\n\n\n", "a\n\nb"), ("a\n \n\t\n \u{a0}\nb", "a\n\nb"), ("\n\n a\nb", " a\nb"), ("a\u{2028}\u{2028}\u{2028}b\r\r\rc", "a\n\nb\n\nc"),
+                       ("a\n&nbsp;\n<br>\n<br/>\n<p>&nbsp;</p>\nb\n\u{200b}\n\u{2800}\n\u{feff}", "a\n\nb"), ("a\n```\nx\n\n\n\ny\n```\n\n\n\nb", "a\n```\nx\n\n\n\ny\n```\n\nb"),
+                       ("- a\n- b\n\n\n1. c", "- a\n- b\n\n1. c"), ("ü&nbsp;ü <br> `<br>`", "ü&nbsp;ü <br> `<br>`"), ("", ""), ("\u{200b}", ""), ("👨\u{200d}👩", "👨\u{200d}👩")] {
+            assert_eq!(close_up(t), s, "{t:?}");
+        }
+        assert_eq!(close_up(&format!("a{}b", " ".repeat(900))), "a    b");
+        assert_eq!(prose("Looking.\n \n```search x```\n \n \n```search y```\n \n \nHere it is.\n\u{200b}\n\u{200b}", &["search"]), "Looking.\n\nHere it is.");
     }
 
     #[test]

@@ -80,7 +80,8 @@ pub(super) fn render(text: &str) -> gtk::Box {
     };
     for p in md::parse(text) {
         match p {
-            Part::Prose(m) => b.append(&words(&m)),
+            // (an empty line between paragraphs is a breath, not a line)
+            Part::Prose(m) => b.append(&words(&m.replace("\n\n", "\n<span size=\"45%\">\n</span>"))),
             Part::Heading { level, text } => {
                 let l = words(&format!("<span weight=\"bold\" size=\"{}\">{text}</span>", match level { 1 => "125%", 2 => "115%", _ => "104%" }));
                 l.add_css_class("md-h");
@@ -260,7 +261,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
         body.append(&pic);
     }
     if let Some(l) = &b.look {
-        body.append(&label(l.trim(), &["card-why"]));
+        body.append(&label(&chuck_tools::close_up(l), &["card-why"]));
     }
     let more = |title: String, items: &[String]| {
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -349,7 +350,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
 fn step_row(e: &Entry) -> Option<gtk::Box> {
     match e {
         Entry::Did { tool, arg, ok, summary, out } => Some(did_row(tool, arg, *ok, summary, out)),
-        Entry::Note { kind, text } => Some(note_row(kind, &label(text, &[]))),
+        Entry::Note { kind, text } => Some(note_row(kind, &label(&chuck_tools::close_up(text), &[]))),
         Entry::Act { markup: m } => {
             // kept by an older Chuck, in its own colours: the words are what matters
             static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -999,7 +1000,7 @@ impl State {
                 if steer {
                     bubble.add_css_class("steer-bubble");
                 }
-                let l = label(text, &[]);
+                let l = label(&chuck_tools::close_up(text), &[]);
                 l.set_selectable(true);
                 l.set_max_width_chars(70);
                 bubble.append(&l);
@@ -1007,6 +1008,8 @@ impl State {
                 self.append(&row);
                 self.lane = None;
             }
+            // (nothing in it to read: nothing to draw)
+            Entry::Lead { text, .. } if chuck_tools::close_up(text).is_empty() => {}
             Entry::Lead { text, model } => {
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
                 row.add_css_class("bot-row");
