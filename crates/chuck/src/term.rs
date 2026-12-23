@@ -247,7 +247,7 @@ impl View {
                 st.dim(&format!("  ⏵ {}", one_line(cmd, 100)))
             }
             Event::Gate { .. } | Event::Board { .. }
-            | Event::Writing { .. } => return,
+            | Event::Writing { .. } | Event::Changed { .. } => return,
             Event::Folder { path } => st.dim(&format!("  ▸ working in {}", path.display())),
             Event::Plan { steps } => {
                 let done = steps.iter().filter(|s| s.1).count();
@@ -394,7 +394,7 @@ mod tests {
         assert!(s.contains("On it."));
         assert!(s.contains("✓ Wrote a.rs +3"), "{s}");
         assert!(s.contains("NOT FINISHED") && s.contains("this job's budget ran out"), "{s}");
-        assert!(s.contains("- it opens — not there yet"), "{s}");
+        assert!(s.contains("- it opens: not there yet"), "{s}");
         assert!(!s.contains('\x1b'));
     }
 

@@ -69,88 +69,136 @@ pub fn rank(items: &[(String, &str, &str)], query: &str) -> Vec<usize> {
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// Show the palette over `parent`.
-pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str) {
-    let dialog = adw::Dialog::builder().title("Commands").content_width(560).content_height(460).build();
-    let col = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    col.set_margin_top(12);
-    col.set_margin_bottom(12);
-    col.set_margin_start(12);
-    col.set_margin_end(12);
+/// The picture beside a command.
+fn icon(i: &Item) -> &'static str {
+    let named = [("New conv", "new"), ("Stop", "stop"), ("Keep going", "play"), ("Save", "page"), ("Check this", "pulse"), ("Fix", "wrench"), ("Connect a phone", "phone"), ("What Chuck may", "shield"),
+                 ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
+                 ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
+                 ("What was spent", "list"), ("Does everything", "check"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
+    named.iter().find(|n| i.title.starts_with(n.0)).map_or("right", |n| n.1)
+}
+
+/// Show the palette over `parent`. What is no command can be asked: `ask`.
+pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: impl Fn(&str) + 'static) {
+    let dialog = adw::Dialog::builder().title("Commands").content_width(600).content_height(480).build();
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    col.add_css_class("palette");
     let entry = gtk::SearchEntry::builder().placeholder_text("What do you want to do?").hexpand(true).build();
+    entry.add_css_class("palette-entry");
     col.append(&entry);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
     list.add_css_class("palette-list");
     let scroll = gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&list).build();
     col.append(&scroll);
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
-    toolbar.set_content(Some(&col));
-    dialog.set_child(Some(&toolbar));
+    dialog.set_child(Some(&col));
     let items = std::rc::Rc::new(items);
+    let ask = std::rc::Rc::new(ask);
     let keys: Vec<(String, &str, &str)> = items.iter().map(|i| (i.title.clone(), i.group, i.keywords)).collect();
-    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<usize>::new()));
+    // (None: ask Chuck what was typed)
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Option<usize>>::new()));
     let fill = {
-        let (list, items, shown) = (list.clone(), items.clone(), shown.clone());
+        let (list, items, shown, scroll) = (list.clone(), items.clone(), shown.clone(), scroll.clone());
         move |q: &str| {
             while let Some(c) = list.first_child() {
                 list.remove(&c);
             }
-            let order = rank(&keys, q);
-            for &i in &order {
-                let it = &items[i];
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-                row.set_margin_top(6);
-                row.set_margin_bottom(6);
-                row.set_margin_start(8);
-                row.set_margin_end(8);
-                let t = gtk::Label::builder().label(&it.title).xalign(0.0).hexpand(true).build();
+            let words = |t: &str, class: &str| {
+                let l = gtk::Label::builder().label(t).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+                l.add_css_class(class);
+                l
+            };
+            let mut order: Vec<Option<usize>> = rank(&keys, q).into_iter().map(Some).collect();
+            if order.is_empty() {
+                order.push(None);
+            }
+            let mut group = "";
+            for i in &order {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                let (pic, title, key, of) = match i.map(|i| &items[i]) {
+                    Some(it) => (icon(it), it.title.clone(), it.shortcut, it.group),
+                    None => ("send", format!("Ask Chuck: {}", crate::shown(q.trim())), "", ""),
+                };
+                row.append(&gtk::Image::from_icon_name(&format!("chuck-{pic}-symbolic")));
+                let t = words(&title, "palette-title");
+                t.set_hexpand(true);
                 row.append(&t);
-                let g = gtk::Label::new(Some(if it.shortcut.is_empty() { it.group } else { it.shortcut }));
-                g.add_css_class("panel-dim");
-                row.append(&g);
-                list.append(&row);
+                if !key.is_empty() {
+                    row.append(&words(key, "key"));
+                } else if !q.trim().is_empty() {
+                    row.append(&words(of, "palette-group"));
+                }
+                let r = gtk::ListBoxRow::builder().child(&row).build();
+                // (everything there is stands under its headings)
+                if q.trim().is_empty() && of != group {
+                    group = of;
+                    let with_head = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    with_head.append(&words(of, "palette-head"));
+                    r.set_child(None::<&gtk::Widget>);
+                    with_head.append(&row);
+                    r.set_child(Some(&with_head));
+                    r.add_css_class("first-of-group");
+                }
+                row.add_css_class("palette-row");
+                list.append(&r);
             }
             if let Some(first) = list.row_at_index(0) {
                 list.select_row(Some(&first));
             }
+            scroll.vadjustment().set_value(0.0);
             *shown.borrow_mut() = order;
         }
     };
     fill("");
     let go = {
-        let (items, shown, dialog) = (items.clone(), shown.clone(), dialog.clone());
+        let (items, shown, dialog, entry) = (items.clone(), shown.clone(), dialog.clone(), entry.clone());
         move |idx: usize| {
             let Some(&i) = shown.borrow().get(idx) else { return };
+            let typed = entry.text().trim().to_string();
+            if i.is_none() && typed.is_empty() {
+                return;
+            }
             dialog.close();
-            let items = items.clone();
+            let (items, ask) = (items.clone(), ask.clone());
             // after the dialog is gone: an action may open another one
-            crate::next(move || (items[i].run)());
+            crate::next(move || match i { Some(i) => (items[i].run)(), None => ask(&typed) });
         }
     };
     let f2 = fill.clone();
     entry.connect_search_changed(move |e| f2(&e.text()));
     let (g1, l1) = (go.clone(), list.clone());
-    entry.connect_activate(move |_| g1(l1.selected_row().map_or(0, |r| r.index().max(0) as usize)));
+    entry.connect_activate(move |e| {
+        // (typed and sent faster than it is looked for)
+        fill(&e.text());
+        g1(l1.selected_row().map_or(0, |r| r.index().max(0) as usize));
+    });
     let g2 = go.clone();
     list.connect_row_activated(move |_, r| g2(r.index().max(0) as usize));
-    // arrows move through the list while typing
+    // arrows move through the list while typing goes on
     let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let l2 = list.clone();
     keys.connect_key_pressed(move |_, key, _, _| {
         let step = match key {
             gdk::Key::Down => 1,
             gdk::Key::Up => -1,
+            gdk::Key::Page_Down => 8,
+            gdk::Key::Page_Up => -8,
             _ => return glib::Propagation::Proceed,
         };
+        let last = std::iter::successors(l2.first_child(), |c| c.next_sibling()).count() as i32 - 1;
         let cur = l2.selected_row().map_or(-1, |r| r.index());
-        if let Some(r) = l2.row_at_index((cur + step).max(0)) {
+        if let Some(r) = l2.row_at_index((cur + step).clamp(0, last.max(0))) {
             l2.select_row(Some(&r));
-            r.grab_focus();
+            if let Some(b) = r.compute_bounds(&l2) {
+                scroll.vadjustment().clamp_page(b.y() as f64 - 8.0, (b.y() + b.height()) as f64 + 8.0);
+            }
         }
         glib::Propagation::Stop
     });
     entry.add_controller(keys);
+    // (Esc closes it, whatever was typed)
+    let d = dialog.clone();
+    entry.connect_stop_search(move |_| { d.close(); });
     dialog.present(Some(parent));
     entry.set_text(query);
     entry.grab_focus();

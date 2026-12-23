@@ -126,7 +126,7 @@ pub fn markdown(s: &Saved) -> String {
         }
         out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
     };
-    let mut out = format!("# Chuck — {}\n\n", if s.folder.is_empty() { "a conversation" } else { &s.folder });
+    let mut out = format!("# Chuck: {}\n\n", if s.folder.is_empty() { "a conversation" } else { &s.folder });
     let mut in_lane = false;
     for e in &s.entries {
         if !matches!(e, Entry::Act { .. } | Entry::Did { .. } | Entry::Note { .. }) && in_lane {
@@ -163,14 +163,14 @@ pub fn markdown(s: &Saved) -> String {
                 out.push_str(&format!("> **{head}**\n>\n{}\n\n", text.trim().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")));
             }
             Entry::Gallery { query, items } => {
-                out.push_str(&format!("> **PICTURES** — {query}\n"));
+                out.push_str(&format!("> **Pictures of** {query}\n"));
                 for p in items {
                     out.push_str(&format!("> - [{}]({}) ({})\n", if p.title.is_empty() { "picture" } else { &p.title }, p.src, p.page));
                 }
                 out.push('\n');
             }
             Entry::Videos { query, items } => {
-                out.push_str(&format!("> **VIDEOS** — {query}\n"));
+                out.push_str(&format!("> **Videos of** {query}\n"));
                 for v in items {
                     out.push_str(&format!("> - [{}]({}){}\n", if v.title.is_empty() { &v.url } else { &v.title }, v.url,
                                           v.length.as_ref().map(|l| format!(" ({l})")).unwrap_or_default()));

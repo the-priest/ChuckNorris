@@ -343,6 +343,24 @@ impl<'a> Exec<'a> {
         Ok(())
     }
 
+    /// What was changed, to be seen under the line that says so. (The start of a long one.)
+    fn changed(&self, diffs: &[String]) {
+        const SEEN: usize = 6000;
+        let all = diffs.join("\n");
+        let mut diff = String::new();
+        for (i, l) in all.lines().enumerate() {
+            if diff.len() + l.len() > SEEN {
+                diff.push_str(&format!("… {} more lines\n", all.lines().count() - i));
+                break;
+            }
+            diff.push_str(l);
+            diff.push('\n');
+        }
+        if !diff.is_empty() {
+            self.events.emit(Event::Changed { id: self.id, diff });
+        }
+    }
+
     pub(crate) fn act(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
         // what reaches the window is text it can show (a NUL from a binary file would bring GTK down)
         let shown = |s: &str, n: usize| s.chars().filter(|c| *c != '\0').take(n).collect();
@@ -742,6 +760,7 @@ impl<'a> Exec<'a> {
             Ok(ch) => {
                 let (patch, added, removed) = ch.diff();
                 self.kernel.syscall(self.id, &b.tag, &ch.rel, t0.elapsed().as_secs_f64() * 1000.0, b.body.len(), false);
+                self.changed(std::slice::from_ref(&patch));
                 self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff {
                     files: vec![ch.rel.clone()], added, removed, patch }, true);
                 res.mutated = true;
@@ -889,6 +908,7 @@ impl<'a> Exec<'a> {
             Ok((ch, said, pages)) => {
                 let (patch, added, removed) = ch.diff();
                 self.kernel.syscall(self.id, &b.tag, &ch.rel, t0.elapsed().as_secs_f64() * 1000.0, b.body.len(), false);
+                self.changed(std::slice::from_ref(&patch));
                 self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff { files: vec![ch.rel.clone()], added, removed, patch }, true);
                 // (a sheet is read back whole, with what its formulas come to; the rest is looked at below)
                 (res.mutated, res.looked) = (true, matches!(ext.as_str(), "xlsx" | "ods") && !said.is_empty());
@@ -969,8 +989,10 @@ impl<'a> Exec<'a> {
         }
         let mut names = Vec::new();
         let (mut plus, mut minus) = (0, 0);
+        let mut seen = Vec::new();
         for ch in &done {
             let (patch, added, removed) = ch.diff();
+            seen.push(patch.clone());
             self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff {
                 files: vec![ch.rel.clone()], added, removed, patch }, true);
             plus += added;
@@ -986,6 +1008,7 @@ impl<'a> Exec<'a> {
         res.changes += 1;
         let s = format!("patched {} file(s) (+{plus} −{minus}): {}", done.len(), names.join(", "));
         self.kernel.syscall(self.id, "patch", &names.join(" "), 0.0, body.len(), false);
+        self.changed(&seen);
         self.act("patch", &names.join(" "), true, &s);
         res.feedback.push(format!("[{s}]"));
     }

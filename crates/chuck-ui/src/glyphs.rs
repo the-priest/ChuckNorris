@@ -89,7 +89,7 @@ fn now() -> f64 {
     T0.with(|t| t.elapsed().as_secs_f64())
 }
 
-fn animations_on() -> bool {
+pub(crate) fn animations_on() -> bool {
     gtk::Settings::default().is_none_or(|s| s.is_gtk_enable_animations())
 }
 

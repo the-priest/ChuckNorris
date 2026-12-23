@@ -4,17 +4,22 @@ use super::*;
 
 pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
     b.set_icon_name(if on { "chuck-speaker-symbolic" } else { "chuck-speaker-off-symbolic" });
-    b.set_tooltip_text(Some(if on { "Replies are read aloud — click to stop (Esc silences one)" } else {
+    b.set_tooltip_text(Some(if on { "Replies are read aloud. Click to stop that; Esc silences one" } else {
         "Read replies aloud" }));
 }
 
-/// Read a reply aloud, if that's on.
-pub(super) fn speak(st: &State, text: &str) {
+/// Read a reply aloud, if that's on (in a talk it always is).
+pub(super) fn speak(st: &mut State, text: &str) {
     let s = Settings::load();
-    if !st.behind && st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true) {
-        let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
-        follow(&st.voice, &st.ui.status, n);
+    let on = st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true);
+    if st.behind || !(on || st.aloud()) || st.holds_its_tongue(text) {
+        return;
     }
+    // (in a talk, what is under a line across is there to be read)
+    let text = if st.aloud() { text.split("\n---").next().unwrap_or(text) } else { text };
+    let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
+    follow(&st.voice, &st.ui.status, n);
+    st.speaks(n);
 }
 
 /// While speech `n` has yet to begin or can't: say so (a language's voice is
@@ -42,28 +47,137 @@ pub(super) fn follow(voice: &chuck_voice::Voice, status: &gtk::Label, n: u64) {
     });
 }
 
-/// The microphone: start listening, or stop.
-pub(super) fn mic_clicked(shared: &Shared) {
-    let mut st = shared.borrow_mut();
-    if st.heard.is_some() {
-        st.ears.cancel();
-        return;
-    }
+/// The longest that is listened to at once, in seconds.
+pub(super) fn longest(s: &Settings) -> f64 {
+    s.num("mic_max", 180.0, 5.0, 1800.0)
+}
+
+/// What you dictate, while you do.
+#[derive(Default)]
+pub(super) struct Dictated {
+    /// What was in the box before.
+    before: String,
+    /// It is sent when you are done (you pressed Enter).
+    send: bool,
+}
+
+/// Can you be heard (and, for a talk, answered aloud)? If not, setting that up is offered.
+pub(super) fn can(shared: &Shared, talk: bool) -> bool {
     let s = Settings::load();
-    if !chuck_voice::listen::ready() {
-        st.ui.status.set_label(&format!("Voice input: {}", chuck_voice::listen::status(s.str("mic_command").unwrap_or(""))));
+    let ear = chuck_voice::Ear::from(&s);
+    let voice = shared.borrow().voice.clone();
+    let dumb = talk && voice.engine_for(&chuck_voice::Prefs::from(&s)).is_none();
+    if ear.ready() && !dumb {
+        return true;
+    }
+    let st = shared.borrow();
+    if st.setting_up.get() {
+        st.ui.status.set_label("The voice is still being set up");
+        return false;
+    }
+    let natural = chuck_voice::speak::kokoro_ready();
+    let mb = if ear.ready() { 0 } else { ear.size() } + if natural { 0 } else { 350 };
+    let d = adw::AlertDialog::new(Some("Talk to Chuck"), Some(&format!("Chuck can listen to you ({}){}. It all happens on this computer: nothing you say is uploaded.\n\n\
+        That takes a download of about {mb} MB, once. You can go on typing meanwhile.", ear.hears(), if natural { "" } else { " and answer in a natural voice" })));
+    d.add_responses(&[("no", "Not now"), ("yes", "Set it up")]);
+    d.set_response_appearance("yes", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("yes"));
+    d.set_close_response("no");
+    let sh = shared.clone();
+    d.connect_response(Some("yes"), move |_, _| set_up(&sh, ear.clone()));
+    let win = st.ui.window.clone();
+    drop(st);
+    d.present(Some(&win));
+    false
+}
+
+/// Fetch the voice and the ear, and say how far that is.
+fn set_up(shared: &Shared, ear: chuck_voice::Ear) {
+    let busy = shared.borrow().setting_up.clone();
+    if busy.replace(true) {
         return;
     }
+    let (tx, rx) = channel::<Result<String, Vec<String>>>();
+    std::thread::Builder::new().name("voice-setup".into()).spawn(move || {
+        let said = chuck_voice::install::all(&ear, &|m| { let _ = tx.send(Ok(m.to_string())); });
+        let _ = tx.send(Err(said.into_iter().filter_map(Result::err).collect()));
+    }).ok();
+    let sh = shared.clone();
+    glib::timeout_add_local(Duration::from_millis(200), move || {
+        let st = sh.borrow();
+        for m in rx.try_iter() {
+            match m {
+                Ok(line) if st.running.is_none() => st.ui.status.set_label(&format!("Setting up the voice: {}", one_line(&line, 120))),
+                Ok(_) => {}
+                Err(wrong) => {
+                    busy.set(false);
+                    if wrong.is_empty() {
+                        st.voice.warm(&chuck_voice::Prefs::from(&Settings::load()));
+                        st.ui.status.set_label("The voice is ready: click the microphone and talk, or the wave beside it for a hands-free talk");
+                    } else {
+                        st.ui.status.set_label("");
+                        let d = adw::AlertDialog::new(Some("The voice couldn't be set up"), Some(&wrong.join("\n\n")));
+                        d.add_response("ok", "OK");
+                        d.present(Some(&st.ui.window));
+                    }
+                    return glib::ControlFlow::Break;
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+/// The microphone: start listening; while you speak, that was all; before
+/// you do, never mind.
+pub(super) fn mic_clicked(shared: &Shared) {
+    if shared.borrow().aloud.is_some() {
+        return super::aloud::next_turn(shared);
+    }
+    if shared.borrow().heard.is_some() {
+        let st = shared.borrow();
+        if st.ui.mic.has_css_class("mic-speech") { st.ears.finish() } else { st.ears.cancel() }
+        return;
+    }
+    if !can(shared, false) {
+        return;
+    }
+    let mut st = shared.borrow_mut();
+    let s = Settings::load();
     st.voice.stop(); // don't transcribe Chuck's own voice
     let (tx, rx) = channel();
-    st.ears.listen(tx, s.str("mic_command").unwrap_or(""), s.num("mic_wait", 8.0, 2.0, 60.0), s.num("mic_max", 30.0, 5.0, 120.0));
+    st.ears.listen(tx, &chuck_voice::Ear::from(&s), s.str("mic_command").unwrap_or(""), s.num("mic_wait", 8.0, 2.0, 60.0), longest(&s));
     st.heard = Some(rx);
+    let buf = st.ui.input.buffer();
+    st.dictated = Dictated { before: buf.text(&buf.start_iter(), &buf.end_iter(), false).trim_end().to_string(), send: false };
+    st.ui.input.set_editable(false); // (the words come in there)
     mic_state(&st, "loading", 0.0);
     let sh = shared.clone();
     glib::timeout_add_local(Duration::from_millis(60), move || {
         hear(&sh);
         if sh.borrow().heard.is_some() { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
     });
+}
+
+/// Enter while you dictate: that was all, and it is sent. -> you were dictating.
+pub(super) fn send_said(shared: &Shared) -> bool {
+    let mut st = shared.borrow_mut();
+    if st.heard.is_none() || st.aloud.is_some() {
+        return false;
+    }
+    st.dictated.send = true;
+    st.ears.finish();
+    true
+}
+
+/// Esc while you dictate: never mind. -> you were.
+pub(super) fn unsay(shared: &Shared) -> bool {
+    let st = shared.borrow();
+    if st.heard.is_none() || st.aloud.is_some() {
+        return false;
+    }
+    st.ears.cancel();
+    true
 }
 
 pub(super) fn mic_state(st: &State, state: &str, level: f32) {
@@ -73,9 +187,9 @@ pub(super) fn mic_state(st: &State, state: &str, level: f32) {
     }
     let tip = match state {
         "loading" => "Getting ready to listen… (click to cancel)",
-        "listening" => "Listening — say it, then pause (click to cancel)",
-        "speech" => "Hearing you…",
-        _ => "Talk to Chuck (Ctrl+M). Heard on this computer, never uploaded",
+        "listening" => "Listening: say it, then pause (click to cancel)",
+        "speech" => "Hearing you: pause when you're done, or click",
+        _ => "Say it instead of typing it (Ctrl+M). Heard on this computer, never uploaded",
     };
     if state != "idle" {
         b.add_css_class("mic-on");
@@ -87,57 +201,72 @@ pub(super) fn mic_state(st: &State, state: &str, level: f32) {
     b.set_tooltip_text(Some(tip));
 }
 
-/// What the microphone heard: into the composer (and sent, if you said so).
+/// What the microphone heard: into the box as you say it (and sent, if you said so).
 pub(super) fn hear(shared: &Shared) {
+    use chuck_voice::Heard;
     let mut st = shared.borrow_mut();
     let Some(rx) = &st.heard else { return };
-    let events: Vec<chuck_voice::Heard> = rx.try_iter().collect();
+    let events: Vec<Heard> = rx.try_iter().collect();
+    let buf = st.ui.input.buffer();
+    let put = |st: &State, said: &str| {
+        let before = &st.dictated.before;
+        buf.set_text(&if before.is_empty() || said.is_empty() { format!("{before}{said}") } else { format!("{before} {said}") });
+        buf.place_cursor(&buf.end_iter());
+    };
     let mut send = None;
     for ev in events {
-        use chuck_voice::Heard;
-        match ev {
-            Heard::Listening => mic_state(&st, "listening", 0.0),
-            Heard::Speech => mic_state(&st, "speech", 0.0),
+        let (what, over) = match ev {
+            Heard::Listening => {
+                mic_state(&st, "listening", 0.0);
+                ("Listening: say it, then pause".into(), false)
+            }
+            Heard::Speech => {
+                mic_state(&st, "speech", 0.0);
+                ("Hearing you".into(), false)
+            }
             Heard::Level(l) => {
                 if st.ui.mic.has_css_class("mic-speech") {
                     mic_state(&st, "speech", l);
                 }
+                continue;
             }
+            Heard::Partial(t) => {
+                put(&st, &t);
+                continue;
+            }
+            Heard::Loading => ("Writing down what you said".into(), false),
+            Heard::Final(text) if text.is_empty() => ("Didn't catch that. Try again (Ctrl+M)".into(), true),
             Heard::Final(text) => {
-                st.heard = None;
-                mic_state(&st, "idle", 0.0);
-                if text.is_empty() {
-                    st.ui.status.set_label("Didn't catch that — try again (Ctrl+M)");
-                    break;
-                }
-                let buf = st.ui.input.buffer();
-                let cur = buf.text(&buf.start_iter(), &buf.end_iter(), false).trim_end().to_string();
-                let full = if cur.is_empty() { text } else { format!("{cur} {text}") };
-                buf.set_text(&full);
-                st.ui.input.grab_focus();
-                if Settings::load().map.get("voice_autosend").and_then(|v| v.as_bool()) == Some(true) {
+                put(&st, &text);
+                if st.dictated.send || Settings::load().map.get("voice_autosend").and_then(|v| v.as_bool()) == Some(true) {
+                    send = Some(buf.text(&buf.start_iter(), &buf.end_iter(), false).to_string());
                     buf.set_text("");
-                    send = Some(full);
                 }
-                break;
+                (String::new(), true)
             }
             Heard::Nothing => {
-                st.heard = None;
-                mic_state(&st, "idle", 0.0);
-                st.ui.status.set_label("Didn't hear anything — is the right microphone selected?");
-                break;
+                put(&st, "");
+                ("Didn't hear anything. Is the right microphone selected?".into(), true)
             }
             Heard::Cancelled => {
-                st.heard = None;
-                mic_state(&st, "idle", 0.0);
-                break;
+                put(&st, "");
+                (String::new(), true)
             }
             Heard::Error(e) => {
-                st.heard = None;
-                mic_state(&st, "idle", 0.0);
-                st.ui.status.set_label(&format!("Voice input: {e}"));
-                break;
+                put(&st, "");
+                (format!("Voice input: {e}"), true)
             }
+        };
+        if st.running.is_none() || (over && !what.is_empty()) {
+            st.ui.status.set_label(&what);
+        }
+        if over {
+            st.heard = None;
+            st.dictated = Dictated::default();
+            st.ui.input.set_editable(true);
+            mic_state(&st, "idle", 0.0);
+            st.ui.input.grab_focus();
+            break;
         }
     }
     drop(st);
@@ -145,4 +274,3 @@ pub(super) fn hear(shared: &Shared) {
         start(shared, text);
     }
 }
-

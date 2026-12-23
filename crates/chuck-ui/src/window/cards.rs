@@ -3,6 +3,7 @@
 //! saw, how a job ended.
 
 use super::*;
+use crate::words::{spaced, Words};
 
 /// A button that reads `text` aloud, and stops it while it reads (whether
 /// replies are read aloud by themselves or not: this is asked for).
@@ -80,7 +81,7 @@ fn plain(m: &str) -> String {
 
 /// A reply's words, lists, code and tables, as widgets.
 pub(super) fn render(text: &str) -> gtk::Box {
-    let mut r = Reply { row: gtk::Grid::new(), root: gtk::Box::new(gtk::Orientation::Vertical, 10), parts: vec![] };
+    let mut r = Reply { row: gtk::Grid::new(), root: gtk::Box::new(gtk::Orientation::Vertical, 0), parts: vec![] };
     r.show(text);
     r.root
 }
@@ -95,7 +96,7 @@ pub(super) struct Reply {
 
 impl Reply {
     pub fn new() -> Reply {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.set_hexpand(true);
         let row = gtk::Grid::new();
         row.add_css_class("bot-row");
@@ -114,10 +115,28 @@ impl Reply {
             self.root.remove(&w);
         }
         for p in parts.into_iter().skip(same) {
-            let w = widget(&p, self.parts.is_empty());
+            let w = widget(&p);
+            w.set_margin_top(self.parts.last().map_or(0, |(before, _)| gap(before, &p)));
             self.root.append(&w);
             self.parts.push((p, w));
         }
+    }
+}
+
+/// The room between two parts of a reply: what belongs together stands
+/// together, and something new begins with a breath.
+fn gap(before: &Part, p: &Part) -> i32 {
+    use Part::*;
+    match (before, p) {
+        (Heading { .. }, Heading { .. }) => 12,
+        (Heading { .. }, Code { .. } | Table { .. }) => 10,
+        (Heading { .. }, _) => 7,
+        (_, Heading { level, .. }) => if *level <= 2 { 26 } else { 20 },
+        (Rule, _) | (_, Rule) => 16,
+        (Code { .. } | Table { .. }, _) => 16,
+        (_, Code { .. } | Table { .. }) => 12,
+        (Prose(_), List(_)) => 9,
+        _ => 13,
     }
 }
 
@@ -127,10 +146,10 @@ pub fn drawn(grows: &[&str]) -> gtk::Widget {
     r.row.upcast()
 }
 
-fn words(m: &str) -> gtk::Label {
-    let l = markup(m, &["prose"]);
+fn words(m: &str) -> Words {
+    let l = markup(&spaced(m), &["prose"]);
     l.set_selectable(true);
-    l
+    Words::new(l)
 }
 
 /// (An empty line between paragraphs is a breath, not a line.)
@@ -139,13 +158,13 @@ fn paragraphs(m: &str) -> String {
 }
 
 fn heading_markup(level: u8, text: &str) -> String {
-    format!("<span weight=\"bold\" size=\"{}\">{text}</span>", match level { 1 => "125%", 2 => "115%", _ => "104%" })
+    format!("<span weight=\"bold\" size=\"{}\">{text}</span>", match level { 1 => "136%", 2 => "120%", 3 => "107%", _ => "100%" })
 }
 
 /// The last part of a reply went on: change what stands for it. False: it
 /// has to be drawn anew.
 fn go_on(w: &gtk::Widget, was: &Part, now: &Part) -> bool {
-    let write = |l: Option<gtk::Label>, m: &str| l.map(|l| l.set_markup(&crate::shown(m))).is_some();
+    let write = |w: Option<Words>, m: &str| w.map(|w| w.label().set_markup(&crate::shown(&spaced(m)))).is_some();
     match (was, now) {
         (Part::Prose(_), Part::Prose(m)) => write(w.downcast_ref().cloned(), &paragraphs(m)),
         (Part::Heading { level: a, .. }, Part::Heading { level: b, text }) if a == b => write(w.downcast_ref().cloned(), &heading_markup(*b, text)),
@@ -161,11 +180,12 @@ fn go_on(w: &gtk::Widget, was: &Part, now: &Part) -> bool {
             }
             true
         }
-        (Part::Code { lang: a, .. }, Part::Code { lang: b, text }) if a == b => {
-            let Some(frame) = w.downcast_ref::<gtk::Overlay>() else { return false };
-            let code = frame.child().and_downcast::<gtk::ScrolledWindow>().and_then(|s| s.child()).and_then(|v| v.first_child()).and_downcast::<gtk::Label>();
+        (Part::Code { lang: a, text: was_text }, Part::Code { lang: b, text }) if a == b => {
+            // (one that has grown a head is drawn anew)
+            let Some(frame) = w.downcast_ref::<gtk::Overlay>().filter(|_| headed(a, was_text) == headed(b, text)) else { return false };
+            let code = frame.child().and_downcast::<gtk::ScrolledWindow>().and_then(|s| s.child()).and_then(|v| v.first_child()).and_downcast::<Words>();
             let Some(code) = code else { return false };
-            code.set_label(&crate::shown(text));
+            code.say(text);
             if let Some(copy) = frame.last_child() {
                 frame.remove_overlay(&copy);
             }
@@ -198,15 +218,23 @@ fn list_row((depth, mark, m): &(usize, String, String)) -> gtk::Grid {
     let row = gtk::Grid::builder().column_spacing(8).build();
     row.set_margin_start(4 + *depth as i32 * 22);
     let l = words(m);
-    if crate::from_right(&l.text()) {
+    if crate::from_right(&l.label().text()) {
         row.set_direction(gtk::TextDirection::Rtl);
     }
-    let k = label(mark, &["prose"]);
-    k.set_wrap(false);
-    k.set_width_chars(2);
-    k.set_xalign(if mark.ends_with('.') { 1.0 } else { 0.5 });
-    k.set_valign(gtk::Align::Start);
-    row.attach(&k, 0, 0, 1, 1);
+    if let Some(done) = match mark.as_str() { "☑" => Some(true), "☐" => Some(false), _ => None } {
+        let i = gtk::Image::from_icon_name(if done { "chuck-check-symbolic" } else { "chuck-circle-symbolic" });
+        i.add_css_class(if done { "md-done" } else { "md-open" });
+        i.set_valign(gtk::Align::Start);
+        i.set_tooltip_text(Some(if done { "Done" } else { "Not done" }));
+        row.attach(&i, 0, 0, 1, 1);
+    } else {
+        let k = label(mark, &["prose"]);
+        k.set_wrap(false);
+        k.set_width_chars(2);
+        k.set_xalign(if mark.ends_with('.') { 1.0 } else { 0.5 });
+        k.set_valign(gtk::Align::Start);
+        row.attach(&k, 0, 0, 1, 1);
+    }
     l.set_hexpand(true);
     row.attach(&l, 1, 0, 1, 1);
     row
@@ -243,8 +271,8 @@ fn columns(head: &[String], rows: &[Vec<String>]) -> Columns {
     Columns { cols, wide }
 }
 
-fn cell(m: &str, c: usize, head: bool, of: &Columns) -> gtk::Label {
-    let l = markup(&if head { format!("<b>{m}</b>") } else { m.to_string() }, &["prose", "md-cell"]);
+fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
+    let l = markup(&spaced(&if head { format!("<b>{m}</b>") } else { m.to_string() }), &["prose", "md-cell"]);
     // (a short one stays on one line where there's room for it)
     l.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
     l.set_selectable(true);
@@ -255,22 +283,24 @@ fn cell(m: &str, c: usize, head: bool, of: &Columns) -> gtk::Label {
         l.set_max_width_chars(w);
     }
     l.set_valign(gtk::Align::Start);
-    l
+    Words::new(l)
 }
 
-fn widget(p: &Part, first: bool) -> gtk::Widget {
+/// More than a line or two of code says above it what it is.
+fn headed(lang: &str, text: &str) -> bool {
+    text.trim_end().lines().count() > 2 && !crate::code::name(lang).is_empty()
+}
+
+fn widget(p: &Part) -> gtk::Widget {
     match p {
         Part::Prose(m) => words(&paragraphs(m)).upcast(),
         Part::Heading { level, text } => {
             let l = words(&heading_markup(*level, text));
-            l.add_css_class("md-h");
-            if !first {
-                l.set_margin_top(8);
-            }
+            l.label().add_css_class("md-h");
             l.upcast()
         }
         Part::List(items) => {
-            let col = gtk::Box::new(gtk::Orientation::Vertical, 5);
+            let col = gtk::Box::new(gtk::Orientation::Vertical, 6);
             for i in items {
                 col.append(&list_row(i));
             }
@@ -292,10 +322,17 @@ fn widget(p: &Part, first: bool) -> gtk::Widget {
             code.set_wrap(false);
             code.set_selectable(true);
             let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic)
-                .vscrollbar_policy(gtk::PolicyType::Never).child(&code).build();
+                .vscrollbar_policy(gtk::PolicyType::Never).child(&Words::code(code, lang)).build();
             let frame = gtk::Overlay::new();
             frame.add_css_class("code-block");
             frame.set_child(Some(&sc));
+            if headed(lang, text) {
+                frame.add_css_class("code-headed");
+                let l = label(&crate::code::name(lang), &["code-lang"]);
+                l.set_halign(gtk::Align::Start);
+                l.set_valign(gtk::Align::Start);
+                frame.add_overlay(&l);
+            }
             frame.add_overlay(&code_copy(lang, text));
             frame.upcast()
         }
@@ -450,6 +487,16 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     c
 }
 
+/// `+12 −3`: what came in green, what went in red.
+fn came_and_went(result: &str) -> String {
+    let number = |w: &str| w.len() > 1 && w.chars().skip(1).all(|c| c.is_ascii_digit());
+    result.split(' ').map(|w| {
+        let kind = match w.chars().next() { Some('+') if number(w) => crate::code::Kind::Came, Some('−' | '-') if number(w) => crate::code::Kind::Went, _ => return crate::md::escape(&crate::shown(w)) };
+        let c = crate::style::code_colour(kind);
+        format!("<span foreground=\"#{:02x}{:02x}{:02x}\">{w}</span>", c.0 >> 8, c.1 >> 8, c.2 >> 8)
+    }).collect::<Vec<_>>().join(" ")
+}
+
 /// One thing Chuck did, as a line: a picture, what it did in words, and how
 /// it went. With what a command printed one click away.
 fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Box {
@@ -474,7 +521,8 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
     }
     let result = if !ok && d.result.is_empty() { "didn't work" } else { &d.result };
     if !result.is_empty() {
-        let l = one(result, &["did-result"]);
+        let l = one("", &["did-result"]);
+        l.set_markup(&came_and_went(result));
         l.set_ellipsize(pango::EllipsizeMode::End);
         row.append(&l);
     }
@@ -493,17 +541,12 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         // (what it printed is drawn the first time it's opened: most never are)
         let r = gtk::Revealer::builder().transition_duration(140).build();
         col.append(&r);
-        let out = out.trim_end().to_string();
+        let (tool, of, out) = (tool.to_string(), arg.to_string(), out.trim_end().to_string());
         b.connect_clicked(move |b| {
             stay(b);
             let open = !r.reveals_child();
             if open && r.child().is_none() {
-                let text = label(&out, &["panel-mono"]);
-                text.set_selectable(true);
-                let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                frame.add_css_class("did-out");
-                frame.append(&text);
-                r.set_child(Some(&frame));
+                r.set_child(Some(&printed(&tool, &of, &out)));
             }
             r.set_reveal_child(open);
             more.set_icon_name(Some(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" }));
@@ -513,6 +556,29 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         col.add_css_class("did-failed");
     }
     col
+}
+
+/// What is under a line of the lane: what a command printed, or what was changed in a file.
+fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
+    if !matches!(tool, "write" | "append" | "edit" | "patch") {
+        let text = label(out, &["panel-mono"]);
+        text.set_selectable(true);
+        let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        frame.add_css_class("did-out");
+        let diff = out.starts_with("diff --git ");
+        frame.append(&if diff { Words::code(text, "diff").upcast::<gtk::Widget>() } else { text.upcast() });
+        return frame.upcast();
+    }
+    let (seen, fresh) = crate::code::seen(out);
+    let lang = crate::code::of_file(of.split_whitespace().next().unwrap_or_default());
+    let text = label(&seen, &["code-body"]);
+    text.set_wrap(false);
+    text.set_selectable(true);
+    let code = Words::code(text, &if fresh { lang.to_string() } else { format!("diff-{lang}") });
+    let sc = gtk::ScrolledWindow::builder().child(&code).propagate_natural_height(true).max_content_height(380).build();
+    sc.add_css_class("did-diff");
+    sc.set_overflow(gtk::Overflow::Hidden);
+    sc.upcast()
 }
 
 /// A line of the lane: something done, or a note among the steps.
@@ -576,12 +642,19 @@ impl AtWork {
     }
 }
 
+/// The picture beside a turn the job took.
+fn turn(words: &str) -> &'static str {
+    let named = [("Checking the answer", "chuck-book-symbolic"), ("Checking", "chuck-pulse-symbolic"), ("Working in", "chuck-folder-symbolic"), ("Finding the cause", "chuck-search-symbolic"),
+                 ("starting again", "chuck-undo-symbolic"), ("repeating itself", "chuck-undo-symbolic"), ("notes", "chuck-list-symbolic"), ("used up", "chuck-clock-symbolic")];
+    named.iter().find(|n| words.contains(n.0)).map_or("chuck-info-symbolic", |n| n.1)
+}
+
 /// A line among the steps that isn't one: a warning, a turn the job took.
 fn note_row(kind: &str, words: &gtk::Label) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("did");
     row.add_css_class(match kind { "warn" => "did-warn", "step" => "did-step", _ => "did-dim" });
-    let icon = gtk::Image::from_icon_name(match kind { "warn" => "chuck-warn-symbolic", "step" => "chuck-right-symbolic", _ => "chuck-info-symbolic" });
+    let icon = gtk::Image::from_icon_name(match kind { "warn" => "chuck-warn-symbolic", "step" => turn(&words.text()), _ => "chuck-info-symbolic" });
     icon.set_valign(gtk::Align::Start);
     icon.set_margin_top(2);
     row.append(&icon);
@@ -724,31 +797,33 @@ pub(super) fn attention(st: &State, title: &str, text: &str) {
 
 /// May it? What it wants to do, why, and what each answer allows.
 /// A line of Chuck's own with `code` in it, as code.
-fn prose_of(line: &str, class: &str) -> gtk::Label {
+fn prose_of(line: &str, class: &str) -> Words {
     let mut out = String::new();
     for (i, part) in line.split('`').enumerate() {
         out.push_str(&if i % 2 == 1 { format!("<tt>{}</tt>", crate::md::escape(part)) } else { crate::md::escape(part) });
     }
-    let l = label("", &[class]);
-    l.set_markup(&out);
-    l
+    Words::new(markup(&spaced(&out), &[class]))
 }
 
 pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: String, outside: Vec<String>, critical: bool, always: String) {
     let kind = if critical && why.contains("it runs a program") { "This runs something unchecked. Sure?" } else if critical { "This can't be undone. Sure?" } else if outside.is_empty() { "May I do this?" } else { "This reaches outside the folder. May I?" };
     attention(st, "Chuck needs your yes", &command);
     let (c, body, foot) = card(kind, if critical { "crit-card" } else { "ask-card" });
-    let cmd = label(&command, &["cmd-text", "cmd-block"]);
+    let cmd = label(&command, &["cmd-text"]);
     cmd.set_selectable(true);
+    let cmd = Words::code(cmd, "sh");
     // a long one scrolls inside the card: all of it can be read, and the buttons stay in sight
     let (lines, chars) = (command.lines().count(), command.chars().count());
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.add_css_class("cmd-block");
+    body.append(&frame);
     if lines > 12 || chars > 900 {
-        body.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
+        frame.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
             .max_content_height(230).child(&cmd).build());
         body.append(&label(&format!("It's a long one ({}): scroll to see all of it.", if lines > 1 { format!("{lines} lines") } else { format!("{chars} characters") }),
                            &["card-why"]));
     } else {
-        body.append(&cmd);
+        frame.append(&cmd);
     }
     let mut first = why.chars();
     let why_line = first.next().map(|c| c.to_uppercase().collect::<String>() + first.as_str()).unwrap_or_default();
@@ -796,8 +871,11 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
         foot.append(&note("Full access, below, stops the questions."));
     }
     st.append(&c);
-    st.waiting.push(Waits { foot, say: Some(say) });
+    st.waiting.push(Waits { foot, by_hand: critical, hint: "Yes or no, or say what to do instead", say: Some(say) });
     st.lane = None;
+    if st.aloud() {
+        speak(st, &if critical { format!("{kind} {why_line}. Have a look at it, and click.") } else { format!("{kind} {why_line}. What it is, is on the screen. Say yes or no.") });
+    }
 }
 
 /// A card that waits for the user, and what a message typed in the box
@@ -805,6 +883,10 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
 #[derive(Clone)]
 pub(super) struct Waits {
     pub foot: gtk::Box,
+    /// Words aren't enough for it: it takes a click, or something typed that nobody should hear.
+    pub by_hand: bool,
+    /// What the box below says meanwhile.
+    pub hint: &'static str,
     say: Option<Rc<dyn Fn(&str) -> bool>>,
 }
 
@@ -865,8 +947,11 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     no.connect_clicked(move |_| g(false));
     entry.connect_activate(move |_| give(true));
     st.append(&c);
-    st.waiting.push(Waits { foot, say: None });
+    st.waiting.push(Waits { foot, by_hand: true, hint: if key.is_some() { "The key goes in the field above, not here" } else { "The password goes in the field above, not here" }, say: None });
     st.lane = None;
+    if st.aloud() {
+        speak(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
+    }
     if !st.behind {
         entry.grab_focus();
     }
@@ -874,7 +959,12 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
 
 /// A question, with the ways to go Chuck offers.
 pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Vec<chuck_runtime::events::Choice>) {
-    speak(st, &question);
+    let ways: Vec<&str> = options.iter().map(|o| o.label.trim_end_matches('.')).collect();
+    let heard = match &ways[..] {
+        [rest @ .., last] if !rest.is_empty() && st.aloud() => format!("{question}\n\nYou can say: {}, or {last}.", rest.join(", ")),
+        _ => question.clone(),
+    };
+    speak(st, &heard);
     attention(st, "Chuck has a question", &question);
     let (c, body, foot) = card("A question for you", "ask-card");
     body.append(&render(&question));
@@ -936,9 +1026,9 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     entry.connect_activate(move |_| s3(e3.text().to_string()));
     st.append(&c);
     // (what you type in the box below is the answer, too)
-    st.waiting.push(Waits { foot, say: Some(Rc::new(move |t| { send(t.to_string()); true })) });
+    st.waiting.push(Waits { foot, by_hand: false, hint: "Type your answer, or pick one above", say: Some(Rc::new(move |t| { send(t.to_string()); true })) });
     st.lane = None;
-    if !st.behind && st.ui.input.buffer().char_count() == 0 {
+    if !st.behind && !st.aloud() && st.ui.input.buffer().char_count() == 0 {
         entry.grab_focus();
     }
 }
@@ -952,7 +1042,7 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
     let (c, body, foot) = card(&format!("Health of {}", if here { "this computer" } else { &r.device }),
                                if bad > 0 { "crit-card" } else if warn > 0 { "gap-card" } else { "done-card" });
     body.append(&label(&r.verdict(), &["verdict"]));
-    body.append(&label(&format!("{} · {}", r.what, r.when), &["sub"]));
+    body.append(&label(&format!("{} · checked {}", r.what, crate::when(&r.when)), &["sub"]));
     let row = |f: &chuck_device::health::Finding| {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.add_css_class("finding");
@@ -966,12 +1056,12 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
         col.set_hexpand(true);
         col.append(&label(&capital(&f.title), &["finding-title"]));
         if !f.detail.is_empty() {
-            let d = label(&capital(&f.detail), &["finding-detail"]);
+            let d = markup(&md::inline(&md::escape(&capital(&f.detail))), &["finding-detail"]);
             d.set_selectable(true);
             col.append(&d);
         }
         if !f.fix.is_empty() && f.level <= Level::Warn {
-            col.append(&label(&capital(&f.fix), &["finding-fix"]));
+            col.append(&markup(&md::inline(&md::escape(&capital(&f.fix))), &["finding-fix"]));
         }
         row.append(&col);
         row
@@ -991,7 +1081,23 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
         e.set_expanded(bad + warn == 0);
         body.append(&e);
     }
-    if let Some(go) = go {
+    if r.device == chuck_runtime::doctor::ITSELF {
+        // (what Chuck itself needs is set up by you, on the page for it)
+        if let Some(go) = go {
+            if let Some(f) = r.findings.iter().find(|f| f.level <= Level::Warn) {
+                let at = match f.title.as_str() {
+                    "The AI" | "Models" => "ai", "Spending" | "Sandbox" | "This folder" => "jobs", "Web search" | "Browser" | "Blocked pages" => "web",
+                    "Voice" | "Voice input" => "voice", "MCP servers" => "tools", _ => "about" };
+                let open = foot_button("Open Settings", "suggested-action", "At the page for the first of these");
+                let g = go.clone();
+                open.connect_clicked(move |_| g(Do::Settings(at)));
+                foot.append(&open);
+            }
+            let again = foot_button("Check again", "", "");
+            again.connect_clicked(move |_| go(Do::Send("/doctor".into())));
+            foot.append(&again);
+        }
+    } else if let Some(go) = go {
         if bad + warn > 0 {
             let fix = foot_button("Fix it", "suggested-action", "Chuck goes through what's wrong and repairs it");
             let (g, r2) = (go.clone(), r.clone());

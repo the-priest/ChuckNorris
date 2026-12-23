@@ -1,31 +1,134 @@
-//! Talking to Chuck: speech to text on this machine, nothing uploaded.
-//! Moonshine (through sherpa-onnx) with the Silero voice-activity detector,
-//! kept loaded in stt_server.py (in the voice environment), so what you say
-//! is transcribed the moment you pause. The microphone is read with
-//! parecord, else pw-record, else arecord, as raw 16 kHz mono.
+//! Talking to Chuck: speech to text on this machine, nothing uploaded. A
+//! model for the language you speak ([`Ear`]) and the Silero voice-activity
+//! detector run in stt_server.py (in the voice environment), which writes
+//! your words down while you say them and ends by itself when nobody has
+//! talked for ten minutes. The microphone is read with parecord, else
+//! pw-record, else arecord, as raw 16 kHz mono.
 
+use crate::hear::{self, Model};
 use crate::speak::{data_dir, sidecar, voice_dir, voice_python, which, Lasting, STT_SERVER};
+use chuck_store::Settings;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) const MODEL_FILES: &[&str] = &["preprocess.onnx", "encode.int8.onnx", "uncached_decode.int8.onnx",
     "cached_decode.int8.onnx", "tokens.txt"];
+pub(crate) const MODEL_URL: &str =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2";
 
-fn model_dir() -> PathBuf {
-    voice_dir().join("stt/moonshine-base-en")
-}
+/// How long the listener stays up with nothing to do: it holds the model.
+const IDLE: Duration = Duration::from_secs(600);
 
 fn vad() -> PathBuf {
     voice_dir().join("stt/silero_vad.onnx")
 }
 
-pub fn ready() -> bool {
-    voice_python().is_some() && MODEL_FILES.iter().all(|f| model_dir().join(f).exists()) && vad().exists()
+/// Who listens: the model for the language you speak.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ear {
+    /// None: Moonshine, small and quick, for English alone.
+    model: Option<Model>,
+    /// The language ("": the model finds out which).
+    language: &'static str,
 }
+
+/// The languages to choose from in Settings, by code: those that are
+/// understood well enough to talk to a computer in.
+const SPOKEN: &str = "af ar hy az be bs bg yue ca zh hr cs da nl en et fi fr gl de el he hi hu is id it ja kn kk ko lv lt mk ms mt mr mi ne no fa pl pt ro ru sr sk sl es sw sv tl ta th tr uk ur vi cy";
+
+/// (code, its name) of each, by name.
+pub fn languages() -> Vec<(&'static str, String)> {
+    let mut all: Vec<_> = SPOKEN.split(' ').map(|c| {
+        let n = hear::name(c);
+        (c, n[..1].to_uppercase() + &n[1..])
+    }).collect();
+    all.sort_by(|a, b| a.1.cmp(&b.1));
+    all
+}
+
+/// The language this computer is set to.
+pub fn of_this_computer() -> &'static str {
+    let set = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty()).unwrap_or_default();
+    match set.split(['_', '.', '@']).next().unwrap_or("") {
+        "nb" | "nn" => "no",
+        l => hear::language(l).filter(|c| SPOKEN.split(' ').any(|s| s == *c)).unwrap_or("en"),
+    }
+}
+
+impl Ear {
+    /// For a language by its code; "any": any European one, it finds out which.
+    pub fn of(language: &str) -> Ear {
+        match hear::language(language) {
+            _ if language == "any" => Ear { model: Some(Model::Parakeet), language: "" },
+            None | Some("en") => Ear { model: None, language: "en" },
+            // (written the way Croatian is, by a model that keeps up with you)
+            Some(l @ ("sr" | "bs")) => Ear { model: Some(Model::Parakeet), language: l },
+            Some(l) => Ear { model: Some(Model::of(Some(l))), language: l },
+        }
+    }
+
+    /// As set, else for the language of this computer (which English does for until its own is installed).
+    pub fn from(s: &Settings) -> Ear {
+        match s.str("voice_language").unwrap_or("") {
+            "" => {
+                let (own, english) = (Ear::of(of_this_computer()), Ear::of("en"));
+                if !own.ready() && english.ready() { english } else { own }
+            }
+            l => Ear::of(l),
+        }
+    }
+
+    pub(crate) fn dir(&self) -> PathBuf {
+        self.model.map_or_else(|| voice_dir().join("stt/moonshine-base-en"), Model::dir)
+    }
+
+    pub(crate) fn files(&self) -> &'static [&'static str] {
+        self.model.map_or(MODEL_FILES, Model::files)
+    }
+
+    pub(crate) fn url(&self) -> &'static str {
+        self.model.map_or(MODEL_URL, Model::url)
+    }
+
+    fn kind(&self) -> &'static str {
+        self.model.map_or("moonshine", Model::word)
+    }
+
+    /// What it understands, in words.
+    pub fn hears(&self) -> String {
+        match self.language {
+            "" => "any European language".into(),
+            l => languages().into_iter().find(|(c, _)| *c == l).map_or_else(|| l.to_string(), |(_, n)| n),
+        }
+    }
+
+    /// How much there is to fetch, in MB, when nothing is here yet.
+    pub fn size(&self) -> u32 {
+        match self.model { None => 250, Some(Model::Parakeet) => 480, Some(Model::Sense) => 230, Some(Model::Whisper) => 540 }
+    }
+
+    pub fn ready(&self) -> bool {
+        voice_python().is_some() && vad().exists() && self.files().iter().all(|f| self.dir().join(f).exists())
+    }
+
+    /// How listening stands, for people.
+    pub fn status(&self, custom_mic: &str) -> String {
+        if !self.ready() {
+            return "Not set up yet".into();
+        }
+        match recorders(custom_mic).first() {
+            Some(r) => format!("Listens for {}. The microphone is read with {}", self.hears(), r[0]),
+            None => "No recorder: install pipewire (pw-record), pulseaudio-utils or alsa-utils".into(),
+        }
+    }
+}
+
+/// How the voice comes to be here.
+pub const HOW: &str = "Settings › Voice sets it up, or: chuck voice install";
 
 /// What the ears report.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,8 +136,12 @@ pub enum Heard {
     Listening,
     /// You started talking.
     Speech,
-    /// The input level (for a meter), about ten a second.
+    /// The input level (for a meter), about twenty a second.
     Level(f32),
+    /// What you said up to now, while you go on.
+    Partial(String),
+    /// You were heard, and the model isn't there yet.
+    Loading,
     /// What you said.
     Final(String),
     /// No speech before the wait ran out.
@@ -61,18 +168,10 @@ pub fn recorders(custom: &str) -> Vec<Vec<String>> {
         .into_iter().filter(|a| which(&a[0]).is_some()).collect()
 }
 
-pub fn status(custom: &str) -> String {
-    if !ready() {
-        return "not installed yet. Set it up in Settings › Voice, or with: chuck voice install".into();
-    }
-    match recorders(custom).first() {
-        Some(r) => format!("Moonshine, on this machine · microphone via {}", r[0]),
-        None => "no recorder: install pipewire (pw-record), pulseaudio-utils or alsa-utils".into(),
-    }
-}
-
 struct Server {
     proc: Lasting,
+    ear: Ear,
+    used: Instant,
 }
 
 impl Drop for Server {
@@ -84,6 +183,7 @@ impl Drop for Server {
 #[derive(Default)]
 struct Inner {
     server: Option<Server>,
+    started: u64,
     /// Where the current listen's events go.
     to: Option<Sender<Heard>>,
     busy: bool,
@@ -91,10 +191,27 @@ struct Inner {
     good: Option<Vec<String>>,
 }
 
+impl Inner {
+    /// -> it has it.
+    fn tell(&mut self, what: &Value) -> bool {
+        let Some(s) = &mut self.server else { return false };
+        s.used = Instant::now();
+        writeln!(s.proc.stdin, "{what}").and_then(|()| s.proc.stdin.flush()).is_ok()
+    }
+
+    /// This listen has ended.
+    fn over(&mut self) {
+        self.busy = false;
+        self.to = None;
+    }
+}
+
 /// The warm listener. Cheap to clone; one per app.
 #[derive(Clone, Default)]
 pub struct Ears {
     inner: Arc<Mutex<Inner>>,
+    /// One at a time is started.
+    starting: Arc<Mutex<()>>,
 }
 
 impl Ears {
@@ -106,16 +223,24 @@ impl Ears {
         self.inner.lock().unwrap().busy
     }
 
-    fn start(&self) -> Result<(), String> {
-        if self.inner.lock().unwrap().server.as_ref().is_some_and(|s| s.proc.alive()) {
-            return Ok(());
-        }
+    /// The listener for `ear` is up.
+    fn start(&self, ear: &Ear) -> Result<(), String> {
+        let _one = self.starting.lock().unwrap_or_else(|e| e.into_inner());
+        let n = {
+            let mut i = self.inner.lock().unwrap();
+            // (one that is about to end by itself isn't asked any more)
+            if i.server.as_ref().is_some_and(|s| s.proc.alive() && s.ear == *ear && s.used.elapsed() < IDLE - Duration::from_secs(20)) {
+                return Ok(());
+            }
+            i.server = None;
+            i.started += 1;
+            i.started
+        };
         let py = voice_python().ok_or("voice input isn't installed")?;
         let script = sidecar("stt_server.py", STT_SERVER).map_err(|e| e.to_string())?;
         let _ = std::fs::create_dir_all(data_dir());
-        let argv = [py.display().to_string(), "-u".into(), script.display().to_string(), model_dir().display().to_string(),
-                    vad().display().to_string()];
-        let mut proc = Lasting::start(&argv, &data_dir())?;
+        let how = json!({"kind": ear.kind(), "model": ear.dir(), "vad": vad(), "language": ear.language, "idle": IDLE.as_secs()});
+        let mut proc = Lasting::start(&[py.display().to_string(), "-u".into(), script.display().to_string(), how.to_string()], &data_dir())?;
         let out = proc.stdout.take().ok_or("no stdout")?;
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let inner = self.inner.clone();
@@ -130,18 +255,24 @@ impl Ears {
                 }
                 let kind = ev.get("event").and_then(Value::as_str).unwrap_or("");
                 let mut i = inner.lock().unwrap();
+                if i.started != n {
+                    break;
+                }
                 if kind == "recorder" {
                     i.good = ev.get("argv").and_then(|a| serde_json::from_value(a.clone()).ok());
                     continue;
                 }
+                let text = |k: &str| ev.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let heard = match kind {
                     "listening" => Heard::Listening,
                     "speech" => Heard::Speech,
                     "level" => Heard::Level(ev.get("rms").and_then(Value::as_f64).unwrap_or(0.0) as f32),
-                    "final" => Heard::Final(ev.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string()),
+                    "partial" => Heard::Partial(text("text")),
+                    "loading" => Heard::Loading,
+                    "final" => Heard::Final(text("text")),
                     "nothing" => Heard::Nothing,
                     "cancelled" => Heard::Cancelled,
-                    "error" => Heard::Error(ev.get("error").and_then(Value::as_str).unwrap_or("error").to_string()),
+                    "error" => Heard::Error(text("error")),
                     _ => continue,
                 };
                 let end = matches!(heard, Heard::Final(_) | Heard::Nothing | Heard::Cancelled | Heard::Error(_));
@@ -149,42 +280,40 @@ impl Ears {
                     let _ = to.send(heard);
                 }
                 if end {
-                    i.busy = false;
-                    i.to = None;
+                    i.over();
                 }
             }
             // the server is gone: whoever was listening must hear so
             let mut i = inner.lock().unwrap();
-            if i.busy {
-                if let Some(to) = i.to.take() {
+            if i.started == n {
+                if let Some(to) = i.to.take().filter(|_| i.busy) {
                     let _ = to.send(Heard::Error("the listener stopped".into()));
                 }
-                i.busy = false;
+                i.over();
+                i.server = None;
             }
-            i.server = None;
         }).map_err(|e| e.to_string())?;
-        let first = ready_rx.recv_timeout(Duration::from_secs(90))
-            .map_err(|_| "the speech model didn't load within 90 s".to_string())?;
+        let first = ready_rx.recv_timeout(Duration::from_secs(30)).map_err(|_| "the listener didn't start".to_string())?;
         if first.get("event").and_then(Value::as_str) != Some("ready") {
             proc.kill();
-            return Err(first.get("error").and_then(Value::as_str).unwrap_or("the speech model didn't load").to_string());
+            return Err(first.get("error").and_then(Value::as_str).unwrap_or("the listener didn't start").to_string());
         }
-        self.inner.lock().unwrap().server = Some(Server { proc });
+        self.inner.lock().unwrap().server = Some(Server { proc, ear: ear.clone(), used: Instant::now() });
         Ok(())
     }
 
-    /// Load the model in the background, so the first listen is quick.
-    pub fn warm(&self) {
-        if ready() {
-            let me = self.clone();
+    /// Load the model in the background: the first words are written down at once.
+    pub fn warm(&self, ear: &Ear) {
+        if ear.ready() && !self.busy() {
+            let (me, ear) = (self.clone(), ear.clone());
             std::thread::Builder::new().name("stt-warm".into()).spawn(move || {
-                let _ = me.start();
+                let _ = me.start(&ear);
             }).ok();
         }
     }
 
     /// Listen for one utterance; events go to `to`. Returns at once.
-    pub fn listen(&self, to: Sender<Heard>, custom_mic: &str, max_wait: f64, max_len: f64) {
+    pub fn listen(&self, to: Sender<Heard>, ear: &Ear, custom_mic: &str, max_wait: f64, max_len: f64) {
         {
             let mut i = self.inner.lock().unwrap();
             if i.busy {
@@ -193,20 +322,18 @@ impl Ears {
             i.busy = true;
             i.to = Some(to.clone());
         }
-        let me = self.clone();
-        let custom = custom_mic.to_string();
+        let (me, ear, custom) = (self.clone(), ear.clone(), custom_mic.to_string());
         std::thread::Builder::new().name("stt-listen".into()).spawn(move || {
             let fail = |why: String| {
                 let mut i = me.inner.lock().unwrap();
-                i.busy = false;
-                i.to = None;
+                i.over();
                 let _ = to.send(Heard::Error(why));
             };
             let mut chain = recorders(&custom);
             if chain.is_empty() {
-                return fail(status(&custom));
+                return fail(if ear.ready() { ear.status(&custom) } else { format!("Not set up yet. {HOW}") });
             }
-            if let Err(e) = me.start() {
+            if let Err(e) = me.start(&ear) {
                 return fail(e);
             }
             let mut i = me.inner.lock().unwrap();
@@ -218,8 +345,7 @@ impl Ears {
                 chain.insert(0, g);
             }
             let msg = json!({"cmd": "listen", "recorders": chain, "max_wait": max_wait, "max_len": max_len});
-            let sent = i.server.as_mut().map(|s| writeln!(s.proc.stdin, "{msg}").and_then(|_| s.proc.stdin.flush()));
-            if !matches!(sent, Some(Ok(()))) {
+            if !i.tell(&msg) {
                 drop(i);
                 fail("the listener stopped".into());
             }
@@ -232,8 +358,7 @@ impl Ears {
         if !i.busy {
             return;
         }
-        let sent = i.server.as_mut().map(|s| writeln!(s.proc.stdin, "{}", json!({"cmd": "cancel"})).and_then(|_| s.proc.stdin.flush()));
-        if !matches!(sent, Some(Ok(()))) {
+        if !i.tell(&json!({"cmd": "cancel"})) {
             // still loading: the listen thread sees busy=false and doesn't start
             i.busy = false;
             if let Some(to) = i.to.take() {
@@ -242,10 +367,32 @@ impl Ears {
         }
     }
 
+    /// That was all: what was said up to now comes back.
+    pub fn finish(&self) {
+        let mut i = self.inner.lock().unwrap();
+        if i.busy {
+            i.tell(&json!({"cmd": "finish"}));
+        }
+    }
+
     pub fn shutdown(&self) {
         let mut i = self.inner.lock().unwrap();
         i.server = None;
-        i.busy = false;
-        i.to = None;
+        i.over();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_model_fits_the_language() {
+        let of = |l: &str| (Ear::of(l).kind(), Ear::of(l).language);
+        assert_eq!([of("en"), of("de"), of("hr"), of("sr"), of("ja"), of("tr"), of("any"), of("klingon")],
+                   [("moonshine", "en"), ("parakeet", "de"), ("parakeet", "hr"), ("parakeet", "sr"), ("sense", "ja"), ("whisper", "tr"), ("parakeet", ""), ("moonshine", "en")]);
+        let all = languages();
+        assert!(all.len() == SPOKEN.split(' ').count() && all.iter().all(|(c, n)| hear::language(n) == Some(*c)), "{all:?}");
+        assert_eq!((Ear::of("hr").hears(), Ear::of("any").hears()), ("Croatian".into(), "any European language".into()));
     }
 }

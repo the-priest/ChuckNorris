@@ -82,6 +82,22 @@ fn research_web() -> (Option<Arc<chuck_web::Web>>, String) {
     (Some(Arc::new(web)), base)
 }
 
+fn look(w: &gtk::Widget, scroll: Option<f64>, least: bool) {
+    use gtk::prelude::*;
+    if let (Some(to), Some(s)) = (scroll, w.downcast_ref::<gtk::ScrolledWindow>()) {
+        s.vadjustment().set_value(to);
+    }
+    let min = w.measure(gtk::Orientation::Horizontal, -1).0;
+    if least && min > 300 && w.is_mapped() {
+        println!("{min} {} {}", w.type_(), w.css_classes().join("."));
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        look(&x, scroll, least);
+        c = x.next_sibling();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).cloned().unwrap_or_else(|| "run".into());
@@ -114,6 +130,8 @@ fn main() {
     let model: Arc<dyn chuck_model::ChatModel> = match mode.as_str() {
         "table" => Arc::new(Scripted::new().replies(["**Top pick: Qwen3.5 9B** — `ollama pull qwen3.5:9b`. Brand new, and at 9B it's right at your ceiling.\n\n### Why it wins\n| | Qwen3.5 9B | Qwen3.5 4B | Gemma 4 E4B | Phi-4-mini |\n|---|---|---|---|---|\n| Download | 6.6–7.6GB | 3.3–4.0GB | 9.6GB | ~2.2GB |\n| Params | 9B | 4B | ~4.5B eff. | 3.8B |\n| Context | **256K** | 256K | — | 128K |\n| Input | **Text + image** | Text + image | Text | Text |\n\n**If you're on 8GB VRAM, drop to `qwen3.5:4b`** (3.3–4.0GB).\n\n### Runners-up\n- **`gemma4:e4b`** — April 2026, Apache 2.0, built for 8GB machines\n- *phi-4-mini* — small and quick\n1. pull it\n2. run it\n> numbers from the Ollama library"])),
         "writing" => Arc::new(Scripted::new().replies(["```criteria\n- tetris.html has the board :: verify: grep -q board tetris.html\n```\n```write tetris.html\n<!doctype html>\n<title>Tetris</title>\n<canvas id=board width=300 height=600></canvas>\n<script>\n  const row0 = Array(10).fill(0); // row 0\n  const row1 = Array(10).fill(0); // row 1\n  const row2 = Array(10).fill(0); // row 2\n  const row3 = Array(10).fill(0); // row 3\n  const row4 = Array(10).fill(0); // row 4\n  const row5 = Array(10).fill(0); // row 5\n  const row6 = Array(10).fill(0); // row 6\n  const row7 = Array(10).fill(0); // row 7\n  const row8 = Array(10).fill(0); // row 8\n  const row9 = Array(10).fill(0); // row 9\n  const row10 = Array(10).fill(0); // row 10\n  const row11 = Array(10).fill(0); // row 11\n  const row12 = Array(10).fill(0); // row 12\n  const row13 = Array(10).fill(0); // row 13\n  const row14 = Array(10).fill(0); // row 14\n  const row15 = Array(10).fill(0); // row 15\n  const row16 = Array(10).fill(0); // row 16\n  const row17 = Array(10).fill(0); // row 17\n  const row18 = Array(10).fill(0); // row 18\n  const row19 = Array(10).fill(0); // row 19\n  const row20 = Array(10).fill(0); // row 20\n  const row21 = Array(10).fill(0); // row 21\n  const row22 = Array(10).fill(0); // row 22\n  const row23 = Array(10).fill(0); // row 23\n  const row24 = Array(10).fill(0); // row 24\n  const row25 = Array(10).fill(0); // row 25\n  const row26 = Array(10).fill(0); // row 26\n  const row27 = Array(10).fill(0); // row 27\n  const row28 = Array(10).fill(0); // row 28\n  const row29 = Array(10).fill(0); // row 29\n  const row30 = Array(10).fill(0); // row 30\n  const row31 = Array(10).fill(0); // row 31\n  const row32 = Array(10).fill(0); // row 32\n  const row33 = Array(10).fill(0); // row 33\n  const row34 = Array(10).fill(0); // row 34\n  const row35 = Array(10).fill(0); // row 35\n  const row36 = Array(10).fill(0); // row 36\n  const row37 = Array(10).fill(0); // row 37\n  const row38 = Array(10).fill(0); // row 38\n  const row39 = Array(10).fill(0); // row 39\n</script>\n```\n```test grep -q board tetris.html```\n```done\n**tetris.html** is ready: a 10×20 board, the seven pieces, rotation, line clears and a score. `grep -q board tetris.html` passes.\n```"])),
+        // whatever is in the file CHUCK_SHOT_SAY, reply by reply (parted by lines of =====)
+        "say" => Arc::new(Scripted::new().replies(std::fs::read_to_string(std::env::var("CHUCK_SHOT_SAY").unwrap()).unwrap().split("\n=====\n").map(String::from).collect::<Vec<_>>())),
         // a screenshot pasted (CHUCK_SHOT_IMAGE: any PNG), described by the eyes, then answered
         "pasted" => Arc::new(Scripted::new()
             .for_model(chuck_core::VISION_MODEL, ["A game page: the board is drawn, but the pieces fall through the \
@@ -133,6 +151,12 @@ fn main() {
              - A Vite project :: modules and hot reload, needs npm\n```"])),
         "voice" => Arc::new(Scripted::new().replies([
             "The `ls -la` command lists every file, hidden ones included, with permissions, owner, size and date."])),
+        // a talk, hands free: what is said comes from the recordings `mic_command` plays
+        "talk" => Arc::new(Scripted::new().replies([
+            "Let me look at the disk.\n```bash\ndf -h /; sleep 2\n```",
+            "Your disk is about three quarters full, so there's still room.\n\n---\n\n| Disk | Used | Free |\n|---|---|---|\n| / | 74% | 21 GB |",
+            "I can clear the package cache, that's the biggest win. Which one do you want?\n```ask\nShall I clear the package cache?\n- Yes, clear it (recommended) :: 6 GB\n- Leave it :: nothing changes\n```",
+            "Done. That gave you six gigabytes back."])),
         "daemons" => Arc::new(Scripted::new().replies([
             "```bash\ndf -h / | tail -1\n```\n```bash\nsystemctl --failed --no-legend --plain\n```",
             "Disk / is 41% full; one failed unit: bluetooth.service\n\nbluetooth.service failed at boot: the adapter \
@@ -263,7 +287,7 @@ fn main() {
         _ => Arc::new(Scripted::new().respond(|r| solo_script(r).replace("python3 -m pytest -q", "sh pytest.sh"))),
     };
     let send = match mode.as_str() {
-        "welcome" | "setup" | "daemons" | "palette" | "wave" => None,
+        "welcome" | "setup" | "daemons" | "palette" | "wave" | "talk" => None,
         "computer" => Some("My laptop is slow and nearly out of space. Sort it out.".to_string()),
         "health" => Some("/check".to_string()),
         "server" => Some("make me a little web app to track my workouts".to_string()),
@@ -285,9 +309,12 @@ fn main() {
         "pictures" => Some("Show me red pandas".to_string()),
         "browse" => Some("Does adding a task work on the page?".to_string()),
         "help" => Some("/help".to_string()),
+        "say" => Some(std::env::var("CHUCK_SHOT_ASK").unwrap_or("How do I read a big CSV without filling the memory?".into())),
         _ => Some("The parser crashes on empty input. Fix it and add tests.".to_string()),
     };
-    let ms = match mode.as_str() {
+    let ms: u64 = match mode.as_str() {
+        // (or when CHUCK_SHOT_MS says)
+        _ if std::env::var_os("CHUCK_SHOT_MS").is_some() => std::env::var("CHUCK_SHOT_MS").ok().and_then(|m| m.parse().ok()).unwrap_or(4000),
         "welcome" | "setup" => 900,
         "computer" | "health" => 6000,
         "wave" => 1150,
@@ -299,6 +326,7 @@ fn main() {
         "news" | "newswait" => 6000,
         "longcmd" => 600_000,
         "long" => 40_000,
+        "talk" => 4000,
         _ => 2500,
     };
     let open: Vec<String> = match mode.as_str() {
@@ -316,15 +344,25 @@ fn main() {
     // "live": no stand-in model — the settings in $HOME decide (a local test server)
     let model = if matches!(mode.as_str(), "live" | "setup") { None } else { Some(model) };
     let send = if mode == "live" { Some("make hello.py greet Chuck".to_string()) } else { send };
+    // CHUCK_SHOT_SCROLL=400: every page scrolled down so far; CHUCK_SHOT_LEAST=1: how narrow it could be
+    let (scroll, least) = (std::env::var("CHUCK_SHOT_SCROLL").ok().and_then(|p| p.parse::<f64>().ok()), std::env::var_os("CHUCK_SHOT_LEAST").is_some());
+    if scroll.is_some() || least {
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ms.saturating_sub(500)), move || {
+            for w in gtk::Window::list_toplevels() {
+                look(&w, scroll, least);
+            }
+        });
+    }
     let code = chuck_ui::run(chuck_ui::Options { model, folder: Some(if matches!(mode.as_str(), "computer" | "health" | "setup" | "welcome")
                                                      { chuck_sandbox::jail::home() } else { proj }), send,
                                                  shot: Some((out, ms)),
+                                                 checkpoints: Some(chuck_store::checkpoint::default_store()),
                                                  width: std::env::var("CHUCK_SHOT_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(1280),
-                                                 height: 860,
+                                                 height: std::env::var("CHUCK_SHOT_HEIGHT").ok().and_then(|w| w.parse().ok()).unwrap_or(860),
                                                  settings: page, open: if matches!(mode.as_str(), "welcome" | "setup") || std::env::var_os("CHUCK_SHOT_PLAIN").is_some() { None }
                                                      else { Some(open) }, web,
                                                  listen: mode == "voice",
-                                                 palette: (mode == "palette").then(|| "do".to_string()),
+                                                 palette: (mode == "palette").then(|| std::env::var("CHUCK_SHOT_ASK").unwrap_or("do".into())),
                                                  poke: (mode == "wave").then_some((400.0, 380.0)),
                                                  attach: if matches!(mode.as_str(), "attach" | "pasted") {
                                                      std::env::var_os("CHUCK_SHOT_IMAGE").map(std::path::PathBuf::from)

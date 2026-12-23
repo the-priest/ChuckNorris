@@ -5,6 +5,7 @@
 //! Chuck, whatever you ask of it.
 
 mod attach;
+mod aloud;
 mod cards;
 mod fold;
 mod menus;
@@ -83,8 +84,10 @@ pub struct Options {
     /// Pictures to attach before anything is sent (as if pasted).
     pub attach: Vec<PathBuf>,
     /// What the user does after so many ms, for a scripted session: `new`,
-    /// `say <text>`, `open <words of its title>`, `unfold`, `stop`.
+    /// `say <text>`, `open <words of its title>`, `unfold`, `talk`, `mic`, `stop`.
     pub then: Vec<(u64, String)>,
+    /// A scripted session keeps checkpoints here, as a real one does (None: none).
+    pub checkpoints: Option<PathBuf>,
 }
 
 /// What a button in the conversation asks for.
@@ -158,6 +161,9 @@ struct Ui {
     /// Shows the conversations when they are hidden: a dot says one wants you.
     chats_btn: gtk::ToggleButton,
     mic: gtk::Button,
+    /// The box you type in, and the bar that is there instead while you talk with it.
+    composer: gtk::Box,
+    talk: aloud::Bar,
     speaker: gtk::ToggleButton,
     side_btn: gtk::ToggleButton,
     split: adw::OverlaySplitView,
@@ -246,7 +252,7 @@ struct State {
     /// "Show N earlier", above them.
     more: Option<gtk::Button>,
     /// The file being written live: (who, its path, the card's head, its newest lines).
-    writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
+    writing: Option<(AgentId, String, gtk::Label, crate::words::Words)>,
     /// The cards of files being written this reply: gone once the reply is in (its action lines say what was
     /// written), so the conversation keeps only what was said and done.
     live_cards: Vec<gtk::Box>,
@@ -258,6 +264,8 @@ struct State {
     held: Vec<Entry>,
     /// What each running command printed so far (its end), for its line in the lane.
     printed: HashMap<AgentId, String>,
+    /// What each agent just changed in a file, for the line that says so.
+    changed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
     /// The cards that wait for an answer.
     waiting: Vec<Waits>,
@@ -298,6 +306,11 @@ struct State {
     ears: chuck_voice::Ears,
     /// What the microphone hears, while it listens.
     heard: Option<Receiver<chuck_voice::Heard>>,
+    dictated: Dictated,
+    /// A hands-free talk goes on.
+    aloud: Option<aloud::Aloud>,
+    /// The voice is being fetched.
+    setting_up: Rc<Cell<bool>>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
     /// Cards still being worked out off the main thread (/doctor, /update).
@@ -511,6 +524,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 if !matches!(st.saved.entries.last(), Some(Entry::Lead { text: t, .. }) if t.trim() == text.trim()) {
                     st.add(Entry::Lead { text: text.clone(), model });
                 }
+                aloud::on_the_way(st, Some(&text), false);
                 // (what isn't the entry's now has no place here)
                 if let Some(r) = st.grown.take() {
                     off_screen(st, r.row.upcast_ref());
@@ -550,6 +564,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             refresh_devices(st, shared);
         }
         Event::Running { id, tool, cmd } => {
+            aloud::on_the_way(st, None, false);
             st.panel.command_started(id, &tool, &cmd);
             st.printed.remove(&id);
             st.running(id, &tool, &cmd);
@@ -565,12 +580,18 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 l.printed(kept);
             }
         }
+        Event::Changed { id, diff } => {
+            st.changed.insert(id, diff);
+        }
         Event::Action { id, tool, arg, ok, summary } => {
+            aloud::on_the_way(st, None, false);
             let mut out = String::new();
             st.not_running(id);
             if matches!(tool.as_str(), "bash" | "pc" | "test" | "mcp" | "browse") || tool.starts_with("on") {
                 st.panel.command_finished(id, ok, &summary);
                 out = st.printed.remove(&id).unwrap_or_default();
+            } else if matches!(tool.as_str(), "write" | "append" | "edit" | "patch") {
+                out = st.changed.remove(&id).unwrap_or_default();
             }
             if matches!(tool.as_str(), "search" | "fetch" | "images" | "videos") {
                 st.panel.research(&tool, &arg, ok, &summary);
@@ -652,6 +673,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 let code = label(&tail, &["code-body", "live-code"]);
                 code.set_wrap(false);
                 code.set_ellipsize(pango::EllipsizeMode::End);
+                let code = crate::words::Words::code(code, crate::code::of_file(&path));
                 c.append(&head);
                 c.append(&code);
                 st.append(&c);
@@ -659,7 +681,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 st.writing = Some((id, path, head, code));
             } else if let Some((_, _, head, code)) = &st.writing {
                 head.set_label(&head_text);
-                code.set_label(&crate::shown(&tail));
+                code.say(&tail);
             }
             if done {
                 st.writing = None;
@@ -761,13 +783,19 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         st.saved.progress.unmet = unmet;
         st.saved.progress.board = board;
     }
+    aloud::on_the_way(st, None, true);
     if matches!(report.outcome, Outcome::Done { .. }) {
         speak(st, &reply);
         attention(st, "Chuck is done", &reply);
     } else if matches!(report.outcome, Outcome::Answered { .. }) {
         speak(st, &reply);
-    } else if matches!(report.outcome, Outcome::Paused { .. }) {
-        attention(st, "Chuck had to stop", &reply.replace("**", ""));
+    } else {
+        if st.aloud() {
+            speak(st, &format!("{kind}. {}", reply.split("\n\n").next().unwrap_or("")));
+        }
+        if matches!(report.outcome, Outcome::Paused { .. }) {
+            attention(st, "Chuck had to stop", &reply.replace("**", ""));
+        }
     }
     if report.checkpoint.is_some() {
         st.saved.progress.checkpoint = report.checkpoint.clone();
@@ -899,7 +927,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         }
         (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true,
                                            browser: Some(setup::browser_pref(&settings)),
-                                           resume_dir: Some(chuck_runtime::resume::default_dir()), ..Default::default() })
+                                           resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() })
     });
     if scripted.is_none() {
         if let Err(e) = chuck_runtime::account::account(&settings) {
@@ -919,6 +947,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     job.thread = st.saved.id.clone();
     job.programs = st.programs.entry(st.file.clone()).or_insert_with(chuck_runtime::programs::Programs::kept).clone();
     job.images = images;
+    job.spoken = st.aloud();
     if let Some((r, extra)) = resume {
         job.ask = extra;
         job.resume = Some(r);
@@ -1074,8 +1103,8 @@ fn tick(shared: &Shared) {
             s.push_str(&format!(" and {} more", cmds - 1));
         }
         st.ui.status.set_label(&s);
-        let asks = st.waiting.iter().any(Waits::open);
-        st.ui.hint.set_label(if asks { "Type your answer, or pick one above" } else { "Add something, or change its mind" });
+        let asks = st.waiting.iter().rev().find(|w| w.open()).map(|w| w.hint);
+        st.ui.hint.set_label(asks.unwrap_or("Add something, or change its mind"));
         st.last_ps = ps;
     }
     // the vital signs, every five seconds while they can be seen
@@ -1222,9 +1251,13 @@ fn open_palette(shared: &Shared, query: &str) {
         it("Work on the whole computer", "Project", "home leave folder", "", with(|sh| sh.borrow_mut().work_in(chuck_sandbox::jail::home(), sh))),
         it("Undo the last job", "Project", "rewind revert checkpoint", "", run("/undo")),
         it("See every change the last job made", "Project", "diff review", "", run("/diff")),
-        it("Talk", "Voice", "microphone listen speak dictate", "Ctrl+M", with(mic_clicked)),
+        it("Talk with Chuck, hands free", "Voice", "conversation voice speak listen call", "Ctrl+T", with(aloud::talk_clicked)),
+        it("Say it instead of typing it", "Voice", "microphone listen speak dictate", "Ctrl+M", with(mic_clicked)),
         it("Read replies aloud, on or off", "Voice", "speaker speech tts mute", "", with(|sh| { let b = sh.borrow().ui.speaker.clone(); b.set_active(!b.is_active()); })),
         it("Show or hide the side panel", "View", "plan checks commands right sidebar", "", with(|sh| { let b = sh.borrow().ui.side_btn.clone(); b.emit_clicked(); })),
+        it("Bigger text", "View", "zoom size font larger", "Ctrl+Plus", with(|_| { crate::style::resize_text(Some(10)); })),
+        it("Smaller text", "View", "zoom size font", "Ctrl+Minus", with(|_| { crate::style::resize_text(Some(-10)); })),
+        it("Dark, light and colours", "View", "theme look appearance night accent", "", with(|sh| settings_dialog(sh, "look"))),
         it("Choose the AI", "Settings", "model deepseek claude thinking", "", run("/model")),
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),
@@ -1236,7 +1269,8 @@ fn open_palette(shared: &Shared, query: &str) {
         it("Every command", "Settings", "help keys slash", "", run("/help")),
     ];
     let win = sh.borrow().ui.window.clone();
-    crate::palette::show(&win, items, query);
+    let sh = sh.clone();
+    crate::palette::show(&win, items, query, move |said| start(&sh, said.into()));
 }
 
 /// A chip under your thumb: what it says, and the menu it opens.
@@ -1329,11 +1363,14 @@ pub fn build(app: &adw::Application, opts: Options) {
     let meter = label("", &["meter"]);
     meter.set_wrap(false);
     meter.set_valign(gtk::Align::Center);
-    header.pack_end(&meter);
+    // (in a box of its own: a narrow window hides that)
+    let meter_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    meter_box.append(&meter);
+    header.pack_end(&meter_box);
 
     // the conversation
     let transcript = transcript();
-    let clamp = adw::Clamp::builder().maximum_size(808).child(&transcript).build();
+    let clamp = adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&transcript).build();
     let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
     scroller.add_css_class("chat-scroll");
     // follow the conversation while you're at the bottom; stay where you are when you scrolled up
@@ -1416,6 +1453,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     let input = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).hexpand(true)
         .top_margin(6).bottom_margin(6).left_margin(4).right_margin(4).build();
     let hint = label("", &["composer-hint"]);
+    hint.set_wrap(false);
+    hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
     hint.set_can_target(false);
     hint.set_valign(gtk::Align::Start);
     hint.set_margin_top(6);
@@ -1444,9 +1483,11 @@ pub fn build(app: &adw::Application, opts: Options) {
     let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     gap.set_hexpand(true);
     row.append(&gap);
-    let mic = head_button("mic", "Talk to Chuck (Ctrl+M). Heard on this computer, never uploaded");
+    let mic = head_button("mic", "Say it instead of typing it (Ctrl+M). Heard on this computer, never uploaded");
     mic.add_css_class("micbtn");
     row.append(&mic);
+    let talk_btn = head_button("talk", "Talk with Chuck, hands free: it answers aloud, then listens again (Ctrl+T)");
+    row.append(&talk_btn);
     let stop = gtk::Button::from_icon_name("chuck-stop-symbolic");
     stop.add_css_class("sendbtn");
     stop.add_css_class("stopbtn");
@@ -1479,7 +1520,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     bottom.append(&line);
     bottom.append(&belt);
     bottom.append(&comp);
-    let bclamp = adw::Clamp::builder().maximum_size(808).child(&bottom).build();
+    let talk = aloud::Bar::new();
+    bottom.append(&talk.root);
+    let bclamp = adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&bottom).build();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&stack);
     column.append(&bclamp);
@@ -1605,11 +1648,19 @@ pub fn build(app: &adw::Application, opts: Options) {
         }
     });
     // a narrow window: the sides slide over the conversation instead of squeezing it
-    for (width, splits) in [(1120.0, vec![&split]), (820.0, vec![&split, &outer])] {
+    // (a very narrow one keeps the pictures of the chips, not their words)
+    for (width, splits) in [(1120.0, vec![&split]), (820.0, vec![&split, &outer]), (560.0, vec![&split, &outer])] {
         let b = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, width,
                                                                           adw::LengthUnit::Px));
         for s in splits {
             b.add_setter(s, "collapsed", Some(&true.to_value()));
+        }
+        if width == 560.0 {
+            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), meter_box.upcast_ref()].into_iter().chain(first.spare.iter()) {
+                b.add_setter(w, "visible", Some(&false.to_value()));
+            }
+            b.add_setter(&first.mark, "pixel-size", Some(&64i32.to_value()));
+            b.add_setter(&first.service, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
         }
         window.add_breakpoint(b);
     }
@@ -1623,7 +1674,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
     let ui = Ui { window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
-                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(),
+                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
@@ -1635,7 +1686,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
+        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),
@@ -1643,7 +1694,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(), turn: None,
         daemon_check: None, devices: vec![chuck_device::Device::this()], device_notes: Vec::new(), device_news: None,
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
-        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None,
+        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
         later: Vec::new(), notice: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false,
     }));
@@ -1683,6 +1734,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     let submit = {
         let sh = shared.clone();
         move || {
+            if send_said(&sh) {
+                return;
+            }
             let buf = sh.borrow().ui.input.buffer();
             let text = buf.text(&buf.start_iter(), &buf.end_iter(), false).to_string();
             if text.trim().is_empty() && sh.borrow().pasted.is_empty() {
@@ -1705,6 +1759,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     };
     let sj = stop_job.clone();
     stop.connect_clicked(move |_| sj());
+    aloud::connect(&shared, stop_job.clone());
+    let sh = shared.clone();
+    talk_btn.connect_clicked(move |_| aloud::talk_clicked(&sh));
     let keys = gtk::EventControllerKey::new();
     let s2 = submit.clone();
     let sh = shared.clone();
@@ -1714,7 +1771,9 @@ pub fn build(app: &adw::Application, opts: Options) {
             return glib::Propagation::Stop;
         }
         if key == gdk::Key::Escape {
-            stop_job();
+            if !unsay(&sh) {
+                stop_job();
+            }
             return glib::Propagation::Stop;
         }
         // ↑ in an empty box: what you said last, to say it again or better
@@ -1764,17 +1823,28 @@ pub fn build(app: &adw::Application, opts: Options) {
                 add_files(&sh, &paths);
             });
     });
-    // anywhere in the window: Ctrl+M talks, Ctrl+N starts afresh, Ctrl+P (or Ctrl+K) finds any command
+    // anywhere in the window: Ctrl+M dictates, Ctrl+T talks, Ctrl+N starts afresh, Ctrl+P (or Ctrl+K) finds any command
     let sh = shared.clone();
     let win_keys = gtk::EventControllerKey::new();
     win_keys.connect_key_pressed(move |_, key, _, mods| {
         if !mods.contains(gdk::ModifierType::CONTROL_MASK) {
+            if key == gdk::Key::Escape && aloud::escape(&sh) {
+                return glib::Propagation::Stop;
+            }
+            if key == gdk::Key::space && sh.borrow().aloud.is_some() {
+                aloud::next_turn(&sh);
+                return glib::Propagation::Stop;
+            }
             return glib::Propagation::Proceed;
         }
         match key.to_lower() {
             gdk::Key::m => mic_clicked(&sh),
+            gdk::Key::t => aloud::talk_clicked(&sh),
             gdk::Key::n => sh.borrow_mut().new_chat(&sh),
             gdk::Key::p | gdk::Key::k => open_palette(&sh, ""),
+            gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => { crate::style::resize_text(Some(10)); }
+            gdk::Key::minus | gdk::Key::underscore | gdk::Key::KP_Subtract => { crate::style::resize_text(Some(-10)); }
+            gdk::Key::_0 | gdk::Key::KP_0 => { crate::style::resize_text(None); }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
@@ -1933,15 +2003,23 @@ pub fn build(app: &adw::Application, opts: Options) {
         glib::timeout_add_local_once(Duration::from_millis(ms), move || match what.split_once(' ').unwrap_or((&what, "")) {
             ("new", _) => sh.borrow_mut().new_chat(&sh),
             ("say", text) => start(&sh, text.into()),
+            ("talk", _) => aloud::talk_clicked(&sh),
+            ("mic", _) => mic_clicked(&sh),
             ("unfold", _) => {
-                let chat = sh.borrow().ui.transcript.clone();
-                let mut next = chat.first_child();
-                while let Some(w) = next {
-                    next = w.next_sibling();
-                    if let Some(e) = w.first_child().and_downcast::<gtk::Expander>() {
+                fn all(w: &gtk::Widget) {
+                    if let Some(e) = w.downcast_ref::<gtk::Expander>() {
                         e.set_expanded(true);
+                    } else if let Some(b) = w.downcast_ref::<gtk::Button>().filter(|b| b.has_css_class("did")) {
+                        b.emit_clicked();
+                    }
+                    let mut next = w.first_child();
+                    while let Some(c) = next {
+                        next = c.next_sibling();
+                        all(&c);
                     }
                 }
+                let chat = sh.borrow().ui.transcript.clone();
+                all(chat.upcast_ref());
             }
             ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
                 open_chat(&sh, l);

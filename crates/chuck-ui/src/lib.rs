@@ -4,6 +4,8 @@
 #![allow(clippy::type_complexity)] // callbacks: `Rc<dyn Fn(…)>`
 
 mod chat;
+mod code;
+mod fonts;
 mod glyphs;
 mod icons;
 mod md;
@@ -13,6 +15,7 @@ mod panel;
 mod style;
 mod vitals;
 mod window;
+mod words;
 
 pub use window::Options;
 
@@ -36,6 +39,30 @@ pub(crate) fn shown(s: &str) -> std::borrow::Cow<'_, str> {
 /// Is it written from right to left? Its first letter says.
 pub(crate) fn from_right(text: &str) -> bool {
     text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'))
+}
+
+/// `2026-12-23 11:38` as people say it: today at 11:38, yesterday at 9:05, 3 Dec at 17:20.
+pub(crate) fn when(stamp: &str) -> String {
+    let today = chuck_store::ledger::local_stamp("%Y-%m-%d");
+    let before = chuck_store::ledger::stamp_at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) - 86_400, "%Y-%m-%d");
+    said_when(stamp, &today, &before)
+}
+
+fn said_when(stamp: &str, today: &str, yesterday: &str) -> String {
+    let Some((day, time)) = stamp.split_once(' ') else { return stamp.into() };
+    let time = time.strip_prefix('0').filter(|t| !t.starts_with(':')).unwrap_or(time);
+    let parts: Vec<&str> = day.split('-').collect();
+    let day = match (day, &parts[..]) {
+        (d, _) if d == today => "today".into(),
+        (d, _) if d == yesterday => "yesterday".into(),
+        (_, [y, m, d]) => {
+            let month = m.parse::<usize>().ok().and_then(|m| ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].get(m.wrapping_sub(1)).copied());
+            let Some(month) = month else { return stamp.into() };
+            format!("{} {month}{}", d.trim_start_matches('0'), if today.starts_with(y) { String::new() } else { format!(" {y}") })
+        }
+        _ => return stamp.into(),
+    };
+    format!("{day} at {time}")
 }
 
 /// Words on the screen, as wide as their place lets them be.
@@ -90,10 +117,21 @@ pub fn drawn(grows: &[&str]) -> gtk::Widget {
 pub fn run(opts: Options) -> i32 {
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
+    fonts::bring();
     let app = adw::Application::builder().application_id("org.thepriest.chucknorris")
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
     app.connect_activate(move |app| window::build(app, opts.clone()));
     let code = app.run_with_args::<&str>(&[]).value();
     chuck_tools::kill_all();
     code
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_moment_as_people_say_it() {
+        for (t, is) in [("2026-12-23 11:38", "today at 11:38"), ("2026-12-22 09:05", "yesterday at 9:05"), ("2026-12-03 00:20", "3 Dec at 0:20"), ("2025-01-10 17:00", "10 Jan 2025 at 17:00"), ("soon", "soon"), ("2026-13-01 10:00", "2026-13-01 10:00")] {
+            assert_eq!(super::said_when(t, "2026-12-23", "2026-12-22"), is);
+        }
+    }
 }

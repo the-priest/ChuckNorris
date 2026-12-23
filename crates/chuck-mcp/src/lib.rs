@@ -374,7 +374,7 @@ impl Server {
         -> Result<Value, String> {
         if !self.alive() {
             return Err(format!("{}: the server isn't running{}", self.name,
-                               self.last_error().map(|e| format!(" — {e}")).unwrap_or_default()));
+                               self.last_error().map(|e| format!(": {e}")).unwrap_or_default()));
         }
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (tx, rx) = channel();

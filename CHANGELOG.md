@@ -9,6 +9,16 @@
   click away afterwards. When the job is done its steps fold into one line ("Worked for 2 min · 14 steps"), so
   the answer stands right under your question, with copy, read aloud, time and cost beneath it. The right side
   opens by itself only when it has a plan, goals or a running server to show. Nobody pops up any more.
+- **Nicer to read.** Chuck brings its own typefaces (Inter and JetBrains Mono), so it looks the same on every
+  computer. Answers have room to breathe, code is coloured, tables, quotes, links and lists are drawn properly, and
+  what it wrote or edited unfolds to the change itself, green for what came and red for what went; `/diff` shows a
+  whole job that way. A file is coloured already while it is being written. Settings has its pages down the side and
+  shows each look before you pick it, Ctrl+K has a picture and a place for every command, Ctrl and + or − changes the size
+  of the text, and the window works down to the width of a phone.
+- **Talk to it, hands-free.** Ctrl+T starts a talk: you speak, it notices when you have finished, does the work and
+  answers aloud, and listens again. You can cut in while it speaks, answer its questions by voice, and pause it with
+  the space bar. Ctrl+M still just writes down what you say. Understanding what you said happens on your computer too, with a model that
+  knows the punctuation as well as the words, and what it isn't sure of is marked so you can look before you send.
 - **Anything, not only code.** It works on the computer itself: it checks and repairs it, makes documents,
   tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins. A server it
   starts for you stays up after the job, with buttons to open and stop it.

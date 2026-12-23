@@ -57,6 +57,8 @@ pub enum Event {
     /// never shown, logged or sent to the model.
     /// (`key`: the name of the key or token it is, else a password for sudo.)
     Secret { id: AgentId, prompt: String, key: Option<String> },
+    /// What the next Action of this agent changed in a file, as a diff.
+    Changed { id: AgentId, diff: String },
     /// The job works in this project from now on.
     Folder { path: std::path::PathBuf },
     /// The steps the agent means to take, and which are done.

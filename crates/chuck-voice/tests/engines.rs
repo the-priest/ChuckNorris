@@ -2,7 +2,7 @@
 //! server (a private HOME and PATH): Kokoro streamed gaplessly in order, a
 //! broken Kokoro handing over to another voice, Stop, and listening.
 
-use chuck_voice::{Ears, Heard, Prefs, Voice};
+use chuck_voice::{Ear, Ears, Heard, Prefs, Voice};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -137,20 +137,40 @@ fn speaking_listening_and_stopping() {
     assert!(who().starts_with("am_michael") && who().ends_with("en-us -"), "{}", who());
     voice4.shutdown();
 
-    // listening: what was said comes back, trimmed
+    // listening: the words as they come, then what was said, trimmed
     let ears = Ears::new();
-    let (tx, rx) = std::sync::mpsc::channel();
-    ears.listen(tx, "", 8.0, 30.0);
-    let mut got = Vec::new();
-    while let Ok(ev) = rx.recv_timeout(Duration::from_secs(20)) {
-        let end = matches!(ev, Heard::Final(_) | Heard::Error(_) | Heard::Nothing);
-        got.push(ev);
-        if end {
-            break;
+    let hear = |ear: &Ear, then: &dyn Fn(&Heard)| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        ears.listen(tx, ear, "", 8.0, 30.0);
+        let mut got = Vec::new();
+        while let Ok(ev) = rx.recv_timeout(Duration::from_secs(20)) {
+            then(&ev);
+            let end = matches!(ev, Heard::Final(_) | Heard::Error(_) | Heard::Nothing | Heard::Cancelled);
+            got.push(ev);
+            if end {
+                break;
+            }
         }
+        assert!(!ears.busy());
+        got
+    };
+    let english = Ear::of("en");
+    assert!(english.ready() && !Ear::of("de").ready());
+    let start = [Heard::Listening, Heard::Speech, Heard::Level(0.25), Heard::Partial("hello".into())];
+    let whole = || start.iter().cloned().chain([Heard::Final("hello chuck".into())]).collect::<Vec<_>>();
+    assert_eq!(hear(&english, &|_| {}), whole());
+    // said to be done, or never mind: the next listen is a fresh one, by the same listener
+    let on = |e: &Heard, f: &dyn Fn()| if matches!(e, Heard::Partial(_)) { f() };
+    std::env::set_var("FAKE_WAITS", "1"); // (a listener that ends only when it is told)
+    let german = h.join(".local/share/chucknorris/voices/stt/parakeet-v3");
+    std::fs::create_dir_all(&german).unwrap();
+    for f in ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"] {
+        std::fs::write(german.join(f), "x").unwrap();
     }
-    assert_eq!(got, vec![Heard::Listening, Heard::Speech, Heard::Level(0.25), Heard::Final("hello chuck".into())]);
-    assert!(!ears.busy());
+    let german = Ear::of("de");
+    assert_eq!(hear(&german, &|e| on(e, &|| ears.finish())), whole(), "another language: another listener");
+    assert_eq!(hear(&german, &|e| on(e, &|| ears.cancel())).last(), Some(&Heard::Cancelled));
+    assert_eq!(std::fs::read_to_string(h.join("stt.starts")).unwrap(), "moonshine en\nparakeet de\n");
 
     // nothing outlives the app
     voice.shutdown();

@@ -127,7 +127,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
         .unwrap_or_else(|e| fail(&e.to_string()));
     let pts = sh.points(40);
     if pts.is_empty() {
-        println!("no checkpoints for {} yet — chuck takes one before every step that changes it", sh.work.display());
+        println!("no checkpoints for {} yet: Chuck takes one before every step that changes it", sh.work.display());
         return 0;
     }
     if list {
@@ -146,7 +146,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
         }
         Some(t) => pts.iter().find(|p| p.sha.starts_with(t)),
     };
-    let Some(p) = pick else { fail("no such checkpoint — `chuck rewind --list` shows them") };
+    let Some(p) = pick else { fail("no such checkpoint: `chuck rewind --list` shows them") };
     match sh.restore(&p.sha) {
         Ok((undo, changed)) => {
             println!("rewound {} to {} ({}): {} file(s) put back", sh.work.display(), &p.sha[..10], p.label, changed.len());
@@ -221,7 +221,7 @@ fn cmd_inbox(arg: Option<&str>) -> i32 {
         let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let t = it.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
         let new = if it.get("unread").and_then(|v| v.as_bool()) == Some(true) { "● " } else { "  " };
-        println!("{new}{}  {} — {}\n{}\n", chuck_store::ledger::stamp_at(t, "%a %d %b %H:%M"), s("daemon"), s("why"),
+        println!("{new}{}  {}: {}\n{}\n", chuck_store::ledger::stamp_at(t, "%a %d %b %H:%M"), s("daemon"), s("why"),
                  s("report").trim().lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n"));
     }
     println!("{} unread · `chuck inbox read` marks them read", ib.unread());
@@ -231,7 +231,7 @@ fn cmd_inbox(arg: Option<&str>) -> i32 {
 fn cmd_ledger(n: usize) -> i32 {
     let l = Ledger::at(&Ledger::default_path());
     let v = l.verify();
-    println!("evidence ledger — {} entries, {}: {}", v.count, if v.ok { "VERIFIED" } else { "BROKEN" }, v.message);
+    println!("evidence ledger: {} entries, {}: {}", v.count, if v.ok { "VERIFIED" } else { "BROKEN" }, v.message);
     println!("({})\n", l.path.display());
     let all = l.read_all();
     for e in all.iter().skip(all.len().saturating_sub(n)) {
@@ -247,8 +247,12 @@ fn cmd_ledger(n: usize) -> i32 {
 fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
     let s = Settings::load();
     let status = |s: &Settings| {
-        println!("speaking   {}", chuck_voice::Voice::new().status(&chuck_voice::Prefs::from(s)));
-        println!("listening  {}", chuck_voice::listen::status(s.str("mic_command").unwrap_or("")));
+        let (voice, ear, prefs) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(s), chuck_voice::Prefs::from(s));
+        println!("speaking   {}", voice.status(&prefs));
+        println!("listening  {}", ear.status(s.str("mic_command").unwrap_or("")));
+        if !ear.ready() || !matches!(voice.engine_for(&prefs), Some("kokoro" | "piper")) {
+            println!("Set up what is missing with: chuck voice install");
+        }
     };
     match arg {
         None | Some("status") => {
@@ -266,7 +270,7 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
                 let _ = std::io::stdout().flush();
             };
             // (`chuck voice install german croatian`: those voices too, or just those)
-            let said = if rest.is_empty() { chuck_voice::install::all(&say) } else {
+            let said = if rest.is_empty() { chuck_voice::install::all(&chuck_voice::Ear::from(&s), &say) } else {
                 rest.iter().map(|l| chuck_voice::install::a_language(l, &say)).collect()
             };
             for r in &said {

@@ -57,7 +57,7 @@ pub(super) fn attach_file(shared: &Shared, path: PathBuf) {
     pic.set_content_fit(gtk::ContentFit::Cover);
     pic.set_size_request(88, 56);
     pic.add_css_class("attach-shot");
-    pic.set_tooltip_text(Some(&format!("{} — goes with your next message", path.display())));
+    pic.set_tooltip_text(Some(&format!("{} goes with your next message", path.display())));
     chip.set_child(Some(&pic));
     let x = gtk::Button::from_icon_name("chuck-close-symbolic");
     x.add_css_class("attach-x");

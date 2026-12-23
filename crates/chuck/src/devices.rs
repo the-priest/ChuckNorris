@@ -157,7 +157,7 @@ pub fn fix_task(args: &[String]) -> Option<String> {
 
 /// `chuck kit DIR`: the checker on a USB stick.
 pub fn kit_cmd(dir: Option<&str>) -> i32 {
-    let dir = dir.unwrap_or_else(|| fail("chuck kit DIR — the folder (a USB stick) to put the checker in"));
+    let dir = dir.unwrap_or_else(|| fail("chuck kit DIR: which folder (a USB stick) should the checker go in?"));
     let files = kit::write(Path::new(dir)).unwrap_or_else(|e| fail(&format!("{dir}: {e}")));
     println!("In {}:", files[0].parent().unwrap_or(Path::new(dir)).display());
     for f in &files {

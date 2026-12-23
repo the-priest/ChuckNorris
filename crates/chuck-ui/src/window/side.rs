@@ -157,12 +157,20 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         return;
     }
     let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.restore(sha));
-    let text = match r {
-        Ok((undo, changed)) => format!("{} is as it was at that point ({} file{} put back). To take this back too: the newest point in the \
-            list (`{}`).", folder.display(), changed.len(), if changed.len() == 1 { "" } else { "s" }, &undo[..10.min(undo.len())]),
-        Err(e) => format!("Couldn't rewind: {e}"),
+    let (kind, class, text) = match r {
+        Ok((_, changed)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(&folder))),
+        Ok((_, changed)) => {
+            let mut names: Vec<String> = changed.iter().take(8).map(|f| format!("- `{f}`")).collect();
+            if changed.len() > 8 {
+                names.push(format!("- and {} more", changed.len() - 8));
+            }
+            ("Put back", "info-card", format!("{} in `{}`:\n\n{}\n\nWant it back after all? The newest point under **Go back to**, on the right, has \
+                everything as it was a moment ago.", if changed.len() == 1 { "One file".to_string() } else { format!("{} files", changed.len()) },
+                tilde(&folder), names.join("\n")))
+        }
+        Err(e) => ("Couldn't put it back", "gap-card", e.to_string()),
     };
-    st.add(Entry::Card { kind: "Rewound".into(), class: "info-card".into(), text, opens: vec![] });
+    st.add(Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] });
     st.save();
     refresh_checkpoints(&st, shared);
     refresh_chats(&st, shared);
@@ -483,7 +491,7 @@ pub(super) fn refresh_devices(st: &State, shared: &Shared) {
         let what = if d.name == chuck_device::THIS { "Not checked yet".to_string() } else {
             format!("{} · {}", if d.about.is_empty() { d.os.label().to_string() } else { d.about.clone() }, d.via()) };
         let last = st.health.get(&d.name).map(|r| (r.count(chuck_device::health::Level::Bad) == 0,
-                                                   format!("{} ({})", r.verdict(), r.when)));
+                                                   format!("{} Checked {}.", r.verdict(), crate::when(&r.when))));
         (d.name.clone(), what, last)
     }).collect();
     let checking: Vec<String> = st.checks.iter().map(|c| c.0.clone()).collect();

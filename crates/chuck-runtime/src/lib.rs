@@ -225,15 +225,22 @@ pub struct Job {
     /// Screenshots the user pasted with the request (PNG files): the vision
     /// model describes each before the work starts.
     pub images: Vec<PathBuf>,
+    /// It was said out loud, and the answer is read out loud: a talk.
+    pub spoken: bool,
     /// Where the programs it leaves running are kept ([`programs::Programs::kept`]:
     /// past this job).
     pub programs: programs::Programs,
 }
 
+/// What goes with words that were said out loud.
+const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so take what they most likely meant. Your answer is read out to them. \
+    Answer the way people talk: what came of it first, in one to four short sentences, without lists, headings, tables, links or code. If there is more that is \
+    worth reading, put it under a line of its own with only `---`: that part is shown, not read out.)";
+
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {
         Job { ask: ask.into(), folder: folder.as_ref().to_path_buf(), thread: String::new(), history: Vec::new(), answers: None, steer: None,
-              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new(), programs: Default::default() }
+              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new(), spoken: false, programs: Default::default() }
     }
 }
 
@@ -381,6 +388,7 @@ impl Runtime {
         let first = if job.images.is_empty() { job.ask.clone() } else {
             format!("{}\n\n{}", job.ask, browse::pasted(&ctx, lead, &job.images))
         };
+        let first = if job.spoken { format!("{first}\n\n{SPOKEN}") } else { first };
         let history = if resumed.is_some() { Vec::new() } else { turns(&job.history) };
         let ask = resumed.as_ref().map_or(job.ask.clone(), |r| r.ask.clone());
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);

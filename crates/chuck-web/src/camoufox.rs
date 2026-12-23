@@ -36,9 +36,7 @@ use std::time::{Duration, Instant};
 pub const BRIDGE: &str = include_str!("camoufox_bridge.py");
 
 /// How to set it up, for messages.
-pub const INSTALL: &str = "re-run Chuck's installer (it sets Camoufox up), or: python3 -m venv \
-    ~/.local/share/chucknorris/camoufox && ~/.local/share/chucknorris/camoufox/bin/pip install 'camoufox[geoip]' && \
-    ~/.local/share/chucknorris/camoufox/bin/python -m camoufox fetch";
+pub const INSTALL: &str = "running Chuck's installer again sets it up";
 
 /// A Camoufox Chuck can run.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,8 +133,8 @@ fn probe(python: &Path) -> Result<(PathBuf, bool, bool), (bool, String)> {
 pub fn check(python: &Path) -> Result<Install, String> {
     match probe(python) {
         Ok((exe, addons, geoip)) => Ok(Install { python: python.to_path_buf(), exe: Some(exe), addons, geoip }),
-        Err((true, why)) => Err(format!("Camoufox's browser isn't downloaded ({}): run `{} -m camoufox fetch`, or \
-            re-run Chuck's installer", why.trim_end_matches('.'), python.display())),
+        Err((true, why)) => Err(format!("Camoufox's browser isn't downloaded ({}): `{} -m camoufox fetch` does that, and so \
+            does running Chuck's installer again", why.trim_end_matches('.'), python.display())),
         Err((false, _)) => Err(format!("Camoufox isn't installed: {INSTALL}")),
     }
 }

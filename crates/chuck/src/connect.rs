@@ -170,7 +170,7 @@ pub fn models_cmd(arg: Option<&str>) {
     let mut m = setup::models(&s);
     let auto = m.main.is_empty();
     let notes = setup::settle(&mut m, &a, &live).unwrap_or_else(|e| fail(&e));
-    println!("{} — {}", a.provider.name, a.base);
+    println!("{}, {}", a.provider.name, a.base);
     println!("does the work        {}{}{}", m.main, if auto { "  (chosen by Chuck)" } else { "  (your choice; `chuck models auto` lets Chuck choose)" },
              match chuck_model::price_for(&m.main) { Some((i, _, o)) if i + o > 0.0 => format!("  ${i:.2} in / ${o:.2} out per million tokens"), _ => String::new() });
     println!("looks at pictures    {}", if chuck_model::sees_images(&m.main) { "itself" } else if m.vision.is_empty() { "nothing here can" } else { &m.vision });

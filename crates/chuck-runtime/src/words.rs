@@ -249,7 +249,7 @@ pub fn still_open(gaps: &[String]) -> Vec<String> {
             continue
         } else if let Some((_, text)) = g.split_once(" has no evidence: ").filter(|_| is_id) {
             unshown.push(id);
-            format!("{} — {NOT_YET}", text.trim().trim_end_matches('.'))
+            format!("{}: {NOT_YET}", text.trim().trim_end_matches('.'))
         } else if is_id && g.contains("'s verification ") {
             if unshown.contains(&id) {
                 continue; // the same thing, said once
@@ -357,7 +357,7 @@ mod tests {
                  "c1's verification `df -h /` hasn't passed since the last change".into(),
                  "c2's verification `pytest -q` hasn't passed since the last change".into(),
                  "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into()];
-        assert_eq!(still_open(&g), ["the disk has room again — not there yet", "`pytest -q` hasn't passed since the last change",
+        assert_eq!(still_open(&g), ["the disk has room again: not there yet", "`pytest -q` hasn't passed since the last change",
                                     "It hasn't been checked again since the last change"]);
     }
 }

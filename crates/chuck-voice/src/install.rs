@@ -1,4 +1,4 @@
-//! Setting the voice up: Kokoro (speaking) and Moonshine (listening), both
+//! Setting the voice up: Kokoro (speaking) and the model that listens, both
 //! in one private Python environment with their models next to it. Safe to
 //! run again: what is already here and whole is never downloaded twice, a
 //! cut-off download is never kept, and Kokoro's files are checked against
@@ -20,8 +20,6 @@ const KOKORO_SUMS: &[(&str, u64, &str)] = &[
     ("kokoro-v1.0.onnx", 325_505_369, "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"),
     ("voices-v1.0.bin", 28_214_398, "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
 ];
-const STT_MODEL_URL: &str =
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2";
 const VAD_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
 
 const VOICES_URL: &str =
@@ -38,11 +36,26 @@ fn mb(n: u64) -> String {
     if n >= 1 << 20 { format!("{} MB", n >> 20) } else { format!("{} KB", n >> 10) }
 }
 
+/// A program that helps to set the voice up. It ends with Chuck: a window
+/// that closes halfway leaves nothing unpacking (the next set-up starts over).
+fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    use std::os::unix::process::CommandExt;
+    let mut c = Command::new(program);
+    c.stdin(Stdio::null());
+    unsafe {
+        c.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    c
+}
+
 /// The environment at `venv` with `packages` in it (checked by importing
 /// `module`): made if missing (or made without pip), else just checked.
 pub fn ensure_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -> Result<(), String> {
     let py = venv.join("bin/python");
-    let imports = || Command::new(&py).args(["-c", &format!("import {module}")]).stdin(Stdio::null())
+    let imports = || helper(&py).args(["-c", &format!("import {module}")])
         .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
     if py.exists() && imports() {
         return Ok(());
@@ -50,7 +63,7 @@ pub fn ensure_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&s
     if !py.exists() || !venv.join("bin/pip").exists() {
         say("creating the voice's own Python environment");
         let base = which("python3").ok_or("python3 isn't installed")?;
-        let o = Command::new(base).args(["-m", "venv", "--clear"]).arg(venv).stdin(Stdio::null()).output()
+        let o = helper(base).args(["-m", "venv", "--clear"]).arg(venv).output()
             .map_err(|e| e.to_string())?;
         if !o.status.success() {
             return Err(format!("couldn't create a Python environment (on Debian/Ubuntu: apt install python3-venv): {}",
@@ -59,8 +72,8 @@ pub fn ensure_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&s
     }
     if !packages.is_empty() {
         say(&format!("installing {} (pip)", packages.join(", ")));
-        let o = Command::new(venv.join("bin/pip")).args(["install", "-q", "-U"]).args(packages)
-            .env("PIP_NO_INPUT", "1").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+        let o = helper(venv.join("bin/pip")).args(["install", "-q", "-U"]).args(packages)
+            .env("PIP_NO_INPUT", "1").output().map_err(|e| e.to_string())?;
         if !o.status.success() {
             return Err(format!("pip install {} failed: {}", packages.join(" "), tail(&o.stderr, &o.stdout, 300)));
         }
@@ -169,7 +182,7 @@ fn part(agent: &ureq::Agent, url: &str, f: &mut std::fs::File, got: &mut u64, to
         }
         if last.elapsed() > Duration::from_millis(500) {
             last = Instant::now();
-            say(&format!("downloading {label} — {}{}", mb(*got), if *total > 0 { format!(" of {}", mb(*total)) } else { String::new() }));
+            say(&format!("Downloading {label}: {}{}", mb(*got), if *total > 0 { format!(" of {}", mb(*total)) } else { String::new() }));
         }
     }
 }
@@ -216,7 +229,7 @@ pub fn kokoro(say: &dyn Fn(&str)) -> Result<String, String> {
         say(&format!("checking {label}"));
         if !whole(dest, &name, true) {
             let _ = std::fs::remove_file(dest);
-            return Err(format!("{label} arrived damaged (checksum mismatch) — try again"));
+            return Err(format!("{label} arrived damaged (checksum mismatch): try again"));
         }
     }
     Ok("natural voice ready (Kokoro)".into())
@@ -255,9 +268,9 @@ pub fn a_language(name: &str, say: &dyn Fn(&str)) -> Result<String, String> {
     Ok(format!("{} can be read aloud", crate::tongue::name(l)))
 }
 
-/// Set up voice input (about 250 MB): sherpa-onnx, the Moonshine model and
-/// the speech detector.
-pub fn listening(say: &dyn Fn(&str)) -> Result<String, String> {
+/// Set up voice input: sherpa-onnx, the speech detector and the model for
+/// the language you speak.
+pub fn listening(ear: &crate::listen::Ear, say: &dyn Fn(&str)) -> Result<String, String> {
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure_venv(&venv(), &["sherpa-onnx", "numpy"], "sherpa_onnx, numpy", say)?;
     let stt = voice_dir().join("stt");
@@ -266,8 +279,8 @@ pub fn listening(say: &dyn Fn(&str)) -> Result<String, String> {
     if !vad.exists() {
         download(VAD_URL, &vad, "the speech detector", say, &|| false)?;
     }
-    model(&stt.join("moonshine-base-en"), crate::listen::MODEL_FILES, STT_MODEL_URL, "the speech model", say, &|| false)?;
-    Ok("voice input ready (Moonshine, local)".into())
+    model(&ear.dir(), ear.files(), ear.url(), "the speech model", say, &|| false)?;
+    Ok(format!("voice input ready ({})", ear.hears()))
 }
 
 /// The model `files` in `dir`, out of the archive at `url` unless they are there.
@@ -316,12 +329,12 @@ fn unpack(arc: &Path, to: &Path, keep: &[&str]) -> Result<(), String> {
     let tmp = to.with_extension("unpack");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let mut o = Command::new("tar").arg("-xaf").arg(arc).arg("-C").arg(&tmp).arg("--no-same-owner")
-        .stdin(Stdio::null()).output().map_err(|e| format!("tar: {e}"))?;
+    let mut o = helper("tar").arg("-xaf").arg(arc).arg("-C").arg(&tmp).arg("--no-same-owner")
+        .output().map_err(|e| format!("tar: {e}"))?;
     if !o.status.success() {
         // (tar needs bzip2 for it, which not every system has; Python brings its own)
         let py = "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data')";
-        if let Ok(p) = Command::new(crate::speak::voice_python().unwrap_or_else(|| "python3".into())).args(["-I", "-c", py]).arg(arc).arg(&tmp).stdin(Stdio::null()).output() {
+        if let Ok(p) = helper(crate::speak::voice_python().unwrap_or_else(|| "python3".into())).args(["-I", "-c", py]).arg(arc).arg(&tmp).output() {
             if p.status.success() {
                 o = p;
             }
@@ -351,8 +364,8 @@ fn unpack(arc: &Path, to: &Path, keep: &[&str]) -> Result<(), String> {
 }
 
 /// Both, as the installer and Settings run it: what each came to.
-pub fn all(say: &dyn Fn(&str)) -> Vec<Result<String, String>> {
-    vec![kokoro(say), listening(say)]
+pub fn all(ear: &crate::listen::Ear, say: &dyn Fn(&str)) -> Vec<Result<String, String>> {
+    vec![kokoro(say), listening(ear, say)]
 }
 
 #[cfg(test)]

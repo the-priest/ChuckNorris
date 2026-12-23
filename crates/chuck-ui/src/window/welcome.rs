@@ -11,6 +11,12 @@ pub(super) struct Welcome {
     pub ideas: gtk::Box,
     /// Hidden once an AI is connected.
     pub connect: gtk::Box,
+    /// What a very narrow window does without.
+    pub spare: Vec<gtk::Widget>,
+    /// Chuck's mark, smaller there.
+    pub mark: gtk::Image,
+    /// The service, its key and the button: under each other there.
+    pub service: gtk::Box,
 }
 
 /// (icon, what it says, what it means, what pressing it does)
@@ -33,7 +39,6 @@ enum Idea {
 pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
     b.set_valign(gtk::Align::End);
-    b.set_halign(gtk::Align::Center);
     b.set_margin_top(16);
     b.set_margin_bottom(10);
     b.set_margin_start(24);
@@ -52,15 +57,18 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     lede.set_max_width_chars(90);
     lede.set_margin_top(8);
     b.append(&lede);
-    let connect = connect_card(slot);
+    let (connect, service) = connect_card(slot);
+    let mut spare: Vec<gtk::Widget> = Vec::new();
     connect.set_margin_top(24);
-    b.append(&connect);
+    // (as wide as the box below it)
+    b.append(&adw::Clamp::builder().maximum_size(760).tightening_threshold(760).child(&connect).build());
     let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).row_spacing(8).column_spacing(8)
         .max_children_per_line(3).min_children_per_line(1).homogeneous(true).build();
-    for (icon, title, what, idea) in IDEAS {
+    for (at, (icon, title, what, idea)) in IDEAS.iter().enumerate() {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
         row.set_halign(gtk::Align::Center);
-        row.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+        let pic = gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic"));
+        row.append(&pic);
         let t = label(title, &[]);
         t.set_wrap(false);
         row.append(&t);
@@ -85,6 +93,9 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
         // (the button takes the focus, not the cell around it)
         if let Some(cell) = btn.parent() {
             cell.set_focusable(false);
+            if at > 3 {
+                spare.push(cell);
+            }
         }
     }
     let ideas = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -94,12 +105,12 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     // as wide as the box above it
     flow.set_margin_start(24);
     flow.set_margin_end(24);
-    ideas.append(&adw::Clamp::builder().maximum_size(840).child(&flow).build());
-    Welcome { root: b, ideas, connect }
+    ideas.append(&adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&flow).build());
+    Welcome { root: b, ideas, connect, spare, mark, service }
 }
 
 /// From nothing to a first job: which service, its key, does it work.
-fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> gtk::Box {
+fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box) {
     let c = gtk::Box::new(gtk::Orientation::Vertical, 10);
     c.add_css_class("connect");
     c.set_visible(false);
@@ -116,7 +127,6 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> gtk::Box {
     row.append(&go);
     c.append(&row);
     let say = label("", &["menu-sub"]);
-    say.set_max_width_chars(70);
     c.append(&say);
     let about = {
         let (say, key, list) = (say.clone(), key.clone(), list.clone());
@@ -172,7 +182,7 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> gtk::Box {
     let t = tried.clone();
     go.connect_clicked(move |_| t());
     key.connect_activate(move |_| tried());
-    c
+    (c, row)
 }
 
 pub(super) fn capital(s: &str) -> String {

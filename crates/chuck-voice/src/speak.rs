@@ -20,12 +20,12 @@ pub const KOKORO_RATE: u32 = 24_000;
 pub const DEFAULT_KOKORO_VOICE: &str = "am_michael:0.6,am_fenrir:0.4";
 /// (voice, what it sounds like), for Settings.
 pub const KOKORO_VOICES: &[(&str, &str)] = &[
-    (DEFAULT_KOKORO_VOICE, "Chuck — deep, steady (Michael + Fenrir)"),
-    ("af_heart", "Heart — warm, the most natural"), ("af_bella", "Bella — bright, expressive"),
-    ("am_michael", "Michael — calm American"), ("am_fenrir", "Fenrir — deeper American"),
-    ("am_puck", "Puck — lively American"), ("am_onyx", "Onyx — low American"), ("af_nicole", "Nicole — soft, close"),
-    ("af_sarah", "Sarah — clear American"), ("bm_george", "George — British"),
-    ("bm_fable", "Fable — British storyteller"), ("bf_emma", "Emma — British"),
+    (DEFAULT_KOKORO_VOICE, "Chuck, deep and steady"),
+    ("af_heart", "Heart, the most natural"), ("af_bella", "Bella, bright and expressive"),
+    ("am_michael", "Michael, calm American"), ("am_fenrir", "Fenrir, deeper American"),
+    ("am_puck", "Puck, lively American"), ("am_onyx", "Onyx, low American"), ("af_nicole", "Nicole, soft and close"),
+    ("af_sarah", "Sarah, clear American"), ("bm_george", "George, British"),
+    ("bm_fable", "Fable, British storyteller"), ("bf_emma", "Emma, British"),
 ];
 
 const KOKORO_SERVER: &str = include_str!("kokoro_server.py");
@@ -540,13 +540,13 @@ impl Voice {
     pub fn status(&self, p: &Prefs) -> String {
         let err = self.inner.lock().unwrap().last_error.clone();
         let base = match self.engine_for(p) {
-            Some("kokoro") => format!("Kokoro · {}", p.kokoro_voice),
-            Some("piper") => format!("Piper · {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            Some("kokoro") => format!("Kokoro: {}", KOKORO_VOICES.iter().find(|v| v.0 == p.kokoro_voice).map_or(p.kokoro_voice.as_str(), |v| v.1)),
+            Some("piper") => format!("Piper: {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
                 .unwrap_or_default()),
-            Some(_) => "espeak-ng, a robotic one. Set up the natural one below, or with: chuck voice install".into(),
-            None => "No voice yet. Set up a natural one below, or with: chuck voice install".into(),
+            Some(_) => "A robotic one (espeak-ng). The natural one isn't set up yet".into(),
+            None => "Not set up yet".into(),
         };
-        if err.is_empty() { base } else { format!("{base} — last problem: {err}") }
+        if err.is_empty() { base } else { format!("{base}. The last problem: {err}") }
     }
 
     /// Start Kokoro now, so the first reply speaks at once.
@@ -698,7 +698,7 @@ impl Voice {
         i.last_error = if tried.is_empty() {
             "no audio player found (install pipewire-pulse or pulseaudio-utils for paplay, or alsa-utils for aplay)".into()
         } else {
-            format!("no audio player could play sound — {}", tried.join("; "))
+            format!("no audio player could play sound: {}", tried.join("; "))
         };
         None
     }

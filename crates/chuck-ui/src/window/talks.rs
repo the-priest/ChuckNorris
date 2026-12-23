@@ -19,11 +19,12 @@ pub(super) struct Talk {
     lane: Option<Lane>,
     drawn: VecDeque<(gtk::Widget, usize)>,
     more: Option<gtk::Button>,
-    writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
+    writing: Option<(AgentId, String, gtk::Label, crate::words::Words)>,
     live_cards: Vec<gtk::Box>,
     typing: Option<Reply>,
     held: Vec<Entry>,
     printed: HashMap<AgentId, String>,
+    changed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
     waiting: Vec<Waits>,
     auto_cancel: Rc<Cell<bool>>,
@@ -85,6 +86,7 @@ impl State {
         swap(&mut self.typing, &mut t.typing);
         swap(&mut self.held, &mut t.held);
         swap(&mut self.printed, &mut t.printed);
+        swap(&mut self.changed, &mut t.changed);
         swap(&mut self.at_work, &mut t.at_work);
         swap(&mut self.waiting, &mut t.waiting);
         swap(&mut self.auto_cancel, &mut t.auto_cancel);
@@ -101,7 +103,7 @@ impl State {
         let mut t = Talk {
             transcript: transcript(), panel: (self.new_panel)(), folder: self.folder.clone(), file: PathBuf::new(), saved: Saved::fresh(),
             running: None, names: HashMap::new(), models: HashMap::new(), lane: None, drawn: VecDeque::new(), more: None, writing: None, live_cards: Vec::new(), typing: None, held: Vec::new(),
-            printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(), auto_cancel: Rc::new(Cell::new(false)), last_ps: Vec::new(),
+            printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(), auto_cancel: Rc::new(Cell::new(false)), last_ps: Vec::new(),
             later: Vec::new(), unsaved: false, unseen: false, draft: String::new(),
         };
         self.swap(&mut t);

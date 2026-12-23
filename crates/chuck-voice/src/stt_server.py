@@ -2,39 +2,61 @@
 
 Run by the voice venv's Python (it needs sherpa-onnx and numpy):
 
-    python stt_server.py MODEL_DIR VAD.onnx
+    python stt_server.py '{"kind": "moonshine", "model": DIR, "vad": VAD.onnx, "language": "en", "idle": 600}'
 
-The speech model is loaded once. Then, per command line on stdin:
+kind: moonshine (English), parakeet (European languages), sense (Chinese,
+Japanese, Korean), whisper (the rest). Orders are taken from the first moment:
+the first listen records while the libraries and the speech model are still
+being loaded, so nothing of what you say is lost. The program ends by itself
+when nothing was asked of it for `idle` seconds: the model takes hundreds of
+megabytes.
+Then, per command line on stdin:
 
-    {"cmd": "listen", "recorders": [[argv...], ...], "max_wait": 8, "max_len": 30}
+    {"cmd": "listen", "recorders": [[argv...], ...], "max_wait": 8, "max_len": 120}
+    {"cmd": "finish"}                        that was all: write down what was said up to now
     {"cmd": "cancel"}
 
-"listen" starts a recorder (raw 16 kHz mono s16 on its stdout), runs the
-Silero voice-activity detector over it, and as soon as you stop talking
-transcribes what you said. A recorder that ends before giving any sound
-(pw-record that can't write raw audio to a pipe, parecord with no
-pipewire-pulse, a missing device) is not silence: the next one is tried,
-and only when none works is it an error, naming why each failed. Events go
-to stdout, one JSON object per line:
+"listen" starts a recorder (raw 16 kHz mono s16 on its stdout) and runs the
+Silero voice-activity detector over it. Every stretch of speech is written
+down as soon as it ends; you are done when it has been quiet for a moment, or
+for a longer one when what you said breaks off ("open the folder with the").
+A recorder that ends before giving any sound (pw-record that can't write raw
+audio to a pipe, parecord with no pipewire-pulse, a missing device) is not
+silence: the next one is tried, and only when none works is it an error,
+naming why each failed. Events go to stdout, one JSON object per line:
 
-    {"event": "ready"}                       model loaded
-    {"event": "listening"}                   the recorder is running
-    {"event": "level", "rms": 0.08}          about ten a second, for a meter
+    {"event": "ready"}                       commands are read
+    {"event": "listening"}                   the recorder is running, nothing said yet
+    {"event": "level", "rms": 0.08}          about twenty a second, for a meter
     {"event": "speech"}                      you started talking
+    {"event": "partial", "text": "..."}      what you said up to now
+    {"event": "loading"}                     you were heard; the model isn't there yet
     {"event": "final", "text": "..."}        what you said
     {"event": "nothing"}                     no speech before max_wait
+    {"event": "cancelled"}
     {"event": "recorder", "argv": [...]}     the recorder that worked (if not the first)
     {"event": "error", "error": "..."}
 """
+import collections
 import json
 import os
-import select
+import queue
 import subprocess
 import sys
 import threading
 import time
 
 RATE = 16000
+# a recorder that ends having given less than this much audio never worked
+MIN_AUDIO = RATE * 2 // 5          # 0.2 s of 16-bit samples, in bytes
+# one that runs but sends nothing for this long (no source linked, a
+# suspended device) is dead too: the next one is tried, not "silence"
+NO_AUDIO_AFTER = 3.0
+# how long it is quiet (seconds) after a whole sentence, and after half of one
+DONE, MORE = 0.9, 2.2
+# nobody ends a sentence with one of these, whatever mark the model put after it
+HANGING = set("the a an and or but to of for with in on at from into my your our is are was because so if that which when um uh er "
+              "i you we they und oder aber der die das mit für weil dass i ili ali da za sa na u kad jer et ou mais le la les de y o el con".split())
 
 
 def emit(**kw):
@@ -42,198 +64,315 @@ def emit(**kw):
     sys.stdout.flush()
 
 
-def main():
-    model_dir, vad_path = sys.argv[1], sys.argv[2]
-    try:
-        import numpy as np
-        import sherpa_onnx as so
-        j = lambda n: os.path.join(model_dir, n)          # noqa: E731
-        if os.path.exists(j("encode.int8.onnx")):
-            rec = so.OfflineRecognizer.from_moonshine(
-                preprocessor=j("preprocess.onnx"), encoder=j("encode.int8.onnx"),
-                uncached_decoder=j("uncached_decode.int8.onnx"),
-                cached_decoder=j("cached_decode.int8.onnx"), tokens=j("tokens.txt"),
-                num_threads=max(1, min(4, os.cpu_count() or 2)))
-        else:
-            raise RuntimeError(f"no speech model in {model_dir}")
-        cfg = so.VadModelConfig()
-        cfg.silero_vad.model = vad_path
-        cfg.silero_vad.threshold = 0.5
-        cfg.silero_vad.min_silence_duration = 0.8      # a pause this long ends the sentence
-        cfg.silero_vad.min_speech_duration = 0.25
-        cfg.silero_vad.max_speech_duration = 30
-        cfg.sample_rate = RATE
-        window = cfg.silero_vad.window_size
-    except Exception as ex:
-        emit(event="error", error=f"{ex.__class__.__name__}: {ex}")
-        return 1
+class Ear:
+    """The libraries and the speech model, loaded beside everything else."""
 
-    def transcribe(samples):
-        st = rec.create_stream()
+    def __init__(self, o):
+        self.o, self.failed = o, None
+        self.so = self.np = self.vad = self.rec = None
+        self.libs, self.there = threading.Event(), threading.Event()
+        self.cost = 0.0                                    # what the last writing down took
+        threading.Thread(target=self.load, daemon=True).start()
+
+    def begin(self):
+        """The libraries, and what tells speech from noise."""
+        import numpy
+        import sherpa_onnx as so
+        cfg = so.VadModelConfig()
+        cfg.silero_vad.model = self.o["vad"]
+        cfg.silero_vad.threshold = 0.5
+        cfg.silero_vad.min_silence_duration = 0.45     # a stretch of speech ends; whether you do is seen below
+        cfg.silero_vad.min_speech_duration = 0.25
+        cfg.silero_vad.max_speech_duration = 25
+        cfg.sample_rate = RATE
+        self.so, self.np, self.vad = so, numpy, cfg
+
+    def tools(self):
+        self.libs.wait()
+        if self.vad is None:
+            raise RuntimeError(self.failed)
+        return self.so, self.np, self.vad
+
+    def load(self):
+        try:
+            self.begin()
+        except Exception as ex:
+            self.failed = f"{ex.__class__.__name__}: {ex}"
+        self.libs.set()
+        if self.failed:
+            self.there.set()
+            return
+        so, o, d = self.so, self.o, self.o["model"]
+        j = lambda n: os.path.join(d, n)                   # noqa: E731
+        n = max(1, min(4, (os.cpu_count() or 2) - 1))
+        try:
+            if o["kind"] == "moonshine":
+                self.rec = so.OfflineRecognizer.from_moonshine(
+                    preprocessor=j("preprocess.onnx"), encoder=j("encode.int8.onnx"), uncached_decoder=j("uncached_decode.int8.onnx"),
+                    cached_decoder=j("cached_decode.int8.onnx"), tokens=j("tokens.txt"), num_threads=n)
+            elif o["kind"] == "parakeet":
+                self.rec = so.OfflineRecognizer.from_transducer(
+                    encoder=j("encoder.int8.onnx"), decoder=j("decoder.int8.onnx"), joiner=j("joiner.int8.onnx"), tokens=j("tokens.txt"),
+                    num_threads=n, model_type="nemo_transducer")
+            elif o["kind"] == "sense":
+                self.rec = so.OfflineRecognizer.from_sense_voice(model=j("model.int8.onnx"), tokens=j("tokens.txt"), num_threads=n,
+                                                                 use_itn=True, language=o.get("language") or "auto")
+            else:
+                self.rec = so.OfflineRecognizer.from_whisper(
+                    encoder=j("turbo-encoder.int8.onnx"), decoder=j("turbo-decoder.int8.onnx"), tokens=j("turbo-tokens.txt"), num_threads=n,
+                    language=o.get("language") or "", task="transcribe", tail_paddings=300)
+            self._write(self.np.zeros(RATE // 2, dtype=self.np.float32))   # so the first words are quick
+        except Exception as ex:
+            self.failed = f"{ex.__class__.__name__}: {ex}"
+        self.there.set()
+
+    def _write(self, samples):
+        st = self.rec.create_stream()
         st.accept_waveform(RATE, samples)
-        rec.decode_stream(st)
+        self.rec.decode_stream(st)
         return st.result.text.strip()
 
-    # warm the recogniser so the first answer is quick
-    try:
-        transcribe(np.zeros(RATE // 2, dtype=np.float32))
-    except Exception:
-        pass
-    emit(event="ready")
+    def write(self, samples):
+        if not self.there.is_set():
+            emit(event="loading")
+            self.there.wait()
+        if self.failed:
+            raise RuntimeError(self.failed)
+        t = time.monotonic()
+        text = self._write(samples)
+        self.cost = time.monotonic() - t
+        return text
 
-    cmds = []
-    cmd_ready = threading.Event()
+    def quick(self):
+        """Can it keep up with writing down half sentences?"""
+        return self.there.is_set() and not self.failed and self.o["kind"] != "whisper" and self.cost < 0.6
 
-    def read_cmds():
+
+def joined(parts):
+    out = ""
+    for p in parts:
+        # (no space between two Chinese or Japanese letters)
+        out += p if not out or out[-1] >= "\u2e80" and not "\uac00" <= out[-1] <= "\ud7a3" else " " + p
+    return out
+
+
+def whole(text):
+    """Does it sound finished?"""
+    words = text.lower().split()
+    if len(words) <= 3 and not (words and words[-1].strip(".,!?") in HANGING):
+        return True
+    return text.rstrip("\"'”»)").endswith((".", "!", "?", "…", "。", "！", "？")) and words[-1].strip(".,!?\"'") not in HANGING
+
+
+def marked(text, before):
+    """The same words, read twice: with the full stop or question mark that one of them has."""
+    bare = lambda t: "".join(c for c in t.lower() if c.isalnum())                # noqa: E731
+    if text and before and text[-1] not in ".!?…" and before[-1] in ".!?…" and bare(text) == bare(before):
+        return before
+    return text
+
+
+class Recorder:
+    """Its sound is read whatever else goes on: nothing is lost while a sentence is written down."""
+
+    def __init__(self, argv):
+        self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        self.sound = queue.Queue()
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        fd = self.proc.stdout.fileno()
+        while True:
+            try:
+                data = os.read(fd, 1600)                   # 0.05 s
+            except OSError:
+                data = b""
+            self.sound.put(data)
+            if not data:
+                return
+
+    def why(self):
+        try:
+            self.proc.wait(timeout=1)
+            return (self.proc.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
+        except Exception:
+            return ""
+
+    def end(self):
+        try:
+            self.proc.kill()
+            self.proc.wait(timeout=2)
+        except Exception:
+            pass
+
+
+class Orders:
+    """What is asked, as it comes in."""
+
+    def __init__(self):
+        self.listens, self.cancel, self.finish = queue.Queue(), threading.Event(), threading.Event()
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
         for line in sys.stdin:
             try:
-                cmds.append(json.loads(line))
-                cmd_ready.set()
+                c = json.loads(line)
             except ValueError:
-                pass
-        cmds.append({"cmd": "quit"})
-        cmd_ready.set()
-    threading.Thread(target=read_cmds, daemon=True).start()
-
-    while True:
-        cmd_ready.wait()
-        cmd_ready.clear()
-        while cmds:
-            c = cmds.pop(0)
-            if c.get("cmd") == "quit":
-                return 0
-            if c.get("cmd") != "listen":
                 continue
-            listen(c, so, np, cfg, window, transcribe, cmds)
+            if c.get("cmd") == "listen":
+                self.cancel.clear()
+                self.finish.clear()
+                self.listens.put(c)
+            elif c.get("cmd") == "cancel":
+                self.cancel.set()
+            elif c.get("cmd") == "finish":
+                self.finish.set()
+        self.cancel.set()
+        self.listens.put(None)
 
 
-# a recorder that ends having given less than this much audio never worked
-MIN_AUDIO = RATE * 2 // 5          # 0.2 s of 16-bit samples, in bytes
-# one that runs but sends nothing for this long (no source linked, a
-# suspended device) is dead too: the next one is tried, not "silence"
-NO_AUDIO_AFTER = 3.0
-
-
-def listen(c, so, np, cfg, window, transcribe, cmds):
-    recorders = c.get("recorders") or ([c["recorder"]] if c.get("recorder") else [])
-    failed = []
-    told = False
-    for i, argv in enumerate(recorders):
+def main():
+    o = json.loads(sys.argv[1])
+    if not os.path.exists(o["vad"]) or not os.path.isdir(o["model"]):
+        emit(event="error", error=f"no speech model in {o['model']}")
+        return 1
+    ear, orders = Ear(o), Orders()
+    emit(event="ready")
+    while True:
         try:
-            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    stdin=subprocess.DEVNULL)
+            c = orders.listens.get(timeout=float(o.get("idle") or 600))
+        except queue.Empty:
+            return 0
+        if c is None:
+            return 0
+        try:
+            listen(c, ear, orders)
+        except Exception as ex:
+            emit(event="error", error=f"{ex}")
+            if ear.failed:
+                return 1
+
+
+def listen(c, ear, orders):
+    failed, told = [], False
+    for i, argv in enumerate(c.get("recorders") or []):
+        try:
+            mic = Recorder(argv)
         except OSError as ex:
             failed.append(f"{argv[0]}: {ex.strerror or ex}")
             continue
         if not told:
             emit(event="listening")
             told = True
-        out = _listen_on(proc, c, so, np, cfg, window, transcribe, cmds,
-                         announce=argv if (i or failed) else None)
-        if out[0] != "dead":
+        try:
+            dead = listen_on(mic, c, ear, orders, announce=argv if (i or failed) else None)
+        finally:
+            mic.end()
+        if dead is None:
             return
-        failed.append(f"{argv[0]}: {out[1] or 'stopped at once, with no sound'}")
+        failed.append(f"{argv[0]}: {dead or 'stopped at once, with no sound'}")
     emit(event="error", error="no microphone recorder worked (" + "; ".join(failed or ["none found"])
          + "). Check that a microphone is connected and selected in your sound settings, or "
            "set Settings \u203a Voice \u203a microphone command.")
 
 
-def _listen_on(proc, c, so, np, cfg, window, transcribe, cmds, announce=None):
-    """One recorder -> ("done",) or ("dead", why) when it gave no sound."""
-    vad = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
-    t0 = time.time()
-    got = 0
-    max_wait, max_len = float(c.get("max_wait", 8)), float(c.get("max_len", 30))
-    heard = False
-    speech_t = None
+def listen_on(mic, c, ear, orders, announce=None):
+    """One recorder -> None, or why it gave no sound."""
+    t0 = time.monotonic()
+    so, np, cfg = ear.tools()                 # (it records meanwhile)
+    vad, window = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=60), cfg.silero_vad.window_size
+    max_wait, max_len = float(c.get("max_wait", 8)), float(c.get("max_len", 120))
+    got = 0                                   # bytes that came in
+    at = since = 0                            # samples looked at, and from which on we wait for a word
     buf = np.zeros(0, dtype=np.float32)
-    last_level = 0.0
-    fd = proc.stdout.fileno()
-    result = None
-    try:
-        while True:
-            if any(x.get("cmd") == "cancel" for x in cmds):
-                cmds[:] = [x for x in cmds if x.get("cmd") != "cancel"]
-                result = "cancel"
-                break
-            r, _w, _x = select.select([fd], [], [], 0.1)
-            if not r:
-                if proc.poll() is not None:
-                    err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
-                    if got < MIN_AUDIO:
-                        return ("dead", err[-200:])
-                    emit(event="error", error="the microphone stopped" + (f": {err[-200:]}" if err else ""))
-                    result = "error"
-                    break
-                if got < MIN_AUDIO and time.time() - t0 > min(NO_AUDIO_AFTER, max_wait):
-                    return ("dead", f"gave no audio in {min(NO_AUDIO_AFTER, max_wait):.0f} s")
-                if not heard and time.time() - t0 > max_wait:
-                    result = "nothing"
-                    break
-                continue
-            data = os.read(fd, 3200)                     # 0.1 s
-            if not data and got < MIN_AUDIO and not heard:
-                # ended before any sound: this recorder doesn't work here
-                try:
-                    proc.wait(timeout=1)
-                except Exception:
-                    pass
-                err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
-                return ("dead", err[-200:])
-            if data and got < MIN_AUDIO <= got + len(data) and announce:
-                emit(event="recorder", argv=announce)
-            got += len(data)
-            if not data:
-                # the recorder ended (a file being replayed, or a closed device):
-                # whatever was said up to now is the utterance
-                vad.flush()
-                if not vad.empty():
-                    seg = vad.front.samples
-                    emit(event="final", text=transcribe(np.array(seg, dtype=np.float32)))
-                    result = "final"
-                elif heard:
-                    emit(event="final", text=transcribe(buf))
-                    result = "final"
-                else:
-                    result = "nothing"
-                break
-            pcm = np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768
-            if time.time() - last_level > 0.1:
-                last_level = time.time()
-                emit(event="level", rms=round(float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0, 4))
-            buf = np.concatenate([buf, pcm])
-            while buf.size >= window:
-                vad.accept_waveform(buf[:window])
-                buf = buf[window:]
-            if vad.is_speech_detected() and not heard:
-                heard, speech_t = True, time.time()
-                emit(event="speech")
-            if not vad.empty():                           # a whole utterance, ended by a pause
-                seg = vad.front.samples
-                text = transcribe(np.array(seg, dtype=np.float32))
-                emit(event="final", text=text)
-                result = "final"
-                break
-            if not heard and time.time() - t0 > max_wait:
-                result = "nothing"
-                break
-            if heard and time.time() - speech_t > max_len:
-                vad.flush()
-                if not vad.empty():
-                    emit(event="final", text=transcribe(np.array(vad.front.samples, dtype=np.float32)))
-                    result = "final"
-                    break
-    finally:
+    before = collections.deque(maxlen=8)      # the moment before you were noticed
+    now = None                                # the sound of the stretch you are in
+    parts, first, ended = [], None, 0         # what was said, since when, until when (samples)
+    look = 0
+    seen = ""                                 # the stretch you are in, as it was read last
+
+    def written():
+        """Stretches of speech that ended."""
+        nonlocal ended, seen
+        while not vad.empty():
+            s = vad.front
+            ended = s.start + len(s.samples)
+            # (with a breath after it: cut off at the last sound, a question loses its mark)
+            text = ear.write(np.concatenate([np.array(s.samples, dtype=np.float32), np.zeros(RATE // 3, dtype=np.float32)]))
+            vad.pop()
+            text, seen = marked(text, seen), ""
+            if text:
+                parts.append(text)
+
+    def over():
+        vad.flush()
+        written()
+        if parts:
+            emit(event="final", text=joined(parts))
+        else:
+            emit(event="nothing")
+
+    while True:
+        if orders.cancel.is_set():
+            emit(event="cancelled")
+            return None
+        if orders.finish.is_set():
+            return over()
         try:
-            proc.kill()
-            proc.wait(timeout=2)
-        except Exception:
-            pass
-    if result == "nothing":
-        emit(event="nothing")
-    elif result == "cancel":
-        emit(event="cancelled")
-    return ("done",)
+            data = mic.sound.get(timeout=0.1)
+        except queue.Empty:
+            if got < MIN_AUDIO and time.monotonic() - t0 > min(NO_AUDIO_AFTER, max_wait):
+                return f"gave no audio in {min(NO_AUDIO_AFTER, max_wait):.0f} s"
+            if first is None and time.monotonic() - t0 > max_wait:
+                return over()
+            continue
+        if not data:
+            # the recorder ended (a file being replayed, or a closed device): whatever was said up to now is it
+            return mic.why() if got < MIN_AUDIO else over()
+        if got < MIN_AUDIO <= got + len(data) and announce:
+            emit(event="recorder", argv=announce)
+        got += len(data)
+        pcm = np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768
+        emit(event="level", rms=round(float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0, 4))
+        buf = np.concatenate([buf, pcm])
+        while buf.size >= window:
+            vad.accept_waveform(buf[:window])
+            buf, at = buf[window:], at + window
+        speaking = vad.is_speech_detected()
+        if speaking:
+            if first is None:
+                first = at
+                emit(event="speech")
+            if now is None:
+                now, look = list(before), at + int(0.5 * RATE)
+            now.append(pcm)
+        else:
+            before.append(pcm)
+        if not vad.empty():
+            written()
+            now = None
+            if parts:
+                emit(event="partial", text=joined(parts))
+        if speaking and now and at >= look and ear.quick():
+            text = ear.write(np.concatenate(now))
+            look = at + int(RATE * max(0.5, 5 * ear.cost))
+            if text:
+                seen = text
+                emit(event="partial", text=joined(parts + [text]))
+        if first is None:
+            if (at - since) / RATE > max_wait:
+                return over()
+        elif not speaking:
+            quiet = (at - ended) / RATE
+            if not parts:
+                # (a cough, a door: that was nobody)
+                if quiet > 0.3:
+                    first, since = None, at
+                    emit(event="listening")
+            elif quiet >= (DONE if whole(joined(parts)) else MORE):
+                return over()
+        elif (at - first) / RATE > max_len:
+            return over()
 
 
 if __name__ == "__main__":

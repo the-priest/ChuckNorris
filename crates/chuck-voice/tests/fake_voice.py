@@ -26,11 +26,22 @@ if script == "kokoro_server.py":
             f.write(f"{req['voice']} {req['lang']} {req.get('model', '-')}\n")
         print(json.dumps({"id": req["id"], "ok": True, "samples": 2400}), flush=True)
 elif script == "stt_server.py":
+    how = json.loads(args[1])
+    assert os.path.isdir(how["model"]) and os.path.exists(how["vad"]) and how["idle"] > 0, how
+    with open(os.path.join(os.environ["HOME"], "stt.starts"), "a") as f:
+        f.write(f"{how['kind']} {how['language']}\n")
     print(json.dumps({"event": "ready"}), flush=True)
     for line in sys.stdin:
         cmd = json.loads(line)
+        if cmd["cmd"] == "cancel":
+            print(json.dumps({"event": "cancelled"}), flush=True)
+            continue
+        final = {"event": "final", "text": " hello chuck "}
+        evs = [final] if cmd["cmd"] == "finish" else [{"event": "listening"}, {"event": "speech"}, {"event": "level", "rms": 0.25},
+                                                      {"event": "partial", "text": "hello "}]
         if cmd["cmd"] == "listen":
             assert cmd["recorders"] and cmd["max_wait"] == 8, cmd
-            for ev in ({"event": "listening"}, {"event": "speech"}, {"event": "level", "rms": 0.25},
-                       {"event": "final", "text": " hello chuck "}):
-                print(json.dumps(ev), flush=True)
+            if not os.environ.get("FAKE_WAITS"):
+                evs.append(final)
+        for ev in evs:
+            print(json.dumps(ev), flush=True)

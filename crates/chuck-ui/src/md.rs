@@ -37,7 +37,7 @@ pub fn escape(s: &str) -> String {
 
 /// Inline marks on one escaped line: `code` (nothing inside it is styled),
 /// **bold** and *italic* — across code too (`**run `x` now**`) — and links.
-fn inline(line: &str) -> String {
+pub fn inline(line: &str) -> String {
     // code spans step aside (as placeholders no mark or link can match) while the rest is styled
     let mut codes = Vec::new();
     let mut held = String::new();
@@ -261,7 +261,10 @@ pub fn parse(text: &str) -> Vec<Part> {
             let lang = &t[ticks..];
             flush(&mut prose, &mut parts);
             let mut code = Vec::new();
+            // (a block that belongs to a list's item stands as far in as the item's words)
+            let inside = line.len() - t.len();
             for l in lines.by_ref() {
+                let l = &l[l.bytes().take(inside).take_while(|b| matches!(b, b' ' | b'\t')).count()..];
                 // (it ends where a line has nothing but as many ticks: a longer fence holds shorter ones)
                 if l.trim().len() >= ticks && l.trim().chars().all(|c| c == '`') {
                     break;
@@ -293,8 +296,11 @@ pub fn parse(text: &str) -> Vec<Part> {
             let more = prose.iter().all(|l| l.trim().is_empty());
             flush(&mut prose, &mut parts);
             let it = (depth, mark, inline(words));
+            // (numbers after bullets, at the edge, are a list of their own)
+            let number = |m: &str| m.ends_with('.');
+            let same = |l: &[(usize, String, String)]| it.0 > 0 || l.iter().rev().find(|i| i.0 == 0).is_none_or(|i| number(&i.1) == number(&it.1));
             match parts.last_mut() {
-                Some(Part::List(l)) if more => l.push(it),
+                Some(Part::List(l)) if more && same(l) => l.push(it),
                 _ => parts.push(Part::List(vec![it])),
             }
         } else if let Some((n, h)) = ["# ", "## ", "### ", "#### ", "##### ", "###### "].iter().find_map(|p| te.strip_prefix(p).map(|h| (p.len() - 1, h))) {
@@ -383,6 +389,8 @@ mod tests {
         assert_eq!(parse("\n- one\n  - deeper\n    and on\n\n- [x] two\n"),
                    vec![Part::List(vec![item(0, "•", "one"), item(1, "•", "deeper\nand on"), item(0, "☑", "two")])]);
         assert_eq!(parse("- one\nthen\n- two").len(), 3);
+        assert_eq!(parse("1. one\n   - in it\n2. two\n\n- other\n- list").len(), 2);
+        assert_eq!(parse("1. so:\n   ```sh\n   a\n     b\n   ```")[1], Part::Code { lang: "sh".into(), text: "a\n  b".into() });
         assert_eq!(parse("> a\n> b"), vec![Part::Quote("a\nb".into())]);
         assert_eq!(parse("> a\n>> b\n>\n> > c\n>d"), vec![Part::Quote("a\nb\n\nc\nd".into())]);
         assert_eq!(parse(">50% of them"), vec![Part::Prose("&gt;50% of them".into())]);

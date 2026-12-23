@@ -6,6 +6,8 @@
 use gtk::{gdk, gio, glib};
 
 const ICONS: &[(&str, &str)] = &[
+    ("plus", r##"<path d="M8 3v10M3 8h10" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round"/>"##),
+    ("minus", r##"<path d="M3 8h10" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round"/>"##),
     ("chats", r##"<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="2" y="3" width="4" height="10" fill="#bebebe"/>"##),
     ("panel", r##"<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="10" y="3" width="4" height="10" fill="#bebebe"/>"##),
     ("new", r##"<path d="M7 2.75H4A1.25 1.25 0 0 0 2.75 4v8A1.25 1.25 0 0 0 4 13.25h8A1.25 1.25 0 0 0 13.25 12V9" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round"/><path d="M12.2 1.8a1.3 1.3 0 0 1 1.9 1.9L8.5 9.3 6 10l.7-2.5z" fill="#bebebe"/>"##),
@@ -13,6 +15,7 @@ const ICONS: &[(&str, &str)] = &[
     ("speaker", r##"<path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#bebebe"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.2 3.6a6 6 0 0 1 0 8.8" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>"##),
     ("speaker-off", r##"<path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="#bebebe"/><path d="M10.5 6l4 4m0-4l-4 4" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>"##),
     ("mic", r##"<rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill="#bebebe"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>"##),
+    ("talk", r##"<path d="M2.5 6.700v2.600M5.250 4.300v7.400M8 1.900v12.200M10.750 4.900v6.200M13.500 6.700v2.600" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round"/>"##),
     ("send", r##"<path d="M8 13.5V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="#bebebe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"##),
     ("stop", r##"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="#bebebe"/>"##),
     ("play", r##"<path d="M4.5 2.5v11l9-5.5z" fill="#bebebe"/>"##),

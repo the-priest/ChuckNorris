@@ -289,7 +289,9 @@ fn main() {
     // nothing that was started in there is still running
     let ours = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| String::from_utf8_lossy(&e).split('\0').any(|v| v == format!("HOME={}", home.display())));
     let left = || std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus")).collect::<Vec<_>>();
+        .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")
+            // (setting the voice up ends with the program, and this one goes on after its window)
+            && !c.contains("/voices/") && !c.starts_with("bzip2 -d")).collect::<Vec<_>>();
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while !left().is_empty() && std::time::Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));

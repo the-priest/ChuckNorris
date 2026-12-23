@@ -57,7 +57,7 @@ model on your own machine.
 
 <img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was verified, and on the right its goals, each one checked" width="100%">
 
-1. **You ask.** Type it, say it (Ctrl+M), paste a screenshot or drop files on the box.
+1. **You ask.** Type it, say it (Ctrl+M), talk it through hands-free (Ctrl+T), paste a screenshot or drop files on the box.
 2. **It works.** Every step appears as it happens, in plain words. A running command shows what it
    prints. You can add something at any time, and Chuck reads it at its next step.
 3. **A decision that is yours comes as a question**, with a few options and the one Chuck would pick.
@@ -168,7 +168,7 @@ chuck kit /media/usb
 | **Several at once** | helpers look into different questions at the same time and report back |
 | **Memory** | facts you want kept, earlier conversations it can look things up in, and how-tos it worked out |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
-| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens, all on your machine |
+| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. All on your machine |
 | **MCP servers** | from `~/.config/chucknorris/mcp.json`, in the format Claude Desktop uses |
 
 <img src="assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
@@ -191,7 +191,7 @@ chuck watch on
 
 <img src="assets/screenshots/job-working.png" alt="Light mode, mid-job: the steps so far, the check that runs now, and the box where you can add something" width="100%">
 
-Dark, light or the same as your desktop, in five colours: Settings › Look.
+Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
 
 | Key | Does |
 |---|---|
@@ -199,7 +199,9 @@ Dark, light or the same as your desktop, in five colours: Settings › Look.
 | Esc | stop everything |
 | Ctrl+K | find any command |
 | Ctrl+N | a new conversation |
-| Ctrl+M | talk |
+| Ctrl+M | dictate: what you say is written into the box |
+| Ctrl+T | a hands-free talk: say it, hear the answer, go on |
+| Ctrl and + · − · 0 | bigger text · smaller · as it was |
 | Ctrl+V | paste a picture |
 
 | Command | Does |
@@ -329,4 +331,6 @@ server, so nothing needs a key. [ARCHITECTURE.md](ARCHITECTURE.md) explains how 
 and [CHANGELOG.md](CHANGELOG.md) what changed.
 
 Licence: MIT. The dictionaries that tell the voice how English words are said come from
-[Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in `crates/chuck-voice/src/words`).
+[Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in `crates/chuck-voice/src/words`). The typefaces are
+[Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), under the
+SIL Open Font License (`crates/chuck-ui/fonts`).

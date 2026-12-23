@@ -17,7 +17,7 @@ when disk / is above 90%, when ~/src changes); it only looks, and reports to the
 - `/doctor`: does everything Chuck needs work? · `/update` · `/restart`
 - `/export`: this conversation as Markdown · `/cost`: what was spent · `/clear`: a new conversation
 - `/snags`: what keeps getting in Chuck's way\n\n\
-Ctrl+K finds any of these. Ctrl+M talks. Esc stops everything.";
+Ctrl+K finds any of these. Ctrl+M writes down what you say, Ctrl+T starts a hands-free talk. Ctrl and + or − make the text bigger or smaller. Esc stops everything.";
 
 pub(super) enum Slash {
     /// It isn't one: a message like any other.
@@ -167,19 +167,16 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 let diff = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store())
                     .map(|s| s.diff_since(&cp, 60_000)).unwrap_or_else(|e| format!("(couldn't read the checkpoint: {e})"));
                 st.add(card("Changes since the last job started", "info-card", if diff.trim().is_empty() {
-                    "Nothing has changed.".into() } else { format!("```diff\n{}\n```", diff.trim_end()) }));
+                    "Nothing has changed.".into() } else { crate::code::told(diff.trim_end()) }));
             }
         }
         "/doctor" => {
-            st.add(card("Checking", "info-card", "Checking everything Chuck depends on…".into()));
+            st.say("step", "Checking what Chuck needs. This changes nothing.");
             let (tx, rx) = channel();
             let (folder, mcp) = (Some(st.folder.clone()), st.mcp.clone());
             std::thread::Builder::new().name("doctor".into()).spawn(move || {
                 let checks = chuck_runtime::doctor::run(folder.as_deref(), Some(&mcp));
-                let bad = checks.iter().filter(|c| c.state != chuck_runtime::doctor::State::Ok).count();
-                let _ = tx.send(Entry::Card { kind: if bad == 0 { "ALL GOOD".into() } else { format!("{bad} TO LOOK AT") },
-                                              class: if bad == 0 { "done-card".into() } else { "gap-card".into() },
-                                              text: chuck_runtime::doctor::report(&checks), opens: vec![] });
+                let _ = tx.send(Entry::Health { report: chuck_runtime::doctor::health(&checks) });
             }).ok();
             st.later.push(rx);
         }

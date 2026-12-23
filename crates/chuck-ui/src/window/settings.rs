@@ -60,7 +60,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
             which.set_subtitle(&md::escape(&capital(p.about)));
             state.set_subtitle(&match account::account_of(&e, p) {
                 Ok(a) => md::escape(&a.from_env.map_or("Press Connect to try it".to_string(), |v| format!("The key is from {v}. Press Connect to try it"))),
-                Err(_) if p.needs_key() => format!("Make a key at {}", md::escape(p.keys)),
+                Err(_) if p.needs_key() => format!("No key yet. <a href=\"{k}\">Make one here</a>, paste it above and press Connect", k = md::escape(p.keys)),
                 Err(err) => md::escape(&err),
             });
         })
@@ -233,7 +233,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         (c, list.into_iter().map(|a| a.0).collect::<Vec<_>>())
     };
     let everywhere = s.str("access").map_or(chuck_sandbox::Access::DEFAULT, chuck_sandbox::Access::parse);
-    let (all, all_list) = combo("Everywhere", "This computer, and every project without its own setting", everywhere);
+    let (all, all_list) = combo("Everywhere", "Except projects with a setting of their own", everywhere);
     may.add(&all);
     let (own, own_list) = combo("In this project", &tilde(&folder), setup::access_of(s, &folder));
     own.set_visible(!whole);
@@ -470,20 +470,38 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
 fn look_page(s: &Settings) -> adw::PreferencesPage {
     use crate::style::{ACCENTS, LOOKS};
     let page = page("Look", "look", "palette");
-    let g = adw::PreferencesGroup::builder().title("Look").build();
+    let g = adw::PreferencesGroup::builder().title("Colours").build();
     let set = |key: &'static str, v: &str| {
         let mut s = Settings::load();
         s.set(key, v.into());
         let _ = s.save();
         crate::style::apply();
     };
-    let now = s.str("look").unwrap_or("dark").to_string();
-    let ground = adw::ComboRow::builder().title("Dark or light")
-        .model(&gtk::StringList::new(&LOOKS.iter().map(|l| l.1).collect::<Vec<_>>())).build();
-    ground.set_selected(LOOKS.iter().position(|l| l.0 == now).unwrap_or(0) as u32);
-    ground.connect_selected_notify(move |r| set("look", LOOKS[(r.selected() as usize).min(LOOKS.len() - 1)].0));
-    g.add(&ground);
-    let colour = adw::ActionRow::builder().title("Colour").build();
+    let now = s.str("look").filter(|n| LOOKS.iter().any(|l| l.0 == *n)).unwrap_or("dark").to_string();
+    let looks = gtk::Box::builder().spacing(14).homogeneous(true).build();
+    looks.add_css_class("looks");
+    let mut samples: Vec<gtk::DrawingArea> = Vec::new();
+    let mut one: Option<gtk::ToggleButton> = None;
+    for (name, said) in LOOKS {
+        let sample = crate::style::sample(name);
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        col.append(&sample);
+        let l = label(said, &["look-name"]);
+        l.set_xalign(0.5);
+        l.set_justify(gtk::Justification::Center);
+        col.append(&l);
+        let b = gtk::ToggleButton::builder().child(&col).active(*name == now).build();
+        b.set_group(one.as_ref());
+        b.add_css_class("look-pick");
+        b.update_property(&[gtk::accessible::Property::Label(said)]);
+        b.connect_toggled(move |b| if b.is_active() { set("look", name) });
+        looks.append(&b);
+        one.get_or_insert(b);
+        samples.push(sample);
+    }
+    let pick = adw::PreferencesRow::builder().title("Dark or light").activatable(false).selectable(false).child(&adw::Clamp::builder().maximum_size(496).tightening_threshold(496).child(&looks).build()).build();
+    g.add(&pick);
+    let colour = adw::ActionRow::builder().title("Accent").build();
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     row.set_valign(gtk::Align::Center);
     let have = s.str("accent").unwrap_or("gold").to_string();
@@ -495,10 +513,11 @@ fn look_page(s: &Settings) -> adw::PreferencesPage {
         b.set_tooltip_text(Some(a.1));
         b.set_group(first.as_ref());
         b.set_active(a.0 == have || (a.0 == "gold" && !ACCENTS.iter().any(|x| x.0 == have)));
-        let name = a.0;
+        let (name, samples) = (a.0, samples.clone());
         b.connect_toggled(move |b| {
             if b.is_active() {
                 set("accent", name);
+                samples.iter().for_each(|s| s.queue_draw());
             }
         });
         row.append(&b);
@@ -507,7 +526,79 @@ fn look_page(s: &Settings) -> adw::PreferencesPage {
     colour.add_suffix(&row);
     g.add(&colour);
     page.add(&g);
+    let text = adw::PreferencesGroup::builder().title("Text").build();
+    let size = adw::SpinRow::with_range(crate::style::SIZES.0 as f64, crate::style::SIZES.1 as f64, 5.0);
+    size.set_title("Size (%)");
+    size.set_subtitle("Anywhere: Ctrl and + or −, and Ctrl+0 for the usual size");
+    size.set_value(crate::style::text_size(s) as f64);
+    size.connect_value_notify(|r| {
+        let by = r.value() as i64 - crate::style::text_size(&Settings::load());
+        if by != 0 {
+            crate::style::resize_text(Some(by));
+        }
+    });
+    text.add(&size);
+    page.add(&text);
     page
+}
+
+/// The pages, named down the side. In a narrow window the names come first, and a page over them.
+fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
+    let stack = gtk::Stack::new();
+    let names = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
+    names.add_css_class("navigation-sidebar");
+    names.add_css_class("set-pages");
+    for p in pages {
+        stack.add_named(*p, p.name().as_deref());
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.append(&gtk::Image::from_icon_name(p.icon_name().as_deref().unwrap_or("chuck-info-symbolic")));
+        let l = label(&p.title(), &[]);
+        l.set_wrap(false);
+        row.append(&l);
+        names.append(&row);
+    }
+    let bar = |title: &str| {
+        let v = adw::ToolbarView::new();
+        let h = adw::HeaderBar::new();
+        h.add_css_class("set-head");
+        v.add_top_bar(&h);
+        let p = adw::NavigationPage::builder().title(title).child(&v).build();
+        (p, v, h)
+    };
+    let (side, side_view, _) = bar("Settings");
+    side_view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&names).build()));
+    side.add_css_class("set-side");
+    let (page, page_view, _) = bar("");
+    page_view.set_content(Some(&stack));
+    page.add_css_class("set-page");
+    let split = adw::NavigationSplitView::builder().sidebar(&side).content(&page)
+        .min_sidebar_width(200.0).max_sidebar_width(220.0).sidebar_width_fraction(0.24).build();
+    let show = {
+        let (stack, page) = (stack.clone(), page.clone());
+        let pages: Vec<(String, String)> = pages.iter().map(|p| (p.name().unwrap_or_default().into(), p.title().into())).collect();
+        move |i: usize| {
+            if let Some((name, title)) = pages.get(i) {
+                stack.set_visible_child_name(name);
+                page.set_title(title);
+            }
+        }
+    };
+    let s2 = show.clone();
+    names.connect_row_selected(move |_, r| if let Some(r) = r { s2(r.index().max(0) as usize) });
+    let sp = split.clone();
+    names.connect_row_activated(move |_, _| sp.set_show_content(true));
+    let first = pages.iter().position(|p| p.name().as_deref() == Some(at)).unwrap_or(0);
+    names.select_row(names.row_at_index(first as i32).as_ref());
+    show(first);
+    split.set_show_content(true);
+    let dialog = adw::Dialog::builder().title("Settings").content_width(880).content_height(660).child(&split).build();
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, 640.0, adw::LengthUnit::Px));
+    narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+    dialog.add_breakpoint(narrow);
+    // (a dialog that may get narrow says how narrow)
+    dialog.set_width_request(360);
+    dialog.set_height_request(300);
+    dialog
 }
 
 /// Settings, open at a page.
@@ -520,22 +611,22 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let web = page("Web", "web", "search");
     let research = adw::PreferencesGroup::builder().title("Research")
         .description("Where Chuck searches the web, and how it reads pages.").build();
-    let searx = adw::EntryRow::builder().title("Your own SearXNG (asked first; optional)")
+    let searx = adw::EntryRow::builder().title("Address of your own SearXNG, if you have one")
         .text(s.str("searx_url").unwrap_or("")).build();
-    let proxy = adw::EntryRow::builder().title("Proxy for web reads (optional, e.g. socks5://127.0.0.1:9050)")
+    let proxy = adw::EntryRow::builder().title("Proxy, if you use one (socks5://127.0.0.1:9050)")
         .text(s.str("proxy").unwrap_or("")).build();
     let sources = adw::SpinRow::with_range(1.0, 10.0, 1.0);
     sources.set_title("Results per search");
     sources.set_value(s.num("research_sources", 6.0, 1.0, 10.0));
-    let browsers = [("auto", "Automatic (Camoufox reads, Chromium checks)"), ("camoufox", "Camoufox"), ("brave", "Brave"),
+    let browsers = [("auto", "Chuck chooses"), ("camoufox", "Camoufox"), ("brave", "Brave"),
                     ("chromium", "Chromium"), ("chrome", "Chrome")];
     let pref = chuck_runtime::setup::browser_pref(&s);
     use chuck_web::browser::{pick, Purpose};
     let browser = adw::ComboRow::builder().title("Browser")
         .subtitle(md::escape(&match (pick(&pref, Purpose::Read), pick(&pref, Purpose::Check)) {
-            (Ok(r), Ok(c)) if r == c => format!("{} — reads pages that need JavaScript or turn bots away, and checks \
-                Chuck's pages", r.describe()),
-            (Ok(r), Ok(c)) => format!("Reads blocked pages: {} · checks Chuck's pages: {}", r.describe(), c.describe()),
+            (Ok(r), Ok(c)) if r == c => format!("{}) reads pages that need JavaScript or turn bots away, and checks \
+                the pages Chuck builds", r.describe().replacen(" · ", " (", 1)),
+            (Ok(r), Ok(c)) => format!("Reads blocked pages: {}. Checks the pages Chuck builds: {}", r.describe(), c.describe()),
             (Err(e), _) | (_, Err(e)) => e,
         }))
         .model(&gtk::StringList::new(&browsers.iter().map(|b| b.1).collect::<Vec<_>>())).build();
@@ -575,17 +666,20 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let talk = page("Voice", "voice", "mic");
     let vp = chuck_voice::Prefs::from(&s);
     let voice = shared.borrow().voice.clone();
-    let voice_group = adw::PreferencesGroup::builder().title("Voice")
+    let voice_group = adw::PreferencesGroup::builder().title("Speaking")
         .description("Spoken and heard on this computer: nothing is uploaded.").build();
+    let ear_group = adw::PreferencesGroup::builder().title("Listening")
+        .description("Ctrl+M writes down what you say. Ctrl+T starts a talk, hands free: Chuck answers aloud and listens again.").build();
+    let get_group = adw::PreferencesGroup::new();
     let tts = adw::SwitchRow::builder().title("Read replies aloud")
         .active(s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true)).build();
-    let engines = [("auto", "The most natural"), ("kokoro", "Kokoro — natural"),
-                   ("piper", "Piper"), ("espeak", "espeak-ng — robotic")];
+    let engines = [("auto", "The most natural"), ("kokoro", "Kokoro, natural"),
+                   ("piper", "Piper"), ("espeak", "espeak-ng, robotic")];
     let engine = adw::ComboRow::builder().title("Engine")
         .model(&gtk::StringList::new(&engines.iter().map(|e| e.1).collect::<Vec<_>>())).build();
     engine.set_selected(engines.iter().position(|e| e.0 == vp.engine).unwrap_or(0) as u32);
     let voices = chuck_voice::speak::KOKORO_VOICES;
-    let kvoice = adw::ComboRow::builder().title("Kokoro voice")
+    let kvoice = adw::ComboRow::builder().title("Voice")
         .model(&gtk::StringList::new(&voices.iter().map(|v| v.1).collect::<Vec<_>>())).build();
     kvoice.set_selected(voices.iter().position(|v| v.0 == vp.kokoro_voice).unwrap_or(0) as u32);
     let speed = adw::SpinRow::with_range(0.5, 2.0, 0.05);
@@ -595,7 +689,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let autosend = adw::SwitchRow::builder().title("Send what I say right away")
         .subtitle("Off: what you say lands in the box to check first")
         .active(s.map.get("voice_autosend").and_then(|v| v.as_bool()) == Some(true)).build();
-    let vstatus = adw::ActionRow::builder().title("Speaking").subtitle(md::escape(&voice.status(&vp))).build();
+    let vstatus = adw::ActionRow::builder().title("In use").subtitle(md::escape(&voice.status(&vp))).build();
     vstatus.set_subtitle_lines(3);
     let test = gtk::Button::with_label("Test");
     test.add_css_class("pill-sm");
@@ -611,26 +705,58 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         });
     }
     vstatus.add_suffix(&test);
-    let lstatus = adw::ActionRow::builder().title("Listening")
-        .subtitle(md::escape(&chuck_voice::listen::status(s.str("mic_command").unwrap_or("")))).build();
+    // (the computer's own language first, then any European one, then each by name)
+    let tongues: Rc<Vec<(String, String)>> = Rc::new({
+        let own = chuck_voice::Ear::of(chuck_voice::listen::of_this_computer()).hears();
+        let first = [(String::new(), format!("This computer's ({own})")), ("any".to_string(), "Any European language".to_string())];
+        first.into_iter().chain(chuck_voice::listen::languages().into_iter().map(|(c, n)| (c.to_string(), n))).collect()
+    });
+    let tongue = adw::ComboRow::builder().title("Language you speak").enable_search(true)
+        .expression(gtk::PropertyExpression::new(gtk::StringObject::static_type(), gtk::Expression::NONE, "string"))
+        .model(&gtk::StringList::new(&tongues.iter().map(|t| t.1.as_str()).collect::<Vec<_>>())).build();
+    let set = s.str("voice_language").unwrap_or("");
+    tongue.set_selected(tongues.iter().position(|t| t.0 == set).unwrap_or(0) as u32);
+    // the settings as this page has them
+    let with_tongue: Rc<dyn Fn() -> Settings> = {
+        let (tongue, tongues) = (tongue.clone(), tongues.clone());
+        Rc::new(move || {
+            let mut s = Settings::load();
+            s.set("voice_language", tongues[tongue.selected() as usize].0.clone().into());
+            s
+        })
+    };
+    let lstatus = adw::ActionRow::builder().title("Microphone")
+        .subtitle(md::escape(&chuck_voice::Ear::from(&s).status(s.str("mic_command").unwrap_or("")))).build();
     lstatus.set_subtitle_lines(2);
     // set up (or repair) the natural voice and voice input, here and now
     let setup = adw::ActionRow::builder().title("Natural voice and voice input")
-        .subtitle("Kokoro and Moonshine, about 600 MB, all on this machine. Texts in other languages are read by voices of their own, \
+        .subtitle("About 600 MB, once (more for some languages), all on this computer. Texts in other languages are read by voices of their own, \
             fetched the first time (about 65 MB each).").build();
     setup.set_subtitle_lines(3);
-    let get = gtk::Button::with_label(if chuck_voice::speak::kokoro_ready() && chuck_voice::listen::ready() { "Repair" }
-                                      else { "Set up" });
+    let there = |s: &Settings| if chuck_voice::speak::kokoro_ready() && chuck_voice::Ear::from(s).ready() { "Repair" } else { "Set up" };
+    let get = gtk::Button::with_label(there(&s));
     get.add_css_class("pill-sm");
     get.set_valign(gtk::Align::Center);
+    {
+        let (lstatus, get, now) = (lstatus.clone(), get.clone(), with_tongue.clone());
+        tongue.connect_selected_notify(move |_| {
+            let s = now();
+            lstatus.set_subtitle(&md::escape(&chuck_voice::Ear::from(&s).status(s.str("mic_command").unwrap_or(""))));
+            if get.is_sensitive() {
+                get.set_label(there(&s));
+            }
+        });
+    }
     {
         let (setup, vstatus, lstatus, voice) = (setup.clone(), vstatus.clone(), lstatus.clone(), voice.clone());
         get.connect_clicked(move |b| {
             b.set_sensitive(false);
+            let ear = chuck_voice::Ear::from(&with_tongue());
+            let with_tongue = with_tongue.clone();
             let (tx, rx) = std::sync::mpsc::channel::<Result<String, Vec<Result<String, String>>>>();
             std::thread::spawn(move || {
                 let ptx = tx.clone();
-                let said = chuck_voice::install::all(&|m| { let _ = ptx.send(Ok(m.chars().take(140).collect())); });
+                let said = chuck_voice::install::all(&ear, &|m| { let _ = ptx.send(Ok(m.chars().take(140).collect())); });
                 let _ = tx.send(Err(said));
             });
             let (b, setup, vstatus, lstatus, voice) = (b.clone(), setup.clone(), vstatus.clone(), lstatus.clone(), voice.clone());
@@ -644,9 +770,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
                                 Ok(m) => format!("✓ {m}"),
                                 Err(e) => format!("✗ {e}"),
                             }).collect::<Vec<_>>().join("\n")));
-                            let s = Settings::load();
+                            let s = with_tongue();
                             vstatus.set_subtitle(&md::escape(&voice.status(&chuck_voice::Prefs::from(&s))));
-                            lstatus.set_subtitle(&md::escape(&chuck_voice::listen::status(s.str("mic_command").unwrap_or(""))));
+                            lstatus.set_subtitle(&md::escape(&chuck_voice::Ear::from(&s).status(s.str("mic_command").unwrap_or(""))));
                             b.set_label(if ok { "Repair" } else { "Try again" });
                             b.set_sensitive(true);
                             return glib::ControlFlow::Break;
@@ -658,19 +784,22 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         });
     }
     setup.add_suffix(&get);
-    for r in [tts.upcast_ref::<gtk::Widget>(), engine.upcast_ref(), kvoice.upcast_ref(), speed.upcast_ref(),
-              vstatus.upcast_ref(), autosend.upcast_ref(), lstatus.upcast_ref(), setup.upcast_ref()] {
+    for r in [tts.upcast_ref::<gtk::Widget>(), kvoice.upcast_ref(), speed.upcast_ref(), engine.upcast_ref(), vstatus.upcast_ref()] {
         voice_group.add(r);
     }
-    talk.add(&voice_group);
+    for r in [tongue.upcast_ref::<gtk::Widget>(), autosend.upcast_ref(), lstatus.upcast_ref()] {
+        ear_group.add(r);
+    }
+    get_group.add(&setup);
+    for g in [&voice_group, &ear_group, &get_group] {
+        talk.add(g);
+    }
 
     let tools = page("Tools", "tools", "plug");
     let mcp = shared.borrow().mcp.clone();
-    let mcp_group = adw::PreferencesGroup::builder().title("MCP servers")
-        .description(format!("More tools for Chuck (mail, calendars, databases…) from Model Context Protocol servers, set up in {} (the \
-            format Claude Desktop uses). With Full access you're asked only before a tool that says it destroys something; \
-            with Asks first, before any that may change things. A server with \"trust\": true never asks.",
-            tilde(&chuck_mcp::config_path()))).build();
+    let mcp_group = adw::PreferencesGroup::builder().title("Tool servers (MCP)")
+        .description("More tools for Chuck, such as calendars and databases. With Full access you're asked only before a tool that says it \
+            destroys something; with Asks first, before any that may change things.").build();
     let status_box = gtk::ListBox::new();
     status_box.add_css_class("boxed-list");
     status_box.set_selection_mode(gtk::SelectionMode::None);
@@ -683,11 +812,11 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
             let st = mcp.status();
             if st.is_empty() {
                 status_box.append(&adw::ActionRow::builder().title("No servers set up")
-                    .subtitle("Add one to mcp.json, then Reload").build());
+                    .subtitle("They go in mcp.json, in the form Claude Desktop uses. Then Reload").build());
             }
             for x in st {
                 let row = adw::ActionRow::builder().title(&x.name)
-                    .subtitle(md::escape(&if x.detail.is_empty() { x.state.clone() } else { format!("{} — {}", x.state, x.detail) }))
+                    .subtitle(md::escape(&if x.detail.is_empty() { x.state.clone() } else { format!("{}: {}", x.state, x.detail) }))
                     .build();
                 row.set_subtitle_lines(2);
                 status_box.append(&row);
@@ -765,13 +894,27 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
 
     let about_page = page("About", "about", "info");
     let updates = adw::SwitchRow::builder().title("Check for a new version once a day")
-        .subtitle(match chuck_runtime::update::installed() {
-            Some(h) => format!("This is {} from the {} branch ({}) · /update installs the newest", env!("CARGO_PKG_VERSION"),
-                               chuck_runtime::update::BRANCH, &h[..10.min(h.len())]),
-            None => format!("This is {} built from source", env!("CARGO_PKG_VERSION")),
-        })
+        .subtitle("The newest one is installed with /update, or: chuck update")
         .active(s.map.get("check_updates").and_then(|v| v.as_bool()) != Some(false)).build();
-    let about = adw::PreferencesGroup::builder().title("Chuck").build();
+    let about = adw::PreferencesGroup::new();
+    let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    head.set_margin_bottom(6);
+    let mark = gi(84);
+    mark.set_halign(gtk::Align::Center);
+    head.append(&mark);
+    let version = match chuck_runtime::update::installed() {
+        Some(h) => format!("Version {} ({})", env!("CARGO_PKG_VERSION"), &h[..8.min(h.len())]),
+        None => format!("Version {}, built from source", env!("CARGO_PKG_VERSION")),
+    };
+    for (text, class, room) in [("Chuck", "about-name", 12), (version.as_str(), "about-line", 2), ("Free and open. Set in Inter and JetBrains Mono.", "about-line", 2)] {
+        let l = label(text, &[class]);
+        l.set_xalign(0.5);
+        l.set_margin_top(room);
+        head.append(&l);
+    }
+    let known = adw::PreferencesGroup::new();
+    known.add(&head);
+    about_page.add(&known);
     about.add(&updates);
     let debug_row = adw::SwitchRow::builder().title("Debug mode")
         .subtitle("Chuck notes whatever slows it down or goes wrong (/snags), for it to be fixed")
@@ -783,14 +926,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     about.add(&doctor);
     about_page.add(&about);
 
-    let dialog = adw::PreferencesDialog::new();
-    dialog.set_title("Settings");
-    dialog.set_content_width(940);
-    dialog.set_content_height(680);
-    for p in [&ai, &jobs, &devices, &web, &talk, &tools, &look, &about_page] {
-        dialog.add(p);
-    }
-    dialog.set_visible_page_name(at);
+    let dialog = paged(&[&ai, &jobs, &devices, &web, &talk, &tools, &look, &about_page], at);
     let (d2, sh2) = (dialog.clone(), shared.clone());
     run.connect_clicked(move |_| {
         d2.close();
@@ -817,6 +953,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         s.set("kokoro_voice", voices[kvoice.selected() as usize].0.into());
         s.set("voice_speed", speed.value().into());
         s.set("voice_autosend", autosend.is_active().into());
+        s.set("voice_language", tongues[tongue.selected() as usize].0.clone().into());
         let saved = s.save();
         let mut st = sh.borrow_mut();
         if let Err(e) = saved {

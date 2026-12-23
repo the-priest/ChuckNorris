@@ -109,6 +109,26 @@ thread_local! {
     static NOW: Cell<Palette> = const { Cell::new(INK) };
 }
 
+pub fn is_dark() -> bool {
+    NOW.with(|n| n.get()).dark
+}
+
+/// What a word in a block of code is written in, as Pango takes it.
+pub fn code_colour(k: crate::code::Kind) -> (u16, u16, u16) {
+    use crate::code::Kind::*;
+    let dark = is_dark();
+    let hex = match (k, dark) {
+        (Word, true) => "#C9A6F5", (Word, false) => "#7C3AB8",
+        (Text | Came, true) => "#8CCFA3", (Text | Came, false) => "#19784B",
+        (Number, true) => "#EFA36B", (Number, false) => "#A9530D",
+        (Remark, true) => "#857E75", (Remark, false) => "#827C73",
+        (Name, true) => "#8CB8F2", (Name, false) => "#1F58B0",
+        (Went, true) => "#F0857A", (Went, false) => "#BE3A2B",
+    };
+    let at = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0) as u16 * 257;
+    (at(1), at(3), at(5))
+}
+
 /// (the leading edge, the crest, the wake) of the ripple behind the first
 /// screen, in the colours in use.
 pub fn ripple() -> [(f64, f64, f64); 3] {
@@ -134,6 +154,9 @@ pub fn apply() {
         }
         PROVIDER.with(|p| *p.borrow_mut() = Some(provider));
         m.connect_dark_notify(|_| paint());
+        if let Some(s) = gtk::Settings::default() {
+            s.connect_gtk_xft_dpi_notify(|_| paint());
+        }
     }
     paint();
 }
@@ -142,22 +165,111 @@ fn paint() {
     let s = Settings::load();
     let p = Palette::of(adw::StyleManager::default().is_dark(), s.str("accent").unwrap_or("gold"));
     NOW.with(|n| n.set(p));
+    // the desktop's own text size counts too: 96 dots an inch is the usual one
+    let dots = gtk::Settings::default().map_or(-1, |s| s.gtk_xft_dpi());
+    let desktop = if dots > 0 { (dots as f64 / (96.0 * 1024.0)).clamp(0.75, 3.0) } else { 1.0 };
+    let css = sized(&p.css(), text_size(&s) as f64 / 100.0 * desktop);
     PROVIDER.with(|x| {
         if let Some(x) = x.borrow().as_ref() {
-            x.load_from_string(&p.css());
+            x.load_from_string(&css);
         }
     });
 }
 
+pub const SIZES: (i64, i64) = (80, 160);
+
+/// How big text is, in hundredths of its usual size.
+pub fn text_size(s: &Settings) -> i64 {
+    (s.num("text_size", 100.0, SIZES.0 as f64, SIZES.1 as f64)) as i64
+}
+
+/// Bigger or smaller text, by so much; back to the usual size with nothing.
+pub fn resize_text(by: Option<i64>) -> i64 {
+    let mut s = Settings::load();
+    let to = by.map_or(100, |by| (text_size(&s) + by).clamp(SIZES.0, SIZES.1));
+    s.set("text_size", to.into());
+    let _ = s.save();
+    paint();
+    to
+}
+
+/// The stylesheet with every size of text times `by`.
+fn sized(css: &str, by: f64) -> String {
+    if (by - 1.0).abs() < 0.001 {
+        return css.into();
+    }
+    let mut out = String::with_capacity(css.len() + 400);
+    let mut parts = css.split("font-size: ");
+    out.push_str(parts.next().unwrap_or_default());
+    for p in parts {
+        out.push_str("font-size: ");
+        match p.split_once("px").and_then(|(n, rest)| Some((n.parse::<f64>().ok()?, rest))) {
+            Some((n, rest)) => out.push_str(&format!("{:.2}px{rest}", n * by)),
+            None => out.push_str(p),
+        }
+    }
+    out
+}
+
+/// A little window in a look, to choose it by: dark, light, or half of each.
+pub fn sample(look: &'static str) -> gtk::DrawingArea {
+    use gtk::prelude::*;
+    // (132 wide where there is room; in a narrow window all of it gets smaller)
+    let a = gtk::DrawingArea::builder().content_width(76).content_height(84).hexpand(true).build();
+    a.set_draw_func(move |a, cr, room, _| {
+        let (w, h) = (132.0, 84.0);
+        let by = (room as f64 / w).min(1.0);
+        cr.translate((room as f64 - w * by) / 2.0, h * (1.0 - by) / 2.0);
+        cr.scale(by, by);
+        let accent = Settings::load().str("accent").unwrap_or("gold").to_string();
+        let round = |x: f64, y: f64, w: f64, h: f64, r: f64| {
+            let q = std::f64::consts::FRAC_PI_2;
+            cr.new_sub_path();
+            cr.arc(x + w - r, y + r, r, -q, 0.0);
+            cr.arc(x + w - r, y + h - r, r, 0.0, q);
+            cr.arc(x + r, y + h - r, r, q, 2.0 * q);
+            cr.arc(x + r, y + r, r, 2.0 * q, 3.0 * q);
+            cr.close_path();
+        };
+        let halves: &[(bool, f64, f64)] = match look { "dark" => &[(true, 0.0, 1.0)], "light" => &[(false, 0.0, 1.0)], _ => &[(false, 0.0, 0.5), (true, 0.5, 1.0)] };
+        for (dark, from, to) in halves {
+            let p = Palette::of(*dark, &accent);
+            let set = |hex: &str| { let (r, g, b) = rgb(hex); cr.set_source_rgb(r, g, b) };
+            let _ = cr.save();
+            cr.rectangle(w * from, 0.0, w * (to - from), h);
+            cr.clip();
+            round(0.0, 0.0, w, h, 8.0);
+            cr.clip();
+            for (hex, x, y, bw, bh, r) in [(p.bg, 0.0, 0.0, w, h, 0.0), (p.side, 0.0, 0.0, 32.0, h, 0.0),
+                (p.surface3, 6.0, 9.0, 20.0, 5.0, 2.5), (p.surface3, 6.0, 20.0, 14.0, 4.0, 2.0), (p.surface3, 6.0, 29.0, 18.0, 4.0, 2.0),
+                (p.surface3, w - 52.0, 10.0, 42.0, 11.0, 5.0), (p.mute, 42.0, 30.0, 58.0, 4.0, 2.0), (p.mute, 42.0, 39.0, 72.0, 4.0, 2.0), (p.mute, 42.0, 48.0, 36.0, 4.0, 2.0),
+                (p.surface2, 42.0, h - 21.0, w - 52.0, 13.0, 5.0), (p.accent, w - 20.0, h - 18.0, 7.0, 7.0, 3.5)] {
+                set(hex);
+                if r > 0.0 { round(x, y, bw, bh, r) } else { cr.rectangle(x, y, bw, bh) }
+                let _ = cr.fill();
+            }
+            let _ = cr.restore();
+        }
+        // an edge, so that it is seen on its own ground
+        let c = a.color();
+        cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, 0.16);
+        cr.set_line_width(1.0);
+        round(0.5, 0.5, w - 1.0, h - 1.0, 8.0);
+        let _ = cr.stroke();
+    });
+    a
+}
+
 const RULES: &str = r#"
 window, .main-window { background-color: @bg; color: @body;
-    font-family: "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; }
+    font-family: "Inter Variable", "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; font-size: 14.5px; }
 headerbar { background: transparent; border: none; box-shadow: none; min-height: 48px; padding: 0 8px; }
 .top-bar, toolbarview > .top-bar { background: transparent; box-shadow: none; }
 scrollbar { background: transparent; border: none; }
 scrollbar slider { background-color: alpha(@ink, 0.18); min-width: 6px; min-height: 6px; }
 scrollbar slider:hover { background-color: alpha(@ink, 0.34); }
 button:focus-visible, .chip-btn > button:focus-visible, entry:focus-within { outline: 2px solid alpha(@accent, 0.75); outline-offset: 1px; }
+entry:focus-within { outline-offset: -2px; }
 button.suggested-action { background-color: @accent; color: @on_accent; background-image: none; box-shadow: none; }
 button.suggested-action:hover { background-color: @accent_hi; background-image: none; }
 button.suggested-action:disabled { background-color: @surface3; color: @mute; opacity: 1; }
@@ -183,6 +295,34 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .chip-btn:disabled { filter: none; opacity: 1; }
 .side-row image { color: @mute; }
 .side-key { color: @faint; font-size: 11.5px; font-weight: 400; }
+
+/* settings: the pages down the side */
+.set-side { background-color: @side; border-right: 1px solid @line; }
+.set-side toolbarview, .set-page toolbarview, .set-side toolbarview > .top-bar, .set-page toolbarview > .top-bar { background: transparent; box-shadow: none; }
+.set-pages { padding: 4px 8px; background: transparent; }
+.set-pages > row { border-radius: 10px; min-height: 0; padding: 9px 10px; margin: 1px 0; font-weight: 500; font-size: 13.5px; color: @body; }
+.set-pages > row image { color: @mute; -gtk-icon-size: 16px; }
+.set-pages > row:hover { background-color: alpha(@ink, 0.05); }
+.set-pages > row:selected { background-color: alpha(@ink, 0.085); color: @ink; }
+.set-pages > row:selected image { color: @accent_hi; }
+
+/* every command, found by typing */
+.palette-entry { background: transparent; border: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid @line; min-height: 56px; padding: 0 20px; font-size: 16px; color: @ink; }
+.palette-entry:focus-within { outline: none; }
+.palette-entry > image { color: @mute; margin-right: 6px; }
+.palette-list { background: transparent; padding: 8px; }
+.palette-list > row { border-radius: 10px; padding: 0; min-height: 0; background: transparent; }
+.palette-row { padding: 9px 12px; border-radius: 10px; }
+.palette-row image { color: @mute; -gtk-icon-size: 16px; }
+.palette-list > row:hover .palette-row { background-color: alpha(@ink, 0.04); }
+.palette-list > row:selected { outline: none; }
+.palette-list > row:selected .palette-row { background-color: alpha(@ink, 0.085); }
+.palette-list > row:selected .palette-row image { color: @accent_hi; }
+.palette-title { color: @ink; font-size: 14.5px; }
+.palette-group { color: @faint; font-size: 12.5px; }
+.palette-head { color: @faint; font-size: 12px; font-weight: 600; padding: 12px 12px 5px 12px; }
+.palette-list > row:first-child .palette-head { padding-top: 4px; }
+.key { color: @mute; font-size: 11.5px; font-weight: 500; background-color: alpha(@ink, 0.07); border-radius: 6px; padding: 2px 7px; }
 .chats entry { background-color: alpha(@ink, 0.05); border-radius: 10px; border: none; box-shadow: none; min-height: 34px; font-size: 13px; }
 .side-head { color: @faint; font-size: 12px; font-weight: 600; margin: 14px 10px 4px 10px; }
 .chat-row { border-radius: 10px; }
@@ -225,11 +365,15 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .user-bubble { background-color: @surface2; border-radius: 18px 18px 6px 18px; padding: 11px 16px; }
 .user-bubble label { color: @ink; font-size: 15px; line-height: 1.12; }
 .prose  { color: @body; font-size: 15px; line-height: 1.22; }
-.prose link, .menu-sub link, .research-head link { color: @accent_hi; text-decoration-color: alpha(@accent_hi, 0.45); }
+.prose link, .menu-sub link, .research-head link { color: @accent_hi; text-decoration-color: mix(@bg, @accent_hi, 0.42); }
+.prose link:hover, .menu-sub link:hover, .research-head link:hover { text-decoration-color: @accent_hi; }
+words   { color: alpha(@ink, 0.085); }
 .md-h   { color: @ink; }
+.md-done { color: @good; -gtk-icon-size: 17px; margin-top: 2px; }
+.md-open { color: @faint; -gtk-icon-size: 17px; margin-top: 2px; }
 .quote  { border-left: 3px solid @line2; padding: 2px 0 2px 14px; }
 .quote label { color: @mute; }
-.md-rule { background-color: @line; min-height: 1px; margin: 8px 0; }
+.md-rule { background-color: @line; min-height: 1px; }
 .row-tools button { min-height: 26px; min-width: 26px; padding: 0; opacity: 0; color: @mute; background: transparent; box-shadow: none; }
 .card .row-tools button { opacity: 0.55; }
 .under-answer button { opacity: 0.7; }
@@ -250,7 +394,7 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .did image { color: @faint; -gtk-icon-size: 15px; }
 .did-verb { color: @body; font-size: 13.5px; }
 .did-what { color: @mute; font-size: 13.5px; }
-.did-code { font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; font-size: 12.5px; }
+.did-code { font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; font-size: 13px; }
 .did-result { color: @faint; font-size: 12.5px; font-feature-settings: "tnum"; }
 .did-failed .did-result, .did-failed image { color: @bad; }
 .did-note { color: @mute; font-size: 13.5px; }
@@ -259,6 +403,8 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .did-live image { color: @accent_hi; }
 .did-live .did-verb { color: @ink; }
 .did-tail { margin: 2px 0 4px 26px; }
+.did-diff { background-color: @term; border: 1px solid @line; border-radius: 10px; margin: 2px 0 8px 24px; }
+.did-diff .code-body { padding: 10px 14px; }
 .did-out { background-color: @term; border-radius: 10px; padding: 10px 12px; margin: 2px 0 6px 24px; }
 expander-widget > box > title { min-height: 0; border-radius: 8px; }
 expander-widget > box > title > expander { min-width: 12px; min-height: 12px; -gtk-icon-size: 12px; color: @faint; margin-right: 8px;
@@ -269,20 +415,23 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .lane-older > box > title:hover { color: @ink; }
 
 .code-block { background-color: @term; border: 1px solid @line; border-radius: 12px; }
-.code-lang  { color: @faint; font-size: 12px; }
+.code-lang  { color: @mute; font-size: 12px; font-weight: 500; margin: 9px 0 0 15px; }
+.code-headed > scrolledwindow { margin-top: 30px; }
 .code-copy  { min-height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: @mute; background-image: none; background-color: @term; box-shadow: none; }
 .code-copy:hover { background-color: @surface2; color: @ink; }
+/* (what is typed, as it is typed: no `->` drawn as an arrow) */
+.code-body, .did-code, .cmd-text, .panel-mono, .cmd-line { font-feature-settings: "calt" 0, "liga" 0; }
 .code-body  { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 13px; line-height: 1.12;
               color: @ink; padding: 10px 14px 12px 14px; }
 .live-write { border-color: alpha(@accent, 0.4); }
 .live-head  { color: @accent_hi; font-size: 13px; font-weight: 600; }
-.live-code  { color: @mute; font-size: 12.5px; }
+.live-code  { color: @mute; }
 .md-table-frame { border: 1px solid @line; border-radius: 12px; padding: 2px 14px; }
 .md-cell { padding: 8px 4px; font-size: 14px; line-height: 1.1; }
 .md-head-rule { margin: 0 0 2px 0; }
 .page-shot { border: 1px solid @line; border-radius: 10px; }
 
-.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; }
+.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; box-shadow: 0 1px 2px @shade; }
 .card-head { padding: 14px 18px 0 18px; }
 .card-icon { border-radius: 99px; min-width: 24px; min-height: 24px; color: @mute; background-color: @surface2; -gtk-icon-size: 14px; }
 .card-kind { color: @ink; font-size: 14.5px; font-weight: 700; }
@@ -357,6 +506,20 @@ expander-widget > box > title:hover > expander { color: @ink; }
            background-image: linear-gradient(90deg, transparent, @accent, transparent); background-size: 34% 100%; background-repeat: no-repeat;
            animation: belt 1.7s ease-in-out infinite alternate; }
 @keyframes belt { from { background-position: 0% 0; } to { background-position: 100% 0; } }
+/* a talk: the bar in the place of the box you type in */
+.talk { padding: 14px 12px 10px 16px; }
+.talk-words { font-size: 16px; color: @ink; }
+.talk-words.talk-hint { color: @mute; }
+.talk-face { border-radius: 99px; min-width: 40px; min-height: 40px; padding: 0; border: none; box-shadow: none;
+             background-color: @surface2; color: @mute; -gtk-icon-size: 18px; transition: background-color 200ms ease, color 200ms ease; }
+.talk-face:hover { background-color: @surface3; }
+.talk-state { font-size: 13.5px; font-weight: 600; color: @mute; }
+.talk-wave { color: alpha(@ink, 0.3); }
+.talk.talk-yours { border-color: alpha(@accent, 0.65); }
+.talk.talk-yours .talk-face { background-color: @accent; color: @on_accent; }
+.talk.talk-yours .talk-state, .talk.talk-speaks .talk-state { color: @accent_hi; }
+.talk.talk-yours .talk-wave, .talk.talk-speaks .talk-wave { color: @accent; }
+.talk.talk-speaks .talk-face { background-color: @accent_bg; color: @accent_hi; }
 .micbtn.mic-on { color: @accent_hi; background-color: @accent_bg; }
 .micbtn.mic-speech { color: @ink; background-color: alpha(@accent, 0.45); }
 .chip-btn > button { background: transparent; border-radius: 9px; padding: 4px 9px; min-height: 26px; color: @mute; box-shadow: none;
@@ -408,7 +571,7 @@ expander-widget.panel-row > box > title { padding: 3px 0; }
 .panel-sub  { color: @faint; font-size: 12px; font-weight: 600; margin: 8px 0 2px 0; }
 .panel-mono { color: @mute; font-size: 12px; font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; }
 .agent-name { color: @ink; font-size: 13.5px; font-weight: 600; }
-.cmd-line { color: @body; font-size: 12.5px; font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; }
+.cmd-line { color: @body; font-size: 13px; font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; }
 .dot { min-width: 9px; min-height: 9px; border-radius: 99px; background-color: @line2; }
 .dot-done { background-color: @good; }
 .dot-warn { background-color: @warn; }
@@ -432,6 +595,13 @@ flowboxchild { padding: 0; background: transparent; }
 .idea:hover image { color: @accent_hi; }
 .idea-title { color: @ink; font-size: 15px; font-weight: 700; }
 .connect { background-color: @surface; border: 1px solid alpha(@accent, 0.5); border-radius: 16px; padding: 18px 20px; }
+.about-name { font-size: 22px; font-weight: 700; color: @ink; }
+.about-line { font-size: 13.5px; color: @mute; }
+.looks { padding: 18px 12px 14px 12px; }
+.look-pick, .look-pick:hover, .look-pick:checked { background: transparent; box-shadow: none; padding: 5px; border-radius: 13px; color: @mute; outline: 2px solid transparent; outline-offset: 0; }
+.look-pick:checked { outline-color: @accent; color: @ink; }
+.look-pick:focus-visible { outline-color: alpha(@accent, 0.55); }
+.look-name { font-size: 13px; font-weight: 500; }
 .look-swatch { min-width: 26px; min-height: 26px; border-radius: 99px; padding: 0; box-shadow: none; border: none; outline: 2px solid transparent; outline-offset: 2px; }
 .look-swatch:checked { outline-color: @ink; }
 .look-swatch:focus-visible { outline-color: @mute; }

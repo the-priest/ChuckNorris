@@ -87,7 +87,7 @@ impl Model {
         }
     }
 
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self { Model::Parakeet => "parakeet", Model::Sense => "sense", Model::Whisper => "whisper" }
     }
 

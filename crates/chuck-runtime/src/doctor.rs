@@ -20,6 +20,20 @@ pub struct Check {
     pub detail: String,
 }
 
+/// Whose health this is, on its card.
+pub const ITSELF: &str = "Chuck";
+
+/// The checks as the health of a device is told: what's wrong first, the rest after it.
+pub fn health(checks: &[Check]) -> chuck_device::health::Report {
+    use chuck_device::health::{Finding, Level};
+    let level = |s: &State| match s { State::Ok => Level::Good, State::Warn => Level::Warn, State::Fail => Level::Bad };
+    let mut findings: Vec<Finding> = checks.iter().filter(|k| k.name != ITSELF)
+        .map(|k| Finding { level: level(&k.state), title: k.name.into(), detail: k.detail.clone(), fix: String::new() }).collect();
+    findings.sort_by_key(|f| f.level);
+    chuck_device::health::Report { device: ITSELF.into(), what: format!("Version {}", env!("CARGO_PKG_VERSION")),
+                                   when: chuck_store::ledger::local_stamp("%Y-%m-%d %H:%M"), findings }
+}
+
 fn c(name: &'static str, state: State, detail: impl Into<String>) -> Check {
     Check { name, state, detail: detail.into() }
 }
@@ -92,12 +106,12 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     let web = setup::web(&s);
     match web.search("linux kernel", 3) {
         Ok(h) => out.push(c("Web search", State::Ok, format!("{} results", h.len()))),
-        Err(e) => out.push(c("Web search", State::Warn, format!("{e} — set your own SearXNG in Settings › Web"))),
+        Err(e) => out.push(c("Web search", State::Warn, format!("{}. Set your own SearXNG in Settings › Web", e.to_string().trim_end_matches('.')))),
     }
     let pref = setup::browser_pref(&s);
     use chuck_web::browser::{pick, Purpose};
     match pick(&pref, Purpose::Check) {
-        Ok(e) => out.push(c("Browser", State::Ok, format!("{} — Chuck's page checks", e.describe()))),
+        Ok(e) => out.push(c("Browser", State::Ok, format!("{}: checks the pages Chuck builds", e.describe()))),
         Err(e) => out.push(c("Browser", State::Warn, format!("{e}: Chuck can't check web pages"))),
     }
     match pick(&pref, Purpose::Read) {
@@ -105,7 +119,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
                 State::Warn }, format!("read with {}{}", e.describe(), if matches!(e, chuck_web::browser::Engine::Camoufox(_)) {
                 String::new() } else {
                     // why not Camoufox, exactly (not installed, or its browser not downloaded)
-                    format!(" — Camoufox gets past more bot checks. {}",
+                    format!(". Camoufox gets past more bot checks. {}",
                             chuck_web::camoufox::find(None).err().unwrap_or_else(|| chuck_web::camoufox::INSTALL.into()))
                 }))),
         Err(e) => out.push(c("Blocked pages", State::Warn, format!("{e}: pages that need JavaScript or turn bots away \
@@ -114,10 +128,13 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     // voice
     let vp = chuck_voice::Prefs::from(&s);
     let voice = chuck_voice::Voice::new();
-    out.push(c("Voice", match voice.engine_for(&vp) { Some("kokoro") | Some("piper") => State::Ok, _ => State::Warn },
-               voice.status(&vp)));
-    out.push(c("Voice input", if chuck_voice::listen::ready() { State::Ok } else { State::Warn },
-               chuck_voice::listen::status(s.str("mic_command").unwrap_or(""))));
+    // (what isn't there says how it comes to be there)
+    let told = |ok: bool, how: String| (if ok { State::Ok } else { State::Warn }, if ok { how } else { format!("{how}. {}", chuck_voice::listen::HOW) });
+    let (is, how) = told(matches!(voice.engine_for(&vp), Some("kokoro" | "piper")), voice.status(&vp));
+    out.push(c("Voice", is, how));
+    let ear = chuck_voice::Ear::from(&s);
+    let (is, how) = told(ear.ready(), ear.status(s.str("mic_command").unwrap_or("")));
+    out.push(c("Voice input", is, how));
     // MCP and language servers
     if let Some(m) = mcp {
         let st = m.status();
@@ -150,7 +167,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }
     let errs = chuck_store::crashlog::recent(3, 7);
     out.push(if errs.is_empty() { c("Errors", State::Ok, "none in the last 7 days") } else {
-        c("Errors", State::Warn, format!("{} in the last 7 days, latest {} {}: {} — the log is {}", errs.len(), errs[0].0,
+        c("Errors", State::Warn, format!("{} in the last 7 days, latest {} {}: {}. The log is {}", errs.len(), errs[0].0,
             errs[0].1, errs[0].2.chars().take(160).collect::<String>(), chuck_store::crashlog::log_path().display()))
     });
     let ledger = chuck_store::Ledger::at(&chuck_store::Ledger::default_path());
@@ -159,10 +176,4 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
         c("Evidence ledger", State::Fail, format!("the chain is broken: {}", v.message))
     });
     out
-}
-
-/// As text (for the terminal and for the chat card).
-pub fn report(checks: &[Check]) -> String {
-    checks.iter().map(|k| format!("{} **{}** — {}", match k.state { State::Ok => "✓", State::Warn => "!", State::Fail => "✗" },
-                                  k.name, k.detail)).collect::<Vec<_>>().join("\n")
 }
