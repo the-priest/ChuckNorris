@@ -291,7 +291,7 @@ fn main() {
     let left = || std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
         .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")
             // (setting the voice up ends with the program, and this one goes on after its window)
-            && !c.contains("/voices/") && !c.starts_with("bzip2 -d")).collect::<Vec<_>>();
+            && !["/voices/", "bzip2 -d", "/voice/bin/python -c import ", "/voice/bin/pip ", " -m venv ", " -m ensurepip"].iter().any(|h| c.contains(h))).collect::<Vec<_>>();
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while !left().is_empty() && std::time::Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));

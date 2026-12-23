@@ -180,7 +180,7 @@ fn table(rows: &[String], wide: usize) -> String {
     if rows.len() < 2 || !UNDER.is_match(&rows[1]) {
         return rows.iter().map(|r| inline(r, "")).collect::<Vec<_>>().join("\n");
     }
-    let right: Vec<bool> = cells(&rows[1]).iter().map(|c| c.ends_with(':') && !c.starts_with(':')).collect();
+    let lean = chuck_core::leans(&cells(&rows[1]), &rows[2..].iter().map(|r| cells(r)).collect::<Vec<_>>());
     let all: Vec<Vec<String>> = rows.iter().enumerate().filter(|(i, _)| *i != 1)
         .map(|(i, r)| cells(r).iter().map(|c| inline(&c.replace("<br>", " ").replace("<br/>", " "), if i == 0 { BOLD } else { "" })).collect()).collect();
     let n = all.iter().map(Vec::len).max().unwrap_or(0);
@@ -196,8 +196,9 @@ fn table(rows: &[String], wide: usize) -> String {
     let line = |r: &Vec<String>| {
         let s = (0..n).map(|c| {
             let x = r.get(c).map_or("", String::as_str);
-            let pad = " ".repeat(size[c] - width(x));
-            if right.get(c) == Some(&true) { format!("{pad}{x}") } else { format!("{x}{pad}") }
+            let pad = size[c] - width(x);
+            let before = match lean.get(c) { Some(chuck_core::Lean::Right) => pad, Some(chuck_core::Lean::Middle) => pad / 2, _ => 0 };
+            format!("{}{x}{}", " ".repeat(before), " ".repeat(pad - before))
         }).collect::<Vec<_>>().join(&paint(DIM, " │ "));
         format!("  {}", s.trim_end())
     };

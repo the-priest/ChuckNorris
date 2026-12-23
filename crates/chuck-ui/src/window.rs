@@ -463,7 +463,7 @@ impl State {
     /// What the side panel came for is gone: its room goes back to the
     /// conversation (unless you opened it yourself).
     fn leave_panel(&self) {
-        if !self.behind && self.ui.side_btn.is_active() && !self.ui.split.is_collapsed() && self.opts.open.is_none() && !self.panel.worth_a_look()
+        if !self.behind && self.ui.side_btn.is_active() && !self.ui.split.is_collapsed() && self.opts.open.is_none() && !self.panel.worth_a_look() && !self.panel.being_read()
             && !Settings::load().map.contains_key("side_panel") {
             self.ui.side_btn.set_active(false);
         }
@@ -1177,9 +1177,6 @@ fn shut_down(shared: &Shared) {
     st.memory.flush();
 }
 
-/// Quit for good — a signal, a logout: everything is stopped and saved
-/// first, and an open dialog can't hold the app open (libadwaita takes a
-/// window close with Settings open as "close Settings").
 /// Said while something can't be kept.
 fn unkept(why: &str, talk: bool) -> String {
     format!("Can't save{}: {why}{}", if talk { " this conversation" } else { "" }, if talk { ". It stays here as long as the window is open" } else { "" })
@@ -1201,7 +1198,21 @@ fn lose(w: &adw::ApplicationWindow, why: &str) {
     d.present(Some(w));
 }
 
+/// Out of sight at once: stopping jobs takes a moment, and a window that
+/// stands there meanwhile looks as if it hung.
+fn vanish(w: &adw::ApplicationWindow, shared: &Shared) {
+    let st = shared.borrow();
+    if st.running.is_some() || st.away.iter().any(|t| t.running.is_some()) {
+        w.set_visible(false);
+        gtk::prelude::WidgetExt::display(w).flush();
+    }
+}
+
+/// Quit for good — a signal, a logout: everything is stopped and saved
+/// first, and an open dialog can't hold the app open (libadwaita takes a
+/// window close with Settings open as "close Settings").
 fn quit(w: &adw::ApplicationWindow, shared: &Shared) {
+    vanish(w, shared);
     shut_down(shared);
     if let Some(d) = w.visible_dialog() {
         d.force_close();
@@ -1937,10 +1948,12 @@ pub fn build(app: &adw::Application, opts: Options) {
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
     window.connect_close_request(move |w| {
+        vanish(w, &sh);
         shut_down(&sh);
         // (what isn't kept anywhere is gone with the window: that is asked first)
         let kept = sh.borrow_mut().save_all();
         if let (false, Some(why)) = (kept, chuck_store::whole::trouble()) {
+            w.present();
             lose(w, &why);
             return glib::Propagation::Stop;
         }

@@ -51,7 +51,7 @@ model on your own machine.
 - *"The parser crashes on empty input. Fix it and add tests."*
 - *"Build me a site for my bakery and show it to me."*
 
-<img src="assets/screenshots/health.png" alt="A health check: what needs fixing first, each with what to do about it, and a Fix it button" width="100%">
+<img src="assets/screenshots/health.png" alt="A health check: whether anything is broken, what is worth a look and what to do about it, and a Fix it button" width="100%">
 
 ## How it works on a job
 
@@ -112,7 +112,7 @@ It still asks before:
 Set it from the button in the box you type in, for everything or for one project. `chuck access` does
 the same in a terminal.
 
-<img src="assets/screenshots/critical.png" alt="A command that runs a script straight off the web waits: This can't be undone. Sure? with Do it anyway and No" width="100%">
+<img src="assets/screenshots/critical.png" alt="A command that runs a script straight off the web waits: This runs something unchecked. Sure? with Do it anyway and No" width="100%">
 
 **What protects you in every mode:**
 
@@ -193,6 +193,12 @@ chuck watch on
 
 Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
 
+<img src="assets/screenshots/chat.png" alt="An answer in light mode: the figure asked for in bold, the formula behind it drawn as one, and a table with its numbers lined up" width="100%">
+
+Ctrl+K finds any command by what it does, and `/help` shows them all with every key.
+
+<img src="assets/screenshots/palette.png" alt="Find any command: a search box over the window, with what matches below it, each with its picture and place" width="100%">
+
 | Key | Does |
 |---|---|
 | Enter · Shift+Enter | send · new line |
@@ -216,6 +222,7 @@ Dark, light or the same as your desktop, in five colours, with text as big as yo
 | `/daemon <when>: <what>` | something to look at then; it reports to the Inbox |
 | `/doctor` | does everything Chuck needs work? |
 | `/export` · `/cost` · `/clear` | save the conversation · what was spent · start a new one |
+| `/help` | every command and key; a click uses one |
 | `/update` · `/restart` | get the newest Chuck · open it |
 
 ## The terminal

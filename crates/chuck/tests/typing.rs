@@ -109,7 +109,7 @@ impl Chat {
 }
 
 /// A home with an AI that never answers; which models it has, it says only
-/// the second time.
+/// the second time. (Each time it is asked, `asked` in that home grows.)
 fn home(name: &str) -> PathBuf {
     let h = std::env::temp_dir().join(format!("chuck-typing-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&h);
@@ -119,6 +119,7 @@ fn home(name: &str) -> PathBuf {
     let base = format!("http://{}/v1", l.local_addr().unwrap());
     let s = json!({"provider": "custom", "providers": {"custom": {"base": base, "key": "k", "model": "m"}}, "tts": false});
     std::fs::write(h.join(".config/chucknorris/settings.json"), s.to_string()).unwrap();
+    let asked = h.join("asked");
     std::thread::spawn(move || {
         let mut open = vec![];
         let mut lists = 0;
@@ -133,10 +134,17 @@ fn home(name: &str) -> PathBuf {
                     continue;
                 }
             }
+            if b[..n].starts_with(b"POST ") {
+                let _ = File::options().create(true).append(true).open(&asked).and_then(|mut f| f.write_all(b"."));
+            }
             open.push(c);
         }
     });
     h
+}
+
+fn asked(home: &Path) -> u64 {
+    std::fs::metadata(home.join("asked")).map_or(0, |m| m.len())
 }
 
 #[test]
@@ -183,8 +191,15 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.key("\x15/nope\r");
     c.wait("no /nope here", 1);
     // a command typed meanwhile is the terminal's: it comes after, and isn't said to the AI
+    let before = asked(&h);
     c.key("again\r");
     c.wait("up to $", 4);
+    // (what is said before the AI is asked goes along with that)
+    let t = Instant::now();
+    while asked(&h) == before {
+        assert!(t.elapsed() < Duration::from_secs(20), "it was never asked:\n{}", c.text());
+        std::thread::sleep(Duration::from_millis(20));
+    }
     c.key("/nope\r"); // (not a command: said)
     c.wait("told Chuck", 1);
     c.key("/help\r");

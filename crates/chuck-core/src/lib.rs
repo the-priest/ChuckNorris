@@ -5,6 +5,7 @@
 pub mod donegate;
 pub mod evidence;
 pub mod kernel;
+pub mod lean;
 pub mod models;
 pub mod tex;
 pub mod types;
@@ -12,5 +13,6 @@ pub mod types;
 pub use donegate::{DoneGate, Phase, Progress, Scale, Stall, Unmet};
 pub use evidence::{Criterion, CriterionId, Evidence, EvidenceKind, Verdict};
 pub use models::{Models, MAIN_MODEL, VISION_MODEL};
+pub use lean::{leans, Lean};
 pub use kernel::{Kernel, ProcInfo, ProcState, Signal, SpawnSpec};
 pub use types::{tool_cap, AgentId, Caps, Quota, Role, Spend};

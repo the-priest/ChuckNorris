@@ -111,7 +111,8 @@ fn main() {
     std::fs::write(proj.join("src/__init__.py"), "").unwrap();
     std::fs::write(proj.join("src/parse.py"), "def parse(s):\n    return [int(x) for x in s.split(',')]\n").unwrap();
     // a stand-in pytest so the render doesn't depend on one being installed
-    std::fs::write(proj.join("pytest.sh"), "#!/bin/sh\necho '3 passed in 0.02s'\n").unwrap();
+    let slow = if mode == "midrun" { 6 } else { 0 };
+    std::fs::write(proj.join("pytest.py"), format!("import time\ntime.sleep({slow})\nprint('3 passed in 0.02s')\n")).unwrap();
     let (web, base) = if matches!(mode.as_str(), "research" | "chat" | "badchat" | "pictures" | "news" | "newswait") { research_web() } else { (None, String::new()) };
     if mode == "daemons" {
         // a reminder and a daemon, both due: the window's first check fires them
@@ -260,7 +261,7 @@ fn main() {
             } else if all.contains("Why does int()") {
                 "`int('')` raises **ValueError**: an empty string isn't a number.".into()
             } else {
-                solo_script(r).replace("python3 -m pytest -q", if all.contains("Speed") { "sleep 30; sh pytest.sh" } else { "sleep 6; sh pytest.sh" })
+                solo_script(r).replace("python3 -m pytest -q", if all.contains("Speed") { "sleep 30; python3 -m pytest -q" } else { "sleep 6; python3 -m pytest -q" })
             }
         })),
         // a job of hundreds of steps: what the window costs by then (its memory is printed every second)
@@ -283,8 +284,8 @@ fn main() {
             Arc::new(Steps)
         }
         // a slow check, so the render catches the job mid-flight
-        "midrun" => Arc::new(Scripted::new().respond(|r| solo_script(r).replace("python3 -m pytest -q", "sleep 6; sh pytest.sh"))),
-        _ => Arc::new(Scripted::new().respond(|r| solo_script(r).replace("python3 -m pytest -q", "sh pytest.sh"))),
+        "midrun" => Arc::new(Scripted::new().respond(solo_script)),
+        _ => Arc::new(Scripted::new().respond(solo_script)),
     };
     let send = match mode.as_str() {
         "welcome" | "setup" | "daemons" | "palette" | "wave" | "talk" => None,
@@ -353,6 +354,15 @@ fn main() {
             }
         });
     }
+    // whenever the window stands still for longer than anyone should notice, it is said
+    let (t0, last) = (std::time::Instant::now(), std::cell::Cell::new(std::time::Instant::now()));
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
+        let still = last.replace(std::time::Instant::now()).elapsed().as_millis();
+        if still > 250 {
+            eprintln!("STOOD STILL for {still} ms, {} ms after the start", t0.elapsed().as_millis());
+        }
+        gtk::glib::ControlFlow::Continue
+    });
     let code = chuck_ui::run(chuck_ui::Options { model, folder: Some(if matches!(mode.as_str(), "computer" | "health" | "setup" | "welcome")
                                                      { chuck_sandbox::jail::home() } else { proj }), send,
                                                  shot: Some((out, ms)),

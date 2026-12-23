@@ -303,16 +303,20 @@ pub(super) fn daemon_poll(st: &mut State, shared: &Shared) {
     }
     let done: Vec<(i64, chuck_runtime::daemon::DaemonReport)> = st.daemon_live.iter()
         .filter_map(|(id, l)| l.report.try_recv().ok().map(|r| (*id, r))).collect();
+    let mut filed = false;
     for (id, r) in done {
         let Some(l) = st.daemon_live.remove(&id) else { continue };
         if let Some(head) = chuck_runtime::daemon::filed(&mut st.inbox, &l.daemon, &l.why, &r) {
             notify(st, &format!("chuck-daemon-{id}"), &format!("Chuck: {}", l.daemon.name()), &head);
-            st.show_panel();
+            filed = true;
         }
         changed = true;
     }
     if changed {
         refresh_daemons(st, shared);
+    }
+    if filed {
+        st.show_panel();
     }
 }
 

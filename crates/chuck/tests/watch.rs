@@ -77,7 +77,7 @@ fn it_reminds_and_runs_jobs_with_no_window_and_only_once() {
 #[test]
 fn a_window_that_is_open_does_it_instead() {
     let h = home("yields");
-    let lock = std::fs::File::create(h.join(".config/chucknorris/daemons.lock")).unwrap();
+    let lock = std::fs::File::create(h.join(".config/chucknorris/turn.lock")).unwrap();
     assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
     let w = watch(&h);
     std::thread::sleep(Duration::from_millis(2500));

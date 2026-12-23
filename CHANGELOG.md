@@ -12,7 +12,7 @@
 - **Nicer to read.** Chuck brings its own typefaces (Inter and JetBrains Mono), so it looks the same on every
   computer. Answers have room to breathe, code is coloured, tables, quotes, links and lists are drawn properly, and
   what it wrote or edited unfolds to the change itself, green for what came and red for what went; `/diff` shows a
-  whole job that way. A formula looks like one, with real fractions, roots, sums and matrices; the terminal writes it in
+  whole job that way. Numbers in a table stand under each other. A formula looks like one, with real fractions, roots, sums and matrices; the terminal writes it in
   plain letters, and the voice says it in words. A file is coloured already while it is being written. Settings has its pages down the side and
   shows each look before you pick it, Ctrl+K has a picture and a place for every command, Ctrl and + or − changes the size
   of the text, and the window works down to the width of a phone. The first start points straight at the one thing it

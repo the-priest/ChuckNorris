@@ -12,8 +12,8 @@ pub enum Part {
     Quote(String),
     Rule,
     Code { lang: String, text: String },
-    /// A table: its header and rows, each cell as Pango markup.
-    Table { head: Vec<String>, rows: Vec<Vec<String>> },
+    /// A table: its header and rows, each cell as Pango markup, and which way each column leans.
+    Table { head: Vec<String>, rows: Vec<Vec<String>>, lean: Vec<chuck_core::Lean> },
     /// A formula alone on its line.
     Formula(chuck_core::tex::Node),
 }
@@ -253,15 +253,17 @@ pub fn parse(text: &str) -> Vec<Part> {
         if line.contains('|') && lines.peek().is_some_and(|n| table_rule(n) && (framed || n.contains('|'))) {
             flush(&mut prose, &mut parts);
             let head: Vec<String> = cells(line).iter().map(cell).collect();
-            lines.next();
-            let mut rows = Vec::new();
+            let rule = lines.next().map(cells).unwrap_or_default();
+            let (mut rows, mut raw) = (Vec::new(), Vec::new());
             while let Some(n) = lines.peek().filter(|n| if framed { n.trim_start().starts_with('|') } else { n.contains('|') }) {
-                let mut r: Vec<String> = cells(n).iter().map(cell).collect();
+                let written = cells(n);
+                let mut r: Vec<String> = written.iter().map(cell).collect();
                 r.resize(head.len().max(r.len()), String::new());
                 rows.push(r);
+                raw.push(written);
                 lines.next();
             }
-            parts.push(Part::Table { head, rows });
+            parts.push(Part::Table { head, rows, lean: chuck_core::leans(&rule, &raw) });
             continue;
         }
         let ticks = t.chars().take_while(|c| *c == '`').count();
@@ -345,7 +347,7 @@ pub fn parse(text: &str) -> Vec<Part> {
         match p {
             Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => formulas.put(m, false),
             Part::List(l) => l.iter_mut().for_each(|i| formulas.put(&mut i.2, false)),
-            Part::Table { head, rows } => head.iter_mut().chain(rows.iter_mut().flatten()).for_each(|c| formulas.put(c, false)),
+            Part::Table { head, rows, .. } => head.iter_mut().chain(rows.iter_mut().flatten()).for_each(|c| formulas.put(c, false)),
             Part::Code { text, .. } => formulas.put(text, true),
             Part::Rule | Part::Formula(_) => {}
         }
@@ -356,6 +358,7 @@ pub fn parse(text: &str) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chuck_core::Lean;
 
     fn item(depth: usize, mark: &str, words: &str) -> (usize, String, String) {
         (depth, mark.into(), words.into())
@@ -392,7 +395,7 @@ mod tests {
         assert_eq!(p[0], Part::Prose("Why it wins".into()));
         assert_eq!(p[1], Part::Table { head: vec!["".into(), "Qwen 9B".into(), "Gemma".into()],
             rows: vec![vec!["Size".into(), "<b>9B</b>".into(), "<tt>a|b</tt>".into()],
-                       vec!["Ctx".into(), "256K".into(), "".into()]] });
+                       vec!["Ctx".into(), "256K".into(), "".into()]], lean: vec![Lean::Left, Lean::Right, Lean::Middle] });
         assert_eq!(p[2], Part::Prose("after".into()));
         // a line with pipes but no rule under it is prose
         assert_eq!(parse("a | b"), vec![Part::Prose("a | b".into())]);
@@ -421,7 +424,7 @@ mod tests {
                        ("one\n\n \n\u{200b}\n&nbsp;\n<br>\n\n\ntwo\n\u{feff}\n\n", "one\n\ntwo")] {
             assert_eq!(parse(t), vec![Part::Prose(m.into())], "{t}");
         }
-        assert_eq!(parse("Team | Points\n--- | ---\nA | 3<br>of 4\nafter"), vec![Part::Table { head: vec!["Team".into(), "Points".into()], rows: vec![vec!["A".into(), "3\nof 4".into()]] },
+        assert_eq!(parse("Team | Points\n--- | ---\nA | 3<br>of 4\nafter"), vec![Part::Table { head: vec!["Team".into(), "Points".into()], rows: vec![vec!["A".into(), "3\nof 4".into()]], lean: vec![Lean::Left; 2] },
                                                                               Part::Prose("after".into())]);
         assert_eq!(parse("````md\n```\nx\n```\n````\nafter"), vec![Part::Code { lang: "md".into(), text: "```\nx\n```".into() }, Part::Prose("after".into())]);
         assert_eq!(parse("```\n\n\n  x\n\n\n\n```"), vec![Part::Code { lang: "".into(), text: "  x".into() }]);
@@ -501,7 +504,7 @@ mod fuzz {
                         Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => vec![m],
                         Part::List(items) => items.into_iter().map(|i| i.2).collect(),
                         Part::Code { .. } | Part::Rule | Part::Formula(_) => vec![],
-                        Part::Table { head, rows } => head.into_iter().chain(rows.into_iter().flatten())
+                        Part::Table { head, rows, .. } => head.into_iter().chain(rows.into_iter().flatten())
                             .chain(std::iter::once(String::new())).collect(),
                     };
                     for m in marks {

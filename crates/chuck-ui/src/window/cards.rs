@@ -192,11 +192,11 @@ fn go_on(w: &gtk::Widget, was: &Part, now: &Part) -> bool {
             frame.add_overlay(&code_copy(b, text));
             true
         }
-        (Part::Table { head: a, rows: x }, Part::Table { head: b, rows: y }) => {
-            let Some(last) = x.len().checked_sub(1).filter(|n| a == b && *n < y.len() && x[..*n] == y[..*n]) else { return false };
-            let shape = columns(b, y);
+        (Part::Table { head: a, rows: x, lean: l }, Part::Table { head: b, rows: y, lean }) => {
+            let Some(last) = x.len().checked_sub(1).filter(|n| a == b && l == lean && *n < y.len() && x[..*n] == y[..*n]) else { return false };
+            let shape = columns(b, y, lean);
             let grid = w.first_child().and_downcast::<gtk::Grid>();
-            let Some(grid) = grid.filter(|_| !shape.wide && !columns(a, x).wide && y.iter().all(|r| r.len() <= shape.cols.len().min(b.len()))) else { return false };
+            let Some(grid) = grid.filter(|_| !shape.wide && !columns(a, x, l).wide && y.iter().all(|r| r.len() <= shape.cols.len().min(b.len()))) else { return false };
             for (r, row) in y.iter().enumerate().skip(last) {
                 for (c, v) in row.iter().enumerate() {
                     if let Some(old) = grid.child_at(c as i32, r as i32 + 2) {
@@ -252,13 +252,14 @@ fn code_copy(lang: &str, text: &str) -> gtk::Button {
 }
 
 struct Columns {
+    lean: Vec<chuck_core::Lean>,
     /// What each needs: its longest word at least, its longest line at best.
     cols: Vec<(usize, usize)>,
     /// More of them than fit side by side: the table is as wide as it is, and moves sideways.
     wide: bool,
 }
 
-fn columns(head: &[String], rows: &[Vec<String>]) -> Columns {
+fn columns(head: &[String], rows: &[Vec<String>], lean: &[chuck_core::Lean]) -> Columns {
     let mut cols = vec![(1, 1); rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1)];
     for r in std::iter::once(head).chain(rows.iter().map(Vec::as_slice)) {
         for ((w, l), m) in cols.iter_mut().zip(r) {
@@ -268,7 +269,7 @@ fn columns(head: &[String], rows: &[Vec<String>]) -> Columns {
         }
     }
     let wide = cols.iter().map(|c| c.0 + 3).sum::<usize>() > 72;
-    Columns { cols, wide }
+    Columns { lean: lean.to_vec(), cols, wide }
 }
 
 fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
@@ -283,6 +284,17 @@ fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
         l.set_max_width_chars(w);
     }
     l.set_valign(gtk::Align::Start);
+    match of.lean.get(c) {
+        Some(chuck_core::Lean::Right) => {
+            l.set_xalign(1.0);
+            l.set_justify(gtk::Justification::Right);
+        }
+        Some(chuck_core::Lean::Middle) => {
+            l.set_xalign(0.5);
+            l.set_justify(gtk::Justification::Center);
+        }
+        _ => {}
+    }
     Words::new(l)
 }
 
@@ -337,10 +349,10 @@ fn widget(p: &Part) -> gtk::Widget {
             frame.add_overlay(&code_copy(lang, text));
             frame.upcast()
         }
-        Part::Table { head, rows } => {
+        Part::Table { head, rows, lean } => {
             let grid = gtk::Grid::builder().column_spacing(18).row_spacing(0).build();
             grid.add_css_class("md-table");
-            let shape = columns(head, rows);
+            let shape = columns(head, rows, lean);
             if rows.iter().chain([head]).flatten().find(|m| plain(m).contains(char::is_alphabetic)).is_some_and(|m| crate::from_right(&plain(m))) {
                 grid.set_direction(gtk::TextDirection::Rtl);
             }

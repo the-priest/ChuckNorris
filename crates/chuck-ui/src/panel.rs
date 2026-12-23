@@ -272,9 +272,15 @@ impl Panel {
         }
     }
 
-    /// Does it say something a glance at the conversation doesn't: a plan, goals, a server that is up?
+    /// Does it say something a glance at the conversation doesn't: a plan, goals, a server that is up,
+    /// a report you haven't read?
     pub fn worth_a_look(&self) -> bool {
-        [&self.plan, &self.gate, &self.programs].iter().any(|s| s.root.get_visible())
+        [&self.plan, &self.gate, &self.programs].iter().any(|s| s.root.get_visible()) || self.inbox.summary.has_css_class("badge-new")
+    }
+
+    /// Are the reports open, to be read now?
+    pub fn being_read(&self) -> bool {
+        self.inbox.root.get_visible() && self.inbox.revealer.reveals_child()
     }
 
     // ── devices ──

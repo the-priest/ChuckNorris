@@ -25,9 +25,11 @@ impl Turn {
         (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(Turn(f))
     }
 
-    /// The turn to look at what is due, unless another Chuck has it.
+    /// The turn to look at what is due, unless another Chuck has it. (Not
+    /// `daemons.lock`: that one is held for a moment to change `daemons.json`,
+    /// also by the Chuck whose turn it is.)
     pub fn take() -> Option<Turn> {
-        Turn::at("daemons.lock")
+        Turn::at("turn.lock")
     }
 
     /// To be the one `chuck watch` that runs. Its number is left in the file.
