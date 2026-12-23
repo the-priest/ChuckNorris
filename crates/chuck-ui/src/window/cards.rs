@@ -420,6 +420,7 @@ fn widget(p: &Part) -> gtk::Widget {
             let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
             frame.add_css_class("md-table-frame");
             frame.set_halign(gtk::Align::Start);
+            frame.set_valign(gtk::Align::Start);
             if shape.wide {
                 let all = gtk::Viewport::builder().hscroll_policy(gtk::ScrollablePolicy::Natural).child(&grid).build();
                 frame.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic)
@@ -1368,6 +1369,17 @@ impl State {
         tools
     }
 
+    /// The job that paused went on, or is over: its card doesn't offer to go on any more.
+    pub(super) fn settle_paused(&self) {
+        let mut row = self.ui.transcript.first_child();
+        while let Some(w) = row {
+            if let Some(foot) = w.last_child().filter(|f| f.has_css_class("keep-going")) {
+                foot.set_visible(false);
+            }
+            row = w.next_sibling();
+        }
+    }
+
     /// The way to a limit that stopped a job, right there.
     fn limits(&self, text: &str, foot: &gtk::Box) {
         if text.contains("spending limit") {
@@ -1403,7 +1415,8 @@ impl State {
             Entry::User { text } if chuck_tools::close_up(text).trim().is_empty() => {}
             Entry::User { text } | Entry::Steer { text } => {
                 let steer = matches!(e, Entry::Steer { .. });
-                let row = gtk::Grid::builder().row_spacing(2).column_spacing(4).halign(gtk::Align::End).build();
+                // (at its own height: a newer GTK asks how wide it is in that height else, and complains of the answer)
+                let row = gtk::Grid::builder().row_spacing(2).column_spacing(4).halign(gtk::Align::End).valign(gtk::Align::Start).build();
                 row.add_css_class("user-row");
                 if steer {
                     row.attach(&label("while it worked", &["steer-note"]), 1, 0, 1, 1);
@@ -1458,13 +1471,17 @@ impl State {
                 if let Some(h) = c.first_child().and_downcast::<gtk::Box>() {
                     h.append(&tools(self, text));
                 }
-                let btn = foot_button("Keep going", "suggested-action", "Carry on exactly where it stopped, with another job budget");
-                let can = self.paused_here(true).is_some();
-                self.does(&btn, Do::Continue);
-                btn.set_sensitive(can);
-                foot.append(&btn);
-                self.limits(text, &foot);
-                foot.append(&note(if can { "Everything it knows is kept." } else { "Nothing left to carry on here." }));
+                // (only the last one that paused can be carried on, and only until it is)
+                self.settle_paused();
+                let last = self.drawing.is_none() || self.running.is_none() && self.saved.entries.iter().rfind(|e| matches!(e, Entry::Paused { .. })) == Some(e);
+                if last && self.paused_here(false).is_some() {
+                    let btn = foot_button("Keep going", "suggested-action", "Carry on exactly where it stopped, with another job budget");
+                    self.does(&btn, Do::Continue);
+                    foot.append(&btn);
+                    self.limits(text, &foot);
+                    foot.append(&note("Everything it knows is kept."));
+                    foot.add_css_class("keep-going");
+                }
                 self.append(&c);
                 self.lane = None;
             }

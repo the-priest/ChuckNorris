@@ -174,7 +174,8 @@ fn main() {
     let chats = home.join(".local/share/chucknorris/fleet-chats");
     std::fs::create_dir_all(&chats).unwrap();
     let key = chuck_store::checkpoint::sha1_hex(proj.to_string_lossy().as_bytes());
-    std::fs::write(chats.join(format!("{}.json", &key[..16])), conversation(&proj.display().to_string(), &pics).to_string()).unwrap();
+    let back = chats.join(format!("{}.json", &key[..16]));
+    std::fs::write(&back, conversation(&proj.display().to_string(), &pics).to_string()).unwrap();
 
     let found: Rc<RefCell<Vec<String>>> = Rc::default();
     let widths = [1280, 1000, 760, 480];
@@ -212,7 +213,7 @@ fn main() {
     });
     let model = chuck_model::Scripted::new().replies(["ok"]);
     chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), if std::env::var_os("CHUCK_GAPS_SHOT").is_none() { 60_000 } else { 8_000 })),
-                                      width: 1280, height: 860, ..Default::default() });
+                                      width: 1280, height: 860, back: Some(back), ..Default::default() });
     assert_eq!(measured.get(), widths.len(), "measured at every width");
     if let Some(keep) = std::env::var_os("CHUCK_GAPS_SHOT") {
         let _ = std::fs::copy(home.join("end.png"), keep);

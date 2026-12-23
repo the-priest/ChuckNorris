@@ -52,7 +52,7 @@ const SAY_WHEN: &str = "say when: 'in 20m', 'at 17:30', 'tomorrow at 9am', 'frid
 // ── local time ──────────────────────────────────────────────────────────
 
 pub fn localtime(t: f64) -> libc::tm {
-    let tt = t as libc::time_t;
+    let tt = t as _;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe {
         libc::localtime_r(&tt, &mut tm);

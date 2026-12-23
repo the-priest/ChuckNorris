@@ -60,7 +60,7 @@ fn mixed(password: &[u8], salt: &[u8], user: &[u8]) -> Vec<u8> {
         let c = aes::Aes128::new(GenericArray::from_slice(&k[..16]));
         let mut before = k[16..32].to_vec();
         let mut e = Vec::with_capacity(one.len());
-        for b in one.chunks_exact(16) {
+        for b in one.as_chunks::<16>().0 {
             let mut x = GenericArray::clone_from_slice(&b.iter().zip(&before).map(|(a, b)| a ^ b).collect::<Vec<_>>());
             c.encrypt_block(&mut x);
             before = x.to_vec();

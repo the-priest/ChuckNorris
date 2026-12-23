@@ -88,7 +88,8 @@ fn main() {
     let key = chuck_store::checkpoint::sha1_hex(proj.to_string_lossy().as_bytes());
     let data = chuck_store::ledger::data_dir().join("fleet-chats");
     std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join(format!("{}.json", &key[..16])), json!({"folder": proj, "history": [], "entries": entries}).to_string()).unwrap();
+    let back = data.join(format!("{}.json", &key[..16]));
+    std::fs::write(&back, json!({"folder": proj, "history": [], "entries": entries}).to_string()).unwrap();
 
     let (done, turn, t0) = (Rc::new(Cell::new(false)), Cell::new(0), Instant::now());
     let d2 = done.clone();
@@ -118,7 +119,7 @@ fn main() {
         glib::ControlFlow::Break
     });
     chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(chuck_model::Scripted::new())), folder: Some(proj.clone()),
-                                      shot: Some((home.join("end.png"), 60_000)), width: 1200, height: 860, ..Default::default() });
+                                      shot: Some((home.join("end.png"), 60_000)), width: 1200, height: 860, back: Some(back), ..Default::default() });
     assert!(done.get(), "it was looked at");
     let _ = std::fs::remove_dir_all(home);
     println!("wide things: ok");

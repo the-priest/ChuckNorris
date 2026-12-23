@@ -434,8 +434,8 @@ impl Runtime {
                 }
                 None
             }
-            // what this job kept along the way isn't needed; an earlier paused job stays as it was
-            Outcome::Answered { .. } if run.saved => {
+            // what this job kept along the way isn't needed; an earlier paused job stays as it was, unless this was it
+            Outcome::Answered { .. } if run.saved || resumed.is_some() => {
                 if let Some(d) = &self.cfg.resume_dir {
                     resume::clear_in(d, &folder, &run.thread);
                 }

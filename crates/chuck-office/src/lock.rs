@@ -81,7 +81,7 @@ fn streams(b: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         // (the last one may be cut short)
         b.get(i..(i + size).min(b.len())).filter(|s| !s.is_empty()).map(|s| s.to_vec())
     };
-    let words = |v: Vec<u8>| v.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>();
+    let words = |v: Vec<u8>| v.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>();
     let mut fats: Vec<u32> = (0..109).filter_map(|i| u32_at(b, 76 + 4 * i)).collect();
     let (mut more, mut turns) = (u32_at(b, 68)?, 0);
     while more < 0xffff_fffa && turns < 10_000 {
@@ -93,9 +93,9 @@ fn streams(b: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let table: Vec<u32> = fats.into_iter().filter(|n| *n < 0xffff_fffa).filter_map(sector).flat_map(words).collect();
     let dir = chain(u32_at(b, 48)?, &table, sector);
     let small = words(chain(u32_at(b, 60)?, &table, sector));
-    let entries: Vec<(String, u8, u32, usize)> = dir.chunks_exact(128).filter_map(|e| {
+    let entries: Vec<(String, u8, u32, usize)> = dir.as_chunks::<128>().0.iter().filter_map(|e| {
         let n = u16_at(e, 64)?.min(64);
-        let name = String::from_utf16_lossy(&e[..n.saturating_sub(2)].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        let name = String::from_utf16_lossy(&e[..n.saturating_sub(2)].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
         Some((name, e[66], u32_at(e, 116)?, u32_at(e, 120)? as usize))
     }).collect();
     let root = entries.iter().find(|e| e.1 == 5)?;

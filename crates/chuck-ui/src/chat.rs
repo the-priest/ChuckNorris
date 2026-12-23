@@ -212,34 +212,37 @@ impl Saved {
         }
         self
     }
-}
 
-/// What an older Chuck kept a conversation without a folder under.
-fn loose() -> PathBuf {
-    PathBuf::from("chuck:chat")
+    /// Nothing was asked in it and nothing done (a reminder that came up, a
+    /// command about Chuck itself): not worth keeping.
+    pub fn empty(&self) -> bool {
+        self.name.trim().is_empty() && !self.entries.iter().any(|e| match e {
+            Entry::User { text } => !text.starts_with('/'),
+            Entry::Card { .. } | Entry::Note { .. } | Entry::Pasted { .. } | Entry::Worked { .. } => false,
+            _ => true,
+        })
+    }
 }
 
 fn dir() -> PathBuf {
     chuck_store::ledger::data_dir().join("fleet-chats")
 }
 
-pub fn path_for(folder: &Path) -> PathBuf {
+/// Where a new conversation in `folder` is kept: in a file of its own from
+/// the start, so that two windows never write over each other.
+pub fn file_for(folder: &Path, s: &Saved) -> PathBuf {
     let key = chuck_store::checkpoint::sha1_hex(folder.to_string_lossy().as_bytes());
-    dir().join(format!("{}.json", &key[..16]))
+    dir().join(format!("{}.{}.json", &key[..16], s.id))
 }
 
-pub fn load(folder: &Path) -> Option<Saved> {
-    let p = path_for(folder);
-    let raw = std::fs::read(&p).ok()?;
+/// One that can't be read is set aside, not written over.
+pub fn load(p: &Path) -> Option<Saved> {
+    let raw = std::fs::read(p).ok()?;
     let s = serde_json::from_str(&String::from_utf8_lossy(&raw)).ok();
     if s.is_none() {
-        chuck_store::whole::set_aside(&p);
+        chuck_store::whole::set_aside(p);
     }
     s
-}
-
-pub fn save(folder: &Path, s: &Saved) {
-    save_to(&path_for(folder), s);
 }
 
 /// Written whole and renamed into place, readable only by you. -> it is.
@@ -252,30 +255,12 @@ pub fn save_to(p: &Path, s: &Saved) -> bool {
     serde_json::to_string(&s).is_ok_and(|text| chuck_store::write_whole(p, text.as_bytes()).is_ok())
 }
 
-/// Where a folder's conversation is kept once another one takes its place:
-/// beside it, dated.
-pub fn aside(p: &Path) -> PathBuf {
-    let stamp = chuck_store::ledger::local_stamp("%Y%m%d-%H%M%S");
-    (1..).map(|n| p.with_extension(if n == 1 { format!("{stamp}.json") } else { format!("{stamp}-{n}.json") }))
-        .find(|p| !p.exists()).unwrap_or_default()
-}
-
-/// Start over: the old conversation is kept beside. -> where, if there was one.
-pub fn archive(folder: &Path) -> Option<PathBuf> {
-    let p = path_for(folder);
-    let to = aside(&p);
-    std::fs::rename(&p, &to).ok().map(|_| to)
-}
-
 // ── every conversation, for the Recent list ────────────────────────────
 
 /// What kind of file a listed conversation is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// A folder's conversation as it stands.
-    Current,
-    /// An earlier one, kept when a new conversation was started.
-    Archived,
+    Own,
     /// One from the Python app (opened as a copy; the original stays).
     Python,
 }
@@ -283,6 +268,8 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Listed {
     pub path: PathBuf,
+    /// What it is known by, wherever its file is ("": one a terminal kept).
+    pub id: String,
     pub title: String,
     /// Where it was ("" for one that had no folder).
     pub folder: String,
@@ -296,6 +283,13 @@ impl Listed {
     pub fn matches(&self, q: &str) -> bool {
         let q = q.trim().to_lowercase();
         q.is_empty() || q.split_whitespace().all(|w| self.hay.contains(w))
+    }
+
+    /// The file of the job that was paused in it, if one was.
+    pub fn paused(&self) -> Option<PathBuf> {
+        use chuck_runtime::resume;
+        let folder = if self.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&self.folder) };
+        (!self.id.is_empty()).then(|| resume::path_in(&resume::default_dir(), &folder, &self.id)).filter(|p| p.exists())
     }
 }
 
@@ -386,34 +380,32 @@ fn read_listed(path: &Path, kind: Kind, modified: std::time::SystemTime) -> Opti
         }
         let l = (|| {
             let text = std::fs::read_to_string(path).ok()?;
-            let (title, folder, hay) = if kind == Kind::Python {
+            let (id, title, folder, hay) = if kind == Kind::Python {
                 let v: serde_json::Value = serde_json::from_str(&text).ok()?;
                 let s = from_python(&v);
                 let (t, hay) = summary(&s);
                 let t = v.get("title").and_then(|t| t.as_str()).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
                     .filter(|t| !t.is_empty()).unwrap_or(t);
-                (t, s.folder, hay)
+                (String::new(), t, s.folder, hay)
             } else {
                 let s: Saved = serde_json::from_str(&text).ok()?;
-                if s.entries.is_empty() {
+                if s.empty() {
                     return None;
                 }
                 let (t, hay) = summary(&s);
-                (t, s.folder, hay)
+                (s.id, t, s.folder, hay)
             };
             let hay = format!("{} {} {hay}", title.to_lowercase(), folder.to_lowercase());
-            Some(Listed { path: path.to_path_buf(), title, folder, modified, kind, hay })
+            Some(Listed { path: path.to_path_buf(), id, title, folder, modified, kind, hay })
         })();
         seen.borrow_mut().insert(path.to_path_buf(), (modified, l.clone()));
         l
     })
 }
 
-/// Every conversation, newest first: this app's (current and earlier) and
-/// the Python app's.
+/// Every conversation, newest first: this app's and the Python app's.
 pub fn list(limit: usize) -> Vec<Listed> {
     let mut files: Vec<(std::time::SystemTime, PathBuf, Kind)> = Vec::new();
-    let old = path_for(&loose());
     for (d, python) in [(dir(), false), (python_dir(), true)] {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
@@ -423,13 +415,7 @@ pub fn list(limit: usize) -> Vec<Listed> {
             if !m.is_file() || e.file_type().is_ok_and(|t| t.is_symlink()) || !name.ends_with(".json") {
                 continue;
             }
-            let kind = if python {
-                Kind::Python
-            } else if name.matches('.').count() > 1 || p == old {
-                Kind::Archived
-            } else {
-                Kind::Current
-            };
+            let kind = if python { Kind::Python } else { Kind::Own };
             files.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), p, kind));
         }
     }
@@ -437,27 +423,36 @@ pub fn list(limit: usize) -> Vec<Listed> {
     files.into_iter().filter_map(|(m, p, k)| read_listed(&p, k, m)).take(limit).collect()
 }
 
-/// Make `l` the conversation its folder opens with (the one there now is
-/// kept as an earlier one). -> the folder (home, for one that had none),
-/// and where the one that was there is now.
-pub fn reopen(l: &Listed) -> Result<(PathBuf, Option<PathBuf>), String> {
-    let key = if l.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&l.folder) };
-    let mut was = None;
-    match l.kind {
-        Kind::Current => {}
-        Kind::Archived => {
-            was = archive(&key);
-            std::fs::rename(&l.path, path_for(&key)).map_err(|e| e.to_string())?;
-        }
-        Kind::Python => {
-            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&l.path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-            let s = from_python(&v);
-            was = archive(&key);
-            save(&key, &s);
+/// Where `l` works (home, for one that had no folder) and the file it goes
+/// on in: its own, or for one from the Python app a copy, made once.
+pub fn reopen(l: &Listed) -> Result<(PathBuf, PathBuf), String> {
+    let folder = if l.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&l.folder) };
+    if l.kind == Kind::Own {
+        return Ok((folder, l.path.clone()));
+    }
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&l.path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let name = l.path.file_name().unwrap_or_default().to_string_lossy();
+    let s = Saved { id: format!("py-{}", &chuck_store::checkpoint::sha1_hex(name.as_bytes())[..16]), ..from_python(&v) };
+    let file = file_for(&folder, &s);
+    if !file.exists() && !save_to(&file, &s) {
+        return Err("a copy of it couldn't be written".into());
+    }
+    Ok((folder, file))
+}
+
+/// The conversation known by `id`, if it is still there.
+pub fn known_by(id: &str) -> Option<Listed> {
+    list(400).into_iter().find(|l| !id.is_empty() && l.id == id)
+}
+
+/// Files with an empty conversation in them, which an older Chuck kept: away with them.
+pub fn tidy() {
+    let Ok(rd) = std::fs::read_dir(dir()) else { return };
+    for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json") && e.file_type().is_ok_and(|t| t.is_file())) {
+        if std::fs::read(e.path()).ok().and_then(|t| serde_json::from_slice::<Saved>(&t).ok()).is_some_and(|s| s.empty()) {
+            let _ = std::fs::remove_file(e.path());
         }
     }
-    Ok((key, was))
 }
 
 /// The heading a conversation is listed under.
@@ -476,21 +471,29 @@ pub struct Deleted {
     path: PathBuf,
     modified: std::time::SystemTime,
     text: Vec<u8>,
+    /// The job that was paused in it, which has all of it once more.
+    job: Option<(PathBuf, Vec<u8>)>,
 }
 
 pub fn delete(l: &Listed) -> std::io::Result<Deleted> {
     let text = std::fs::read(&l.path)?;
     std::fs::remove_file(&l.path)?;
-    Ok(Deleted { path: l.path.clone(), modified: l.modified, text })
+    let job = l.paused().and_then(|p| Some((std::fs::read(&p).ok()?, p))).map(|(t, p)| (p, t));
+    if let Some((p, _)) = &job {
+        std::fs::remove_file(p)?;
+    }
+    Ok(Deleted { path: l.path.clone(), modified: l.modified, text, job })
 }
 
 impl Deleted {
-    /// Put it back where it was (beside what has taken its place since). -> where.
-    pub fn back(&self) -> std::io::Result<PathBuf> {
-        let to = if self.path.exists() { aside(&self.path) } else { self.path.clone() };
-        chuck_store::write_whole(&to, &self.text)?;
-        dated(&to, self.modified);
-        Ok(to)
+    /// Put it back where it was. -> where.
+    pub fn back(&self) -> std::io::Result<&Path> {
+        chuck_store::write_whole(&self.path, &self.text)?;
+        dated(&self.path, self.modified);
+        if let Some((p, text)) = &self.job {
+            chuck_store::write_whole(p, text)?;
+        }
+        Ok(&self.path)
     }
 }
 
@@ -568,36 +571,45 @@ mod tests {
                                       Entry::Note { kind: "warn".into(), text: "slow".into() },
                                       Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into(), opens: vec![] }],
                         progress: Progress { finished: true, ..Default::default() } };
-        save(&folder, &s);
-        assert_eq!(load(&folder), Some(s.clone()));
-        // two in the same second: neither takes the other's place
-        let first = archive(&folder).unwrap();
-        save(&folder, &s);
-        let second = archive(&folder).unwrap();
-        assert!(first != second && first.exists() && second.exists() && archive(&folder).is_none());
+        // each in a file of its own
+        let (one, two) = (file_for(&folder, &s), file_for(&folder, &Saved { id: "two".into(), ..s.clone() }));
+        assert!(one != two && save_to(&one, &s) && !two.exists());
+        assert_eq!(load(&one), Some(s.clone()));
         let md = markdown(&s);
         assert!(md.contains("**You:** hi") && md.contains("**Chuck** · m\n\n**hello**") && md.contains("    x")
                 && md.contains("> **DONE**") && md.contains("> **TO DO ON YOUR MACHINE**"), "{md}");
-        assert_eq!(load(&folder), None);
-        // one an older Chuck wrote still opens, and one it kept without a folder opens at home
+        assert_eq!(load(&two), None);
+        // one an older Chuck wrote still opens, in the file it is in, and one it kept without a folder opens at home
         let old = r#"{"folder":"","history":[],"entries":[{"k":"user","text":"q"},{"k":"lead","text":"t","model":"m","chat":true}]}"#;
-        std::fs::write(path_for(&loose()), old).unwrap();
+        std::fs::write(dir().join("0123456789abcdef.json"), old).unwrap();
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
-        assert_eq!((l.kind, reopen(&l).unwrap()), (Kind::Archived, (home.clone(), None)));
-        assert_eq!(load(&home).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
+        assert_eq!((l.kind, reopen(&l).unwrap()), (Kind::Own, (home.clone(), l.path.clone())));
+        assert_eq!(load(&l.path).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
         // a name of its own: listed and found by it, in the same place in the list; and its first words again
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         assert!(rename(&l, "  The   printer \n"));
         let n = list(10).into_iter().find(|n| n.path == l.path).unwrap();
         assert_eq!((n.title.as_str(), n.modified, n.matches("printer"), n.matches("q")), ("The printer", l.modified, true, true));
         assert!(rename(&n, " ") && list(10).iter().any(|l| l.title == "q"));
-        // deleted, and brought back as it was; then beside what has taken its place
+        // nothing asked and nothing done: not listed, and gone the next time
+        let none = Saved { entries: vec![Entry::User { text: "/version".into() }, Entry::Card { kind: "Version".into(), class: String::new(), text: "19".into(), opens: vec![] }],
+                           ..Saved::fresh() };
+        let at = file_for(&home, &none);
+        assert!(none.empty() && !s.empty() && !Saved { name: "Mine".into(), ..none.clone() }.empty() && save_to(&at, &none));
+        assert!(!list(10).iter().any(|l| l.path == at));
+        tidy();
+        assert!(!at.exists() && one.exists() && l.path.exists());
+        // deleted, with the job that was paused in it, and brought back as it was
+        let l = known_by("one").unwrap();
+        let job = chuck_runtime::resume::path_in(&chuck_runtime::resume::default_dir(), &folder, "one");
+        chuck_store::write_whole(&job, b"{}").unwrap();
+        let d = delete(&l).unwrap();
+        assert!(!one.exists() && !job.exists() && known_by("one").is_none() && d.back().unwrap() == one && job.exists() && one.exists());
+        let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         let d = delete(&l).unwrap();
         assert!(!l.path.exists() && !list(10).iter().any(|l| l.title == "q"));
         assert_eq!(d.back().unwrap(), l.path);
         assert_eq!(list(10).into_iter().find(|n| n.title == "q").unwrap().modified, l.modified);
-        assert_ne!(d.back().unwrap(), l.path);
-        assert_eq!(list(10).iter().filter(|l| l.title == "q").count(), 2);
         assert_eq!((file_name("a/b: what?").as_str(), file_name("...").as_str()), ("a b what.md", "conversation.md"));
         let _ = std::fs::remove_dir_all(&home);
     }

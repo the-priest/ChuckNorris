@@ -39,14 +39,14 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         open.add_css_class("chat-open");
         open.set_hexpand(true);
         let col = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m);
-        if let Some(m) = mark {
+        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m).or_else(|| l.paused().map(|_| Mark::Paused));
+        if let Some(m) = mark.filter(|m| *m != Mark::Paused) {
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.set_valign(gtk::Align::Center);
             dot.add_css_class("chat-dot");
-            dot.add_css_class(match m { Mark::Works => "dot-works", Mark::Asks => "dot-asks", Mark::New => "dot-new" });
+            dot.add_css_class(match m { Mark::Works => "dot-works", Mark::Asks => "dot-asks", _ => "dot-new" });
             dot.set_tooltip_text(Some(match m { Mark::Works => "Chuck is at work here", Mark::Asks => "Chuck waits for your answer here",
-                                                Mark::New => "This is finished" }));
+                                                _ => "This is finished" }));
             col.append(&dot);
         }
         let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
@@ -60,8 +60,14 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             m.set_wrap(false);
             col.append(&m);
         }
+        if mark == Some(Mark::Paused) {
+            let m = label("paused", &["chat-paused"]);
+            m.set_wrap(false);
+            m.set_tooltip_text(Some("Not finished yet. Open it and press Keep going"));
+            col.append(&m);
+        }
         // (where it was only says something when it was a project)
-        if place != "This computer" && mark != Some(Mark::Asks) {
+        if place != "This computer" && !matches!(mark, Some(Mark::Asks | Mark::Paused)) {
             let m = gtk::Image::from_icon_name("chuck-folder-symbolic");
             m.add_css_class("chat-meta");
             m.set_tooltip_text(Some(&crate::shown(&place)));
@@ -218,11 +224,12 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
             st.away.retain(|t| t.file != l.path || t.running.is_some());
             if open {
                 st.saved = Saved::fresh();
+                st.file = chat::file_for(&st.folder, &st.saved);
                 st.unsaved = false;
                 st.redraw();
                 st.panel.reset();
             }
-            st.deleted = Some(d);
+            st.deleted = Some((d, open));
             let sh = shared.clone();
             let t = st.toast_with("Conversation deleted", "Undo", 10, move || put_back(&sh));
             let sh = shared.clone();
@@ -244,10 +251,13 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
 /// The one that was just deleted, back where it was.
 pub(super) fn put_back(shared: &Shared) {
     let Ok(mut st) = shared.try_borrow_mut() else { return };
-    let Some(d) = st.deleted.take() else { return };
+    let Some((d, open)) = st.deleted.take() else { return };
     match d.back() {
         // it was the open one, and nothing has been said since: open it is again
-        Ok(p) if p == st.file && st.saved.entries.is_empty() => st.read_again(shared),
+        Ok(p) if open && st.running.is_none() && st.saved.entries.is_empty() => {
+            let folder = st.folder.clone();
+            st.open_talk(folder, p.to_path_buf(), shared);
+        }
         Ok(_) => refresh_chats(&st, shared),
         Err(e) => st.toast(&chuck_runtime::words::unnumbered(&format!("Couldn't bring it back: {e}"))),
     }
@@ -285,14 +295,7 @@ pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
         return;
     }
     match chat::reopen(l) {
-        Ok((folder, was)) => {
-            let at = chat::path_for(&folder);
-            if l.path != at {
-                st.moved(&at, was);
-                st.moved(&l.path, Some(at));
-            }
-            st.open_folder(folder, shared);
-        }
+        Ok((folder, file)) => st.open_talk(folder, file, shared),
         Err(e) => st.ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't open that conversation: {e}"))),
     }
 }

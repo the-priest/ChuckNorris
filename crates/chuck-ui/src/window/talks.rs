@@ -45,6 +45,8 @@ pub(super) enum Mark {
     Asks,
     /// Its job ended while you were elsewhere.
     New,
+    /// Its job isn't finished, and nobody is at it.
+    Paused,
 }
 
 /// This many conversations with nothing going on stay as they were left;
@@ -107,7 +109,7 @@ impl State {
             later: Vec::new(), unsaved: false, unseen: false, draft: String::new(),
         };
         self.swap(&mut t);
-        if t.running.is_none() && t.later.is_empty() && t.saved.entries.is_empty() {
+        if t.running.is_none() && t.later.is_empty() && t.saved.empty() {
             return; // nothing was said in it: what is typed comes along
         }
         let buf = self.ui.input.buffer();
@@ -120,9 +122,8 @@ impl State {
         }
     }
 
-    /// Open the conversation `folder` stands at.
-    pub(super) fn open_folder(&mut self, folder: PathBuf, shared: &Shared) {
-        let file = chat::path_for(&folder);
+    /// Open the conversation kept in `file`, which works in `folder`.
+    pub(super) fn open_talk(&mut self, folder: PathBuf, file: PathBuf, shared: &Shared) {
         if file == self.file {
             return;
         }
@@ -135,7 +136,7 @@ impl State {
             }
         } else {
             self.folder = folder;
-            self.saved = chat::load(&self.folder).unwrap_or_default().known();
+            self.saved = chat::load(&file).unwrap_or_default().known();
             self.file = file;
             self.redraw();
             self.panel.restore(&self.saved.progress);
@@ -143,9 +144,13 @@ impl State {
         self.show(shared);
     }
 
-    /// The open conversation, from its file once more.
-    pub(super) fn read_again(&mut self, shared: &Shared) {
-        self.saved = chat::load(&self.folder).unwrap_or_default().known();
+    /// A new conversation in `folder`; the one that was open is kept in the
+    /// list, and what works in it works on.
+    pub(super) fn begin_in(&mut self, folder: PathBuf, shared: &Shared) {
+        self.step_aside();
+        self.folder = folder;
+        self.saved = Saved::fresh();
+        self.file = chat::file_for(&self.folder, &self.saved);
         self.redraw();
         self.panel.restore(&self.saved.progress);
         self.show(shared);
@@ -173,29 +178,12 @@ impl State {
         refresh_chats(self, shared);
     }
 
-    /// A fresh conversation here; the one that was open is kept in the
-    /// list, and what works in it works on.
+    /// A fresh conversation here.
     pub(super) fn new_chat(&mut self, shared: &Shared) {
-        if self.running.is_none() && self.saved.entries.is_empty() {
-            self.ui.input.grab_focus();
-            return;
+        if self.running.is_some() || !self.saved.entries.is_empty() {
+            self.begin_in(self.folder.clone(), shared);
         }
-        self.save();
-        let folder = self.folder.clone();
-        let to = chat::archive(&folder);
-        self.moved(&chat::path_for(&folder), to);
-        self.open_folder(folder, shared);
         self.ui.input.grab_focus();
-    }
-
-    /// A conversation's file was moved.
-    pub(super) fn moved(&mut self, from: &Path, to: Option<PathBuf>) {
-        let to = to.unwrap_or_else(|| chat::aside(from));
-        for f in std::iter::once(&mut self.file).chain(self.away.iter_mut().map(|t| &mut t.file)) {
-            if *f == from {
-                *f = to.clone();
-            }
-        }
     }
 
     /// Is a job at work in any conversation?
@@ -219,6 +207,17 @@ impl State {
             // (as an older Chuck kept it)
             .or_else(|| resume::load_of(&self.folder, "").filter(|_| any || matches!(self.saved.entries.last(), Some(Entry::Paused { .. }))))
             .or_else(|| resume::load(&self.folder).filter(|r| any && !self.away.iter().any(|t| t.running.is_some() && t.saved.id == r.thread)))
+    }
+
+    /// The conversation the job that was paused last in this folder belongs
+    /// to, when nothing was said in this one yet.
+    pub(super) fn paused_elsewhere(&self) -> Option<chat::Listed> {
+        use chuck_runtime::resume;
+        if !self.saved.entries.is_empty() {
+            return None;
+        }
+        let r = resume::load(&self.folder).filter(|r| r.thread != self.saved.id && !self.away.iter().any(|t| t.running.is_some() && t.saved.id == r.thread))?;
+        chat::known_by(&r.thread)
     }
 
     /// Stop the job of the conversation kept in `file`.

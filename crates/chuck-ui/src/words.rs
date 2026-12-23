@@ -185,7 +185,7 @@ fn grounds(w: &gtk::Widget, l: &gtk::Label, to: &gtk::Snapshot) {
                 if a >= b {
                     continue;
                 }
-                for x in line.x_ranges(a, b).chunks_exact(2) {
+                for x in line.x_ranges(a, b).as_chunks::<2>().0 {
                     let (x0, x1) = (left + px(x[0].min(x[1])), left + px(x[0].max(x[1])));
                     let r = graphene::Rect::new(at.x() + x0 - 3.0, (at.y() + base - em * 1.02).round(), x1 - x0 + 6.0, (em * 1.36).round());
                     let r = gsk::RoundedRect::from_rect(r, em * 0.34);

@@ -11,8 +11,8 @@
 //! had been written that way, history included, so the model sees the
 //! format that works. Anything that maps to no tool is left as it is.
 //!
-//! The same pass puts a block opened in the middle of a line ("Here it is:
-//! ```criteria") on a line of its own.
+//! The same pass puts a block that is opened in the middle of a line, after
+//! some words, on a line of its own.
 
 use serde_json::Value;
 use std::sync::OnceLock;

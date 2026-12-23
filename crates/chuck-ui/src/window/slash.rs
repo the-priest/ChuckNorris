@@ -206,7 +206,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 st.add(card("Not now", "gap-card", "A job is running: stop it first (Esc).".into()));
                 return true;
             }
-            fresh::restart(st, shared);
+            fresh::restart(shared);
         }
         _ => return false,
     }

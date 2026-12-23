@@ -124,7 +124,7 @@ pub(super) fn clicked(shared: &Shared) {
     }
     match stage {
         Stage::Out => bring(&st, None),
-        Stage::In => restart(&st, shared),
+        Stage::In => restart(shared),
         _ => {}
     }
 }
@@ -198,23 +198,27 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
     });
 }
 
-/// Close, and open the Chuck that is installed now.
-pub(super) fn restart(st: &State, shared: &Shared) {
+/// Close, and open the Chuck that is installed now, in the same conversation.
+pub(super) fn restart(shared: &Shared) {
     use std::os::unix::process::CommandExt;
-    let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
-        .or_else(|| std::env::current_exe().ok());
-    let Some(exe) = exe else { return };
-    let mut c = std::process::Command::new(exe);
-    // the new Chuck is not this one's: it must outlive the quit below
-    c.env_remove(chuck_tools::SESSION_VAR);
-    unsafe {
-        c.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    if c.spawn().is_ok() {
-        let (w, sh) = (st.ui.window.clone(), shared.clone());
-        crate::next(move || quit(&w, &sh));
-    }
+    let sh = shared.clone();
+    crate::next(move || {
+        sh.borrow_mut().save_all();
+        let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
+            .or_else(|| std::env::current_exe().ok());
+        let Some(exe) = exe else { return };
+        let mut c = std::process::Command::new(exe);
+        // the new Chuck is not this one's: it must outlive the quit below
+        c.env_remove(chuck_tools::SESSION_VAR).env(crate::BACK, &sh.borrow().file);
+        unsafe {
+            c.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        if c.spawn().is_ok() {
+            let w = sh.borrow().ui.window.clone();
+            quit(&w, &sh);
+        }
+    });
 }

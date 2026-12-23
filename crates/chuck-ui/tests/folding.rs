@@ -28,6 +28,8 @@ fn all(w: &gtk::Widget, out: &mut Vec<String>) {
 fn session(home: &std::path::Path, send: Option<&str>, mut look: impl FnMut(usize, &gtk::Widget, &[String]) -> Option<bool> + 'static) {
     let model = Scripted::new().replies(["Let me look at it first.\n```bash\nfor i in $(seq 1 40); do echo line $i; done\n```",
         "So that is there. Now the other two.\n```bash\necho second\n```\n```bash\necho third; false\n```", "Nothing is wrong with it: **all three** answer."]);
+    // (the second time: the conversation of the first)
+    let back = send.is_none().then(|| std::fs::read_dir(home.join(".local/share/chucknorris/fleet-chats")).unwrap().next().unwrap().unwrap().path());
     let done = Rc::new(Cell::new(false));
     let (d2, mut step, mut waited) = (done.clone(), 0, 0);
     glib::timeout_add_local(Duration::from_millis(100), move || {
@@ -51,7 +53,7 @@ fn session(home: &std::path::Path, send: Option<&str>, mut look: impl FnMut(usiz
         }
     });
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(model)), folder: Some(home.join("demo")), send: send.map(String::from),
-                                      shot: Some((home.join("end.png"), 100_000)), width: 1200, height: 620, ..Default::default() });
+                                      shot: Some((home.join("end.png"), 100_000)), width: 1200, height: 620, back, ..Default::default() });
     assert!(done.get(), "it was looked at");
 }
 

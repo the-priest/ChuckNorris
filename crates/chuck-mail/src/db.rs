@@ -214,8 +214,8 @@ impl Db {
                 1..=6 => Cell::Int(x.iter().enumerate().fold(0i64, |v, (i, c)| if i == 0 { i64::from(*c as i8) } else { (v << 8) | i64::from(*c) })),
                 k if k % 2 == 0 => Cell::Blob(x.to_vec()),
                 _ => Cell::Text(match self.encoding {
-                    2 => String::from_utf16_lossy(&x.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
-                    3 => String::from_utf16_lossy(&x.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+                    2 => String::from_utf16_lossy(&x.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+                    3 => String::from_utf16_lossy(&x.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
                     _ => String::from_utf8_lossy(x).into_owned(),
                 }),
             });

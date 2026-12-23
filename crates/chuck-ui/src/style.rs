@@ -339,7 +339,8 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .dot-new { background-color: @good; }
 @keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
 .chat-asks { color: @warn; font-size: 11px; font-weight: 600; }
-.chat-row:hover .chat-asks { opacity: 0; }
+.chat-paused { color: @faint; font-size: 11px; }
+.chat-row:hover .chat-asks, .chat-row:hover .chat-paused { opacity: 0; }
 .wants-you { color: @warn; }
 .chat-meta { color: @faint; font-size: 12px; }
 .chat-del { opacity: 0; min-width: 26px; min-height: 26px; padding: 2px; margin-right: 4px; color: @mute; }
@@ -535,7 +536,8 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .chip-btn > button { background: transparent; border-radius: 9px; padding: 4px 9px; min-height: 26px; color: @mute; box-shadow: none;
             border: none; font-weight: 500; }
 .chip-btn > button:hover, .chip-btn > button:checked { background-color: alpha(@ink, 0.07); color: @ink; }
-.chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; }
+.chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; -gtk-icon-source: -gtk-icontheme("chuck-down-symbolic"); }
+.chip-btn arrow.up { -gtk-icon-transform: rotate(180deg); }
 .chip-text { font-size: 13px; }
 .talkbtn { background-color: alpha(@ink, 0.06); border-radius: 11px; padding: 0 12px 0 10px; margin: 0 4px 0 2px; min-height: 34px; color: @body; font-weight: 500; box-shadow: none; border: none; }
 .talkbtn:hover { background-color: @accent_bg; color: @accent_hi; }

@@ -176,7 +176,7 @@ pub fn day(v: f64, format: &str) -> String {
 
 /// The date and time where this computer is, as a sheet counts them.
 fn here() -> f64 {
-    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
+    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
     // SAFETY: both point to values of our own, and it writes nothing but the second.
     let at = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();

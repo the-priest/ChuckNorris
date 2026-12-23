@@ -162,7 +162,7 @@ impl File {
             while !t.len().is_multiple_of(4) {
                 t.push(0);
             }
-            let sum = t.chunks_exact(4).fold(0u32, |s, c| s.wrapping_add(u32::from_be_bytes([c[0], c[1], c[2], c[3]])));
+            let sum = t.as_chunks::<4>().0.iter().fold(0u32, |s, c| s.wrapping_add(u32::from_be_bytes([c[0], c[1], c[2], c[3]])));
             o.extend(k);
             o.extend(sum.to_be_bytes());
             o.extend((12 + n as u32 * 16 + body.len() as u32).to_be_bytes());

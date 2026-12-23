@@ -365,7 +365,7 @@ fn main() {
     });
     let code = chuck_ui::run(chuck_ui::Options { model, folder: Some(if matches!(mode.as_str(), "computer" | "health" | "setup" | "welcome")
                                                      { chuck_sandbox::jail::home() } else { proj }), send,
-                                                 shot: Some((out, ms)),
+                                                 shot: Some((out, ms)), back: None,
                                                  checkpoints: Some(chuck_store::checkpoint::default_store()),
                                                  width: std::env::var("CHUCK_SHOT_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(1280),
                                                  height: std::env::var("CHUCK_SHOT_HEIGHT").ok().and_then(|w| w.parse().ok()).unwrap_or(860),

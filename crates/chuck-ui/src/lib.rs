@@ -11,6 +11,7 @@ mod glyphs;
 mod icons;
 mod md;
 mod media;
+mod outlines;
 mod palette;
 mod panel;
 mod style;
@@ -113,9 +114,17 @@ pub fn drawn(grows: &[&str]) -> gtk::Widget {
     window::drawn(grows)
 }
 
+/// The conversation a restarted Chuck opens with.
+pub(crate) const BACK: &str = "CHUCK_BACK";
+
 /// Open the window; returns when it's closed — and nothing Chuck started
 /// is left running.
-pub fn run(opts: Options) -> i32 {
+pub fn run(mut opts: Options) -> i32 {
+    // (for this window alone, not for what is started from it)
+    if let Some(f) = std::env::var_os(BACK) {
+        opts.back = Some(f.into());
+        std::env::remove_var(BACK);
+    }
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
     fonts::bring();

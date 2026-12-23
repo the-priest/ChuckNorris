@@ -27,7 +27,7 @@ pub fn read(file: &Path) -> Result<crate::health::Report, String> {
     let b = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     // PowerShell 5 writes `>` as UTF-16
     let text = if b.starts_with(&[0xff, 0xfe]) {
-        String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+        String::from_utf16_lossy(&b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
     } else {
         String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string()
     };

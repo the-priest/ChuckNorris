@@ -1,7 +1,7 @@
 //! Earlier conversations as something to look in: "what did we do about the
-//! printer last month?". The window keeps one file per folder and one per
-//! conversation closed (`fleet-chats/`), a terminal keeps its own beside
-//! them, and the Python Chuck's are still there (`chats/`).
+//! printer last month?". The window keeps one file per conversation
+//! (`fleet-chats/`), a terminal keeps its own beside them, and the Python
+//! Chuck's are still there (`chats/`).
 
 use crate::memory::stems;
 use serde_json::Value;

@@ -180,6 +180,11 @@ Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a pr
 Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
 Ctrl+K finds any command by what it does, and `/help` shows them all.
 
+**As many conversations as you like, at the same time.** Chuck opens with a new one; the earlier ones are in the list on
+the left. While one works, press Ctrl+N and give another task: each has its own job, its own stop button and its own
+undo, and none waits for the others. What Chuck remembers about you is shared by all of them. A conversation in which
+you asked nothing isn't kept.
+
 | Key | Does |
 |---|---|
 | Enter · Shift+Enter | send · new line |

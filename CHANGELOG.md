@@ -1,5 +1,20 @@
 # Changelog
 
+## 19.2.0
+
+- **The icons are all there again.** On a computer with a newer GTK (4.18 and later) the waves on the Talk button were missing, arrows were
+  triangles and other icons blots: that GTK leaves out the lines an icon is drawn with. Every icon is one solid outline now, which each
+  version draws alike, and Chuck is looked at on the newest GTK as well.
+- **Chuck opens with a new conversation.** The earlier ones are in the list on the left. One in which nothing was asked isn't kept, and those
+  an older Chuck left behind are cleared away. After an update you are back in the conversation you were in.
+- **Every conversation has a file of its own from the start**, so two windows can no longer write over each other's.
+- A conversation with an unfinished job says **paused** in the list. `/continue` in a new one opens it and goes on there.
+- The card of a paused job no longer offers to keep going once the job went on or is over, and pressing the button says "Keep going" in the
+  conversation, not `/continue`.
+- Deleting a conversation deletes the copy its paused job kept of it, too.
+- Arrows and window buttons look the same whatever icon theme the desktop has.
+- No more warnings: neither from the newest GTK nor from the newest Rust.
+
 ## 19.1.1
 
 - **Merge conflicts are put right with an edit.** A conflict has a line of seven `=` of its own, and an edit took it for the

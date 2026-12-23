@@ -61,7 +61,7 @@ fn set_mtime(p: &Path, t: std::time::SystemTime) {
     let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) else { return };
     let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return };
     let times = [libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT },
-                 libc::timespec { tv_sec: d.as_secs() as libc::time_t, tv_nsec: d.subsec_nanos() as _ }];
+                 libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }];
     unsafe { libc::utimensat(libc::AT_FDCWD, c.as_ptr(), times.as_ptr(), 0) };
 }
 

@@ -67,6 +67,8 @@ pub struct Options {
     pub folder: Option<PathBuf>,
     /// Send this as soon as the window is up.
     pub send: Option<String>,
+    /// The conversation to open with (None: a new one).
+    pub back: Option<PathBuf>,
     /// Save a render of the window here after this many ms, then quit.
     pub shot: Option<(PathBuf, u64)>,
     pub width: i32,
@@ -320,8 +322,9 @@ struct State {
     aloud: Option<aloud::Aloud>,
     /// The voice is being fetched.
     setting_up: Rc<Cell<bool>>,
-    /// The conversation that was just deleted, while it can come back.
-    deleted: Option<chat::Deleted>,
+    /// The conversation that was just deleted, while it can come back, and
+    /// whether it was the open one.
+    deleted: Option<(chat::Deleted, bool)>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
     /// Cards still being worked out off the main thread (/doctor, /update).
@@ -367,6 +370,9 @@ impl State {
     }
 
     fn save(&mut self) {
+        if self.unsaved && self.saved.empty() {
+            self.unsaved = false; // nothing was asked: nothing to keep
+        }
         if self.unsaved {
             self.saved.folder = self.folder.display().to_string();
             self.unsaved = !chat::save_to(&self.file, &self.saved);
@@ -389,10 +395,10 @@ impl State {
     /// Every conversation that isn't on the disk yet. -> now all are.
     fn save_all(&mut self) -> bool {
         self.save();
-        for t in self.away.iter_mut().filter(|t| t.unsaved) {
+        for t in self.away.iter_mut().filter(|t| t.unsaved && !t.saved.empty()) {
             t.unsaved = !chat::save_to(&t.file, &t.saved);
         }
-        !self.unsaved && !self.away.iter().any(|t| t.unsaved)
+        !self.unsaved && !self.away.iter().any(|t| t.unsaved && !t.saved.empty())
     }
 
     fn who(&self, id: AgentId) -> String {
@@ -468,7 +474,7 @@ impl State {
         // (what you typed was meant for there)
         let buf = self.ui.input.buffer();
         let typed = buf.text(&buf.start_iter(), &buf.end_iter(), false);
-        self.open_folder(folder, shared);
+        self.begin_in(folder, shared);
         if buf.char_count() == 0 {
             buf.set_text(&typed);
         }
@@ -786,6 +792,9 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     if matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. }) {
         st.turn_over(took, report.usd);
     }
+    if st.paused_here(false).is_none() {
+        st.settle_paused();
+    }
     // keep going on its own when only the job's budget ran out, if the user turned that on (never past the daily limit)
     if let Some(r) = report.resume.as_ref().filter(|r| r.out_of_budget()) {
         let s = Settings::load();
@@ -922,6 +931,19 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         }
         return;
     }
+    // "/continue" in a new conversation: the one that was paused last opens, and goes on
+    if text.split_whitespace().next() == Some("/continue") && !st.behind {
+        if let Some(l) = st.paused_elsewhere() {
+            let sh = shared.clone();
+            crate::next(move || {
+                side::open_chat(&sh, &l);
+                if sh.borrow().saved.id == l.id {
+                    start(&sh, text);
+                }
+            });
+            return;
+        }
+    }
     st.add(Entry::User { text: text.clone() });
     if !shown.is_empty() {
         st.add(Entry::Pasted { paths: shown });
@@ -987,6 +1009,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     job.images = images;
     job.spoken = st.aloud();
     if let Some((r, extra)) = resume {
+        st.settle_paused();
         job.ask = extra;
         job.resume = Some(r);
     }
@@ -1784,7 +1807,7 @@ pub fn build(app: &adw::Application, opts: Options) {
                     way.iter().filter_map(|i| fold::part(st.saved.entries.get(*i)?)).for_each(|w| into.append(&w));
                 }
                 Do::Send(text) if !busy => start(&sh, text),
-                Do::Continue if !busy => start(&sh, "/continue".into()),
+                Do::Continue if !busy => start(&sh, "Keep going".into()),
                 Do::Fix(r) if !busy => start(&sh, if r.device == chuck_device::THIS { "/fix".into() } else { format!("/fix {}", r.device) }),
                 _ => {}
             }
@@ -1794,7 +1817,13 @@ pub fn build(app: &adw::Application, opts: Options) {
     {
         let mut st = shared.borrow_mut();
         load_models(&mut st);
-        st.open_folder(folder, &shared);
+        // always a fresh one: the others are in the list (after an update, the one you were in)
+        let back = opts.back.as_ref().and_then(|f| Some((PathBuf::from(chat::load(f)?.folder), f.clone()))).filter(|(at, _)| at.is_dir());
+        match back {
+            Some((at, file)) => st.open_talk(at, file, &shared),
+            None => st.begin_in(folder, &shared),
+        }
+        std::thread::spawn(chat::tidy);
         st.device_news = Some(watch_devices());
         if !st.saved.entries.is_empty() {
             st.show_panel();

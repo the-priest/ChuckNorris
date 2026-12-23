@@ -219,7 +219,8 @@ fn main() {
     let key = chuck_store::checkpoint::sha1_hex(home.join("demo").to_string_lossy().as_bytes());
     let data = home.join(".local/share/chucknorris/fleet-chats");
     std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join(format!("{}.json", &key[..16])), json!({"folder": home.join("demo"), "history": [], "entries": entries}).to_string()).unwrap();
+    let back = data.join(format!("{}.json", &key[..16]));
+    std::fs::write(&back, json!({"folder": home.join("demo"), "history": [], "entries": entries}).to_string()).unwrap();
 
     let done = Rc::new(Cell::new(false));
     let (d2, mut walk) = (done.clone(), Walk::default());
@@ -234,7 +235,7 @@ fn main() {
         glib::ControlFlow::Break
     });
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(Endless)), folder: Some(home.join("demo")), send: Some("tell me everything".into()),
-                                      shot: Some((home.join("end.png"), 200_000)), width: 1200, height: 860, ..Default::default() });
+                                      shot: Some((home.join("end.png"), 200_000)), width: 1200, height: 860, back: Some(back), ..Default::default() });
     assert!(done.get(), "it was looked at");
     // and the next message is answered knowing it
     let chats = std::fs::read_dir(&data).unwrap().flatten()

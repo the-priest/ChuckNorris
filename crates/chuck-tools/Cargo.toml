@@ -6,13 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-office = { version = "19.1.1", path = "../chuck-office" }
+chuck-office = { version = "19.2.0", path = "../chuck-office" }
 chardetng = "1.0.0"
 encoding_rs = "0.8"
 globset = "0.4.19"
 libc = "0.2.191"
 regex = "1.13.1"
-serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 similar = "2.7.0"
 thiserror = "2.0.21"

@@ -304,8 +304,7 @@ impl Field {
             let rr = BLOOM_R * (0.6 + 0.8 * age / BLOOM_T);
             let r_lo = (((ry - rr - 7.0) / ch).floor().max(0.0)) as usize;
             let r_hi = ((((ry + rr - 7.0) / ch).floor() + 1.0).max(0.0) as usize).min(nrows.saturating_sub(1));
-            for r in r_lo..=r_hi {
-                let row = &self.rows[r];
+            for (r, row) in self.rows.iter().enumerate().take(r_hi + 1).skip(r_lo) {
                 let dy = r as f64 * ch + 7.0 - ry;
                 if dy.abs() >= rr {
                     continue;

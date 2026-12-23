@@ -121,7 +121,7 @@ pub fn local_stamp(fmt: &str) -> String {
 }
 
 pub fn stamp_at(secs: i64, fmt: &str) -> String {
-    let t: libc::time_t = secs as libc::time_t;
+    let t = secs as _;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let mut buf = [0u8; 64];
     let Ok(f) = std::ffi::CString::new(fmt) else { return String::new() };

@@ -78,7 +78,7 @@ impl Letters {
     /// These bytes as text.
     pub fn text(self, b: &[u8]) -> String {
         let wide = |two: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.strip_prefix(b"\xff\xfe").or_else(|| b.strip_prefix(b"\xfe\xff")).unwrap_or(b)
-            .chunks_exact(2).map(|c| two([c[0], c[1]])).collect::<Vec<_>>());
+            .as_chunks::<2>().0.iter().map(|c| two([c[0], c[1]])).collect::<Vec<_>>());
         match self {
             Letters::Utf8 => String::from_utf8_lossy(b).into_owned(),
             Letters::Utf8Marked => String::from_utf8_lossy(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b)).into_owned(),

@@ -53,7 +53,8 @@ fn what_a_chuck_that_was_killed_left_running_is_ended_by_the_next() {
     std::thread::sleep(Duration::from_millis(200));
     // (one whose Chuck runs under another name)
     let (mut left, mut mine, mut named) = (start(dead, 1), start(std::process::id(), 3), start(other.id(), 4));
-    assert!(end_leftovers() >= 2);
+    // (another Chuck that starts right now may have ended them first: what counts is who is left)
+    end_leftovers();
     std::thread::sleep(Duration::from_millis(200));
     assert!(left.try_wait().unwrap().is_some(), "its Chuck is gone");
     assert!(reused.try_wait().unwrap().is_some(), "its Chuck's number is another program's now");

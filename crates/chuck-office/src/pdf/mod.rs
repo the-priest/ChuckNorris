@@ -1022,7 +1022,7 @@ const DOC: [(u8, &str); 2] = [(0x18, "˘ˇˆ˙˝˛˚˜"), (0x80, "•†‡…�
 
 /// Words as a PDF keeps them.
 pub(crate) fn from_text(b: &[u8]) -> String {
-    let wide = |b: &[u8], f: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.chunks_exact(2).map(|p| f([p[0], p[1]])).collect::<Vec<_>>());
+    let wide = |b: &[u8], f: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|p| f([p[0], p[1]])).collect::<Vec<_>>());
     if let Some(b) = b.strip_prefix(b"\xfe\xff") {
         return wide(b, u16::from_be_bytes);
     }
