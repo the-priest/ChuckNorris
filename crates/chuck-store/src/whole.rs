@@ -1,0 +1,105 @@
+//! Files that are never half written, never lost to another Chuck writing at
+//! the same moment, and never thrown away because they couldn't be read.
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+/// Write all of `path` or nothing of it, readable only by its owner. A link
+/// stays a link: what it points at is replaced.
+pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let real = if path.is_symlink() { path.canonicalize().unwrap_or_else(|_| path.to_path_buf()) } else { path.to_path_buf() };
+    if let Some(d) = real.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    // (a name of its own: the window and a terminal may both be writing)
+    let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = real.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    crate::write_private(&tmp, data).and_then(|()| std::fs::rename(&tmp, &real)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// Keep a copy of a file that can't be read, before something is written in
+/// its place. -> where it is (the same damage is kept once).
+pub fn set_aside(path: &Path) -> Option<PathBuf> {
+    let raw = std::fs::read(path).ok()?;
+    if raw.iter().all(|b| b.is_ascii_whitespace() || *b == 0) {
+        return None;
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let begins = format!("{name}.bad-");
+    let kept = std::fs::read_dir(path.parent()?).ok()?.flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with(&begins) && std::fs::read(e.path()).is_ok_and(|b| b == raw));
+    if let Some(k) = kept {
+        return Some(k.path());
+    }
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let bad = (0..).map(|n| path.with_file_name(if n == 0 { format!("{begins}{ts}") } else { format!("{begins}{ts}-{n}") })).find(|p| !p.exists())?;
+    crate::write_private(&bad, &raw).ok().map(|()| bad)
+}
+
+/// What a JSON file holds. None: it isn't there, or can't be read (then a
+/// copy of it is set aside).
+pub fn read_json(path: &Path) -> Option<Value> {
+    let raw = std::fs::read(path).ok()?;
+    let v = serde_json::from_slice(&raw).ok();
+    if v.is_none() {
+        set_aside(path);
+    }
+    v
+}
+
+/// Hold `path` for a change (read, change, write) that no other Chuck may
+/// come between; let go when it is dropped. It waits three seconds at most.
+pub fn hold(path: &Path) -> Option<std::fs::File> {
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let f = std::fs::File::options().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+    crate::wait_lock(&f, Duration::from_secs(3)).then_some(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_or_not_at_all_and_nothing_thrown_away() {
+        let d = std::env::temp_dir().join(format!("chuck-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("a/x.json");
+        write_whole(&p, b"{\"a\": 1}").unwrap();
+        assert_eq!(read_json(&p).unwrap()["a"], 1);
+        // many at once: always one of them, whole
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let p = &p;
+                s.spawn(move || (0..15).for_each(|_| {
+                    write_whole(p, format!("[{}]", vec![t.to_string(); 3000].join(",")).as_bytes()).unwrap();
+                    assert_eq!(read_json(p).unwrap().as_array().unwrap().len(), 3000);
+                }));
+            }
+        });
+        let left = || std::fs::read_dir(d.join("a")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(left(), ["x.json"]);
+        // damaged: a copy is kept, once, whatever is in it
+        std::fs::write(&p, b"{\"a\": \xff\xfe").unwrap();
+        assert!(read_json(&p).is_none() && read_json(&p).is_none());
+        let bad: Vec<String> = left().into_iter().filter(|n| n.contains(".bad-")).collect();
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert_eq!(std::fs::read(d.join("a").join(&bad[0])).unwrap(), b"{\"a\": \xff\xfe");
+        // an empty file has nothing worth keeping
+        std::fs::write(&p, "").unwrap();
+        assert!(read_json(&p).is_none() && left().len() == 2, "{:?}", left());
+        // a link into somebody's dotfiles stays one
+        std::fs::create_dir_all(d.join("dots")).unwrap();
+        std::fs::write(d.join("dots/s.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(d.join("dots/s.json"), d.join("s.json")).unwrap();
+        write_whole(&d.join("s.json"), b"[7]").unwrap();
+        assert!(d.join("s.json").is_symlink() && std::fs::read(d.join("dots/s.json")).unwrap() == b"[7]");
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

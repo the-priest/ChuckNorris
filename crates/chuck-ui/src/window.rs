@@ -1746,6 +1746,13 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     window.present();
     input.grab_focus();
+    // a damaged settings file: where what was in it went, or "not connected" would be all there is to read
+    if let Some(p) = Settings::load().problem {
+        let d = adw::AlertDialog::new(Some("Your settings couldn't be read"), Some(&format!("{}.\n\nConnect your AI again, or put the file right and restart Chuck.",
+            p.split_once("so ").map_or(p.as_str(), |(_, rest)| rest))));
+        d.add_response("ok", "OK");
+        d.present(Some(&window));
+    }
     if let Some(at) = opts.settings.clone() {
         let sh = shared.clone();
         glib::timeout_add_local_once(Duration::from_millis(100), move || settings_dialog(&sh, &at));

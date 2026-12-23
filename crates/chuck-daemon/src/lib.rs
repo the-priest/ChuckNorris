@@ -48,13 +48,7 @@ pub fn now() -> f64 {
 }
 
 fn write_json(path: &Path, v: &Value) {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
-    }
+    let _ = chuck_store::write_whole(path, &serde_json::to_vec_pretty(v).unwrap_or_default());
 }
 
 /// One daemon, as stored (unknown fields the Python app wrote are kept).
@@ -149,7 +143,7 @@ impl Registry {
 
     /// A damaged file never stops Chuck: what can't be read is left out.
     pub fn load(path: &Path) -> Registry {
-        let data: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!([]));
+        let data = chuck_store::read_json(path).unwrap_or(json!([]));
         let (mut next_id, list) = match &data {
             Value::Object(o) => (o.get("next_id").and_then(Value::as_i64).unwrap_or(1), o.get("items").cloned().unwrap_or(json!([]))),
             other => (1, other.clone()),
@@ -169,6 +163,7 @@ impl Registry {
 
     /// Change one, as it is on disk now. False: it's gone.
     pub fn change(&mut self, id: i64, f: impl FnOnce(&mut Daemon)) -> bool {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         let Some(d) = self.get_mut(id) else { return false };
         f(d);
@@ -208,6 +203,7 @@ impl Registry {
 
     /// What was seen, kept. -> those that are due, and why.
     pub fn seen(&mut self, looks: Vec<Look>) -> Vec<(i64, String)> {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         let mut changed = false;
         let mut due = Vec::new();
@@ -235,6 +231,7 @@ impl Registry {
     /// A new daemon. Ids are never reused: a deleted daemon's run can't
     /// report under a new one's name.
     pub fn add(&mut self, name: &str, when: Value, brief: &str, folder: &str, kind: &str, quota: u64) -> Daemon {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         let id = self.next_id;
         self.next_id += 1;
@@ -256,6 +253,7 @@ impl Registry {
     }
 
     pub fn remove(&mut self, id: i64) -> bool {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         let n = self.items.len();
         self.items.retain(|d| d.id() != id);
@@ -307,7 +305,7 @@ impl Inbox {
     }
 
     pub fn load(path: &Path, keep: usize) -> Inbox {
-        let data: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!([]));
+        let data = chuck_store::read_json(path).unwrap_or(json!([]));
         let items = data.as_array().into_iter().flatten().filter_map(|i| i.as_object().cloned())
             .filter(|i| i.get("id").is_some_and(Value::is_i64)).collect();
         Inbox { path: path.to_path_buf(), items, keep }
@@ -333,6 +331,7 @@ impl Inbox {
     }
 
     pub fn add(&mut self, daemon: &str, why: &str, report: &str, extra: Map<String, Value>) -> i64 {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         let id = self.items.iter().filter_map(|i| i.get("id").and_then(Value::as_i64)).max().unwrap_or(0) + 1;
         let mut it = json!({"id": id, "daemon": daemon, "why": why, "report": report, "pid": null, "time": now(),
@@ -352,6 +351,7 @@ impl Inbox {
     }
 
     pub fn mark_read(&mut self) {
+        let _held = chuck_store::hold(&self.path);
         self.refresh();
         for i in &mut self.items {
             i.insert("unread".into(), json!(false));
@@ -423,5 +423,36 @@ mod tests {
         assert!(split_spec("when `rm -rf ~/x` changes: y", now).unwrap_err().contains("must only look"));
         assert!(split_spec("every 1h", now).is_err());
         assert!(quiet("Nothing to do: all services are fine.") && quiet("All good") && !quiet("nginx failed"));
+    }
+
+    #[test]
+    fn two_programs_and_a_damaged_file_lose_no_reminder() {
+        let d = std::env::temp_dir().join(format!("chuck-reg-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("daemons.json");
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let p = &p;
+                s.spawn(move || {
+                    let mut r = Registry::load(p);
+                    for i in 0..10 {
+                        let id = r.add("", json!({"every": 3600}), &format!("{t}-{i}"), "/", "remind", 0).id();
+                        assert!(r.fired(id).is_some());
+                    }
+                });
+            }
+        });
+        let mut r = Registry::load(&p);
+        assert_eq!(r.items.len(), 40);
+        assert_eq!(r.items.iter().map(Daemon::id).collect::<std::collections::HashSet<_>>().len(), 40);
+        assert!(r.items.iter().all(|d| d.runs() == 1));
+        // cut off half way: what was there is kept beside
+        let whole = std::fs::read(&p).unwrap();
+        std::fs::write(&p, &whole[..whole.len() / 2]).unwrap();
+        r.add("", json!({"every": 60}), "new", "/", "remind", 0);
+        assert_eq!(Registry::load(&p).items.len(), 1);
+        let bad: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".bad-")).collect();
+        assert!(bad.len() == 1 && std::fs::read(bad[0].path()).unwrap() == whole[..whole.len() / 2]);
+        let _ = std::fs::remove_dir_all(d);
     }
 }

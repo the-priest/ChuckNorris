@@ -32,6 +32,9 @@
   the hidden folders of your home, finds folders too, and never says "not there" about what it didn't look at.
 - **It doesn't trip over itself.** A command that ends "everything called X" no longer ends the shell that
   runs it, and what you ask isn't readable in the list of processes.
+- **Nothing you told it gets lost.** Settings, reminders, jobs, memory and conversations are written whole or not
+  at all, also when a window and a terminal write at the same moment; a file that got damaged is kept beside and
+  you are told, never written over.
 - **Nothing throws it off.** Its tests feed it an AI that answers nonsense, a service that breaks off, stalls and
   refuses, files and pages that are damaged or made to do harm, and a user who presses everything at random.
   When SiliconFlow is out of credit it says that, not that your key is bad.

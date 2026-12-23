@@ -79,16 +79,13 @@ impl Settings {
     /// Read `path`; when it has no key, borrow Basilisk's (as the Python app does).
     pub fn load_from(path: &Path, basilisk: &Path) -> Settings {
         let mut s = Settings { path: path.to_path_buf(), ..Settings::default() };
-        if let Ok(raw) = std::fs::read_to_string(path) {
-            match parse(&raw) {
+        if let Ok(raw) = std::fs::read(path) {
+            match parse(&String::from_utf8_lossy(&raw)) {
                 Some(m) => s.map = m,
                 None => {
-                    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs()).unwrap_or(0);
-                    let bad = path.with_file_name(format!("settings.json.bad-{ts}"));
-                    if write_private(&bad, raw.as_bytes()).is_ok() {
-                        s.problem = Some(format!("settings.json couldn't be read — a copy is at {}; starting \
-                            from defaults", bad.display()));
+                    if let Some(bad) = crate::whole::set_aside(path) {
+                        s.problem = Some(format!("Your settings couldn't be read, so Chuck starts from its defaults. \
+                            What was in them is kept at {}", bad.display()));
                     }
                 }
             }
@@ -137,12 +134,7 @@ impl Settings {
                 let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
             }
         }
-        let tmp = self.path.with_extension("tmp");
-        write_private(&tmp, text.as_bytes()).map_err(|e| SettingsError::Write(tmp.clone(), e))?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            SettingsError::Write(self.path.clone(), e)
-        })
+        crate::write_whole(&self.path, text.as_bytes()).map_err(|e| SettingsError::Write(self.path.clone(), e))
     }
 }
 

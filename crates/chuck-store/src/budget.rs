@@ -53,11 +53,14 @@ impl Spend {
         s
     }
 
+    fn book(&self) -> std::sync::MutexGuard<'_, Book> {
+        self.book.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Read the file again: the window books its spend there too.
     fn reload(&self) {
-        let data: Value = std::fs::read_to_string(&self.path).ok()
-            .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        let mut b = self.book.lock().unwrap();
+        let data = crate::read_json(&self.path).unwrap_or(Value::Null);
+        let mut b = self.book();
         b.days = clean(data.get("days"));
         b.extra = clean(data.get("extra"));
     }
@@ -73,29 +76,23 @@ impl Spend {
             return;
         }
         // (another job, here or in a terminal, may be booking its own right now)
-        if let Some(d) = self.path.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let lock = std::fs::File::options().create(true).truncate(false).write(true).open(self.path.with_extension("lock")).ok();
-        if let Some(f) = &lock {
-            crate::wait_lock(f, std::time::Duration::from_secs(3));
-        }
+        let _held = crate::hold(&self.path);
         self.reload();
         {
-            let mut b = self.book.lock().unwrap();
+            let mut b = self.book();
             *b.days.entry(day_of(at)).or_insert(0.0) += usd;
         }
         self.save(at);
     }
 
     pub fn today(&self, at: i64) -> f64 {
-        self.book.lock().unwrap().days.get(&day_of(at)).copied().unwrap_or(0.0).max(0.0)
+        self.book().days.get(&day_of(at)).copied().unwrap_or(0.0).max(0.0)
     }
 
     pub fn month(&self, at: i64) -> f64 {
         let m = day_of(at)[..7].to_string();
         // an empty sum of f64 is -0.0, which prints as "$-0.0000"
-        self.book.lock().unwrap().days.iter().filter(|(d, _)| d.starts_with(&m)).map(|(_, v)| v).sum::<f64>().max(0.0)
+        self.book().days.iter().filter(|(d, _)| d.starts_with(&m)).map(|(_, v)| v).sum::<f64>().max(0.0)
     }
 
     /// A limit reached (with the user's allowances on top), or None. A
@@ -107,7 +104,7 @@ impl Spend {
 
     pub fn over_at(&self, day_limit: f64, month_limit: f64, at: i64) -> Option<Over> {
         let d = day_of(at);
-        let extra = |k: &str| self.book.lock().unwrap().extra.get(k).copied().unwrap_or(0.0);
+        let extra = |k: &str| self.book().extra.get(k).copied().unwrap_or(0.0);
         if day_limit > 0.0 {
             let lim = day_limit + extra(&d);
             let spent = self.today(at);
@@ -130,7 +127,7 @@ impl Spend {
         self.reload();
         let at = now();
         let d = day_of(at);
-        let b = self.book.lock().unwrap();
+        let b = self.book();
         let mut best: Option<f64> = None;
         if day_limit > 0.0 {
             let lim = day_limit + b.extra.get(&d).copied().unwrap_or(0.0);
@@ -148,7 +145,7 @@ impl Spend {
     fn save(&self, at: i64) {
         let cutoff = day_of(at - 400 * 86_400);
         let data = {
-            let mut b = self.book.lock().unwrap();
+            let mut b = self.book();
             b.days.retain(|d, _| *d >= cutoff);
             let cm = cutoff[..7].to_string();
             b.extra.retain(|d, _| *d >= cm);
@@ -156,13 +153,7 @@ impl Spend {
                 .collect::<Map<String, Value>>());
             json!({"days": to(&b.days), "extra": to(&b.extra)})
         };
-        if let Some(p) = self.path.parent() {
-            let _ = std::fs::create_dir_all(p);
-        }
-        let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, data.to_string()).is_ok() {
-            let _ = std::fs::rename(&tmp, &self.path);
-        }
+        let _ = crate::write_whole(&self.path, data.to_string().as_bytes());
     }
 }
 

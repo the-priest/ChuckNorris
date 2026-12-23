@@ -97,7 +97,11 @@ fn is_lan(base: &str) -> bool {
 
 /// Everything needed to ask it. Err: what the user has to do first.
 pub fn account(s: &Settings) -> Result<Account, String> {
-    let p = chosen(s).ok_or(NOT_CONNECTED)?;
+    let p = chosen(s).ok_or_else(|| match &s.problem {
+        // (the key was in there: say where it went)
+        Some(lost) => format!("{lost}. {NOT_CONNECTED}"),
+        None => NOT_CONNECTED.to_string(),
+    })?;
     account_of(s, p)
 }
 

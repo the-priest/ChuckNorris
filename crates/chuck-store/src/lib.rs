@@ -9,11 +9,13 @@ pub mod ledger;
 pub mod memory;
 pub mod settings;
 pub mod snags;
+pub mod whole;
 
 pub use budget::{Over, Spend};
 pub use checkpoint::{CheckpointError, Point, Shadow};
 pub use ledger::{redact, Ledger, Verified};
 pub use settings::{config_dir, write_private, Settings, SettingsError};
+pub use whole::{hold, read_json, write_whole};
 
 /// Wait for a lock on `f` that every Chuck on this computer respects, at
 /// most `most`. -> got it. It is let go when the file is closed.

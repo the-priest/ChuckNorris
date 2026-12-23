@@ -207,8 +207,9 @@ impl Memory {
             return c.facts.clone();
         }
         let mut out = Vec::new();
-        if let Ok(text) = std::fs::read_to_string(&self.path) {
-            for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if let Ok(raw) = std::fs::read(&self.path) {
+            // (one bad byte costs its letter, not everything remembered)
+            for line in String::from_utf8_lossy(&raw).lines().map(str::trim).filter(|l| !l.is_empty()) {
                 let Ok(Value::Object(mut f)) = serde_json::from_str::<Value>(line) else { continue };
                 let Some(t) = f.get("text").and_then(Value::as_str).map(String::from) else { continue };
                 let id_ok = f.get("id").is_some_and(|i| i.is_i64() || i.is_u64() || i.as_str().is_some_and(|s| !s.is_empty()));
@@ -232,13 +233,14 @@ impl Memory {
     }
 
     fn save_all(&self, c: &mut Cache, facts: Vec<Fact>) {
-        if let Some(d) = self.path.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
         let text = facts.iter().map(|f| serde_json::to_string(&Value::Object(f.0.clone())).unwrap_or_default())
             .collect::<Vec<_>>().join("\n");
-        let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &self.path).is_ok() {
+        // what couldn't be read is about to go: a copy of it is kept
+        if std::fs::read(&self.path).is_ok_and(|raw| String::from_utf8_lossy(&raw).lines().map(str::trim)
+            .any(|l| !l.is_empty() && serde_json::from_str::<Map<String, Value>>(l).is_err())) {
+            crate::whole::set_aside(&self.path);
+        }
+        if crate::write_whole(&self.path, text.as_bytes()).is_ok() {
             c.sig = self.sig();
             c.facts = facts;
         }
@@ -268,7 +270,8 @@ impl Memory {
         if text.chars().count() > 400 {
             text = text.chars().take(400).collect();
         }
-        let mut c = self.cache.lock().unwrap();
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
         let mut facts = self.load(&mut c);
         let ntok = tokens(&text);
         for i in 0..facts.len() {
@@ -326,7 +329,8 @@ impl Memory {
 
     /// Remove facts matching `query` (a substring, or most of its words).
     pub fn forget(&self, query: &str) -> (bool, String) {
-        let mut c = self.cache.lock().unwrap();
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
         let facts = self.load(&mut c);
         if facts.is_empty() {
             return (false, "nothing stored".into());
@@ -347,7 +351,8 @@ impl Memory {
 
     /// Forget one fact by its id (the panel's remove button).
     pub fn forget_id(&self, id: &Value) -> bool {
-        let mut c = self.cache.lock().unwrap();
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
         let mut facts = self.load(&mut c);
         let n = facts.len();
         facts.retain(|f| &f.id() != id);
@@ -361,7 +366,8 @@ impl Memory {
     /// A short list of facts relevant to `context`, plus the core ones.
     /// Never the whole store.
     pub fn recall(&self, context: &str, scope: &str) -> Vec<String> {
-        let mut c = self.cache.lock().unwrap();
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
         let facts: Vec<Fact> = self.load(&mut c).into_iter()
             .filter(|f| f.scope().is_empty() || (!scope.is_empty() && f.scope() == scope)).collect();
         if facts.is_empty() {
@@ -443,19 +449,34 @@ impl Memory {
 
     /// Every fact, newest first (for the panel).
     pub fn all(&self) -> Vec<Fact> {
-        let mut c = self.cache.lock().unwrap();
+        let mut c = self.cache();
         let mut f = self.load(&mut c);
         f.sort_by(|a, b| b.ts().partial_cmp(&a.ts()).unwrap_or(std::cmp::Ordering::Equal));
         f
     }
 
-    /// Write the hit counts kept in memory (when the app closes).
+    /// Write the hit counts kept in memory (when the app closes). Only
+    /// those: another Chuck may have learned or forgotten something since.
     pub fn flush(&self) {
-        let mut c = self.cache.lock().unwrap();
-        let facts = c.facts.clone();
-        if c.sig.is_some() && !facts.is_empty() {
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
+        let mine = std::mem::take(&mut c.facts);
+        c.sig = None;
+        let was = self.load(&mut c);
+        let mut facts = was.clone();
+        for f in &mut facts {
+            let more = mine.iter().find(|m| m.id() == f.id()).map_or(0.0, |m| m.num("hits", 0.0));
+            if more > f.num("hits", 0.0) {
+                f.0.insert("hits".into(), json!(more as i64));
+            }
+        }
+        if facts != was {
             self.save_all(&mut c, facts);
         }
+    }
+
+    fn cache(&self) -> std::sync::MutexGuard<'_, Cache> {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -468,4 +489,38 @@ fn supersedes(new: &str, old: &str) -> bool {
     }
     let (sa, sb): (HashSet<&String>, HashSet<&String>) = (a.iter().collect(), b.iter().collect());
     sa.intersection(&sb).count() as f64 / sa.union(&sb).count().max(1) as f64 >= 0.5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_at_once_and_a_bad_byte_lose_nothing() {
+        let d = std::env::temp_dir().join(format!("chuck-memory-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("facts.jsonl");
+        let (window, terminal) = (Memory::at(&p), Memory::at(&p));
+        window.remember("the printer in the hall is a Brother", "fact", 1.0, "");
+        assert_eq!(window.recall("which printer is it", "").len(), 1);
+        window.recall("which printer is it", "");
+        terminal.remember("backups go to the red disk", "fact", 1.0, "");
+        window.flush(); // the window closes: what the terminal learned stays, and its own counting
+        let all = Memory::at(&p).all();
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert!(all.iter().any(|f| f.text().contains("printer") && f.num("hits", 0.0) >= 2.0), "{all:?}");
+        // a byte that is no letter: the line is still known; a line that is no fact is kept beside
+        let mut raw = std::fs::read(&p).unwrap();
+        let at = raw.windows(3).position(|w| w == b"red").unwrap();
+        raw[at] = 0xff;
+        raw.extend_from_slice(b"\n{\"text\": \"cut of");
+        std::fs::write(&p, raw).unwrap();
+        let m = Memory::at(&p);
+        assert_eq!(m.all().len(), 2);
+        m.remember("the cat is called Miso", "fact", 1.0, "");
+        assert_eq!(m.all().len(), 3);
+        let bad = std::fs::read_dir(&d).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains(".bad-")).expect("a copy");
+        assert!(String::from_utf8_lossy(&std::fs::read(bad.path()).unwrap()).contains("cut of"));
+        let _ = std::fs::remove_dir_all(d);
+    }
 }

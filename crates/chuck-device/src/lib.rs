@@ -245,8 +245,7 @@ impl Registry {
     }
 
     pub fn at(path: &Path) -> Registry {
-        let items: Vec<Device> = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok())
-            .unwrap_or_default().into_iter().filter_map(|v| serde_json::from_value(v).ok())
+        let items: Vec<Device> = chuck_store::read_json(path).and_then(|v| v.as_array().cloned()).unwrap_or_default().into_iter().filter_map(|v| serde_json::from_value(v).ok())
             // the file can be edited by hand: what it names is checked as what's typed is
             .filter(|d: &Device| valid_name(&d.name) && match &d.link {
                 Link::Ssh { target, port, .. } => parse_target(&match port {
@@ -262,12 +261,7 @@ impl Registry {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        if let Some(d) = self.path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        let tmp = self.path.with_extension("tmp");
-        chuck_store::write_private(&tmp, serde_json::to_string_pretty(&self.items).unwrap_or_default().as_bytes())?;
-        std::fs::rename(&tmp, &self.path)
+        chuck_store::write_whole(&self.path, serde_json::to_string_pretty(&self.items).unwrap_or_default().as_bytes())
     }
 
     /// Add it, or replace the one with its name.

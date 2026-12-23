@@ -222,8 +222,13 @@ pub fn path_for(folder: &Path) -> PathBuf {
 }
 
 pub fn load(folder: &Path) -> Option<Saved> {
-    let text = std::fs::read_to_string(path_for(folder)).ok()?;
-    serde_json::from_str(&text).ok()
+    let p = path_for(folder);
+    let raw = std::fs::read(&p).ok()?;
+    let s = serde_json::from_str(&String::from_utf8_lossy(&raw)).ok();
+    if s.is_none() {
+        chuck_store::whole::set_aside(&p);
+    }
+    s
 }
 
 pub fn save(folder: &Path, s: &Saved) {
@@ -237,12 +242,8 @@ pub fn save_to(p: &Path, s: &Saved) {
         let cut = s.entries.len() - KEEP;
         s.entries.drain(..cut);
     }
-    let _ = std::fs::create_dir_all(dir());
     if let Ok(text) = serde_json::to_string(&s) {
-        let tmp = p.with_extension("tmp");
-        if chuck_store::write_private(&tmp, text.as_bytes()).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+        let _ = chuck_store::write_whole(p, text.as_bytes());
     }
 }
 

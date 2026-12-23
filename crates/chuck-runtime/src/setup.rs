@@ -156,6 +156,9 @@ pub fn set_thinking(s: &mut Settings, t: Thinking) {
 /// for. What is chosen in Settings afterwards sticks.
 pub fn migrate() {
     let mut s = Settings::load();
+    if s.problem.is_some() {
+        return; // (it couldn't be read: the user is told so, and it isn't written over)
+    }
     let (fast, smart) = (s.map.contains_key("fast_v2"), s.map.contains_key("smart_v3"));
     if fast && smart {
         return;

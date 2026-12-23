@@ -164,12 +164,7 @@ pub fn keep(data: &Path, folder: &Path, begun: &str, turns: &[(bool, String)], m
         serde_json::json!({"k": "lead", "text": t, "model": model}) }).collect();
     let history: Vec<Value> = turns.iter().map(|(u, t)| serde_json::json!([if *u { "user" } else { "lead" }, t])).collect();
     let v = serde_json::json!({"folder": folder.to_string_lossy(), "history": history, "entries": entries});
-    if std::fs::create_dir_all(data.join("fleet-chats")).is_ok() {
-        let tmp = p.with_extension("tmp");
-        if crate::write_private(&tmp, v.to_string().as_bytes()).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
-        }
-    }
+    let _ = crate::write_whole(&p, v.to_string().as_bytes());
 }
 
 #[cfg(test)]

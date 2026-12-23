@@ -72,12 +72,8 @@ pub fn path_in(dir: &Path, folder: &Path, thread: &str) -> PathBuf {
 
 pub fn save_in(dir: &Path, r: &Resume) {
     let p = path_in(dir, Path::new(&r.folder), &r.thread);
-    let _ = std::fs::create_dir_all(dir);
     if let Ok(t) = serde_json::to_vec(r) {
-        let tmp = p.with_extension("tmp");
-        if chuck_store::write_private(&tmp, &t).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
-        }
+        let _ = chuck_store::write_whole(&p, &t);
     }
 }
 
