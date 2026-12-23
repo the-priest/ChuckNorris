@@ -150,6 +150,7 @@ fn conversation(folder: &str, pics: &[String]) -> Value {
 }
 
 fn main() {
+    let began = std::time::Instant::now();
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         eprintln!("skipped: no display (run it under xvfb-run)");
         return;
@@ -177,22 +178,43 @@ fn main() {
 
     let found: Rc<RefCell<Vec<String>>> = Rc::default();
     let widths = [1280, 1000, 760, 480];
-    for (i, w) in widths.into_iter().enumerate() {
-        let f = found.clone();
-        let win = || gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible());
-        glib::timeout_add_local_once(Duration::from_millis(900 + 700 * i as u64), move || if let Some(x) = win() { x.set_default_size(w, 860) });
-        glib::timeout_add_local_once(Duration::from_millis(1500 + 700 * i as u64), move || {
-            let Some(x) = win() else { return };
-            let mut h = holes(&x, 30);
-            if (x.width() - w).abs() > 60 {
-                h.push(format!("the window is {} wide", x.width()));
-            }
-            f.borrow_mut().extend(h.into_iter().map(|h| format!("{w} wide: {h}")));
-        });
-    }
+    // each width is measured once the window has it and has stopped moving, however slow the machine
+    let (f, mut at, mut same, mut was, mut waited) = (found.clone(), 0, 0, (0, 0), 0);
+    let measured = Rc::new(std::cell::Cell::new(0));
+    let done = measured.clone();
+    glib::timeout_add_local(Duration::from_millis(60), move || {
+        let win = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible());
+        let (Some(x), Some(w)) = (win, widths.get(at).copied()) else { return glib::ControlFlow::Continue };
+        let Some(tall) = find(x.upcast_ref(), "user-bubble").and_then(|b| b.parent()).and_then(|p| p.parent()).map(|r| r.height()) else { return glib::ControlFlow::Continue };
+        if waited == 0 {
+            x.set_default_size(w, 860);
+        }
+        waited += 1;
+        let now = (x.width(), tall);
+        same = if now == was && (now.0 - w).abs() <= 60 { same + 1 } else { 0 };
+        was = now;
+        let late = waited > 250;
+        if same < 6 && !late {
+            return glib::ControlFlow::Continue;
+        }
+        let mut h = holes(&x, 30);
+        if late {
+            h.push(format!("the window never came to rest: {} wide", x.width()));
+        }
+        f.borrow_mut().extend(h.into_iter().map(|h| format!("{w} wide: {h}")));
+        (at, same, waited) = (at + 1, 0, 0);
+        done.set(at);
+        if at == widths.len() && std::env::var_os("CHUCK_GAPS_SHOT").is_none() {
+            x.close();
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
     let model = chuck_model::Scripted::new().replies(["ok"]);
-    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), 900 + 700 * widths.len() as u64 + 300)),
+    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), 60_000)).filter(|_| std::env::var_os("CHUCK_GAPS_SHOT").is_none())
+                                          .or_else(|| Some((home.join("end.png"), 8_000))),
                                       width: 1280, height: 860, ..Default::default() });
+    assert_eq!(measured.get(), widths.len(), "measured at every width");
     if let Some(keep) = std::env::var_os("CHUCK_GAPS_SHOT") {
         let _ = std::fs::copy(home.join("end.png"), keep);
     }
@@ -238,5 +260,5 @@ fn main() {
     let _ = std::fs::remove_dir_all(home);
     let found = found.borrow();
     assert!(found.is_empty(), "{} holes:\n{}", found.len(), found.join("\n"));
-    println!("no holes in the conversation, at {} widths: ok", widths.len());
+    println!("no holes in the conversation, at {} widths: ok ({} s)", widths.len(), began.elapsed().as_secs());
 }
