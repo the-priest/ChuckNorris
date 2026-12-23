@@ -197,6 +197,8 @@ pub struct Client {
     dead: Arc<AtomicBool>,
     /// what the server last saw of each file
     opened: Mutex<HashMap<PathBuf, Seen>>,
+    /// the project's files as the server was last told of them
+    disk: Mutex<HashMap<PathBuf, Stamp>>,
     pgid: i32,
     /// When it was last asked for.
     used: Mutex<Instant>,
@@ -245,6 +247,22 @@ fn read_msg(r: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     Ok(Some(serde_json::from_slice(&buf).unwrap_or(Value::Null)))
 }
 
+type Stamp = (u128, u64);
+
+fn stamp(m: &std::fs::Metadata) -> Stamp {
+    (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos()), m.len())
+}
+
+/// The project's files a server of this language cares about, and what
+/// says how the project is built.
+fn on_disk(root: &Path, lang: &str) -> HashMap<PathBuf, Stamp> {
+    const BUILT_BY: &[&str] = &["tsconfig.json", "jsconfig.json", "package.json", "pyproject.toml", "pyrightconfig.json",
+        "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "go.work", "compile_commands.json"];
+    syntax::project_files(root, 20_000).into_iter()
+        .filter(|f| lang_of(f) == Some(lang) || BUILT_BY.contains(&f.rsplit('/').next().unwrap_or(f)))
+        .filter_map(|f| { let p = root.join(f); let s = stamp(&p.metadata().ok()?); Some((p, s)) }).collect()
+}
+
 impl Client {
     pub fn start(argv: Vec<String>, root: &Path, lang: &'static str, wrap: Option<&Wrap>) -> Result<Client, LspError> {
         let root = root.canonicalize().map_err(|e| LspError(e.to_string()))?;
@@ -253,6 +271,8 @@ impl Client {
             Some(w) => w(argv).ok_or_else(|| LspError("this folder's access needs bubblewrap to run a language server".into()))?,
             None => argv,
         };
+        // (before it starts: whatever changes from here on is news to it)
+        let disk = on_disk(&root, lang);
         let (tx, rx) = channel();
         let r2 = root.clone();
         // started on a thread that lives as long as the server (the parent-death
@@ -312,13 +332,13 @@ impl Client {
             wt.lock().unwrap_or_else(|e| e.into_inner()).clear(); // dropped senders wake every waiter
         }).map_err(|e| LspError(e.to_string()))?;
         let c = Client { name, lang, root: root.clone(), stdin, waiting, next: AtomicU64::new(0), used: Mutex::new(Instant::now()), dead,
-                         opened: Mutex::default(), pgid: pid, _guard: chuck_tools::Service::register(pid) };
+                         opened: Mutex::default(), disk: Mutex::new(disk), pgid: pid, _guard: chuck_tools::Service::register(pid) };
         let caps = json!({
             "textDocument": {"definition": {"linkSupport": false}, "references": {}, "rename": {"prepareSupport": false},
                              "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                              "synchronization": {"didSave": false}},
             "workspace": {"symbol": {}, "workspaceEdit": {"documentChanges": true}, "workspaceFolders": true,
-                          "configuration": true},
+                          "configuration": true, "didChangeWatchedFiles": {"dynamicRegistration": true}},
         });
         let folder = json!([{"uri": uri(&root), "name": root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()}]);
         let init = c.request("initialize", json!({
@@ -370,9 +390,7 @@ impl Client {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let mut opened = self.opened.lock().unwrap();
         let (text, stamp) = match (std::fs::read(&path), path.metadata()) {
-            (Ok(b), Ok(m)) => (String::from_utf8_lossy(&b).into_owned(),
-                               (m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                    .map_or(0, |d| d.as_nanos()), m.len())),
+            (Ok(b), Ok(m)) => (String::from_utf8_lossy(&b).into_owned(), stamp(&m)),
             _ => {
                 if opened.remove(&path).is_some() {
                     let _ = self.notify("textDocument/didClose", json!({"textDocument": {"uri": uri(&path)}}));
@@ -399,6 +417,19 @@ impl Client {
     /// Re-send every open file that changed on disk (an agent's edits, a
     /// command's, yours), so no answer is about an old version.
     pub fn sync(&self) {
+        // files that came, went or changed: a server that isn't told goes on without a new module
+        let now = on_disk(&self.root, self.lang);
+        let was = std::mem::replace(&mut *self.disk.lock().unwrap_or_else(|e| e.into_inner()), now.clone());
+        let event = |p: &Path, kind: u8| json!({"uri": uri(p), "type": kind});
+        let mut changes: Vec<Value> = now.iter().filter_map(|(p, s)| match was.get(p) {
+            None => Some(event(p, 1)),
+            Some(old) if old != s => Some(event(p, 2)),
+            _ => None,
+        }).collect();
+        changes.extend(was.keys().filter(|p| !now.contains_key(*p)).map(|p| event(p, 3)));
+        if !changes.is_empty() {
+            let _ = self.notify("workspace/didChangeWatchedFiles", json!({"changes": changes}));
+        }
         let paths: Vec<PathBuf> = self.opened.lock().unwrap().keys().cloned().collect();
         for p in paths {
             self.open(&p);
@@ -633,6 +664,47 @@ fn dedupe(root: &Path, mut hits: Vec<Def>) -> Vec<Def> {
     hits
 }
 
+/// `render = self.render` inside a function names what is defined elsewhere:
+/// a local name counts only when there is nothing else by it.
+fn without_locals(root: &Path, hits: Vec<Def>) -> Vec<Def> {
+    let local: Vec<bool> = hits.iter().map(|h| ["variable", "constant"].contains(&h.kind.as_str()) && inside_a_function(root, h)).collect();
+    if !local.contains(&true) || !local.contains(&false) {
+        return hits;
+    }
+    hits.into_iter().zip(local).filter(|(_, l)| !l).map(|(h, _)| h).collect()
+}
+
+/// Is this line in the body of a function? (By what it is indented under:
+/// blocks are gone up through until one names a function or a type.)
+fn inside_a_function(root: &Path, d: &Def) -> bool {
+    static FUNCTION: OnceLock<regex::Regex> = OnceLock::new();
+    static TYPE: OnceLock<regex::Regex> = OnceLock::new();
+    let function = FUNCTION.get_or_init(|| regex::Regex::new(r"\b(?:def|fn|func|function|fun|sub|proc|lambda)\b|=>\s*\{?\s*$|^\s*(?:[\w<>\[\],*&:\s]+\s)?[\w$~]+\s*\([^;]*\)\s*(?:const|override|noexcept|async|throws [\w., ]+|(?::|->)[^;{}]+)?\s*\{\s*$").expect("valid regex"));
+    let kind = TYPE.get_or_init(|| regex::Regex::new(r"^\s*(?:(?:pub(?:\([^)]*\))?|export|default|abstract|public|private|protected|static|final|data|sealed)\s+)*(?:class|struct|enum|trait|impl|interface|object|namespace|module|mod|type)\b").expect("valid regex"));
+    let block = |l: &str| ["if", "for", "while", "switch", "catch", "with", "match", "else", "}", "try"].iter().any(|w| l.trim_start().starts_with(w));
+    let Ok(text) = std::fs::read_to_string(root.join(&d.path)) else { return false };
+    let lines: Vec<&str> = text.lines().take(d.line).collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let Some(mut at) = lines.last().map(|l| indent(l)) else { return false };
+    for l in lines.iter().rev().skip(1).filter(|l| !l.trim().is_empty()) {
+        if at == 0 {
+            break;
+        }
+        // (the end of a list of parameters over several lines stands where its function does)
+        if indent(l) >= at || l.trim_start().starts_with([')', ']', '#', '@']) || l.trim_start().starts_with("//") {
+            continue;
+        }
+        if kind.is_match(l) {
+            return false;
+        }
+        if function.is_match(l) && !block(l) {
+            return true;
+        }
+        at = indent(l);
+    }
+    false
+}
+
 /// -> (definitions, how they were found).
 pub fn definitions(mgr: Option<&Manager>, root: &Path, name: &str, timeout: Duration) -> Result<(Vec<Def>, String), LspError> {
     let (cont, leaf) = syntax::split(name);
@@ -680,7 +752,7 @@ pub fn definitions(mgr: Option<&Manager>, root: &Path, name: &str, timeout: Dura
             hits.push(Def { path: rel, line: line + 1, col, kind: kind.into(), container, text: String::new() });
         }
         if !hits.is_empty() {
-            return Ok((dedupe(root, hits), c.name.clone()));
+            return Ok((without_locals(root, dedupe(root, hits)), c.name.clone()));
         }
     }
     Ok((dedupe(root, syntax::defs(root, name)), "syntax (no language server)".into()))
@@ -697,15 +769,17 @@ pub fn references(mgr: Option<&Manager>, root: &Path, name: &str, timeout: Durat
             for rel in syntax::mentions(root, leaf, Some(exts(c.lang))).iter().take(200) {
                 c.open(&root.join(rel));
             }
-            // the position must be ON the name: some servers point at the declaration's start
-            let col = name_col(&syntax::line_of(root, &d.path, d.line), leaf, d.col).unwrap_or(d.col);
-            let res = c.request("textDocument/references", json!({
-                "textDocument": {"uri": uri(&root.join(&d.path))},
-                "position": {"line": d.line - 1, "character": col},
-                "context": {"includeDeclaration": false},
-            }), timeout);
-            if let Ok(res) = res {
-                let mut refs: Vec<Ref> = Vec::new();
+            let (mut refs, mut answered): (Vec<Ref>, bool) = (Vec::new(), false);
+            // (a method several classes have: who uses any of them)
+            for d in defs.iter().take(12) {
+                // the position must be ON the name: some servers point at the declaration's start
+                let col = name_col(&syntax::line_of(root, &d.path, d.line), leaf, d.col).unwrap_or(d.col);
+                let Ok(res) = c.request("textDocument/references", json!({
+                    "textDocument": {"uri": uri(&root.join(&d.path))},
+                    "position": {"line": d.line - 1, "character": col},
+                    "context": {"includeDeclaration": false},
+                }), timeout) else { break };
+                answered = true;
                 for loc in res.as_array().into_iter().flatten() {
                     let Some(rel) = syntax::rel_in(root, &path_of(loc["uri"].as_str().unwrap_or(""))) else { continue };
                     let line = pos(&loc["range"]["start"]).0 + 1;
@@ -715,6 +789,8 @@ pub fn references(mgr: Option<&Manager>, root: &Path, name: &str, timeout: Durat
                     let text = syntax::line_of(root, &rel, line).trim().to_string();
                     refs.push(Ref { path: rel, line, text });
                 }
+            }
+            if answered {
                 refs.sort_by(|a, b| (a.path.as_str(), a.line).cmp(&(b.path.as_str(), b.line)));
                 refs.truncate(limit);
                 return Ok((refs, c.name.clone(), defs));
@@ -809,7 +885,13 @@ pub fn report_defs(name: &str, hits: &[Def], how: &str, cap: usize) -> String {
 
 pub fn report_refs(name: &str, refs: &[Ref], how: &str, defs: &[Def], cap: usize) -> String {
     let head = format!("REFERENCES to {name} ({}, via {how}){}:", refs.len(),
-                       defs.first().map(|d| format!("; defined at {}:{}", d.path, d.line)).unwrap_or_default());
+                       match defs {
+                           [] => String::new(),
+                           [d] => format!("; defined at {}:{}", d.path, d.line),
+                           _ => format!("; defined at {}{} (these are the uses of any of them: say Class.{} for one)",
+                                        defs.iter().take(12).map(|d| format!("{}:{}", d.path, d.line)).collect::<Vec<_>>().join(", "),
+                                        if defs.len() > 12 { "…" } else { "" }, syntax::split(name).1),
+                       });
     if refs.is_empty() {
         return format!("{head}\n(none outside the definition)");
     }
@@ -822,6 +904,25 @@ pub fn report_refs(name: &str, refs: &[Ref], how: &str, defs: &[Def], cap: usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_alias_is_not_the_definition() {
+        let root = std::env::temp_dir().join(format!("chuck-locals-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let put = |f: &str, t: &str| std::fs::write(root.join(f), t).unwrap();
+        put("a.py", "class A:\n    fit = 1\n\n    @classmethod\n    def crop(\n        cls,\n        n: int,\n    ) -> int:\n        if n:\n            fit = cls.fit\n        return 1\n\nif True:\n    fit = 2\n");
+        put("a.ts", "export class A {\n  private draw(n: number): void {\n    for (const x of []) {\n      const fit = this.fit;\n    }\n  }\n  fit = 1;\n}\nconst go = () => {\n  const fit = 2;\n};\nexport const fit = 3;\n");
+        put("a.c", "static int go(int a, char *b)\n{\n    int fit = 1;\n}\nint fit;\n");
+        let d = |path: &str, line, kind: &str| Def { path: path.into(), line, col: 0, kind: kind.into(), container: String::new(), text: String::new() };
+        for (f, line, local) in [("a.py", 2, false), ("a.py", 10, true), ("a.py", 14, false),
+                                 ("a.ts", 4, true), ("a.ts", 7, false), ("a.ts", 10, true), ("a.ts", 12, false), ("a.c", 5, false)] {
+            assert_eq!(inside_a_function(&root, &d(f, line, "variable")), local, "{f}:{line}");
+        }
+        let left = without_locals(&root, vec![d("a.py", 2, "variable"), d("a.py", 10, "variable"), d("a.ts", 4, "constant")]);
+        assert_eq!(left.iter().map(|d| (d.path.as_str(), d.line)).collect::<Vec<_>>(), [("a.py", 2)]);
+        assert_eq!(without_locals(&root, vec![d("a.py", 10, "variable")]).len(), 1, "all there is is better than nothing");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn positions_count_utf16() {

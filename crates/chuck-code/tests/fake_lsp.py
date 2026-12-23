@@ -6,6 +6,7 @@ does the protocol right (positions, versions, edits, refusals)."""
 import json, os, re, sys
 
 docs = {}          # uri -> text, as the client sent it
+news = []          # the files it was told came, changed or went
 root = None
 inp, out = sys.stdin.buffer, sys.stdout.buffer
 
@@ -62,6 +63,11 @@ while True:
         docs[p["textDocument"]["uri"]] = p["textDocument"]["text"]
     elif meth == "textDocument/didChange":
         docs[p["textDocument"]["uri"]] = p["contentChanges"][-1]["text"]
+    elif meth == "workspace/didChangeWatchedFiles":
+        news += [[c["uri"].rsplit("/", 1)[-1], c["type"]] for c in p["changes"]]
+    elif meth == "test/news":
+        send({"jsonrpc": "2.0", "id": mid, "result": sorted(news)})
+        news = []
     elif meth == "workspace/symbol":
         q = p["query"]
         res = []

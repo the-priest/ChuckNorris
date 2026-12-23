@@ -80,6 +80,31 @@ fn by_meaning_through_a_server() {
 }
 
 #[test]
+fn a_server_hears_of_files_that_come_and_go() {
+    let m = Manager::new();
+    if !fake(&m) {
+        return;
+    }
+    let root = project("news");
+    let c = m.client(&root, "python").expect("it starts");
+    let news = || {
+        c.sync();
+        c.request("test/news", serde_json::Value::Null, T).unwrap()
+    };
+    assert_eq!(news(), serde_json::json!([]), "nothing changed yet");
+    std::fs::write(root.join("pkg/new.py"), "x = 1\n").unwrap();
+    std::fs::write(root.join("pkg/notes.txt"), "not code\n").unwrap();
+    std::fs::write(root.join("pyproject.toml"), "[project]\nname = 'x'\n").unwrap();
+    std::fs::write(root.join("pkg/app.py"), "x = 12345\n").unwrap();
+    assert_eq!(news(), serde_json::json!([["app.py", 2], ["new.py", 1], ["pyproject.toml", 1]]));
+    std::fs::remove_file(root.join("pkg/new.py")).unwrap();
+    assert_eq!(news(), serde_json::json!([["new.py", 3]]));
+    assert_eq!(news(), serde_json::json!([]), "said once");
+    m.stop_all();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_server_nobody_asks_is_stopped_and_starts_again_when_asked() {
     let mut m = Manager::new();
     m.idle = Duration::from_millis(400);
@@ -151,6 +176,17 @@ fn pyright_for_real_when_installed() {
     apply(&root, &plan);
     let app = std::fs::read_to_string(root.join("pkg/app.py")).unwrap();
     assert!(app.contains("s = build_store()") && !app.contains("make_store"), "{app}");
+    // a method with a local name for it in another method, and one that two classes have
+    std::fs::write(root.join("pkg/lines.py"), "class Line:\n    @classmethod\n    def split(cls):\n        fit = cls.fit\n        return fit(1)\n\n    @classmethod\n    def fit(cls, n):\n        return n\n\n\nclass Page:\n    def fit(self, n):\n        return n\n").unwrap();
+    std::fs::write(root.join("pkg/uses.py"), "from pkg.lines import Line, Page\n\nLine.fit(1)\nPage().fit(2)\n").unwrap();
+    let (defs, _) = lsp::definitions(Some(&m), &root, "fit", T).unwrap();
+    assert_eq!(defs.iter().map(|d| (d.path.as_str(), d.line)).collect::<Vec<_>>(), [("pkg/lines.py", 8), ("pkg/lines.py", 13)]);
+    let (refs, how, defs) = lsp::references(Some(&m), &root, "fit", T, 50).unwrap();
+    assert_eq!(refs.iter().map(|r| (r.path.as_str(), r.line)).collect::<Vec<_>>(), [("pkg/lines.py", 4), ("pkg/uses.py", 3), ("pkg/uses.py", 4)]);
+    let said = lsp::report_refs("fit", &refs, &how, &defs, 50);
+    assert!(said.contains("defined at pkg/lines.py:8, pkg/lines.py:13 (these are the uses of any of them: say Class.fit for one)"), "{said}");
+    let (refs, _, _) = lsp::references(Some(&m), &root, "Page.fit", T, 50).unwrap();
+    assert_eq!(refs.iter().map(|r| (r.path.as_str(), r.line)).collect::<Vec<_>>(), [("pkg/uses.py", 4)]);
     m.stop_all();
     let _ = std::fs::remove_dir_all(&root);
 }

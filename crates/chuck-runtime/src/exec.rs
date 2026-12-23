@@ -856,7 +856,7 @@ impl<'a> Exec<'a> {
         let text = if ok && !absent.is_empty() { format!("{text}\n[{absent}: the rest was searched]") } else { text };
         self.kernel.syscall(self.id, "grep", arg, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
         res.looked |= ok;
-        self.act("grep", arg, ok, text.lines().next().unwrap_or(""));
+        self.act("grep", arg, ok, &if ok { crate::words::tally("grep", &text) } else { text.lines().next().unwrap_or("").to_string() });
         res.feedback.push(format!("GREP {arg}:\n{}", clip(&text, self.page)));
     }
 
@@ -946,7 +946,7 @@ impl<'a> Exec<'a> {
                     res.lead_calls.push(LeadCall { tag: "look".into(), arg: abs.display().to_string(), body: String::new() });
                     return;
                 }
-                self.act(tag, arg, ok, text.lines().next().unwrap_or(""));
+                self.act(tag, arg, ok, &if ok && tag == "glob" { crate::words::tally(tag, &text) } else { text.lines().next().unwrap_or("").to_string() });
                 // (a page of a file begins with its name and size: said once)
                 res.feedback.push(match text.split_once('\n').filter(|(h, _)| tag == "read" && h.ends_with(" lines)")) {
                     Some((h, page)) => format!("READ {arg}{}\n{}", &h[h.rfind(" (").unwrap_or(h.len())..], clip(page, self.page)),
@@ -1051,18 +1051,26 @@ impl<'a> Exec<'a> {
         }
         let t0 = Instant::now();
         let timeout = Duration::from_secs(45);
+        // (what the person watching reads: how much was found, and where)
+        let mut note = String::new();
         let (ok, text) = match tag {
             "map" => (true, format!("REPO MAP of {}:\n{}", self.root.display(), chuck_code::repo_map(self.root, 16_000))),
             "find" if what.is_empty() => (false, "[find: say what you're looking for, e.g. ```find retry failed requests```]".into()),
-            "find" => (true, chuck_code::find::report(self.root, what, &chuck_code::find::find(self.root, what, 8))),
+            "find" => {
+                let found = chuck_code::find::find(self.root, what, 8);
+                note = crate::words::spots(found.iter().map(|f| (f.path.as_str(), f.start)), 0);
+                (true, chuck_code::find::report(self.root, what, &found))
+            }
             _ if what.is_empty() => (false, format!("[{tag}: give a name, e.g. ```{tag} save``` or ```{tag} Store.save```]")),
             "def" => {
                 // (several names at once, each with its code when it is clear which one is meant)
                 let names: Vec<&str> = what.split([' ', ',']).map(|n| n.trim_end_matches("()")).filter(|n| !n.is_empty()).take(8).collect();
                 let mut ok = false;
+                let mut at: Vec<(String, usize)> = Vec::new();
                 let said: Vec<String> = names.iter().map(|n| match chuck_code::definitions(self.servers(), self.root, n, timeout) {
                     Ok((hits, how)) => {
                         ok |= !hits.is_empty();
+                        at.extend(hits.iter().map(|h| (h.path.clone(), h.line)));
                         let mut t = chuck_code::lsp::report_defs(n, &hits, &how, 30);
                         if hits.len() <= 3 {
                             for h in &hits {
@@ -1075,16 +1083,20 @@ impl<'a> Exec<'a> {
                     }
                     Err(e) => format!("[def {n}: {e}]"),
                 }).collect();
+                note = crate::words::spots(at.iter().map(|(p, l)| (p.as_str(), *l)), 0);
                 (ok, said.iter().map(|t| clip(t, if said.len() == 1 { self.page } else { (self.page / 2).max(5_000) })).collect::<Vec<_>>().join("\n\n"))
             }
             _ => match chuck_code::references(self.servers(), self.root, what, timeout, 200) {
-                Ok((refs, how, defs)) => (true, chuck_code::lsp::report_refs(what, &refs, &how, &defs, 80)),
+                Ok((refs, how, defs)) => {
+                    note = if refs.is_empty() { "none".into() } else { crate::words::spots(refs.iter().map(|r| (r.path.as_str(), r.line)), 0) };
+                    (true, chuck_code::lsp::report_refs(what, &refs, &how, &defs, 80))
+                }
                 Err(e) => (false, format!("[refs {what}: {e}]")),
             },
         };
         let text = self.hide_secrets(text);
         self.kernel.syscall(self.id, tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
-        self.act(tag, what, ok, text.lines().next().unwrap_or(""));
+        self.act(tag, what, ok, if note.is_empty() { text.lines().next().unwrap_or("") } else { &note });
         // (several definitions asked for at once are several pages: asking one by one would cost a turn each)
         res.feedback.push(clip(&text, if tag == "def" { self.page * 2 } else { self.page }));
     }

@@ -116,6 +116,40 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     }
 }
 
+/// What was found where, in a few words: `src/a.rs:12`, `9 places in 3 files`.
+/// `more`: how many weren't listed.
+pub fn spots<'a>(at: impl Iterator<Item = (&'a str, usize)>, more: usize) -> String {
+    let all: Vec<(&str, usize)> = at.collect();
+    let files: std::collections::BTreeSet<&str> = all.iter().map(|a| a.0).collect();
+    match (all.as_slice(), files.len(), more) {
+        ([], ..) => "nothing".into(),
+        ([(f, 0)], _, 0) => f.to_string(),
+        ([(f, l)], _, 0) => format!("{f}:{l}"),
+        (_, 1, 0) => format!("{} places in {}", all.len(), all[0].0),
+        // (how many files the rest is in isn't known)
+        (_, _, m) if m > 0 => format!("{} places", all.len() + m),
+        (_, n, _) => format!("{} places in {n} files", all.len()),
+    }
+}
+
+/// The same from what a search printed: `path:12: the line`, or a path a line.
+pub fn tally(tool: &str, printed: &str) -> String {
+    let more = printed.lines().filter_map(|l| l.strip_prefix("… ")?.split_once(" more").and_then(|(n, _)| n.trim().parse::<usize>().ok())).sum::<usize>();
+    let rows = printed.lines().filter(|l| !l.is_empty() && !l.starts_with(['…', '[']));
+    if tool == "glob" {
+        let files: Vec<&str> = rows.filter(|l| !l.starts_with("no files match")).collect();
+        return match (files.as_slice(), more) {
+            ([], _) => "nothing".into(),
+            ([one], 0) => one.to_string(),
+            (_, m) => format!("{} files", files.len() + m),
+        };
+    }
+    spots(rows.filter_map(|l| {
+        let (path, rest) = l.split_once(':')?;
+        Some((path, rest.split(':').next()?.trim().parse::<usize>().ok()?))
+    }), more)
+}
+
 /// What a job still lacks, for a person: once each, without how the tools
 /// call it.
 pub fn still_open(gaps: &[String]) -> Vec<String> {
@@ -155,6 +189,18 @@ pub fn plain(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_says_how_much_it_found_and_where() {
+        assert_eq!(tally("grep", "no matches for /x/\n[hidden folders weren't searched]"), "nothing");
+        assert_eq!(tally("grep", "src/a.rs:12: let x = 1: 2;"), "src/a.rs:12");
+        assert_eq!(tally("grep", "src/a.rs:12: x\nsrc/a.rs:14: x"), "2 places in src/a.rs");
+        assert_eq!(tally("grep", "src/a.rs:12: x\nb.rs:4: x\n[`\\|` was read as \"or\"]"), "2 places in 2 files");
+        assert_eq!(tally("grep", "src/a.rs:12: x\nb.rs:4: x\n… 40 more matches (narrow the pattern or the path)"), "42 places");
+        assert_eq!(tally("glob", "a.rs"), "a.rs");
+        assert_eq!(tally("glob", "a.rs\nb.rs\n[capitals differ from the pattern]"), "2 files");
+        assert_eq!(tally("glob", "no files match *.zig"), "nothing");
+    }
 
     #[test]
     fn an_action_reads_like_a_sentence() {
