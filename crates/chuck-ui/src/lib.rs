@@ -3,6 +3,7 @@
 
 #![allow(clippy::type_complexity)] // callbacks: `Rc<dyn Fn(…)>`
 
+mod carried;
 mod chat;
 mod code;
 mod fonts;
@@ -19,6 +20,7 @@ mod vitals;
 mod window;
 mod words;
 
+pub use carried::lib as own_gtk;
 pub use window::Options;
 
 use adw::prelude::*;
@@ -127,10 +129,16 @@ pub fn run(mut opts: Options) -> i32 {
     }
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
+    let before = std::cell::Cell::new(Some(carried::begin()));
     fonts::bring();
     let app = adw::Application::builder().application_id("org.thepriest.chucknorris")
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
-    app.connect_activate(move |app| window::build(app, opts.clone()));
+    app.connect_activate(move |app| {
+        if let Some(b) = before.take() {
+            carried::end(b);
+        }
+        window::build(app, opts.clone());
+    });
     let code = app.run_with_args::<&str>(&[]).value();
     chuck_tools::kill_all();
     code

@@ -2251,7 +2251,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     for p in &opts.attach {
         match gdk::Texture::from_filename(p) {
             Ok(tex) => attach_texture(&shared, &tex),
-            Err(e) => eprintln!("chuck: couldn't attach {}: {e}", p.display()),
+            Err(e) => chuck_store::crashlog::record("attach", &format!("couldn't attach {}: {e}", p.display())),
         }
     }
     if let Some(text) = opts.send.clone() {

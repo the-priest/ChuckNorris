@@ -77,7 +77,7 @@ pub fn watch_signals() {
                     crate::tty::clear_up();
                     echo(true);
                     eprintln!();
-                    std::process::exit(130);
+                    crate::out::end(130);
                 }
             }
         });
@@ -251,7 +251,7 @@ impl Session {
         // (what is printed goes above the line being typed)
         let out: Box<dyn Write> = match &self.keys {
             Some(k) => Box::new(Above::new(k.clone())),
-            None => Box::new(std::io::stdout()),
+            None => Box::new(crate::out::To(1)),
         };
         let mut view = term::View::new(color, self.verbose, out);
         // (in a chat: when it isn't what it was)

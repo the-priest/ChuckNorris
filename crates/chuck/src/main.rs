@@ -2,18 +2,22 @@
 
 #![allow(clippy::type_complexity)]
 
+#[macro_use]
+mod out;
 mod connect;
 mod devices;
 mod edit;
 mod job;
 mod look;
 mod md;
+#[cfg(feature = "window")]
+mod settle;
 mod term;
 mod tty;
 mod watch;
 
 use chuck_store::{Ledger, Settings};
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use tty::fail;
 
@@ -74,6 +78,14 @@ EXIT STATUS
   0                            done or answered (check: nothing broken)
   1                            failed (check: something is broken)
   2                            not finished, with what is missing";
+
+/// Which of the builds this is, for the installer and whoever asks for the version.
+fn kind() -> &'static str {
+    #[cfg(feature = "window")]
+    return if chuck_ui::own_gtk().is_some() { " (portable)" } else { "" };
+    #[cfg(not(feature = "window"))]
+    " (terminal)"
+}
 
 /// What HELP says about one command: its lines, and those that go on about it.
 fn help_for(verb: &str) -> Option<String> {
@@ -335,7 +347,9 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
         // (for the installer: is there anything left to set up?)
         Some("ready") => {
             let (voice, ear) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(&s));
-            i32::from(!ear.ready() || !matches!(voice.engine_for(&chuck_voice::Prefs::from(&s)), Some("kokoro" | "piper")))
+            let ready = ear.ready() && matches!(voice.engine_for(&chuck_voice::Prefs::from(&s)), Some("kokoro" | "piper"));
+            println!("{}", if ready { "The voice is set up." } else { "The voice isn't set up yet: chuck voice install" });
+            i32::from(!ready)
         }
         Some("install") => {
             let tty = std::io::stdout().is_terminal();
@@ -345,7 +359,6 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
                 } else {
                     println!("{}  {m}", if tty { "\r\x1b[K" } else { "" });
                 }
-                let _ = std::io::stdout().flush();
             };
             // (`chuck voice install german croatian`: those voices too, or just those)
             let said = if rest.is_empty() { chuck_voice::install::all(&chuck_voice::Ear::from(&s), &say) } else {
@@ -404,14 +417,15 @@ fn main() {
     chuck_tools::path::complete();
     chuck_runtime::keep_private();
     chuck_store::crashlog::install();
+    chuck_store::whole::only_files();
     chuck_runtime::setup::migrate();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let verb = args.first().filter(|a| a.len() < 12 && a.chars().all(|c| c.is_ascii_lowercase()));
     chuck_tools::call_myself(&verb.map_or("chuck".into(), |v| format!("chuck\0{v}")));
     let word = |i: usize| args.get(i).map(String::as_str);
     if let Some(h) = asks_for_help(&args) {
         println!("{}", page(&h));
-        std::process::exit(0);
+        out::end(0);
     }
     #[cfg(feature = "window")]
     let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
@@ -504,9 +518,12 @@ fn main() {
         Some("inbox") => cmd_inbox(args.get(1).map(String::as_str)),
         Some("ledger") => cmd_ledger(args.get(1).and_then(|n| n.parse().ok()).unwrap_or(15)),
         Some("version" | "--version" | "-V") => {
-            println!("chuck {VERSION}{}", if cfg!(feature = "window") { "" } else { " (terminal)" });
+            println!("chuck {VERSION}{}", kind());
             0
         }
+        // (the installer's: see settle.rs)
+        #[cfg(feature = "window")]
+        Some("settle") => settle::cmd(&args[1..]),
         #[cfg(feature = "window")]
         None if screen => chuck_ui::run(chuck_ui::Options::default()),
         None if tty::is_tty() => job::chat_cmd(&[]),
@@ -521,7 +538,7 @@ fn main() {
             1
         }
     };
-    std::process::exit(code);
+    out::end(code);
 }
 
 #[cfg(test)]

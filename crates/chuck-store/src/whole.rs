@@ -75,6 +75,17 @@ pub fn set_aside(path: &Path) -> Option<PathBuf> {
     crate::write_private(&bad, &raw).ok().map(|()| bad)
 }
 
+/// Something in Chuck's own folder that isn't a file, but a pipe or the like, would have it wait for ever: out of the way.
+/// (First thing in `main`.)
+pub fn only_files() {
+    use std::os::unix::fs::FileTypeExt;
+    for e in std::fs::read_dir(crate::settings::config_dir()).into_iter().flatten().flatten() {
+        if e.path().metadata().is_ok_and(|m| m.file_type().is_fifo() || m.file_type().is_socket() || m.file_type().is_char_device()) {
+            let _ = std::fs::rename(e.path(), e.path().with_file_name(format!("{}.bad-{}", e.file_name().to_string_lossy(), std::process::id())));
+        }
+    }
+}
+
 /// What a JSON file holds. None: it isn't there, or can't be read (then a
 /// copy of it is set aside).
 pub fn read_json(path: &Path) -> Option<Value> {

@@ -177,7 +177,7 @@ pub fn install() {
         format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="{outline}" fill="#bebebe"/></svg>"##))).collect();
     match gio::Resource::from_data(&glib::Bytes::from_owned(bundle(&files))) {
         Ok(r) => gio::resources_register(&r),
-        Err(e) => eprintln!("chuck: no icons: {e}"),
+        Err(e) => chuck_store::crashlog::record("icons", &format!("no icons: {e}")),
     }
     if let Some(display) = gdk::Display::default() {
         gtk::IconTheme::for_display(&display).add_resource_path(PLACE);

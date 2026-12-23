@@ -3,6 +3,7 @@
 //! `node` of nvm, `cargo`, whatever `pip install --user` put in place. Those
 //! folders are the same for everybody, so they are looked for by name.
 
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// Of a version manager: before the system's own, as in a terminal.
@@ -37,9 +38,28 @@ pub fn full(path: &str, home: &Path) -> String {
     std::env::join_paths(first.into_iter().chain(has.iter().cloned()).chain(last)).ok().and_then(|p| p.into_string().ok()).unwrap_or_else(|| path.to_string())
 }
 
+/// A service, a container or a script may start Chuck without a home, or with one that is no place at all: it is the
+/// one the system has for this user then. What is said about places that way counts for nothing, as the rules for it have it.
+fn at_home() {
+    if !std::env::var_os("HOME").is_some_and(|h| Path::new(&h).is_absolute()) {
+        // SAFETY: nothing else runs yet that could ask the same
+        let known = unsafe {
+            let u = libc::getpwuid(libc::geteuid());
+            (!u.is_null() && !(*u).pw_dir.is_null()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(std::ffi::CStr::from_ptr((*u).pw_dir).to_bytes())))
+        };
+        std::env::set_var("HOME", known.filter(|h| h.is_absolute()).unwrap_or_else(|| "/".into()));
+    }
+    for v in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"] {
+        if std::env::var_os(v).is_some_and(|d| !Path::new(&d).is_absolute()) {
+            std::env::remove_var(v);
+        }
+    }
+}
+
 /// The same for this process and all it starts. (First thing in `main`: no
 /// other thread may be running.)
 pub fn complete() {
+    at_home();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()) {
         std::env::set_var("PATH", full(&std::env::var("PATH").unwrap_or_default(), &home));
     }

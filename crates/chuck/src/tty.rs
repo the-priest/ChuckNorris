@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 pub fn fail(msg: &str) -> ! {
     echo(true);
     give_back();
-    eprintln!("chuck: {}", chuck_runtime::words::unnumbered(msg));
+    // (what was typed may be in it: nothing in there steers the terminal)
+    let msg: String = msg.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+    eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&msg));
     std::process::exit(1);
 }
 
@@ -48,7 +50,6 @@ pub fn echo(on: bool) {
 /// One line. None: the input ended.
 pub fn line(prompt: &str) -> Option<String> {
     eprint!("{prompt}");
-    let _ = std::io::stderr().flush();
     let mut l = String::new();
     match std::io::stdin().lock().read_line(&mut l) {
         Ok(n) if n > 0 => Some(l.trim().to_string()),
@@ -70,7 +71,7 @@ pub fn secret(prompt: &str) -> Option<String> {
 /// To the terminal. (It may be gone: that is no reason to stop.)
 macro_rules! put {
     ($($t:tt)*) => {{
-        let _ = std::io::stderr().write_all(format!($($t)*).as_bytes());
+        let _ = $crate::out::To(2).write(format!($($t)*).as_bytes());
     }};
 }
 macro_rules! err {
@@ -306,15 +307,15 @@ impl Line {
     }
 
     fn print(&mut self, text: &str) {
-        let mut o = std::io::stdout();
-        if o.is_terminal() {
+        let mut o = crate::out::To(1);
+        if std::io::stdout().is_terminal() {
             // (all at once: nothing is seen to go and come back)
             let s = format!("{}{text}\n{}", self.wiped(), self.drawing());
-            let _ = o.write_all(s.as_bytes()).and_then(|()| o.flush());
+            let _ = o.write(s.as_bytes());
             return;
         }
         self.wipe();
-        let _ = writeln!(o, "{text}").and_then(|()| o.flush());
+        let _ = o.write(format!("{text}\n").as_bytes());
         self.draw();
     }
 
