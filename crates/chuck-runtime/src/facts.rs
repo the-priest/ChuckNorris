@@ -67,6 +67,9 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
                              gone.join(" , ")));
         }
     }
+    if let Some(l) = weekdays(answer, seen.text) {
+        out.push(l);
+    }
     if !seen.used_tools {
         // (in answer to "what did you do?" the past is a fair subject)
         let supposed = |at: usize| answer[..at].trim_end().rsplit([' ', '\n']).next().is_some_and(|w| ["if", "when", "once", "after", "unless", "until",
@@ -129,6 +132,14 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
                           remember them, say so or look them up", sums.join(", ")));
     }
     out
+}
+
+/// Days of the week that don't fit their dates, as a line for the one who wrote
+/// them. `known`: where it was read may have it so.
+pub fn weekdays(text: &str, known: &str) -> Option<String> {
+    let odd: Vec<String> = chuck_web::dates::wrong_weekdays(text, chuck_web::dates::today()).into_iter()
+        .filter(|o| !o.split('"').nth(1).is_some_and(|q| known.contains(q))).collect();
+    (!odd.is_empty()).then(|| format!("the day of the week and the date don't fit together: {}. Find out which of the two is meant; if whoever said it got it wrong, tell the user", odd.join("; ")))
 }
 
 /// Does what is asked for change from one month to the next?

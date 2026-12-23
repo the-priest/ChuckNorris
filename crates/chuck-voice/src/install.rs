@@ -6,9 +6,10 @@
 
 use crate::speak::{data_dir, kokoro_files, voice_dir, which};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,11 @@ const KOKORO_SUMS: &[(&str, u64, &str)] = &[
 const STT_MODEL_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2";
 const VAD_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
+
+const SPEAKERS_URL: &str =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
+const VOICES_URL: &str =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx";
 
 /// One install at a time: they share the environment.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -70,48 +76,102 @@ fn tail(err: &[u8], out: &[u8], n: usize) -> String {
     t[k..].to_string()
 }
 
-/// `url` to `dest`, through `dest.part`: a download that stops short is
-/// thrown away, never kept as if it were whole.
-pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str)) -> Result<(), String> {
+/// How often a download that breaks off is taken up again, and how long it may
+/// stand still before that.
+const TRIES: u32 = 6;
+const STILL: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
+
+/// `url` to `dest`, through `dest.part`. One that breaks off or stands still
+/// goes on where it was; one that can't be finished is thrown away, never
+/// kept as if it were whole.
+pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false)
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
         .build().into();
-    let mut r = agent.get(url).header("User-Agent", "chuck").call().map_err(|e| format!("{label}: {e}"))?;
-    if !r.status().is_success() {
-        return Err(format!("{label}: the server answered {}", r.status()));
-    }
-    let total: u64 = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
     let tmp = PathBuf::from(format!("{}.part", dest.display()));
-    let res = (|| -> Result<u64, String> {
+    let res = (|| -> Result<(), String> {
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut body = r.body_mut().as_reader();
-        let (mut got, mut last) = (0u64, Instant::now() - Duration::from_secs(1));
-        let mut buf = vec![0u8; 1 << 20];
+        let (mut got, mut total, mut why) = (0u64, 0u64, String::new());
+        for n in 0..TRIES {
+            for _ in 0..n.min(4) * if cfg!(test) { 0 } else { 5 } {
+                if stop() {
+                    return Err("stopped".into());
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            match part(&agent, url, &mut f, &mut got, &mut total, label, say, stop) {
+                Ok(()) if total == 0 || got == total => {
+                    f.sync_all().map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
+                Ok(()) => why = format!("the download of {label} was cut off ({} of {})", mb(got), mb(total)),
+                Err((true, e)) => why = format!("{label}: {e}"),
+                Err((false, e)) => return Err(e),
+            }
+        }
+        Err(why)
+    })();
+    res.and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| e.to_string())).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// One go at it, from `got` on. Err: is it worth another, and what went wrong.
+#[allow(clippy::too_many_arguments)]
+fn part(agent: &ureq::Agent, url: &str, f: &mut std::fs::File, got: &mut u64, total: &mut u64, label: &str, say: &dyn Fn(&str), stop: &dyn Fn() -> bool)
+        -> Result<(), (bool, String)> {
+    let mut r = agent.get(url).header("User-Agent", "chuck");
+    if *got > 0 {
+        r = r.header("Range", format!("bytes={got}-"));
+    }
+    let r = r.call().map_err(|e| (true, e.to_string()))?;
+    let code = r.status().as_u16();
+    if !r.status().is_success() {
+        return Err((matches!(code, 408 | 429 | 500..), format!("{label}: the server answered {}", r.status())));
+    }
+    if *got > 0 && code != 206 {
+        // it only gives the whole: from the start again
+        f.set_len(0).and_then(|()| f.rewind()).map_err(|e| (false, e.to_string()))?;
+        *got = 0;
+    }
+    let long: u64 = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
+    *total = if long > 0 { *got + long } else { 0 };
+    // read on its own thread, so that one that stands still can be given up
+    let (tx, rx) = sync_channel::<std::io::Result<Vec<u8>>>(4);
+    std::thread::spawn(move || {
+        let mut body = r.into_body().into_reader();
         loop {
-            let n = body.read(&mut buf).map_err(|e| format!("{label}: {e}"))?;
-            if n == 0 {
+            let mut buf = vec![0u8; 1 << 18];
+            let n = body.read(&mut buf).map(|n| {
+                buf.truncate(n);
+                buf
+            });
+            let over = !matches!(&n, Ok(b) if !b.is_empty());
+            if tx.send(n).is_err() || over {
                 break;
             }
-            f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-            got += n as u64;
-            if last.elapsed() > Duration::from_millis(500) {
-                last = Instant::now();
-                say(&format!("downloading {label} — {}{}", mb(got), if total > 0 { format!(" of {}", mb(total)) } else { String::new() }));
+        }
+    });
+    let (mut last, mut moved) = (Instant::now() - Duration::from_secs(1), Instant::now());
+    loop {
+        if stop() {
+            return Err((false, "stopped".into()));
+        }
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(Ok(b)) if b.is_empty() => return Ok(()),
+            Ok(Ok(b)) => {
+                f.write_all(&b).map_err(|e| (false, format!("{label} couldn't be written: {e}")))?;
+                *got += b.len() as u64;
+                moved = Instant::now();
             }
+            Ok(Err(e)) => return Err((true, e.to_string())),
+            Err(RecvTimeoutError::Timeout) if moved.elapsed() < STILL => {}
+            Err(_) => return Err((true, format!("nothing came for {} seconds", STILL.as_secs()))),
         }
-        f.sync_all().map_err(|e| e.to_string())?;
-        Ok(got)
-    })();
-    match res {
-        Ok(got) if total == 0 || got == total => std::fs::rename(&tmp, dest).map_err(|e| e.to_string()),
-        Ok(got) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(format!("the download of {label} was cut off ({} of {}) — try again", mb(got), mb(total)))
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
+        if last.elapsed() > Duration::from_millis(500) {
+            last = Instant::now();
+            say(&format!("downloading {label} — {}{}", mb(*got), if *total > 0 { format!(" of {}", mb(*total)) } else { String::new() }));
         }
     }
 }
@@ -154,7 +214,7 @@ pub fn kokoro(say: &dyn Fn(&str)) -> Result<String, String> {
         if whole(dest, &name, false) {
             continue; // here and whole: never downloaded twice
         }
-        download(&format!("{KOKORO_BASE}{name}"), dest, label, say)?;
+        download(&format!("{KOKORO_BASE}{name}"), dest, label, say, &|| false)?;
         say(&format!("checking {label}"));
         if !whole(dest, &name, true) {
             let _ = std::fs::remove_file(dest);
@@ -168,25 +228,56 @@ pub fn kokoro(say: &dyn Fn(&str)) -> Result<String, String> {
 /// the speech detector.
 pub fn listening(say: &dyn Fn(&str)) -> Result<String, String> {
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    ensure_venv(&venv(), &["sherpa-onnx"], "sherpa_onnx", say)?;
+    ensure_venv(&venv(), &["sherpa-onnx", "numpy"], "sherpa_onnx, numpy", say)?;
     let stt = voice_dir().join("stt");
     std::fs::create_dir_all(&stt).map_err(|e| e.to_string())?;
     let vad = stt.join("silero_vad.onnx");
     if !vad.exists() {
-        download(VAD_URL, &vad, "the speech detector", say)?;
+        download(VAD_URL, &vad, "the speech detector", say, &|| false)?;
     }
-    let model = stt.join("moonshine-base-en");
-    if !crate::listen::MODEL_FILES.iter().all(|f| model.join(f).exists()) {
-        let arc = stt.join("moonshine.tar.bz2");
-        if !arc.exists() {
-            download(STT_MODEL_URL, &arc, "the speech model", say)?;
-        }
-        say("unpacking the speech model");
-        let r = unpack(&arc, &model, crate::listen::MODEL_FILES);
-        let _ = std::fs::remove_file(&arc); // only the model files are kept; a bad archive isn't reused
-        r?;
-    }
+    model(&stt.join("moonshine-base-en"), crate::listen::MODEL_FILES, STT_MODEL_URL, "the speech model", say, &|| false)?;
     Ok("voice input ready (Moonshine, local)".into())
+}
+
+/// The model `files` in `dir`, out of the archive at `url` unless they are there.
+fn model(dir: &Path, files: &[&str], url: &str, label: &str, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
+    if files.iter().all(|f| dir.join(f).exists()) {
+        return Ok(());
+    }
+    let arc = dir.with_extension("tar.bz2");
+    if !arc.exists() {
+        download(url, &arc, label, say, stop)?;
+    }
+    say(&format!("unpacking {label}"));
+    let r = unpack(&arc, dir, files);
+    let _ = std::fs::remove_file(&arc); // only the model files are kept; a bad archive isn't reused
+    r
+}
+
+/// What writing down a recording takes: the model for its language, the speech
+/// detector, and to tell the speakers apart two small models more.
+pub fn recordings(m: crate::hear::Model, speakers: bool, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if which("ffmpeg").is_some() {
+        ensure_venv(&venv(), &["sherpa-onnx", "numpy"], "sherpa_onnx, numpy", say)?;
+    } else {
+        ensure_venv(&venv(), &["sherpa-onnx", "numpy", "av"], "sherpa_onnx, numpy, av", say)?;
+    }
+    let stt = voice_dir().join("stt");
+    std::fs::create_dir_all(&stt).map_err(|e| e.to_string())?;
+    let vad = stt.join("silero_vad.onnx");
+    if !vad.exists() {
+        download(VAD_URL, &vad, "the speech detector", say, stop)?;
+    }
+    model(&m.dir(), m.files(), m.url(), &format!("the speech model for {}", m.knows()), say, stop)?;
+    if speakers {
+        let [parts, voices] = crate::hear::speaker_files();
+        model(parts.parent().unwrap_or(&stt), &["model.onnx"], SPEAKERS_URL, "the speaker model", say, stop)?;
+        if !voices.exists() {
+            download(VOICES_URL, &voices, "the model that tells voices apart", say, stop)?;
+        }
+    }
+    Ok(())
 }
 
 /// The files named `keep` out of the archive `arc`, wherever in it they
@@ -195,8 +286,17 @@ fn unpack(arc: &Path, to: &Path, keep: &[&str]) -> Result<(), String> {
     let tmp = to.with_extension("unpack");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let o = Command::new("tar").arg("-xaf").arg(arc).arg("-C").arg(&tmp).arg("--no-same-owner")
+    let mut o = Command::new("tar").arg("-xaf").arg(arc).arg("-C").arg(&tmp).arg("--no-same-owner")
         .stdin(Stdio::null()).output().map_err(|e| format!("tar: {e}"))?;
+    if !o.status.success() {
+        // (tar needs bzip2 for it, which not every system has; Python brings its own)
+        let py = "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data')";
+        if let Ok(p) = Command::new(crate::speak::voice_python().unwrap_or_else(|| "python3".into())).args(["-I", "-c", py]).arg(arc).arg(&tmp).stdin(Stdio::null()).output() {
+            if p.status.success() {
+                o = p;
+            }
+        }
+    }
     let res = (|| {
         if !o.status.success() {
             return Err(format!("the speech model didn't unpack: {}", tail(&o.stderr, &o.stdout, 200)));
@@ -230,16 +330,25 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    /// A server that answers one request with `body`, saying it is `claim` bytes long.
-    fn serve(body: Vec<u8>, claim: usize) -> String {
+    /// A server that has `body` and gives at most `most` bytes of it at a time
+    /// (`ranges`: from where it is asked to), then hangs up, or (`still`) says nothing more.
+    fn serve(body: &'static [u8], most: usize, ranges: bool, still: bool) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap();
         std::thread::spawn(move || {
-            if let Ok((mut s, _)) = l.accept() {
+            let mut held = Vec::new();
+            for s in l.incoming() {
+                let Ok(mut s) = s else { break };
                 let mut req = [0u8; 1024];
-                let _ = s.read(&mut req);
-                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {claim}\r\nConnection: close\r\n\r\n");
-                let _ = s.write_all(&body);
+                let n = s.read(&mut req).unwrap_or(0);
+                let asked = String::from_utf8_lossy(&req[..n]).to_lowercase();
+                let from = asked.split("bytes=").nth(1).and_then(|r| r.split('-').next()?.parse::<usize>().ok()).filter(|_| ranges);
+                let rest = &body[from.unwrap_or(0)..];
+                let _ = write!(s, "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", if from.is_some() { "206 Partial Content" } else { "200 OK" }, rest.len());
+                let _ = s.write_all(&rest[..rest.len().min(most)]);
+                if still {
+                    held.push(s);
+                }
             }
         });
         format!("http://{at}/f")
@@ -250,11 +359,20 @@ mod tests {
         let d = std::env::temp_dir().join(format!("chuck-dl-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let dest = d.join("model.bin");
-        download(&serve(b"0123456789".to_vec(), 10), &dest, "a file", &|_| {}).unwrap();
-        assert_eq!(std::fs::read(&dest).unwrap(), b"0123456789");
-        let cut = d.join("cut.bin");
-        let e = download(&serve(b"01234".to_vec(), 10), &cut, "a file", &|_| {}).unwrap_err();
-        assert!(!cut.exists() && !d.join("cut.bin.part").exists(), "{e}");
+        let get = |url: &str| download(url, &dest, "a file", &|_| {}, &|| false).map(|()| {
+            let b = std::fs::read(&dest).unwrap();
+            std::fs::remove_file(&dest).unwrap();
+            b
+        });
+        assert_eq!(get(&serve(b"0123456789", 99, false, false)).unwrap(), b"0123456789");
+        // cut off three times, or standing still: it goes on where it was
+        assert_eq!(get(&serve(b"0123456789", 3, true, false)).unwrap(), b"0123456789");
+        assert_eq!(get(&serve(b"0123456789", 6, true, true)).unwrap(), b"0123456789");
+        // a server that can't go on, and never gives the whole
+        let e = get(&serve(b"0123456789", 5, false, false)).unwrap_err();
+        assert!(!dest.exists() && !d.join("model.bin.part").exists() && !e.is_empty(), "{e}");
+        let e = download(&serve(b"0123456789", 6, true, true), &dest, "a file", &|_| {}, &|| true).unwrap_err();
+        assert!(e == "stopped" && !d.join("model.bin.part").exists(), "{e}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
     "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
-    "draw", "secret", "think", "routine", "recall", "mail", "calendar", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+    "draw", "secret", "think", "routine", "recall", "mail", "calendar", "hear", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
 pub struct LeadCall {
@@ -79,7 +79,7 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 pub(crate) const MADE: &str = "made";
 
 const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
-                         "routine", "recall", "mail", "calendar", "undo"];
+                         "routine", "recall", "mail", "calendar", "hear", "undo"];
 
 /// How the lead runs one of them. Returns what the model reads.
 pub type Now<'a> = &'a mut dyn FnMut(&LeadCall, &mut StepResult) -> String;
@@ -692,6 +692,7 @@ impl<'a> Exec<'a> {
                     Some(k) => format!("[{s}; the file as it was is kept at {}]", k.display()),
                     None => format!("[{s}]"),
                 });
+                res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
             }
             Err(e) => {
                 self.act(&b.tag, &b.path, false, &e.to_string());
@@ -742,6 +743,7 @@ impl<'a> Exec<'a> {
                 self.act(&b.tag, &ch.rel, true, &s);
                 res.feedback.push(format!("[{s}{}]{}{}", kept.map(|k| format!("; the file as it was is kept at {}", k.display())).unwrap_or_default(),
                     if said.is_empty() { "" } else { "\n" }, clip(&said, 6000)));
+                res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
                 if !ext.starts_with("xls") && ext != "ods" || b.tag == "write" && b.body.contains("chart:") {
                     // (changed several times in one reply: looked at once, as it is in the end)
                     let at = ch.path.display().to_string();
@@ -922,6 +924,11 @@ impl<'a> Exec<'a> {
                 if tag == "read" {
                     // a picture or a film is shown, not read
                     let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, target).ok()).filter(|p| p.is_file());
+                    if abs.as_deref().is_some_and(crate::hear::sound) {
+                        self.act(tag, arg, false, "a sound file");
+                        res.feedback.push(format!("[read {arg}: sound, no text. What is said in it: ```hear {arg}```; what kind of file it is: `ffprobe`]"));
+                        return;
+                    }
                     if let Some(p) = abs.filter(|p| crate::papers::only_seen(p)) {
                         res.looked = true;
                         res.lead_calls.push(LeadCall { tag: "look".into(), arg: p.display().to_string(), body: String::new() });
@@ -971,19 +978,26 @@ impl<'a> Exec<'a> {
                     None => format!("{} {arg}:\n{}", tag.to_uppercase(), clip(&text, self.page)),
                 });
             }
-            "look" => {
-                let arg = if arg.is_empty() { t.body.trim() } else { arg };
-                res.actions.push(format!("look {arg}"));
-                let (name, pages) = crate::papers::asked(self.root, arg);
-                let inside = chuck_tools::safe(self.root, &name).map_err(|e| format!("[look {name}: {e}]"));
+            "look" | "hear" => {
+                let line = if arg.is_empty() { t.body.trim().lines().next().unwrap_or("") } else { arg };
+                res.actions.push(format!("{tag} {line}"));
+                let (name, how) = if tag == "look" {
+                    let (n, pages) = crate::papers::asked(self.root, line);
+                    (n, pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default())
+                } else {
+                    let n = crate::hear::asked(|n| !n.is_empty() && chuck_sandbox::resolve(n, self.root).unwrap_or_else(|| self.root.join(n)).is_file(), line, "").file;
+                    let how = line.split_once(n.as_str()).map(|(_, r)| r.trim_start_matches(['"', '\'']).to_string()).unwrap_or_default();
+                    (n, how)
+                };
+                let inside = chuck_tools::safe(self.root, &name).map_err(|e| format!("[{tag} {name}: {e}]"));
                 let secret = inside.as_ref().is_ok_and(|p| secret_path(p));
-                let abs = self.allowed("read", &name).and_then(|()| if secret { self.logins(&format!("look {name}"), res) } else { Ok(()) })
-                    .and_then(|()| self.tool_outside(&name, &format!("look {name}"), res)).and_then(|o| o.map_or(inside, Ok));
+                let abs = self.allowed("read", &name).and_then(|()| if secret { self.logins(&format!("{tag} {name}"), res) } else { Ok(()) })
+                    .and_then(|()| self.tool_outside(&name, &format!("{tag} {name}"), res)).and_then(|o| o.map_or(inside, Ok));
                 match abs {
                     Ok(p) => {
                         res.looked = true;
-                        let pages = pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default();
-                        res.lead_calls.push(LeadCall { tag: "look".into(), arg: format!("{}{pages}", p.display()), body: String::new() });
+                        let body = if tag == "look" { String::new() } else if arg.is_empty() { t.body.trim().lines().skip(1).collect::<Vec<_>>().join("\n") } else { t.body.clone() };
+                        res.lead_calls.push(LeadCall { tag: tag.into(), arg: format!("{}{how}", p.display()), body });
                     }
                     Err(e) => {
                         self.act(tag, arg, false, "not allowed");

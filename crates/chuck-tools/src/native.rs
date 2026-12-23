@@ -77,6 +77,7 @@ fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("screen", &["screenshot", "take_screenshot", "computer", "computer_use", "desktop"]),
         ("mail", &["email", "emails", "read_mail", "read_email", "gmail", "inbox", "search_email", "search_emails"]),
         ("calendar", &["events", "agenda", "get_calendar", "calendar_events", "schedule_events"]),
+        ("hear", &["transcribe", "transcribe_audio", "transcription", "speech_to_text", "listen", "whisper", "subtitles", "stt"]),
         ("team", &["helpers", "spawn_agents", "subagents", "agents", "parallel_research"]),
     ];
     alias.iter().filter(|(t, names)| has(t) && names.contains(&n.as_str())).map(|(t, _)| t.to_string()).next()

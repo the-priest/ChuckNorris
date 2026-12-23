@@ -25,6 +25,11 @@
   no password, nothing to set up), notices when a later mail changed what an earlier one said, and tells which times are
   free. The answer opens as a finished draft in your own mail program, an appointment in your calendar. It never sends
   anything, and it asks before it reads (Settings › Jobs, or `chuck access mail on`, to allow it for good).
+- **It listens to recordings.** A voice message, a meeting, a talk, a film: it writes down what is said, with the times
+  and, if you want, who says what, in nearly a hundred languages, and makes subtitles. "Here's our meeting, write the
+  minutes" is one job. The model runs on your computer (an hour takes about five minutes) and nothing is uploaded; it is
+  fetched when it is first needed. What it isn't sure of it says so, and it notices when it doesn't know a language
+  instead of writing down nonsense.
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.
@@ -102,7 +107,8 @@
   happened and asked again. A long command that needs your yes scrolls, so you can see all of it.
 - **It doesn't make things up.** Before you see an answer, Chuck holds it against what was really run and
   read: links that lead nowhere, files that aren't there, numbers from nowhere, "the latest" with nothing
-  looked up, "done" when the last thing it tried failed. What doesn't hold goes back to be put right
+  looked up, "done" when the last thing it tried failed, a "Friday, 9 January" that is a Saturday (in what it writes
+  for you, too), a phone number nobody wrote. What doesn't hold goes back to be put right
   (Settings › AI › Check answers before you see them).
 - **It finds out, instead of guessing.** Asked about the world, it searches first, opens the pages and answers from
   them, with links and dates. It can ask news engines and for "the past week" only; results and pages say when they

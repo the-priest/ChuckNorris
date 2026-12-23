@@ -116,6 +116,9 @@ fn one(tag: &str) -> Option<Value> {
         "calendar" => block("calendar", "The user's own calendar: what is in it, whether a time is free, a new appointment (it opens in their calendar program).",
                             "`next week`, `january`, `2027-01-07..2027-01-15`, words to find, or `add`",
                             "times to check, one per line: `2027-01-15 09:00-11:00`; for add: lines `Title:`, `When:`, `Place:`, `Repeat:`, `Remind:`, `Notes:`", &[]),
+        "hear" => block("hear", "What is said in a recording or a film, written down on this computer, with its times: a voice message, a meeting, a talk, subtitles.",
+                        "the file", "optional lines: `language: japanese` (else found out), `speakers: yes` (who says what; or how many, or their names in the order they speak), \
+                         `save: talk.srt` (or .vtt, .txt, .md)", &["arg"]),
         "review" => block("review", "A second pair of eyes on the work before it is done: another agent looks for what is wrong.", "", "what to look at most (optional)", &[]),
         "undo" => block("undo", "Put the project back to an earlier point of this job.", "nothing (lists the points), `<n>`, `start`, or a file", "", &[]),
         "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),

@@ -134,6 +134,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "calendar" if first == "add" => d("calendar", "Made an appointment for you to keep:", summary, ""),
         "calendar" if summary.ends_with(" free") => d("calendar", "Checked times in your calendar", "", summary),
         "calendar" => d("calendar", "Looked at your calendar", arg, summary),
+        "hear" => d("mic", either("Listened to", "Couldn't listen to"), arg, summary),
         "review" => d("eye", "Had it reviewed", "", summary),
         "undo" => d("undo", "Put back", if arg.is_empty() { "(looked what it could)" } else { arg }, summary),
         "remember" => d("bookmark", "Remembered", if arg.is_empty() { summary } else { arg }, ""),

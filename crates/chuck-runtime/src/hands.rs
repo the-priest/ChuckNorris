@@ -131,6 +131,7 @@ impl LeadRun<'_> {
             "recall" => self.recall(format!("{arg} {}", call.body.trim()).trim()),
             "mail" => self.mail(arg, &call.body),
             "calendar" => self.calendar(arg, &call.body),
+            "hear" => self.hear(exec.outputs.as_deref(), exec.page, arg, &call.body),
             "undo" => self.undo(self.id, if arg.is_empty() { call.body.trim() } else { arg }),
             "skill" => {
                 let (ok, t) = crate::skills::tool(&crate::skills::dir(), arg, &call.body);
@@ -141,7 +142,7 @@ impl LeadRun<'_> {
         let what = if arg.is_empty() { call.body.lines().next().unwrap_or("").trim() } else { arg };
         let what = match self.root.to_str() {
             _ if call.tag == "screen" => arg,
-            Some(r) if call.tag == "look" => what.strip_prefix(r).and_then(|w| w.strip_prefix('/')).unwrap_or(what),
+            Some(r) if matches!(call.tag.as_str(), "look" | "hear") => what.strip_prefix(r).and_then(|w| w.strip_prefix('/')).unwrap_or(what),
             _ => what,
         };
         self.ctx.kernel.syscall(self.id, &call.tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);

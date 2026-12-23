@@ -30,7 +30,7 @@ pub(crate) fn unused(p: PathBuf) -> PathBuf {
     std::iter::once(p.clone()).chain((2..).map(|n| p.with_file_name(format!("{stem}-{n}.{ext}")))).find(|q| q.symlink_metadata().is_err()).unwrap_or(p)
 }
 
-fn capital(s: &str) -> String {
+pub(crate) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
@@ -152,19 +152,10 @@ impl LeadRun<'_> {
             return bad("say where and what: ```draw logo.png 1024x1024``` + a full description of the picture + ```".into());
         }
         let ctx = self.ctx;
-        if ctx.cfg.access == chuck_sandbox::Access::ReadOnly {
-            return bad("this is set to look only: no files are made".into());
-        }
         if self.drawn >= PICTURES {
             return bad(format!("this job made {PICTURES} pictures already: that's the most one makes"));
         }
-        let Some(to) = chuck_sandbox::resolve(&file, &self.root).or_else(|| Some(self.root.join(&file)))
-            .filter(|p| p.starts_with(&self.root) || ctx.cfg.access.full()) else {
-            return bad(format!("{file} is outside the folder: name a file in it"));
-        };
-        if chuck_sandbox::secret_path(&to) {
-            return bad(format!("{file}: not among saved logins"));
-        }
+        let to = match self.place_for(&file) { Ok(p) => p, Err(e) => return bad(e) };
         // within the money: the day's and the month's limits, and the job's
         if let Err(over) = crate::agent::within_limits(ctx, self.id) {
             return bad(over);

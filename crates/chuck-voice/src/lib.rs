@@ -1,8 +1,11 @@
 //! Chuck's voice: replies read aloud (Kokoro, else Piper, else espeak-ng)
-//! and talking to Chuck (Moonshine, on this machine). The engines are the
-//! ones `chuck voice install` sets up; nothing leaves the machine.
+//! and talking to Chuck (Moonshine, on this machine); and what is said in a
+//! recording, written down ([`hear`]). The engines are the ones `chuck voice
+//! install` sets up (those for recordings come when first needed); nothing
+//! leaves the machine.
 
 pub mod clean;
+pub mod hear;
 pub mod install;
 pub mod listen;
 pub mod speak;

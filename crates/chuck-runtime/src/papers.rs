@@ -136,7 +136,8 @@ pub fn look(ctx: &Ctx, id: AgentId, root: &Path, arg: &str) -> (bool, String, St
         Ok((pic, what)) => {
             let text = crate::browse::view(ctx, id, &pic, &format!("{} ({what})", p.display()));
             let name = p.strip_prefix(root).map_or(name, |p| p.display().to_string());
-            (true, what.clone(), format!("LOOK {name} ({what}):\n{text}"))
+            let said = if film(&ext(&p)) { format!("\n[what is said in it: ```hear {name}```]") } else { String::new() };
+            (true, what.clone(), format!("LOOK {name} ({what}):\n{text}{said}"))
         }
         Err(e) => (false, e.clone(), format!("[look {name}: {e}]")),
     }

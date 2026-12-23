@@ -43,6 +43,7 @@ Three ideas hold it together:
 | `hands` | other devices, the screen, health checks, programs left running, the plan |
 | `apps` | programs with a window: they are started apart from Chuck, and stay when it ends |
 | `browse` | the browser, open for the whole job |
+| `hear` | what is said in a recording or film: heard once through `chuck-voice`, kept, handed back as text or saved as subtitles |
 | `mail` | the user's mail and calendar: asked for once, found and read through `chuck-mail`, answered with a draft in their own program |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
@@ -157,17 +158,17 @@ read, searched or changed shows up as text everywhere, so a diff of a Word file 
 
 | Crate | What |
 |---|---|
-| `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch` |
+| `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch`; `md` draws Markdown in a terminal |
 | `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
-| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot |
+| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`) |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `pdf` takes a PDF apart (a damaged or protected one too), fills in its form, puts words and pictures on its pages, moves pages, and adds the change at the end of the file, or writes it anew when something was taken out. `see` calls the few programs that draw pages and open scans, old formats and films |
 | `chuck-mail` | the mail and calendars other programs keep on this computer, read without disturbing them: `boxes` (which programs, which folders; finding), `mime`, `days` and `cal` (calendars, what repeats), `db` (their SQLite files, also while they are locked), `write` (drafts and appointments as files). Nothing in it can send |
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
 | `chuck-mcp` | MCP servers |
-| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else |
+| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `hear`: recordings written down, by a model that knows their language |
 
 Each job has its own OS thread and talks to the window over channels. There is no async runtime: a
 blocking read of a stream is simple and costs nothing while it waits.

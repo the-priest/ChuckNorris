@@ -39,6 +39,8 @@ pub struct Open {
     /// `#3` is the third one it was shown.
     shown: Vec<Key>,
     read: HashSet<usize>,
+    /// What was said about the days in a letter: once.
+    days_told: String,
 }
 
 impl Open {
@@ -61,7 +63,7 @@ fn no(text: impl Into<String>) -> Answer {
     (false, clip(t.trim_matches(['[', ']']).lines().next().unwrap_or(""), 160), if t.starts_with('[') { t } else { format!("[{t}]") })
 }
 
-fn many(n: usize, what: &str) -> String {
+pub(crate) fn many(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -400,6 +402,11 @@ impl LeadRun<'_> {
             // the address is in the mail there is, more often than not
             let known = if self.post().is_ok() { self.known(&x) } else { Vec::new() };
             return no(format!("`{x}` is no address. {}", if known.is_empty() { "Don't guess one: ask the user".to_string() } else { format!("In their mail there is: {}", known.join(", ")) }));
+        }
+        // (said once: "you wrote Friday the 9th, that's a Saturday" is a mail too)
+        if let Some(w) = crate::facts::weekdays(&format!("{}\n{text}", l.subject), "").filter(|w| self.held.mail.days_told != *w) {
+            self.held.mail.days_told = w.clone();
+            return no(format!("[the draft wasn't opened: {w}. Then write it again (as it is, if that is what it should say)]"));
         }
         let mut total = 0;
         for f in get(&["attach", "attachment", "attachments", "attached"]) {

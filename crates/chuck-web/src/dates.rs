@@ -127,6 +127,93 @@ pub fn all_in(text: &str) -> Vec<(String, When)> {
     out
 }
 
+/// The days of the week from Monday, and the months, as eight languages write them
+/// (English, German, French, Spanish, Italian, Dutch, Portuguese, Polish).
+const WEEK: [&str; 7] = ["monday|mon|montag|lundi|lunes|lunedì|maandag|segunda-feira|poniedziałek", "tuesday|tues|tue|dienstag|mardi|martes|martedì|dinsdag|terça-feira|wtorek",
+    "wednesday|wed|mittwoch|mercredi|miércoles|mercoledì|woensdag|quarta-feira|środa", "thursday|thurs|thur|thu|donnerstag|jeudi|jueves|giovedì|donderdag|quinta-feira|czwartek",
+    "friday|fri|freitag|vendredi|viernes|venerdì|vrijdag|sexta-feira|piątek", "saturday|sat|samstag|sonnabend|samedi|sábado|sabato|zaterdag|sobota",
+    "sunday|sun|sonntag|dimanche|domingo|domenica|zondag|niedziela"];
+const YEAR: [&str; 12] = ["january|januar|jänner|janvier|enero|gennaio|januari|janeiro|stycznia|jan", "february|februar|février|febrero|febbraio|februari|fevereiro|lutego|feb",
+    "march|märz|mars|marzo|maart|março|marca|mar", "april|avril|abril|aprile|kwietnia|apr", "may|mai|mayo|maggio|mei|maio|maja", "june|juni|juin|junio|giugno|junho|czerwca|jun",
+    "july|juli|juillet|julio|luglio|julho|lipca|jul", "august|août|agosto|augustus|sierpnia|aug", "september|septembre|septiembre|settembre|setembro|września|sept|sep",
+    "october|oktober|octobre|octubre|ottobre|outubro|października|oct|okt", "november|novembre|noviembre|novembro|listopada|nov",
+    "december|dezember|décembre|diciembre|dicembre|dezembro|grudnia|dec|dez"];
+const DAY_NAMES: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/// Which day of the week, Monday 0.
+fn weekday(z: i64) -> usize {
+    (z + 3).rem_euclid(7) as usize
+}
+
+fn long(m: u32, y: i32) -> u32 {
+    match m { 2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29, 2 => 28, 4 | 6 | 9 | 11 => 30, _ => 31 }
+}
+
+/// Where a text gives a day of the week with a date that doesn't fall on it
+/// ("Friday, 9 January 2027": a Saturday), and days no month has. A date
+/// without a year is in one the text names, else the nearest to `today`.
+pub fn wrong_weekdays(text: &str, today: i64) -> Vec<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        let (w, m) = (WEEK.join("|"), YEAR.join("|"));
+        let date = |n: u8| format!(r"(?:(?P<y{n}>\d{{4}})-(?P<m{n}>\d{{1,2}})-(?P<d{n}>\d{{1,2}})|(?P<a{n}>\d{{1,2}})(?:st|nd|rd|th|er|\.|º)?\s+(?:of\s+|de\s+)?(?P<n{n}>{m})\b\.?(?:,?\s+(?:de\s+)?(?P<z{n}>\d{{4}})\b)?\
+            |(?P<o{n}>{m})\.?\s+(?P<b{n}>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(?P<x{n}>\d{{4}})\b)?|(?P<e{n}>\d{{1,2}})(?P<s{n}>[./])(?P<f{n}>\d{{1,2}})[./](?P<g{n}>\d{{4}})\b)").replace("\\\n            ", "");
+        Regex::new(&format!(r"(?i)(?:\b(?P<w1>{w})\b[,.]*\s+(?:(?:the|den|dem|der|le|el|il|dia|día|dnia)\s+)?{}|{}\s*\((?P<w2>{w})\)|\b(?P<w3>mo|di|mi|do|fr|sa|so)[.,]+\s*(?P<e3>\d{{1,2}})\.(?P<f3>\d{{1,2}})\.(?P<g3>\d{{4}}))", date(1), date(2))).unwrap()
+    });
+    let named = NAMED.get_or_init(|| Regex::new(r"\b(?:19|20)\d{2}\b").unwrap());
+    let place = |names: &[&str], w: &str| names.iter().position(|n| n.split('|').any(|n| n == w));
+    let mut out: Vec<String> = Vec::new();
+    for c in r.captures_iter(text) {
+        let k = if c.name("w1").is_some() { "1" } else if c.name("w2").is_some() { "2" } else { "3" };
+        let word = |n: &str| c.name(&format!("{n}{k}")).map(|m| m.as_str().to_lowercase());
+        let num = |n: &str| if k == "3" && !"efg".contains(n) { None } else { word(n).and_then(|t| t.parse::<u32>().ok()) };
+        let text_of = |n: &str| if k == "3" { None } else { word(n) };
+        let said = word("w").and_then(|w| place(&WEEK, &w).or_else(|| ["mo", "di", "mi", "do", "fr", "sa", "so"].iter().position(|d| *d == w)));
+        let Some(said) = said else { continue };
+        // (9/1/2027 is January in one country and September in another: either will do)
+        let mut readings: Vec<(Option<u32>, u32, u32)> = Vec::new();
+        if let (Some(y), Some(m), Some(d)) = (num("y"), num("m"), num("d")) {
+            readings.push((Some(y), m, d));
+        } else if let (Some(d), Some(m)) = (num("a"), text_of("n").and_then(|m| place(&YEAR, &m))) {
+            readings.push((num("z"), m as u32 + 1, d));
+        } else if let (Some(m), Some(d)) = (text_of("o").and_then(|m| place(&YEAR, &m)), num("b")) {
+            readings.push((num("x"), m as u32 + 1, d));
+        } else if let (Some(a), Some(b), Some(y)) = (num("e"), num("f"), num("g")) {
+            readings.push((Some(y), b, a));
+            if text_of("s").as_deref() == Some("/") {
+                readings.push((Some(y), a, b));
+            }
+        }
+        readings.retain(|r| (1..=12).contains(&r.1) && r.2 >= 1);
+        let mut days_of: Vec<(i32, i64, u32, u32)> = Vec::new();
+        for (y, m, d) in readings {
+            let this = day(today).year;
+            let mut years: Vec<i32> = y.map(|y| vec![y as i32]).unwrap_or_else(|| {
+                let mut n: Vec<i32> = named.find_iter(text).filter_map(|m| m.as_str().parse().ok()).collect();
+                n.sort_unstable();
+                n.dedup();
+                n
+            });
+            if years.is_empty() {
+                // (what is written is mostly about what comes)
+                years = (this - 1..=this + 1).filter(|y| (-90..275).contains(&(days(*y, m, d) - today))).collect();
+            }
+            days_of.extend(years.into_iter().map(|y| (y, days(y, m, d), m, d)));
+        }
+        let what = c[0].trim().trim_end_matches([',', '.']);
+        if days_of.is_empty() || days_of.iter().any(|x| x.3 <= long(x.2, x.0) && weekday(x.1) == said) {
+            continue;
+        }
+        let (y, z, m, d) = *days_of.iter().min_by_key(|x| (x.1 - today).abs()).expect("not empty");
+        out.push(if d > long(m, y) { format!("\"{what}\": that month has {} days", long(m, y)) }
+                 else { format!("\"{what}\": {y}-{m:02}-{d:02} is a {}", DAY_NAMES[weekday(z)]) });
+    }
+    out.dedup();
+    out.truncate(4);
+    out
+}
+
 /// When a page says it was written, and last changed: from what it tells
 /// machines (its meta tags, its JSON-LD), else the first `<time>` in it.
 pub fn of_page(raw: &str) -> (Option<When>, Option<When>) {
@@ -184,6 +271,24 @@ pub fn told(made: Option<When>, changed: Option<When>, today: i64) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_weekday_that_doesnt_fit_its_date_is_seen() {
+        let today = days(2026, 12, 23); // a Wednesday
+        let f = |t: &str| wrong_weekdays(t, today);
+        for ok in ["Wednesday, 23 December 2026", "Mittwoch, den 23. Dezember 2026", "Mi., 23.12.2026", "mercredi 23 décembre 2026", "Wed, Dec 23, 2026", "Wednesday 2026-12-23", "23 December 2026 (Wednesday)",
+                   "Saturday, the 9th of January", "Thursday, 7 January", "Monday, 4/1/2027 and Thursday, 4/1/2027 are both right", "miércoles, 23 de diciembre de 2026", "Monday morning, 12 people", "Sun 1.2.3",
+                   "In 2015, on Friday, 9 January, two men", "Friday 12:30", "may 5 come on Sunday", "Tuesday 29 February 2028"] {
+            assert_eq!(f(ok), Vec::<String>::new(), "{ok}");
+        }
+        assert_eq!(f("Next meeting: Friday, 9 January, 10:00."), ["\"Friday, 9 January\": 2027-01-09 is a Saturday"]);
+        assert_eq!(f("Minutes, 5 January 2027. Next: Friday, the 9th of January."), ["\"Friday, the 9th of January\": 2027-01-09 is a Saturday"]);
+        assert_eq!(f("Montag, 24. Dezember 2026"), ["\"Montag, 24. Dezember 2026\": 2026-12-24 is a Thursday"]);
+        assert_eq!(f("Mo, 24.12.2026"), ["\"Mo, 24.12.2026\": 2026-12-24 is a Thursday"]);
+        assert_eq!(f("due 2027-03-01 (Tuesday)"), ["\"2027-03-01 (Tuesday)\": 2027-03-01 is a Monday"]);
+        assert_eq!(f("Monday, February 29, 2027"), ["\"Monday, February 29, 2027\": that month has 28 days"]);
+        assert_eq!(f("domenica 27 dicembre 2026, lunedì 27 dicembre 2026").len(), 1);
+    }
 
     #[test]
     fn every_way_a_date_is_written() {

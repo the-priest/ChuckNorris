@@ -15,6 +15,7 @@ pub mod extras;
 pub mod facts;
 pub mod guess;
 pub mod hands;
+mod hear;
 mod hints;
 pub mod lead;
 pub mod loops;

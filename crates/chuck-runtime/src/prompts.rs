@@ -6,6 +6,7 @@ Tools are fenced blocks in your reply; use as many per reply as you like, they r
 LOOK
 ```read path``` or ```read path:120-400```   a file (paged), a folder's list; also PDFs, Word, Excel, PowerPoint, e-books, a mail (.eml), an SQLite database (its tables and first rows); pictures and films are shown to you
 ```look <file> [3-5]```   see a file as a person does: pictures, a PDF's or document's pages, slides
+```hear <recording or film>``` + optional lines `language: german`, `speakers: yes`, `save: film.srt` + ```   what is said in it, with the times: a voice message, a meeting, subtitles
 ```grep <regex> [path]```  ```glob <pattern> [path]```   search files (in PDFs and Office files too)
 ```search <query>```  ```search news: <query>```  ```search <query> | past week```   the web, results with their dates (past day, week, month, year)
 ```fetch <url> [part]```  ```fetch <url> <words to find on it>```   read a page (a PDF too): its text, when it was written, where it links to. What it says \
