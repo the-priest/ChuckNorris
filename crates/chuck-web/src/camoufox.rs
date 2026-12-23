@@ -102,7 +102,7 @@ fn probe(python: &Path) -> Result<(PathBuf, bool, bool), (bool, String)> {
     let mut c = Command::new(python);
     // run from an empty place, without the caller's import paths (a user-site install still counts)
     c.args(["-c", PROBE]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .current_dir(std::env::temp_dir()).env_remove("PYTHONPATH").env_remove("PYTHONSTARTUP");
+        .current_dir(chuck_tools::scratch::place().unwrap_or_else(|_| "/".into())).env_remove("PYTHONPATH").env_remove("PYTHONSTARTUP");
     chuck_tools::tag(&mut c);
     let Ok(mut child) = c.spawn() else { return Err((false, format!("{} doesn't run", python.display()))) };
     let end = Instant::now() + Duration::from_secs(30);
@@ -379,8 +379,7 @@ fn start(python: &Path) -> Result<Running, String> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let id = format!("{}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst), &token()[..8]);
     // an empty folder of its own to run in: nothing there for Python to import by accident
-    let dir = std::env::temp_dir().join(format!("chuck-camoufox-{id}"));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = chuck_tools::scratch::folder("camoufox")?;
     let marker = format!("CHUCK_BROWSE={id}");
     let mut c = Command::new(python);
     chuck_tools::tag(&mut c);

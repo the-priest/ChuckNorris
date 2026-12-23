@@ -51,6 +51,12 @@
   else and keeps its whole layout: headings, bold words, tables, lists, headers and footers, even which language the
   spelling check uses. It reads all of them now, too: a list made with a style was read as plain lines, and what
   stands above and below the pages wasn't read at all.
+- **Files with a password.** Tell it the password of a spreadsheet, a document or a PDF and it reads and changes it; the
+  file stays locked. "Send it with a password" works too (Excel, Word, PowerPoint, PDF). It knows a file by what is in
+  it, not by its name: an "Excel file" from a web shop is often a web page or a plain list.
+- **Nothing left lying about.** What Chuck needs in between is in one folder that nobody else on the computer can read
+  or guess, and it is gone when Chuck ends (it left an empty folder in `/tmp` for every run that touched a document).
+- **Letters from DOS.** A customer list from a program of the nineties says `Müller`, not `M?ller`.
 - **It asks databases** the way you would: an SQLite file, PostgreSQL, MySQL. The step says what it asked ("Asked shop:
   select …"), not the command around it, and a change to the data counts as a change.
 - **A full disk loses nothing.** A conversation that can't be saved was lost without a word. Now it is said across the

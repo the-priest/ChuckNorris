@@ -86,7 +86,7 @@ fn program(db: &str, has: &dyn Fn(&str) -> bool) -> Option<String> {
         Some("db" | "sqlite" | "sqlite3" | "db3" | "sdb" | "s3db") => Some(if has("sqlite3") {
             format!("sqlite3 -bail -header -column {}", quoted(file))
         } else {
-            format!("python3 -c {} {}", quoted(PY), quoted(file))
+            format!("python3 -I -c {} {}", quoted(PY), quoted(file))
         }),
         _ => None,
     }
@@ -130,9 +130,11 @@ fn asked_with(reply: &str, has: &dyn Fn(&str) -> bool) -> String {
 pub fn about(cmd: &str) -> Option<(String, String)> {
     use std::sync::LazyLock;
     static HERE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(
-        r#"(?s)^(?:MYSQL_PWD=(?:'[^']*'|\S+) )?(psql|mysql|mariadb|sqlite3|duckdb|python3 -c 'import sqlite3)\b(.*?) <<'(SQL_*)'\n(.*)$"#).expect("a fixed pattern"));
+        r#"(?s)^(?:MYSQL_PWD=(?:'[^']*'|\S+) )?(psql|mysql|mariadb|sqlite3|duckdb|python3 -I -c 'import sqlite3)\b(.*?) <<'(SQL_*)'\n(.*)$"#).expect("a fixed pattern"));
     let c = HERE.captures(cmd.trim())?;
-    let db = c[2].trim_end().trim_end_matches('\'').rsplit(['\'', ' ']).next().unwrap_or("");
+    let db = c[2].trim_end();
+    // (a name with a space stands in quotes)
+    let db = match db.strip_suffix('\'') { Some(d) => d.rsplit('\'').next(), None => db.rsplit(' ').next() }.unwrap_or("");
     let db = db.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches("dbname=");
     let mut lines = c[4].lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("--"));
     let opens = |l: &str| ["begin", "start transaction", "set ", "use "].iter().any(|w| l.to_lowercase().starts_with(w));
@@ -150,7 +152,7 @@ pub fn shown(cmd: &str) -> String {
         return cmd.to_string();
     }
     let (first, rest) = cmd.split_once("<<'").unwrap_or((cmd, ""));
-    let first = first.trim_start().replace(&format!("python3 -c {} ", quoted(PY)), "sqlite3 ");
+    let first = first.trim_start().replace(&format!("python3 -I -c {} ", quoted(PY)), "sqlite3 ");
     format!("{}<<'{rest}", PASS.replace(&ENV.replace(&first, ""), "$1…@"))
 }
 

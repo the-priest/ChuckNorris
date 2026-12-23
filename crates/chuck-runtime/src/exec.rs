@@ -417,7 +417,7 @@ impl<'a> Exec<'a> {
             Ok(rel) => rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')),
             Err(_) => !abs.starts_with("/tmp"),
         };
-        let mine = self.grants.lock().unwrap().made.iter().any(|m| abs.starts_with(m));
+        let mine = self.grants.lock().unwrap().made.iter().any(|m| abs.starts_with(m)) || self.outputs.as_ref().is_some_and(|d| abs.starts_with(d));
         if (there || hidden) && !mine && self.sandbox.access == Access::Guarded {
             let dir = abs.parent().unwrap_or(abs).to_path_buf();
             if !self.grants.lock().unwrap().outside.iter().any(|a| abs.starts_with(a)) {
@@ -574,6 +574,9 @@ impl<'a> Exec<'a> {
     }
 
     fn file(&self, b: &chuck_tools::FileBlock, all: &[CriterionId], res: &mut StepResult) {
+        if let Some((rest, password)) = chuck_tools::with_password(&b.path).filter(|_| b.tag != "patch") {
+            return self.locked(b, rest, password, all, res);
+        }
         // ```write contract-en.docx like Vertrag.docx```: the same document with these words
         let (named, mut like) = (b, None);
         let own;
@@ -608,75 +611,7 @@ impl<'a> Exec<'a> {
                 }
             },
         };
-        let label = format!("{} {}", b.tag, b.path);
-        // (a new file is often how something is found out: it waits only once guesses have failed)
-        let there = || b.tag == "patch" || match b.path.strip_prefix("~/") {
-            Some(p) => chuck_sandbox::jail::home().join(p),
-            None => self.root.join(&b.path),
-        }.exists();
-        if let Some(h) = self.hold.as_ref().filter(|h| h.files || there()) {
-            res.waiting += 1;
-            res.actions.push(format!("waits: {label}"));
-            self.act(&b.tag, &b.path, false, "first the cause");
-            res.feedback.push(h.why.clone());
-            return;
-        }
-        res.actions.push(label.clone());
-        if b.ambiguous {
-            res.feedback.push(format!("[NOTHING was written: {} contains ``` fences inside a 3-backtick block, so \
-                its end is ambiguous. Send it again wrapped in FOUR backticks: ````write {} … ````]", b.path, b.path));
-            self.act(&b.tag, &b.path, false, "fences unclear: asked to resend");
-            return;
-        }
-        if self.sandbox.access == Access::ReadOnly {
-            let e = "[refused: this folder is read-only (its access setting: look only) — nothing is changed]".to_string();
-            self.act(&b.tag, &b.path, false, &e);
-            res.feedback.push(e);
-            return;
-        }
-        if let Err(e) = self.allowed("write", &b.path) {
-            self.act(&b.tag, &b.path, false, &e);
-            res.feedback.push(e);
-            return;
-        }
-        // a file outside the folder: asked first (in "ask outside" mode), then written where it is
-        let outside = if b.tag == "patch" { None } else {
-            match self.tool_outside(&b.path, &format!("{} {}", b.tag, b.path), res) {
-                Ok(o) => o,
-                Err(e) => {
-                    self.act(&b.tag, &b.path, false, "outside the folder: not allowed");
-                    res.feedback.push(e);
-                    return;
-                }
-            }
-        };
-        let (dir, rel) = match &outside {
-            Some(abs) => (abs.parent().unwrap_or(abs).to_path_buf(),
-                          abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-            None => (self.root.to_path_buf(), b.path.clone()),
-        };
-        let mut kept = None;
-        if self.whole && b.tag != "patch" {
-            let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, &b.path).ok());
-            match abs {
-                Some(abs) if secret_path(&abs) && outside.is_none() => {
-                    if let Err(e) = self.logins(&format!("{} {}", b.tag, abs.display()), res) {
-                        self.act(&b.tag, &b.path, false, "holds logins: not approved");
-                        res.feedback.push(e);
-                        return;
-                    }
-                }
-                Some(abs) => match self.before_writing(&b.tag, &abs, res) {
-                    Ok(k) => kept = k,
-                    Err(e) => {
-                        self.act(&b.tag, &b.path, false, "not approved");
-                        res.feedback.push(e);
-                        return;
-                    }
-                },
-                None => {}
-            }
-        }
+        let Some((dir, rel, kept)) = self.spot(b, res) else { return };
         // (a secret read as `‹NAME›` is written back as it was)
         let body = crate::make::unhide(&self.env, &b.body);
         let owned;
@@ -695,6 +630,86 @@ impl<'a> Exec<'a> {
             "edit" => chuck_tools::edit_file(&dir, &rel, &b.body),
             _ => return self.patch(&b.body, all, res),
         };
+        self.written(b, r, (t0, kept), all, res);
+    }
+
+    /// Where a file is about to be written, if it may be: (the folder, its
+    /// name in it, where the one that was there is kept).
+    fn spot(&self, b: &chuck_tools::FileBlock, res: &mut StepResult) -> Option<(PathBuf, String, Option<PathBuf>)> {
+        let label = format!("{} {}", b.tag, b.path);
+        // (a new file is often how something is found out: it waits only once guesses have failed)
+        let there = || b.tag == "patch" || match b.path.strip_prefix("~/") {
+            Some(p) => chuck_sandbox::jail::home().join(p),
+            None => self.root.join(&b.path),
+        }.exists();
+        if let Some(h) = self.hold.as_ref().filter(|h| h.files || there()) {
+            res.waiting += 1;
+            res.actions.push(format!("waits: {label}"));
+            self.act(&b.tag, &b.path, false, "first the cause");
+            res.feedback.push(h.why.clone());
+            return None;
+        }
+        res.actions.push(label.clone());
+        if b.ambiguous {
+            res.feedback.push(format!("[NOTHING was written: {} contains ``` fences inside a 3-backtick block, so \
+                its end is ambiguous. Send it again wrapped in FOUR backticks: ````write {} … ````]", b.path, b.path));
+            self.act(&b.tag, &b.path, false, "fences unclear: asked to resend");
+            return None;
+        }
+        if self.sandbox.access == Access::ReadOnly {
+            let e = "[refused: this folder is read-only (its access setting: look only) — nothing is changed]".to_string();
+            self.act(&b.tag, &b.path, false, &e);
+            res.feedback.push(e);
+            return None;
+        }
+        if let Err(e) = self.allowed("write", &b.path) {
+            self.act(&b.tag, &b.path, false, &e);
+            res.feedback.push(e);
+            return None;
+        }
+        // a file outside the folder: asked first (in "ask outside" mode), then written where it is
+        let outside = if b.tag == "patch" { None } else {
+            match self.tool_outside(&b.path, &format!("{} {}", b.tag, b.path), res) {
+                Ok(o) => o,
+                Err(e) => {
+                    self.act(&b.tag, &b.path, false, "outside the folder: not allowed");
+                    res.feedback.push(e);
+                    return None;
+                }
+            }
+        };
+        let (dir, rel) = match &outside {
+            Some(abs) => (abs.parent().unwrap_or(abs).to_path_buf(),
+                          abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            None => (self.root.to_path_buf(), b.path.clone()),
+        };
+        let mut kept = None;
+        if self.whole && b.tag != "patch" {
+            let abs = outside.clone().or_else(|| chuck_tools::safe(self.root, &b.path).ok());
+            match abs {
+                Some(abs) if secret_path(&abs) && outside.is_none() => {
+                    if let Err(e) = self.logins(&format!("{} {}", b.tag, abs.display()), res) {
+                        self.act(&b.tag, &b.path, false, "holds logins: not approved");
+                        res.feedback.push(e);
+                        return None;
+                    }
+                }
+                Some(abs) => match self.before_writing(&b.tag, &abs, res) {
+                    Ok(k) => kept = k,
+                    Err(e) => {
+                        self.act(&b.tag, &b.path, false, "not approved");
+                        res.feedback.push(e);
+                        return None;
+                    }
+                },
+                None => {}
+            }
+        }
+        Some((dir, rel, kept))
+    }
+
+    /// What there is to say of a text file that was written, or wasn't.
+    fn written(&self, b: &chuck_tools::FileBlock, r: Result<chuck_tools::Change, chuck_tools::FsError>, (t0, kept): (Instant, Option<PathBuf>), all: &[CriterionId], res: &mut StepResult) {
         match r {
             Ok(ch) => {
                 let (patch, added, removed) = ch.diff();
@@ -718,6 +733,87 @@ impl<'a> Exec<'a> {
                 self.act(&b.tag, &b.path, false, &e);
                 res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
                 res.feedback.extend(crate::hints::hint("", &e, self.root).map(|h| format!("[{h}]")));
+            }
+        }
+    }
+
+    /// Where what was locked lies open while the job runs: nobody else reads
+    /// it, and it goes with the job.
+    fn opened(&self, name: &Path) -> Result<PathBuf, String> {
+        let d = self.outputs.as_ref().ok_or("there is no place for it")?.join("opened");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        Ok(d.join(name.file_name().ok_or("it has no name")?))
+    }
+
+    /// A file with a password on it, as an open copy. (one without: itself)
+    fn open_copy(&self, p: &Path, password: &str) -> Result<PathBuf, String> {
+        let b = std::fs::read(p).map_err(|e| format!("couldn't open {}: {}", p.display(), chuck_store::whole::plain(&e)))?;
+        if !chuck_office::lock::is(&b) {
+            return Ok(p.to_path_buf());
+        }
+        let to = self.opened(p)?;
+        chuck_store::write_private(&to, &chuck_office::lock::open(&b, password)?).map_err(|e| e.to_string())?;
+        Ok(to)
+    }
+
+    /// ```read discounts.xlsx password: …```: opened, then read like any other.
+    fn unlocked(&self, t: &chuck_tools::ToolBlock, (spec, password): (&str, &str), res: &mut StepResult) {
+        let name = if t.tag == "read" { chuck_tools::fs::page_spec(self.root, spec).0.to_string() } else { crate::papers::asked(self.root, spec).0 };
+        match self.place_of(&name, res).and_then(|p| self.open_copy(&p, password).map(|to| (to != p, to))) {
+            Ok((open, to)) => {
+                res.feedback.push(if open {
+                    format!("[that password opens {name}. An open copy, for `look`, `edit` and your programs, is {} until this job ends; the user's file stays locked]", to.display())
+                } else { format!("[{name} has no password on it]") });
+                self.tool(&chuck_tools::ToolBlock { arg: spec.replacen(&name, &to.display().to_string(), 1), body: String::new(), ..t.clone() }, res);
+            }
+            Err(e) => {
+                self.act(&t.tag, &name, false, &e);
+                res.feedback.push(format!("{} {name}:\n{e}", t.tag.to_uppercase()));
+            }
+        }
+    }
+
+    /// ```write payroll.xlsx password: …```: written (or changed) open, where
+    /// only this job reads it, and then locked where it belongs.
+    fn locked(&self, b: &chuck_tools::FileBlock, head: &str, password: &str, all: &[CriterionId], res: &mut StepResult) {
+        let (to, from) = if b.tag == "write" { chuck_tools::written_from(head).filter(|_| b.body.trim().is_empty()).map(|(t, f)| (t, Some(f))) } else { None }
+            .or_else(|| chuck_tools::written_like(head).map(|(t, _)| (t, None))).unwrap_or((head, None));
+        let done = (|| {
+            if !chuck_office::lock::can(&chuck_office::ext(Path::new(to))) {
+                return Err("a password goes on a Word, Excel or PowerPoint file or a PDF (others: `7z a -p`, `zip -e`)".to_string());
+            }
+            let copy = self.opened(Path::new(to))?;
+            let paper = |p: &str| chuck_office::lock::can(&chuck_office::ext(Path::new(p)));
+            // what is there already, opened
+            if let Some(old) = if b.tag == "write" { from.filter(|f| paper(f)) } else { Some(to) } {
+                let p = self.place_of(old, res).and_then(|p| self.open_copy(&p, password))?;
+                if p != copy {
+                    std::fs::read(&p).and_then(|d| chuck_store::write_private(&copy, &d)).map_err(|e| e.to_string())?;
+                }
+            }
+            if !from.is_some_and(paper) {
+                let n = res.changes;
+                self.file(&chuck_tools::FileBlock { path: head.replacen(to, &copy.display().to_string(), 1), ambiguous: false, ..b.clone() }, all, res);
+                if res.changes == n {
+                    return Ok(None); // (why is said already)
+                }
+            }
+            let shut = chuck_office::lock::shut(&std::fs::read(&copy).map_err(|e| e.to_string())?, password)?;
+            let Some((dir, rel, kept)) = self.spot(&chuck_tools::FileBlock { path: to.to_string(), tag: "write".into(), ambiguous: false, ..b.clone() }, res) else { return Ok(None) };
+            chuck_office::zip::replace(&dir.join(rel), &shut)?;
+            Ok(Some((copy, kept)))
+        })();
+        match done {
+            Ok(None) => {}
+            Ok(Some((copy, kept))) => {
+                (res.mutated, res.changes) = (true, res.changes + 1);
+                self.act("lock", to, true, "");
+                res.feedback.push(format!("[{to} is locked with that password{}. Open, to look at or to go on with, it is {} until this job ends]",
+                    kept.map(|k| format!(" (the file as it was is kept at {})", k.display())).unwrap_or_default(), copy.display()));
+            }
+            Err(e) => {
+                self.act(&b.tag, to, false, &e);
+                res.feedback.push(format!("[{} failed, {to} wasn't written: {e}]", b.tag));
             }
         }
     }
@@ -914,6 +1010,11 @@ impl<'a> Exec<'a> {
     fn tool(&self, t: &chuck_tools::ToolBlock, res: &mut StepResult) {
         let tag = if t.tag == "sh" { "bash" } else { t.tag.as_str() };
         let arg = t.arg.trim();
+        if matches!(tag, "read" | "look") {
+            if let Some(with) = chuck_tools::with_password(if arg.is_empty() { t.body.trim() } else { arg }) {
+                return self.unlocked(t, with, res);
+            }
+        }
         match tag {
             "read" | "grep" | "glob" => {
                 res.actions.push(format!("{tag} {arg}"));
@@ -1555,7 +1656,7 @@ pub fn research(web: Option<&chuck_web::Web>, sources: usize, chars: usize, tag:
 
 /// A PDF on the web, read as a page is.
 fn a_pdf(web: &chuck_web::Web, url: &str) -> Result<chuck_web::Page, chuck_web::Why> {
-    let f = web.file(url, &std::env::temp_dir().join(format!("chuck-web-{}", std::process::id())), "pdf")?;
+    let f = web.file(url, &chuck_office::scratch::place().map_err(chuck_web::Why::Unreachable)?, "pdf")?;
     let text = chuck_office::see::pdf_text(&f).map_err(chuck_web::Why::NotText)?;
     if text.trim().is_empty() {
         return Err(chuck_web::Why::NotText("a PDF of pictures, with no text in it: download it and ```look``` at its pages".into()));

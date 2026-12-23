@@ -19,8 +19,8 @@ pub fn read(path: &Path) -> Result<String, String> {
 }
 
 pub fn text(b: &[u8], ext: &str) -> Result<String, String> {
-    if b.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-        return Err("it is locked with a password (or in the old Office format)".into());
+    if crate::lock::is(b) {
+        return Err(crate::lock::LOCKED.into());
     }
     let f: Files = crate::zip::unpack(b)?.into_iter().map(|e| (e.name, e.data)).collect();
     let out = match ext {

@@ -100,6 +100,15 @@ pub fn written_from(head: &str) -> Option<(&str, &str)> {
     (clean(to) && clean(from)).then(|| (to.trim(), from.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`'))))
 }
 
+/// "discounts.xlsx password: sommer26" -> (the rest, the password): a file that is opened, or locked, with it.
+pub fn with_password(head: &str) -> Option<(&str, &str)> {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| re(r#"(?i)^(.*?\S)[\s,;(]+(?:with\s+)?(?:the\s+)?password(?:\s*[:=]\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`|(\S.*?))|\s+(?:"([^"]+)"|'([^']+)'|`([^`]+)`))\)?\s*$"#));
+    let c = r.captures(head)?;
+    let bare = |p: &'static str| move |c: char| p.contains(c);
+    Some((c.get(1)?.as_str().trim_end_matches(bare(",;( ")).trim_matches(bare("\"'`")), (2..=8).find_map(|i| c.get(i))?.as_str()))
+}
+
 /// "contract-en.docx like Vertrag.docx" -> (what is written, the document whose look it takes).
 pub fn written_like(head: &str) -> Option<(&str, &str)> {
     const PAPERS: &[&str] = &["docx", "docm", "dotx", "pptx", "pptm", "ppsx", "odt", "odp"];
@@ -570,6 +579,17 @@ pub fn close_up(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_password_is_no_part_of_a_files_name() {
+        for (s, f, p) in [("a b.xlsx password: sommer 26", "a b.xlsx", "sommer 26"), ("a.pdf:3-9 password=\"x y\"", "a.pdf:3-9", "x y"), ("'a.xlsx' with the password 'q)'", "a.xlsx", "q)"),
+                          ("a.docx (password: geheim)", "a.docx", "geheim"), ("b.xlsx from a.xlsx password: ü1", "b.xlsx from a.xlsx", "ü1"), ("a.xlsx, Password: A", "a.xlsx", "A")] {
+            assert_eq!(with_password(s), Some((f, p)), "{s}");
+        }
+        for s in ["password list.txt", "my password notes.txt", "a.txt", "password: x", "reset password.md"] {
+            assert_eq!(with_password(s), None, "{s}");
+        }
+    }
 
     #[test]
     fn a_file_can_be_written_from_one_a_command_made() {

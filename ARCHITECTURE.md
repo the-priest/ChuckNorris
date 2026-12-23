@@ -153,6 +153,7 @@ An AI writes a document as the text it is good at, and Chuck sets it: `write rep
 `write book.xlsx` with rows and formulas. What comes back is what a person would check: what each formula
 comes to, which picture wasn't found, and, when the model can see, the pages themselves. A document that is
 read, searched or changed shows up as text everywhere, so a diff of a Word file is a diff of its words.
+A file with a password is opened into a place only the job reads, worked on there, and locked again (`chuck-office::lock`).
 `write new.docx like old.docx` puts a new text into an old layout, line for line as it was read (`chuck-office::like`).
 
 ## The rest

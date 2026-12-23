@@ -361,13 +361,18 @@ pub(crate) fn deflate(d: &[u8]) -> Vec<u8> {
 pub(crate) fn mended(p: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let mut pdf = Pdf::read(std::fs::read(p).map_err(|e| format!("couldn't open {}: {e}", p.display()))?)?;
     pdf.table = None;
-    let to = crate::see::scratch("pdf")?;
+    let to = crate::scratch::name("pdf")?;
     std::fs::write(&to, pdf.save()).map_err(|e| e.to_string())?;
     Ok(to)
 }
 
 impl Pdf {
     pub fn read(b: Vec<u8>) -> Result<Pdf, String> {
+        Pdf::read_with(b, None)
+    }
+
+    /// The same for one that asks for a password.
+    pub fn read_with(b: Vec<u8>, password: Option<&str>) -> Result<Pdf, String> {
         let Some(head) = find(&b[..b.len().min(2048)], b"%PDF-", 0) else {
             let page = String::from_utf8_lossy(&b[..b.len().min(300)]).to_lowercase();
             return Err(if b.is_empty() { "it is empty" } else if page.contains("<html") || page.contains("<!doctype") { "it isn't a PDF but a web page (the site may have asked for a sign-in)" } else { "it isn't a PDF" }.into());
@@ -383,7 +388,7 @@ impl Pdf {
             let id = get(&p.trailer, "ID").map(|i| p.see(i)).and_then(|i| i.arr().and_then(|a| a.first().cloned()));
             let id = match id { Some(Obj::Str(s)) => s, _ => vec![] };
             let e: Dict = e.dict().ok_or("its protection can't be read")?.iter().map(|(k, v)| (k.clone(), (*p.see(v)).clone())).collect();
-            p.key = Some(crypt::Key::open(&e, &id)?);
+            p.key = Some(crypt::Key::open(&e, &id, password.unwrap_or(""))?);
             p.shut = true;
             p.kept.borrow_mut().clear();
         }
@@ -801,7 +806,16 @@ impl Pdf {
         if let (Some(prev), None, true) = (self.table, &self.key, self.gone.is_empty()) {
             return self.save_after(prev);
         }
-        // anew: only what can be reached from the top
+        self.anew(None)
+    }
+
+    /// The file with a password on it.
+    pub fn save_locked(&self, password: &str) -> Result<Vec<u8>, String> {
+        crypt::Key::new(password).map(|k| self.anew(Some(k)))
+    }
+
+    /// The whole file written anew: only what can be reached from the top.
+    fn anew(&self, lock: Option<(crypt::Key, Dict)>) -> Vec<u8> {
         let mut order = Vec::new();
         let mut nums: HashMap<u32, u32> = HashMap::new();
         let mut todo: Vec<Obj> = ["Info", "Root"].iter().filter_map(|k| get(&self.trailer, k).cloned()).collect();
@@ -823,11 +837,18 @@ impl Pdf {
         }
         let to = |n: u32| nums.get(&n).map(|n| (*n, 0));
         let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
-        let mut at = Vec::new();
+        let (mut at, mut many) = (Vec::new(), 0);
         for n in &order {
             at.push(out.len());
             out.extend(format!("{} 0 obj\n", at.len()).as_bytes());
-            write(&self.fetch(*n), &mut out, &to);
+            match &lock {
+                None => write(&self.fetch(*n), &mut out, &to),
+                Some((k, _)) => {
+                    let mut o = (*self.fetch(*n)).clone();
+                    k.lock(&mut o, &mut many);
+                    write(&o, &mut out, &to);
+                }
+            }
             out.extend(b"\nendobj\n");
         }
         let start = out.len();
@@ -837,6 +858,13 @@ impl Pdf {
         }
         let mut t: Dict = dict! { "Size": Obj::Int(at.len() as i64 + 1) };
         t.extend(self.trailer.iter().filter(|(k, _)| matches!(k.as_str(), "Root" | "Info" | "ID")).cloned());
+        if let Some((_, e)) = lock {
+            t.push(("Encrypt".into(), Obj::Dict(e)));
+            if get(&t, "ID").is_none() {
+                let id = Obj::Str(self.b.len().to_le_bytes().repeat(2));
+                t.push(("ID".into(), Obj::Arr(vec![id.clone(), id])));
+            }
+        }
         out.extend(b"trailer\n");
         write(&Obj::Dict(t), &mut out, &to);
         out.extend(format!("\nstartxref\n{start}\n%%EOF\n").as_bytes());

@@ -512,7 +512,9 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     let text = if let Some(said) = also {
         said
     } else if let Some(said) = chuck_office::say(&p) {
-        let t = said.map_err(|e| FsError::Failed(format!("{path}: {e}")))?;
+        let t = said.map_err(|e| FsError::Failed(if e == chuck_office::lock::LOCKED {
+            format!("{path}: {e}. ```read {path} password: …``` opens it with the one the user gave (ask for it, if they didn't)")
+        } else { format!("{path}: {e}") }))?;
         if t.trim().is_empty() {
             return Err(FsError::Refused(format!("{path} {NO_WORDS}: see it with ```look {path}```")));
         }

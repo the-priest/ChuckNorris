@@ -566,12 +566,10 @@ fn hold(dir: &Path) -> Option<std::fs::File> {
 }
 
 fn launch(exe: &Path, proxy: Option<&Proxy>, file_access: bool, startup: Duration, keep: Option<&Path>, show: bool) -> Result<(Browser, String), String> {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let kept = keep.and_then(|d| hold(d).map(|f| (d.to_path_buf(), f)));
     let (profile, kept) = match kept {
         Some((d, f)) => (d, Some(f)),
-        None => (std::env::temp_dir().join(format!("chuck-browse-{}-{}-{:x}", std::process::id(), N.fetch_add(1, Ordering::SeqCst),
-                                                   random_u64() as u32)), None),
+        None => (chuck_tools::scratch::folder("browser")?, None),
     };
     std::fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
     let mut args: Vec<String> = if show { vec!["--window-size=1280,900"] } else { vec!["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio"] }

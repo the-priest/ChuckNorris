@@ -1,8 +1,9 @@
-//! A protected PDF that opens without a password (most official forms):
-//! read like any other. One that asks for a password stays shut.
+//! A protected PDF: one that opens without a password (most official forms)
+//! is read like any other, one that asks for it opens with it.
 
-use super::{get, Dict, Obj};
-use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
+use super::{dict, get, Dict, Obj};
+use crate::lock::{block_shut, cbc, cbc_shut, random, LOCKED, WRONG};
+use aes::cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit};
 use md5::Md5;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::rc::Rc;
@@ -50,32 +51,12 @@ fn rc4(key: &[u8], d: &[u8]) -> Vec<u8> {
     }).collect()
 }
 
-/// Whole blocks, each mixed with the one before.
-fn cbc(key: &[u8], iv: &[u8], d: &[u8]) -> Vec<u8> {
-    fn run(c: impl BlockDecrypt<BlockSize = aes::cipher::consts::U16>, iv: &[u8], d: &[u8]) -> Vec<u8> {
-        let mut before = iv.to_vec();
-        let mut o = Vec::with_capacity(d.len());
-        for b in d.chunks_exact(16) {
-            let mut x = *GenericArray::from_slice(b);
-            c.decrypt_block(&mut x);
-            o.extend(x.iter().zip(&before).map(|(a, b)| a ^ b));
-            before = b.to_vec();
-        }
-        o
-    }
-    match key.len() {
-        16 => run(aes::Aes128::new(GenericArray::from_slice(key)), iv, d),
-        32 => run(aes::Aes256::new(GenericArray::from_slice(key)), iv, d),
-        _ => vec![],
-    }
-}
-
 /// How PDF 2.0 mixes a password with its salt.
-fn mixed(salt: &[u8]) -> Vec<u8> {
-    let mut k = Sha256::digest(salt).to_vec();
+fn mixed(password: &[u8], salt: &[u8], user: &[u8]) -> Vec<u8> {
+    let mut k = Sha256::digest([password, salt, user].concat()).to_vec();
     let mut round = 0;
     loop {
-        let one = k.repeat(64);
+        let one = [password, &k, user].concat().repeat(64);
         let c = aes::Aes128::new(GenericArray::from_slice(&k[..16]));
         let mut before = k[16..32].to_vec();
         let mut e = Vec::with_capacity(one.len());
@@ -99,9 +80,10 @@ fn mixed(salt: &[u8]) -> Vec<u8> {
 }
 
 impl Key {
-    /// With no password. (`e`: what the file says of its protection)
-    pub fn open(e: &Dict, id: &[u8]) -> Result<Key, String> {
-        let locked = || "it is locked with a password".to_string();
+    /// With this password, the one who opens it or its owner's; most need
+    /// none. (`e`: what the file says of its protection)
+    pub fn open(e: &Dict, id: &[u8], password: &str) -> Result<Key, String> {
+        let locked = || if password.is_empty() { LOCKED } else { WRONG }.to_string();
         let n = |k: &str, or: i64| get(e, k).and_then(Obj::int).unwrap_or(or);
         let s = |k: &str| match get(e, k) { Some(Obj::Str(s)) => s.clone(), _ => vec![] };
         if get(e, "Filter").and_then(Obj::name) != Some("Standard") {
@@ -118,27 +100,79 @@ impl Key {
         let (o, u) = (s("O"), s("U"));
         if v >= 5 {
             let (Some(sum), Some(check), Some(salt), ue) = (u.get(..32), u.get(32..40), u.get(40..48), s("UE")) else { return Err("its protection can't be read".into()) };
-            let mix = |salt: &[u8]| if r >= 6 { mixed(salt) } else { Sha256::digest(salt).to_vec() };
-            if mix(check) != sum || ue.len() < 32 {
-                return Err(locked());
+            let pw = &password.as_bytes()[..password.len().min(127)];
+            let mix = |salt: &[u8], user: &[u8]| if r >= 6 { mixed(pw, salt, user) } else { Sha256::digest([pw, salt, user].concat()).to_vec() };
+            let done = |key: Vec<u8>| Ok(Key { key, each: false, strings, streams });
+            if mix(check, &[]) == sum && ue.len() >= 32 {
+                return done(cbc(&mix(salt, &[]), &[0; 16], &ue[..32]));
             }
-            return Ok(Key { key: cbc(&mix(salt), &[0; 16], &ue[..32]), each: false, strings, streams });
+            // (the owner's password is mixed with the other one's sums)
+            let (oe, user) = (s("OE"), &u[..48]);
+            return match (o.get(..32), o.get(32..40), o.get(40..48)) {
+                (Some(sum), Some(check), Some(salt)) if oe.len() >= 32 && mix(check, user) == sum => done(cbc(&mix(salt, user), &[0; 16], &oe[..32])),
+                _ => Err(locked()),
+            };
         }
         let long = if r == 2 { 5 } else { (n("Length", if v == 4 { 128 } else { 40 }) / 8).clamp(5, 16) as usize };
         let plain = r >= 4 && get(e, "EncryptMetadata") == Some(&Obj::Bool(false));
-        let mut key = md5(&[&PAD, o.get(..32).unwrap_or(&o), &(n("P", 0) as i32).to_le_bytes(), id, if plain { &[255; 4] } else { &[] }]);
-        for _ in 0..if r >= 3 { 50 } else { 0 } {
-            key = md5(&[&key[..long]]);
-        }
-        key.truncate(long);
-        let right = if r == 2 { rc4(&key, &PAD) == u.get(..32).unwrap_or(&u) } else {
-            let mut x = md5(&[&PAD, id]);
-            for i in 0..20u8 {
-                x = rc4(&key.iter().map(|b| b ^ i).collect::<Vec<_>>(), &x);
-            }
-            u.starts_with(&x)
+        // (a letter is one byte here; what is missing to 32 is filled up)
+        let filled = |p: &[u8]| p.iter().chain(&PAD).copied().take(32).collect::<Vec<u8>>();
+        let given = filled(&password.chars().map(|c| u8::try_from(c as u32).unwrap_or(b'?')).collect::<Vec<_>>());
+        let again = |mut k: Vec<u8>| { (0..if r >= 3 { 50 } else { 0 }).for_each(|_| k = md5(&[&k[..long]])); k.truncate(long); k };
+        let turned = |k: &[u8], i: u8| k.iter().map(|b| b ^ i).collect::<Vec<_>>();
+        let with = |given: &[u8]| {
+            let key = again(md5(&[given, o.get(..32).unwrap_or(&o), &(n("P", 0) as i32).to_le_bytes(), id, if plain { &[255; 4] } else { &[] }]));
+            let right = if r == 2 { rc4(&key, &PAD) == u.get(..32).unwrap_or(&u) } else {
+                u.starts_with(&(0..20u8).fold(md5(&[&PAD, id]), |x, i| rc4(&turned(&key, i), &x)))
+            };
+            right.then_some(key)
         };
-        if right { Ok(Key { key, each: true, strings, streams }) } else { Err(locked()) }
+        // the owner's password opens the other one
+        let owner = || {
+            let k = again(md5(&[&given]));
+            let kept = o.get(..32).unwrap_or(&o).to_vec();
+            with(&if r == 2 { rc4(&k, &kept) } else { (0..20u8).rev().fold(kept, |x, i| rc4(&turned(&k, i), &x)) })
+        };
+        with(&given).or_else(owner).map(|key| Key { key, each: true, strings, streams }).ok_or_else(locked)
+    }
+
+    /// A new protection: AES-256, one password for reading and for everything
+    /// else. (and what the file has to say of it)
+    pub fn new(password: &str) -> Result<(Key, Dict), String> {
+        let pw = &password.as_bytes()[..password.len().min(127)];
+        let (key, salt) = (random::<32>()?, random::<36>()?);
+        let (none, way) = ([0; 16], |n: usize| &salt[8 * n..8 * n + 8]);
+        let user = [&mixed(pw, way(0), &[]), way(0), way(1)].concat();
+        let owner = [&mixed(pw, way(2), &user), way(2), way(3)].concat();
+        let (ue, oe) = (cbc_shut(&mixed(pw, way(1), &[]), &none, &key), cbc_shut(&mixed(pw, way(3), &user), &none, &key));
+        // (what may be done with it: everything)
+        let mut may = [&(-4i32).to_le_bytes()[..], &[255; 4], b"Tadb", &salt[32..]].concat();
+        block_shut(&key, &mut may);
+        let name = |n: &str| Obj::Name(n.into());
+        let std = dict! { "CFM": name("AESV3"), "AuthEvent": name("DocOpen"), "Length": Obj::Int(32) };
+        let e = dict! { "Filter": name("Standard"), "V": Obj::Int(5), "R": Obj::Int(6), "Length": Obj::Int(256), "P": Obj::Int(-4), "U": Obj::Str(user), "O": Obj::Str(owner),
+            "UE": Obj::Str(ue), "OE": Obj::Str(oe), "Perms": Obj::Str(may), "CF": Obj::Dict(dict! { "StdCF": Obj::Dict(std) }), "StmF": name("StdCF"), "StrF": name("StdCF") };
+        Ok((Key { key: key.to_vec(), each: false, strings: How::Aes, streams: How::Aes }, e))
+    }
+
+    /// A thing as it is kept under a key of [`Key::new`]. (`n`: how many went before)
+    pub fn lock(&self, o: &mut Obj, n: &mut u64) {
+        let mut shut = |d: &[u8]| {
+            *n += 1;
+            let iv = &Sha256::digest([&self.key[..], &n.to_le_bytes()].concat())[..16];
+            let more = 16 - d.len() % 16;
+            [iv, &cbc_shut(&self.key, iv, &[d, &vec![more as u8; more]].concat())].concat()
+        };
+        match o {
+            Obj::Str(s) => *s = shut(s),
+            Obj::Arr(a) => a.iter_mut().for_each(|o| self.lock(o, n)),
+            Obj::Dict(d) => d.iter_mut().for_each(|(_, o)| self.lock(o, n)),
+            Obj::Stream(d, raw) => {
+                *raw = Rc::new(shut(raw));
+                d.iter_mut().for_each(|(_, o)| self.lock(o, n));
+            }
+            _ => {}
+        }
     }
 
     fn clear(&self, how: How, d: &[u8], n: u32, g: u16) -> Vec<u8> {

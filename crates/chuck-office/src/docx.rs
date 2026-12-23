@@ -316,7 +316,7 @@ pub(crate) fn load(path: &str, dir: &Path) -> Option<(&'static str, u32, u32, Ve
         return Some((k, w, h, b));
     }
     // webp, svg, heic, bmp …: a PNG of it, by whichever tool is here
-    let tmp = std::env::temp_dir().join(format!("chuck-pic-{}-{}.png", std::process::id(), b.len()));
+    let tmp = crate::scratch::name("png").ok()?;
     let (i, o) = (p.to_str()?, tmp.to_str()?);
     let svg = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
     let tries: [(&str, Vec<&str>); 4] = [("rsvg-convert", vec!["-w", "1600", "-o", o, i]), ("ffmpeg", vec!["-v", "error", "-y", "-i", i, "-frames:v", "1", o]), ("magick", vec![i, o]), ("convert", vec![i, o])];

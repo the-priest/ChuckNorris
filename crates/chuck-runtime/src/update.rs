@@ -100,7 +100,8 @@ fn mark_checked() -> std::io::Result<()> {
 /// download): it builds and installs the new binary. Each line of its
 /// output goes to `line`. Ok when it installed the new Chuck.
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
-    let script = std::env::temp_dir().join(format!("chuck-install-{}.sh", std::process::id()));
+    // (where nobody else on this computer can put a script of their own first)
+    let script = chuck_office::scratch::name("sh")?;
     let mut r = agent().get(&format!("https://raw.githubusercontent.com/{REPO}/{BRANCH}/install.sh"))
         .header("User-Agent", "chuck").call().map_err(|e| e.to_string())?;
     if r.status().as_u16() != 200 {

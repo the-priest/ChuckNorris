@@ -1,0 +1,90 @@
+//! Where things in between go: one folder of this Chuck's own, which nobody
+//! else on the computer can read or guess, gone when Chuck ends. What a Chuck
+//! that was killed left behind goes the next time.
+
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+const BEFORE: &str = "chuck-of-";
+static HERE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The folder itself (made again, should a cleaner have taken it).
+pub fn place() -> Result<PathBuf, String> {
+    let mut here = HERE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(d) = here.as_ref().filter(|d| d.is_dir()) {
+        return Ok(d.clone());
+    }
+    let all = std::env::temp_dir();
+    if here.is_none() {
+        sweep(&all);
+        extern "C" fn end() {
+            if let Some(d) = HERE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+        // (safe: it only takes a folder away, once, when the program ends)
+        unsafe { libc::atexit(end) };
+    }
+    let own: String = crate::lock::random::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
+    let d = all.join(format!("{BEFORE}{}-{own}", std::process::id()));
+    // (not "if it isn't there": one that is there already isn't ours)
+    std::fs::DirBuilder::new().mode(0o700).create(&d).map_err(|e| format!("couldn't make a folder in {}: {e}", all.display()))?;
+    *here = Some(d.clone());
+    Ok(d)
+}
+
+/// A name in it that nothing has yet.
+pub fn name(ext: &str) -> Result<PathBuf, String> {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    Ok(place()?.join(format!("{}.{ext}", N.fetch_add(1, Ordering::Relaxed))))
+}
+
+/// A folder in it that nothing has yet.
+pub fn folder(kind: &str) -> Result<PathBuf, String> {
+    let d = name(kind)?;
+    std::fs::create_dir(&d).map_err(|e| format!("couldn't make {}: {e}", d.display()))?;
+    Ok(d)
+}
+
+/// Folders of Chucks that are gone. (Only this user's, and only after a day:
+/// a Chuck in a container has a number that says nothing out here.)
+fn sweep(all: &Path) {
+    let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return };
+    for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(pid) = name.strip_prefix(BEFORE).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let old = e.path().symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == me && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(86_400)));
+        if old && !Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_own_and_nobody_elses() {
+        let d = place().unwrap();
+        assert_eq!(std::fs::metadata(&d).unwrap().mode() & 0o777, 0o700);
+        assert_ne!(name("x").unwrap(), name("x").unwrap());
+        assert!(folder("dir").unwrap().starts_with(&d));
+        // what was left by one that is gone goes, what may be in use stays
+        let all = folder("all").unwrap();
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);
+        for (n, old) in [("chuck-of-4194999-aa", true), ("chuck-of-4194999-bb", false), ("chuck-of-1-cc", true), ("chuck-other", true)] {
+            std::fs::create_dir(all.join(n)).unwrap();
+            if old {
+                std::fs::File::open(all.join(n)).unwrap().set_modified(long_ago).unwrap();
+            }
+        }
+        sweep(&all);
+        let mut left: Vec<String> = std::fs::read_dir(&all).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["chuck-of-1-cc", "chuck-of-4194999-bb", "chuck-other"]);
+    }
+}

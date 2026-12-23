@@ -193,3 +193,41 @@ fn a_translation_looks_the_same_and_a_database_is_asked() {
     let done: Vec<String> = events.iter().filter_map(|e| if let Event::Action { tool, arg, ok, summary, .. } = e { let d = chuck_runtime::words::did(tool, arg, *ok, summary); Some(format!("{} {}", d.verb, d.what)) } else { None }).collect();
     assert!(done.iter().any(|d| d.starts_with("In rents.db: create table rent")), "{done:?}");
 }
+
+#[test]
+fn a_locked_file_opens_with_the_password_the_user_gave() {
+    let h = home();
+    std::fs::create_dir_all(h.join("Pay")).unwrap();
+    chuck_office::write(&h.join("Pay/open.xlsx"), "# Pay\nName,Euro\nAna,2500\n").unwrap();
+    let shut = chuck_office::lock::shut(&std::fs::read(h.join("Pay/open.xlsx")).unwrap(), "sommer 26").unwrap();
+    std::fs::write(h.join("Pay/pay.xlsx"), &shut).unwrap();
+    std::fs::remove_file(h.join("Pay/open.xlsx")).unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```read Pay/pay.xlsx```\n```read Pay/pay.xlsx password: winter```\n```read Pay/pay.xlsx password: \"sommer 26\"```",
+        "```edit Pay/pay.xlsx password: sommer 26\nA3 = Ben\nB3 = 2600\n```\n```write Pay/letter.docx password: x1\n# Pay\n\nBen has 2600.\n```\n```write Pay/note.txt password: x1\nhello\n```",
+        "Ben is in the list, and it is locked as before.",
+    ]));
+    let (r, events) = run("locked", &model, h.clone(), Access::Full);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (first, _) = heard(&c[1]);
+    assert!(first.contains("it is locked with a password. ```read") && first.contains("that password doesn't open it") && first.contains("| Ana | 2500 |"), "{first}");
+    let (second, _) = heard(&c[2]);
+    assert!(second.contains("Pay/pay.xlsx is locked with that password") && second.contains("Pay/note.txt wasn't written"), "{second}");
+    // the user's file is locked still, says what it should, and nothing of it lies about
+    let now = std::fs::read(h.join("Pay/pay.xlsx")).unwrap();
+    let open = chuck_office::lock::open(&now, "sommer 26").unwrap();
+    assert!(chuck_office::read::text(&open, "xlsx").unwrap().contains("| Ben | 2600 |") && chuck_office::lock::open(&now, "x1").is_err());
+    let letter = chuck_office::lock::open(&std::fs::read(h.join("Pay/letter.docx")).unwrap(), "x1").unwrap();
+    assert!(chuck_office::read::text(&letter, "docx").unwrap().contains("Ben has 2600."));
+    assert!(!h.join("Pay/note.txt").exists());
+    let left = walk(&h).into_iter().filter(|p| p.components().any(|c| c.as_os_str() == "opened")).collect::<Vec<_>>();
+    assert!(left.is_empty(), "{left:?}");
+    let done: Vec<String> = events.iter().filter_map(|e| if let Event::Action { tool, arg, ok, summary, .. } = e { let d = chuck_runtime::words::did(tool, arg, *ok, summary); Some(format!("{} {} {}", d.verb, d.what, d.result)) } else { None }).collect();
+    assert!(done.contains(&"Couldn't read Pay/pay.xlsx it is locked with a password".to_string()) && done.contains(&"Read pay.xlsx ".to_string())
+        && done.contains(&"Put a password on Pay/pay.xlsx ".to_string()) && !done.iter().any(|d| d.contains("sommer")), "{done:#?}");
+}
+
+fn walk(d: &std::path::Path) -> Vec<PathBuf> {
+    std::fs::read_dir(d).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] }).collect()
+}

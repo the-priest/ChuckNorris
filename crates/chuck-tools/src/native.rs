@@ -123,6 +123,15 @@ fn fence_for(body: &str) -> &'static str {
     if body.contains("```") { "````" } else { "```" }
 }
 
+/// ` password: "…"`, as the head of a block has it (nothing, when none was given).
+fn password(p: &Params) -> String {
+    let Some(w) = p.get(&["password", "passwd", "passphrase"]).map(|w| w.trim().to_string()).filter(|w| !w.contains(['\n', '\r'])) else { return String::new() };
+    match ['"', '\'', '`'].into_iter().find(|q| !w.contains(*q)) {
+        Some(q) => format!(" password: {q}{w}{q}"),
+        None => format!(" password: {w}"),
+    }
+}
+
 /// The block a call means, or None when it can't be made into one.
 fn block(tag: &str, p: &Params) -> Option<String> {
     let one = |arg: &str| format!("```{tag} {}```", arg.trim());
@@ -154,21 +163,22 @@ fn block(tag: &str, p: &Params) -> Option<String> {
                 let (s, l) = (start.as_ref()?.trim().parse::<u64>().ok()?, p.get(&["limit", "lines"])?.trim().parse::<u64>().ok()?);
                 Some((s + l).to_string())
             });
+            let shut = password(p);
             Some(match (start, end) {
-                (Some(s), Some(e)) => one(&format!("{}:{}-{}", path.trim(), s.trim(), e.trim())),
-                (Some(s), None) => one(&format!("{}:{}", path.trim(), s.trim())),
-                _ => one(&path),
+                (Some(s), Some(e)) => one(&format!("{}:{}-{}{shut}", path.trim(), s.trim(), e.trim())),
+                (Some(s), None) => one(&format!("{}:{}{shut}", path.trim(), s.trim())),
+                _ => one(&format!("{path}{shut}")),
             })
         }
         "write" | "append" => {
             let path = p.get(&["path", "file", "file_path", "filepath", "filename", "target_file"])?;
             if let Some(from) = p.get(&["from", "from_file", "source"]).filter(|f| tag == "write" && !f.trim().is_empty()) {
-                return Some(one(&format!("{} from {}", path.trim(), from.trim())));
+                return Some(one(&format!("{} from {}{}", path.trim(), from.trim(), password(p))));
             }
             // no content given: not an empty file by accident (the agent hears the call didn't run)
             let content = p.get(&["content", "contents", "text", "body", "data", "file_content", "code", "file_text"])?;
             let f = fence_for(&content);
-            Some(format!("{f}{tag} {}\n{}{}{f}", path.trim(), content, if content.ends_with('\n') { "" } else { "\n" }))
+            Some(format!("{f}{tag} {}{}\n{}{}{f}", path.trim(), password(p), content, if content.ends_with('\n') { "" } else { "\n" }))
         }
         "edit" => {
             let path = p.get(&["path", "file", "file_path", "filepath", "filename", "target_file"])?;
@@ -177,7 +187,7 @@ fn block(tag: &str, p: &Params) -> Option<String> {
             let body = format!("<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE", old.trim_end_matches('\n'),
                                new.trim_end_matches('\n'));
             let f = fence_for(&body);
-            Some(format!("{f}edit {}\n{body}\n{f}", path.trim()))
+            Some(format!("{f}edit {}{}\n{body}\n{f}", path.trim(), password(p)))
         }
         "grep" => {
             let pat = p.get(&["pattern", "regex", "query", "search", "text"]).or_else(|| p.only())?;
@@ -566,6 +576,10 @@ mod tests {
         assert_eq!(b.iter().map(|b| (b.tag.as_str(), b.arg.as_str())).collect::<Vec<_>>(),
                    vec![("read", "INTERFACES.md"), ("read", "tests/oracle-modules.test.js")]);
         assert_eq!(crate::prose(&out, WORKER).trim(), "Let me look at key files.");
+        // a password goes to the file's name, whole
+        let (out, _) = normalize_calls("<read path=\"pay.xlsx\" password=\"sommer 26\"/>\n<write path=\"b.docx\" password=\"it's\">\nHi\n</write>", WORKER);
+        assert_eq!(crate::with_password(&tool_blocks(&out, WORKER)[0].arg), Some(("pay.xlsx", "sommer 26")), "{out}");
+        assert_eq!(crate::with_password(&crate::file_blocks(&out)[0].path), Some(("b.docx", "it's")), "{out}");
         // the other shapes of it
         let t = "<bash>npm test -- --run</bash>\n<read path=\"js/game.js\" start_line=\"10\" end_line=\"40\"/>\n\
                  <write path=\"js/a.js\">\nexport const a = 1;\n</write>\n<grep>createGame js/</grep>\n\

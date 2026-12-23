@@ -2,6 +2,7 @@
 //! and pages (poppler), old Office files (LibreOffice), pictures of any kind
 //! and films (whichever converter is there).
 
+use crate::scratch::name as scratch;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -37,22 +38,6 @@ pub fn tool(cmd: &str, args: &[&str], secs: u64) -> Result<Vec<u8>, String> {
     r
 }
 
-/// A name of its own for something in between, in a folder nobody else reads.
-pub fn scratch(ext: &str) -> Result<PathBuf, String> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let d = std::env::temp_dir().join(format!("chuck-paper-{}", std::process::id()));
-    if std::fs::DirBuilder::new().mode(0o700).create(&d).is_err() {
-        // (there already: only if it's really ours)
-        let me = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
-        let m = std::fs::symlink_metadata(&d).map_err(|e| e.to_string())?;
-        if !m.is_dir() || m.uid() != me {
-            return Err(format!("{} belongs to somebody else", d.display()));
-        }
-    }
-    Ok(d.join(format!("{}.{ext}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))))
-}
-
 fn s(p: &Path) -> &str {
     p.to_str().unwrap_or("")
 }
@@ -66,7 +51,7 @@ fn poppler<T>(p: &Path, ask: impl Fn(&Path) -> Result<T, String>) -> Result<T, S
         return Err(format!("{e}: {POPPLER}"));
     }
     if e.contains("Incorrect password") {
-        return Err("it is locked with a password".into());
+        return Err(crate::lock::LOCKED.into());
     }
     if e.contains("didn't finish") {
         return Err(e);
@@ -344,9 +329,8 @@ pub fn has(cmd: &str) -> bool {
 }
 
 /// The words of a file in one of the old formats.
-pub fn old_text(p: &Path) -> Result<String, String> {
-    let ext = crate::ext(p);
-    let to = match ext.as_str() { "xls" | "xlt" => "xlsx", "ppt" | "pps" => "pptx", _ => "docx" };
+pub fn old_text(p: &Path, ext: &str) -> Result<String, String> {
+    let to = match ext { "xls" | "xlt" => "xlsx", "ppt" | "pps" => "pptx", _ => "docx" };
     let made = convert(p, to).map_err(|e| format!("a .{ext} is read by LibreOffice: {e}"))?;
     let t = crate::read::read(&made);
     let _ = std::fs::remove_dir_all(made.parent().unwrap_or(&made));

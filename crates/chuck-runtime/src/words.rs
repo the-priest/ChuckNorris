@@ -59,6 +59,12 @@ pub fn command(cmd: &str) -> &str {
     if at.trim().is_empty() { cmd } else { at.trim_start() }
 }
 
+/// (a locked file's open copy goes by the file's own name)
+fn opened(s: &str) -> std::borrow::Cow<'_, str> {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"(?:/[^/\n]+)+/output/opened/").expect("a fixed pattern")).replace_all(s, "")
+}
+
 fn unnumbered(s: &str) -> String {
     let s = s.replace("the disk is full: No space left on device", "the disk is full");
     match s.split_once(" (os error ") {
@@ -76,7 +82,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     let rest = arg[first.len()..].trim();
     // (home is said as ~, as everybody does)
     let home = std::env::var("HOME").ok().filter(|h| h.len() > 5).map(|h| format!("{}/", h.trim_end_matches('/')));
-    let near = |s: &str| home.as_ref().map_or(s.to_string(), |h| s.replace(h.as_str(), "~/"));
+    let near = |s: &str| home.as_ref().map_or_else(|| opened(s).into_owned(), |h| opened(s).replace(h.as_str(), "~/"));
     let d = |icon, verb: &str, what: &str, result: &str| Did { icon, verb: verb.into(), what: line(&near(what), 160), result: line(&near(result), 70) };
     // a plain success says nothing more
     let exit = |s: &str| if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") { String::new() } else { s.to_string() };
@@ -103,7 +109,15 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             }
         },
         "rename" => d("pencil", "Renamed", arg, summary),
-        "read" => d("page", either("Read", "Couldn't read"), arg, if ok { "" } else { summary }),
+        "lock" => d("key", "Put a password on", arg, summary),
+        // (what went wrong, not its name once more, nor what the AI could do about it)
+        "read" if !ok => {
+            let why = summary.strip_prefix("read failed: ").unwrap_or(summary);
+            let name = arg.rsplit('/').next().unwrap_or(arg);
+            let why = why.strip_prefix(name).or_else(|| why.strip_prefix(arg)).and_then(|w| w.strip_prefix(": ")).unwrap_or(why);
+            d("page", "Couldn't read", arg, why.split(". ```").next().unwrap_or(why))
+        }
+        "read" => d("page", "Read", arg, ""),
         "grep" | "find" | "glob" => d("search", "Looked for", arg, summary),
         "map" => d("list", "Looked over the code", "", ""),
         "def" => d("code", "Looked up", arg, summary),
