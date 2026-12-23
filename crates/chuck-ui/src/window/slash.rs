@@ -36,7 +36,7 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
     let (cmd, arg) = text.split_once(char::is_whitespace).map_or((text, ""), |(c, a)| (c, a.trim()));
     let later = |f: fn(&Shared)| {
         let sh = shared.clone();
-        glib::idle_add_local_once(move || f(&sh));
+        crate::next(move || f(&sh));
         Slash::Done
     };
     match cmd {
@@ -108,7 +108,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
         "/help" | "/?" => st.add(card("Commands", "info-card", HELP.into())),
         "/clear" | "/new" => {
             let sh = shared.clone();
-            glib::idle_add_local_once(move || {
+            crate::next(move || {
                 // (the message that asked for it isn't part of what was said)
                 let mut st = sh.borrow_mut();
                 st.saved.entries.pop();
@@ -162,7 +162,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                     return true;
                 }
                 let sh = shared.clone();
-                glib::idle_add_local_once(move || rewind(&sh, &cp));
+                crate::next(move || rewind(&sh, &cp));
             } else {
                 let diff = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store())
                     .map(|s| s.diff_since(&cp, 60_000)).unwrap_or_else(|e| format!("(couldn't read the checkpoint: {e})"));
@@ -230,7 +230,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 if c.spawn().is_ok() {
                     let w = st.ui.window.clone();
                     let sh = shared.clone();
-                    glib::idle_add_local_once(move || quit(&w, &sh));
+                    crate::next(move || quit(&w, &sh));
                 }
             }
         }

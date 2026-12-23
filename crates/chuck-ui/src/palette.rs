@@ -125,7 +125,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str) {
             dialog.close();
             let items = items.clone();
             // after the dialog is gone: an action may open another one
-            glib::idle_add_local_once(move || (items[i].run)());
+            crate::next(move || (items[i].run)());
         }
     };
     let f2 = fill.clone();

@@ -358,7 +358,7 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                             sh.borrow_mut().devices.retain(|d| d.name != name);
                             sh.borrow().look_again();
                             if let Some(f) = fill.upgrade().and_then(|f| f.borrow().clone()) {
-                                glib::idle_add_local_once(move || f());
+                                crate::next(move || f());
                             }
                         });
                         row.add_suffix(&x);
@@ -789,7 +789,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     run.connect_clicked(move |_| {
         d2.close();
         let sh = sh2.clone();
-        glib::idle_add_local_once(move || start(&sh, "/doctor".into()));
+        crate::next(move || start(&sh, "/doctor".into()));
     });
     let sh = shared.clone();
     dialog.connect_closed(move |_| {

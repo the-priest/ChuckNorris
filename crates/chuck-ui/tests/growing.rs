@@ -46,7 +46,7 @@ const REPLY: &str = "# Plan\n\nFirst **this**, then `that`:\n\n- one\n- two with
 struct Endless;
 impl ChatModel for Endless {
     fn chat(&self, _: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError> {
-        for i in 0..2000 {
+        for i in 0..20_000 {
             if sink.should_stop() {
                 return Err(ModelError::Stopped);
             }
@@ -83,56 +83,100 @@ fn bar(win: &adw::ApplicationWindow) -> gtk::Adjustment {
     find(win.upcast_ref(), &|w| w.has_css_class("chat-scroll")).and_downcast::<gtk::ScrolledWindow>().unwrap().vadjustment()
 }
 
-/// Reading further up while it writes on, with a slow finger on the touchpad.
-fn scrolling(win: &adw::ApplicationWindow, turn: u32, off: &Rc<Cell<Option<f64>>>) {
-    let bar = bar(win);
-    let below = bar.upper() - bar.page_size() - bar.value();
-    match turn {
-        60 => {
-            assert!(bar.upper() > bar.page_size() + 300.0, "long enough to scroll");
-            assert!(below < 40.0, "it follows: {below} px below");
+/// What someone does with a long talk while the answer is still being written.
+#[derive(Default)]
+struct Walk {
+    step: usize,
+    /// How long it has been at this step, in tenths of a second.
+    here: u32,
+    /// Where something was.
+    at: f64,
+    finger: Rc<Cell<u32>>,
+}
+
+impl Walk {
+    /// One look. True: all of it was done. Each step waits for what it needs
+    /// to see, however slow the computer is.
+    fn look(&mut self, win: &adw::ApplicationWindow) -> bool {
+        let bar = bar(win);
+        let below = bar.upper() - bar.page_size() - bar.value();
+        let chat = find(win.upcast_ref(), &|w| w.has_css_class("chat-scroll")).unwrap();
+        let said = |s: &str| texts(&chat).iter().any(|t| t.contains(s));
+        let button = |class: &str| find(win.upcast_ref(), &|w| w.has_css_class(class) && w.is::<gtk::Button>() && w.is_mapped()).and_downcast::<gtk::Button>();
+        let input = || find(win.upcast_ref(), &|w| w.is::<gtk::TextView>() && w.is_mapped()).and_downcast::<gtk::TextView>().expect("the message box").buffer();
+        self.here += 1;
+        let on = match self.step {
+            0 => {
+                assert!(!said("Sentence 60 of") || below < 2.0, "it follows: {below} px below");
+                // a slow finger on the touchpad, 4 px at a time: slower than it writes
+                said("Sentence 60 of") && {
+                    let (n, bar) = (self.finger.clone(), bar.clone());
+                    glib::timeout_add_local(Duration::from_millis(16), move || {
+                        bar.set_value(bar.value() - 4.0);
+                        n.set(n.get() + 1);
+                        if n.get() < 60 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+                    });
+                    true
+                }
+            }
+            1 => self.finger.get() == 60 && {
+                assert!(below > 200.0, "it was pulled back down: {below} px below");
+                self.at = bar.value();
+                true
+            },
+            2 => self.here > 10 && {
+                assert_eq!(self.at, bar.value(), "what you read stays where it is");
+                button("jump-btn").expect("a way back down").emit_clicked();
+                true
+            },
+            3 => self.here > 3 && below < 2.0 && {
+                bar.set_value(0.0);
+                true
+            },
+            // the earlier parts come above, and nothing moves
+            4 => {
+                let now = top_of(win, "message 520 ").expect("the first one shown");
+                self.here > 3 && now > 0.0 && now == std::mem::replace(&mut self.at, now) && {
+                    let more = |w: &gtk::Widget| w.downcast_ref::<gtk::Button>().is_some_and(|b| b.label().is_some_and(|l| l == "Show 520 earlier"));
+                    find(win.upcast_ref(), &more).and_downcast::<gtk::Button>().expect("a way to the earlier ones").emit_clicked();
+                    true
+                }
+            }
+            5 => self.here > 5 && bar.value() > 2000.0 && {
+                let now = top_of(win, "message 520 ").unwrap();
+                assert!((self.at - now).abs() < 2.0, "it moved from {} to {now}", self.at);
+                let shown: Vec<usize> = texts(&chat).iter().filter_map(|t| t.strip_prefix("message ")?.split(' ').next()?.parse().ok()).collect();
+                let odd = shown.iter().zip(120..600).position(|(a, b)| *a != b);
+                assert!(shown.len() == 480 && odd.is_none(), "{} shown, not each once in order: {:?}", shown.len(), odd.map(|i| &shown[i..(i + 6).min(shown.len())]));
+                assert!(said("Show 120 earlier") && said("Sentence 60 of"), "the answer is still there");
+                // what is sent while reading further up brings the end back in sight
+                input().set_text("shorter, please");
+                button("suggested-action").expect("a way to send").emit_clicked();
+                true
+            },
+            6 => said("shorter, please") && below < 2.0 && {
+                button("stopbtn").expect("a way to stop").emit_clicked();
+                true
+            },
+            7 => self.here > 5 && said("You stopped it.") && {
+                assert!(said("Sentence 0 of a long answer.") && said("Sentence 60 of"), "what was written is still there");
+                assert!(below < 2.0, "the end is in sight: {below} px below");
+                self.at = bar.page_size();
+                // it stays there when the message box takes more room
+                input().set_text("one\ntwo\nthree\nfour\nfive");
+                true
+            },
+            8 => bar.page_size() < self.at - 20.0 && {
+                assert!(below < 2.0, "the end is still in sight: {below} px below");
+                true
+            },
+            _ => return true,
+        };
+        if on {
+            (self.step, self.here) = (self.step + 1, 0);
         }
-        // 4 px at a time: slower than it writes
-        70 => {
-            let (n, bar) = (Cell::new(0), bar.clone());
-            glib::timeout_add_local(Duration::from_millis(16), move || {
-                bar.set_value(bar.value() - 4.0);
-                n.set(n.get() + 1);
-                if n.get() < 60 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
-            });
-        }
-        85 => {
-            assert!(below > 200.0, "it was pulled back down: {below} px below");
-            off.set(Some(bar.value()));
-        }
-        95 => {
-            assert_eq!(off.get(), Some(bar.value()), "what you read stays where it is");
-            let b = find(win.upcast_ref(), &|w| w.has_css_class("jump-btn")).and_downcast::<gtk::Button>().unwrap();
-            assert!(b.is_visible(), "a way back down");
-            b.emit_clicked();
-        }
-        100 => {
-            assert!(below < 40.0, "and it follows again: {below} px below");
-            bar.set_value(0.0);
-        }
-        // the earlier parts come above, and nothing moves
-        105 => {
-            off.set(Some(top_of(win, "message 520 ").expect("the first one shown")));
-            let more = |w: &gtk::Widget| w.downcast_ref::<gtk::Button>().is_some_and(|b| b.label().is_some_and(|l| l == "Show 520 earlier"));
-            find(win.upcast_ref(), &more).and_downcast::<gtk::Button>().expect("a way to the earlier ones").emit_clicked();
-        }
-        110 => {
-            assert!(bar.value() > 2000.0, "400 more above: {}", bar.value());
-            let now = top_of(win, "message 520 ").unwrap();
-            assert!((off.get().unwrap() - now).abs() < 2.0, "it moved from {:?} to {now}", off.get());
-            let chat = find(win.upcast_ref(), &|w| w.has_css_class("chat-scroll")).unwrap();
-            let shown: Vec<usize> = texts(&chat).iter().filter_map(|t| t.strip_prefix("message ")?.split(' ').next()?.parse().ok()).collect();
-            let odd = shown.iter().zip(120..600).position(|(a, b)| *a != b);
-            assert!(shown.len() == 480 && odd.is_none(), "{} shown, not each once in order: {:?}", shown.len(), odd.map(|i| &shown[i..(i + 6).min(shown.len())]));
-            assert!(texts(win.upcast_ref()).iter().any(|t| t.starts_with("Show 120 earlier")));
-            assert!(texts(win.upcast_ref()).iter().any(|t| t.contains("Sentence 400 of")), "the answer goes on");
-        }
-        _ => {}
+        assert!(self.here < 400, "it hangs at step {}: {below} px below, at {} of {}", self.step, bar.value(), bar.upper());
+        false
     }
 }
 
@@ -177,48 +221,20 @@ fn main() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join(format!("{}.json", &key[..16])), json!({"folder": home.join("demo"), "history": [], "entries": entries}).to_string()).unwrap();
 
-    let (done, turns, off) = (Rc::new(Cell::new(false)), Cell::new(0), Rc::new(Cell::new(None)));
-    let (ended, page) = (std::cell::OnceCell::new(), Cell::new(0.0));
-    let d2 = done.clone();
+    let done = Rc::new(Cell::new(false));
+    let (d2, mut walk) = (done.clone(), Walk::default());
     glib::timeout_add_local(Duration::from_millis(100), move || {
-        turns.set(turns.get() + 1);
-        assert!(turns.get() < 400, "it never stopped");
-        let Some(win) = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible()) else { return glib::ControlFlow::Continue };
-        scrolling(&win, turns.get(), &off);
-        let t = texts(win.upcast_ref());
-        if !t.iter().any(|t| t == "You stopped it.") {
+        let win = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible());
+        let Some(win) = win else { return glib::ControlFlow::Continue };
+        if !walk.look(&win) {
             return glib::ControlFlow::Continue;
-        }
-        for n in [0, 90] {
-            assert!(t.iter().any(|t| t.contains(&format!("Sentence {n} of a long answer."))), "what was written is still there");
-        }
-        // (what was sent while reading further up brought the end back in sight)
-        assert!(t.iter().any(|t| t == "shorter, please"));
-        // it stays in sight when the message box takes more room
-        let since = turns.get() - *ended.get_or_init(|| turns.get());
-        let bar = bar(&win);
-        let below = bar.upper() - bar.page_size() - bar.value();
-        match since {
-            0..5 => return glib::ControlFlow::Continue,
-            5 => {
-                assert!(below < 2.0, "the end is in sight: {below} px below");
-                page.set(bar.page_size());
-                let input = find(win.upcast_ref(), &|w| w.is::<gtk::TextView>() && w.is_mapped()).and_downcast::<gtk::TextView>().expect("the message box");
-                input.buffer().set_text("one\ntwo\nthree\nfour\nfive");
-                return glib::ControlFlow::Continue;
-            }
-            6..12 => return glib::ControlFlow::Continue,
-            _ => {
-                assert!(bar.page_size() < page.get() - 20.0, "the box grew");
-                assert!(below < 2.0, "the end is still in sight: {below} px below");
-            }
         }
         d2.set(true);
         win.close();
         glib::ControlFlow::Break
     });
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(Endless)), folder: Some(home.join("demo")), send: Some("tell me everything".into()),
-                                      then: vec![(12_500, "say shorter, please".into()), (14_000, "stop".into())], shot: Some((home.join("end.png"), 60_000)), width: 1200, height: 860, ..Default::default() });
+                                      shot: Some((home.join("end.png"), 200_000)), width: 1200, height: 860, ..Default::default() });
     assert!(done.get(), "it was looked at");
     // and the next message is answered knowing it
     let chats = std::fs::read_dir(&data).unwrap().flatten()

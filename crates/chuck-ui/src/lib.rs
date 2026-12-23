@@ -66,6 +66,18 @@ fn steady(l: &gtk::Label) {
     }
 }
 
+/// Right after what is happening now (a click, a key), before anything is drawn. Not when the window has nothing
+/// else to do: while a lot is drawn that comes late, and what was to be written down then would be out of order.
+pub(crate) fn next(f: impl FnOnce() + 'static) {
+    let mut f = Some(f);
+    gtk::glib::source::idle_add_local_full(gtk::glib::Priority::DEFAULT, move || {
+        if let Some(f) = f.take() {
+            f();
+        }
+        gtk::glib::ControlFlow::Break
+    });
+}
+
 /// A reply as it is on the screen after being shown each of these, one after
 /// the other (for the tests).
 #[doc(hidden)]

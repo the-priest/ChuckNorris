@@ -42,6 +42,8 @@
 - **Read in peace.** Scroll up while it writes, as slowly as you like, and the view stays where you put it. "Show earlier"
   puts the older messages above without moving what you are reading or touching a question that waits. At the end of the
   talk, the end stays in sight whatever grows; sending a message always takes you to it.
+- **Your answers stay where they belong.** On a busy computer a question you answered could end up below Chuck's reply to
+  it in the saved conversation, or be missing from it. It is written down the moment you answer.
 - **The terminal chat has a real input line.** A paste is one message, however many lines it has (each line used to
   start a job of its own); the arrows, words and history work as in a shell, Tab finishes commands and file names,
   Alt-Enter starts a new line. What you type stays at the bottom while Chuck's work scrolls above it, and a question

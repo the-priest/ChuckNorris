@@ -1546,7 +1546,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let weak = Rc::downgrade(&shared);
     shared.borrow_mut().go = Some(Rc::new(move |what: Do| {
         let Some(sh) = weak.upgrade() else { return };
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let busy = sh.borrow().running.is_some();
             match what {
                 Do::Settings(at) => settings_dialog(&sh, at),
@@ -1800,7 +1800,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     // the connection to the service and the account's model list, ready before the first message is sent
     if opts.model.is_none() {
-        glib::idle_add_local_once(|| setup::warm_up(&Settings::load()));
+        crate::next(|| setup::warm_up(&Settings::load()));
     }
     for p in &opts.attach {
         match gdk::Texture::from_filename(p) {

@@ -62,7 +62,7 @@ fn menu() -> (gtk::Popover, gtk::Box) {
 /// After the menu is gone: change the state and show it.
 fn later(shared: &Shared, f: impl FnOnce(&mut State, &Shared) + 'static) {
     let sh = shared.clone();
-    glib::idle_add_local_once(move || f(&mut sh.borrow_mut(), &sh));
+    crate::next(move || f(&mut sh.borrow_mut(), &sh));
 }
 
 pub(super) fn wire(shared: &Shared) {
@@ -185,7 +185,7 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
         let sh = sh.clone();
         move || {
             let sh = sh.clone();
-            glib::idle_add_local_once(move || settings_dialog(&sh, what));
+            crate::next(move || settings_dialog(&sh, what));
         }
     };
     let ai = shared.borrow().ai.clone();
@@ -249,7 +249,7 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
     let sh = shared.clone();
     col.append(&row("Another service or key…", "", false, &pop, move || {
         let sh = sh.clone();
-        glib::idle_add_local_once(move || settings_dialog(&sh, "ai"));
+        crate::next(move || settings_dialog(&sh, "ai"));
     }));
     pop
 }

@@ -27,19 +27,23 @@ fn main() {
     let ticks = proj.join("ticks");
     let count = move || std::fs::read_to_string(&ticks).map_or(0, |t| t.lines().count());
     let step = Rc::new(Cell::new(0));
-    let (s2, mut wait, mut had) = (step.clone(), 0, 0);
+    let (s2, mut wait, mut had, mut rest, was) = (step.clone(), 0, 0, 0, Cell::new(None));
     glib::timeout_add_local(Duration::from_millis(100), move || {
         let win = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible());
         let Some(win) = win else { return glib::ControlFlow::Continue };
         wait += 1;
+        // (libadwaita 1.5 doesn't hear a close while the dialog is still sliding in: nobody is that quick)
+        let at = win.visible_dialog().and_then(|d| d.child()).and_then(|c| c.compute_bounds(&win)).map(|b| (b.x(), b.y(), b.width()));
+        let still = at.is_some() && at == was.replace(at);
+        rest = if still { rest + 1 } else { 0 };
         match s2.get() {
             // the job is under way, with Settings open over it
-            0 if win.visible_dialog().is_some() && count() > 3 => {
+            0 if rest > 3 && count() > 3 => {
                 win.close();
                 (wait, had) = (0, count());
                 s2.set(1);
             }
-            1 if wait > 15 => {
+            1 if wait > 15 && (win.visible_dialog().is_none() || wait > 60) => {
                 assert!(win.visible_dialog().is_none(), "Settings is closed");
                 assert!(count() > had + 5, "the job goes on: {} then, {} now", had, count());
                 s2.set(2);

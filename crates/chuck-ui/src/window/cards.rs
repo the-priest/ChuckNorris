@@ -763,7 +763,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
             }
             // after this click is over: the buttons it came from are about to go
             let (f, sh, cmd, kind, id) = (f.clone(), sh.clone(), cmd.clone(), kind.clone(), id.clone());
-            glib::idle_add_local_once(move || {
+            crate::next(move || {
                 answered(&f, &format!("You said {said}."));
                 within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind, class: if critical { "crit-card".into() } else { "ask-card".into() },
                                                                                text: format!("```\n{cmd}\n```\n\nYou said **{said}**.") }));
@@ -835,7 +835,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
                 let _ = tx.send(word);
             }
             let f = foot.clone();
-            glib::idle_add_local_once(move || answered(&f, if yes { given } else { "Not given." }));
+            crate::next(move || answered(&f, if yes { given } else { "Not given." }));
         })
     };
     let g = give.clone();
@@ -874,7 +874,7 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
         }
         p2.set_sensitive(false);
         let (f2, sh, q, id) = (f2.clone(), sh.clone(), q.clone(), id.clone());
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             answered(&f2, &format!("You said: {a}"));
             within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(),
                                                                            text: format!("{q}\n\n**You:** {a}") }));

@@ -177,7 +177,7 @@ pub(super) fn refresh_programs(st: &State, shared: &Shared) {
     let w = Rc::downgrade(shared);
     let on_stop: Rc<dyn Fn(&crate::panel::Left)> = Rc::new(move |r| {
         let (Some(sh), r) = (w.upgrade(), r.clone()) else { return };
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let st = sh.borrow();
             if let Some(p) = st.programs.get(&r.talk) {
                 p.stop(&r.name);
@@ -195,7 +195,7 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     let on_toggle: Rc<dyn Fn(i64)> = Rc::new(move |id| {
         let Some(sh) = w1.upgrade() else { return };
         let sh2 = sh.clone();
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let mut st = sh2.borrow_mut();
             let on = st.daemons.get(id).is_some_and(|d| !d.enabled());
             st.daemons.enable(id, on);
@@ -205,7 +205,7 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     let on_remove: Rc<dyn Fn(i64)> = Rc::new(move |id| {
         let Some(sh) = w2.upgrade() else { return };
         let sh2 = sh.clone();
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let mut st = sh2.borrow_mut();
             if let Some(l) = st.daemon_live.get(&id) {
                 l.stop.store(true, Ordering::SeqCst);
@@ -217,7 +217,7 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     let on_read: Rc<dyn Fn()> = Rc::new(move || {
         let Some(sh) = w3.upgrade() else { return };
         let sh2 = sh.clone();
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let mut st = sh2.borrow_mut();
             st.inbox.mark_read();
             refresh_daemons(&st, &sh2);
@@ -227,7 +227,7 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     let on_forget: Rc<dyn Fn(serde_json::Value)> = Rc::new(move |id| {
         let Some(sh) = w4.upgrade() else { return };
         let sh2 = sh.clone();
-        glib::idle_add_local_once(move || {
+        crate::next(move || {
             let st = sh2.borrow();
             st.memory.forget_id(&id);
             refresh_daemons(&st, &sh2);
@@ -493,10 +493,10 @@ pub(super) fn refresh_devices(st: &State, shared: &Shared) {
     let (w1, w2) = (Rc::downgrade(shared), Rc::downgrade(shared));
     st.panel.set_devices(&rows, &st.device_notes, &checking,
         Rc::new(move |n| if let Some(sh) = w1.upgrade() {
-            glib::idle_add_local_once(move || check_device(&mut sh.borrow_mut(), &sh, &n));
+            crate::next(move || check_device(&mut sh.borrow_mut(), &sh, &n));
         }),
         Rc::new(move || if let Some(sh) = w2.upgrade() {
-            glib::idle_add_local_once(move || settings_dialog(&sh, "devices"));
+            crate::next(move || settings_dialog(&sh, "devices"));
         }));
 }
 
