@@ -32,7 +32,7 @@ fn home() -> PathBuf {
     std::fs::create_dir_all(h.join("work")).unwrap();
     std::fs::create_dir_all(d.join("voice/bin")).unwrap();
     let stt = d.join("voices/stt");
-    for f in ["silero_vad.onnx", "voices.onnx", "speakers/model.onnx", "parakeet-v3/encoder.int8.onnx", "parakeet-v3/decoder.int8.onnx", "parakeet-v3/joiner.int8.onnx", "parakeet-v3/tokens.txt",
+    for f in ["silero_vad.onnx", "voices.onnx", "parakeet-v3/encoder.int8.onnx", "parakeet-v3/decoder.int8.onnx", "parakeet-v3/joiner.int8.onnx", "parakeet-v3/tokens.txt",
               "whisper-turbo/turbo-encoder.int8.onnx", "whisper-turbo/turbo-decoder.int8.onnx", "whisper-turbo/turbo-tokens.txt"] {
         std::fs::create_dir_all(stt.join(f).parent().unwrap()).unwrap();
         std::fs::write(stt.join(f), "").unwrap();

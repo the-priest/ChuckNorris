@@ -86,14 +86,29 @@ def whole(c):
 
 def words(tokens, times, at):
     """Pieces of words put together: [when, word]."""
-    out = []
+    out, new = [], True
     for t, s in zip(tokens, times):
         t = t.replace("\u2581", " ")
-        if out and not t.startswith(" ") and not any(whole(c) for c in t):
+        if not t.strip():                    # (a space of its own comes before a number)
+            new = True
+            continue
+        if out and not new and not t.startswith(" ") and not any(whole(c) for c in t):
             out[-1][1] += t
-        elif t.strip():
+        else:
             out.append([round(at + s, 2), t.strip()])
+        new = t.endswith(" ")
     return out
+
+
+def sentences(ws, begin, end):
+    """(from, to) of each sentence among the words, and of each part of a long one."""
+    out, first = [], begin
+    for (t, w), nxt in zip(ws, ws[1:] + [None]):
+        if nxt is None or w[-1] in ".!?\u2026\u3002\uff01\uff1f" or w[-1] in ",;:\uff0c\uff1b" and t - first > 2:
+            stop = min(nxt[0] if nxt else end, t + 0.5 + 0.05 * len(w))
+            out.append((first, stop))
+            first = nxt[0] if nxt else end
+    return out or [(begin, end)]
 
 
 def main():
@@ -113,10 +128,10 @@ def main():
         vad = so.VoiceActivityDetector(c, buffer_size_in_seconds=60)
         emit(event="ready")
 
-        keep = bool(o.get("speakers"))
+        voices = Voices(so, np, o["speakers"], o.get("threads")) if o.get("speakers") else None
         past, begins = np.zeros(0, dtype=np.float32), 0      # what was heard lately, and where it begins
         waits = np.zeros(0, dtype=np.float32)
-        everything, total, last = [], 0, 0
+        total, last = 0, 0
         ended = True                                         # (a sentence did: the next begins with a capital)
         watch = bool(o.get("watch"))
         sure, pieces, spoken = 0.0, 0, 0
@@ -150,6 +165,9 @@ def main():
                         if ws:
                             ws[0][1] = ws[0][1][0].upper() + ws[0][1][1:]
                     ended = t[-1] in ".!?"
+                    if voices:
+                        for f, u in sentences(ws, a / RATE, (a + len(x)) / RATE):
+                            voices.heard(f, u, x[max(0, int(f * RATE) - a):int(u * RATE) - a])
                     emit(event="said", **{"from": round(a / RATE, 2), "to": round((a + len(x)) / RATE, 2)}, text=t, words=ws,
                          sure=round(sum(p) / len(p), 3) if p else None, lang=(getattr(r, "lang", "") or "").strip("<|>"))
                 elif len(x) > 1.5 * RATE + 2 * AROUND:           # somebody spoke, and it couldn't make it out
@@ -169,8 +187,6 @@ def main():
             if len(past) > 45 * RATE:
                 begins += len(past) - 45 * RATE
                 past = past[-45 * RATE:]
-            if keep:
-                everything.append(x)
             waits = np.concatenate([waits, x])
             n = len(waits) // window * window
             for i in range(0, n, window):
@@ -183,8 +199,8 @@ def main():
         said()
         if watch and spoken > RATE:
             watch_out()
-        if keep:
-            who(so, np.concatenate(everything) if everything else np.zeros(0, dtype=np.float32), o)
+        if voices:
+            emit(event="who", turns=voices.people())
         emit(event="done", s=round(total / RATE, 2))
     except Foreign:
         emit(event="foreign")
@@ -194,16 +210,80 @@ def main():
     return 0
 
 
-def who(so, samples, o):
-    s = o["speakers"]
-    n = max(1, int(o.get("threads") or 2))
-    cfg = so.OfflineSpeakerDiarizationConfig(
-        segmentation=so.OfflineSpeakerSegmentationModelConfig(pyannote=so.OfflineSpeakerSegmentationPyannoteModelConfig(model=s["segmentation"]), num_threads=n),
-        embedding=so.SpeakerEmbeddingExtractorConfig(model=s["embedding"], num_threads=n),
-        clustering=so.FastClusteringConfig(num_clusters=int(s.get("count") or -1), threshold=0.85),
-        min_duration_on=0.3, min_duration_off=0.5)
-    turns = so.OfflineSpeakerDiarization(cfg).process(samples).sort_by_start_time()
-    emit(event="who", turns=[[round(t.start, 2), round(t.end, 2), int(t.speaker)] for t in turns])
+# How alike (cosine) two voiceprints of one person are at least, on average; how
+# long a sentence has to be for its voiceprint to be worth much (seconds).
+ALIKE = 0.36
+WORTH = 1.4
+
+
+class Voices:
+    """Who speaks: a voiceprint of every sentence, those alike put together."""
+
+    def __init__(self, so, np, s, threads):
+        self.np, self.count = np, int(s.get("count") or 0)
+        self.ex = so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=s["embedding"], num_threads=max(1, int(threads or 2))))
+        self.said = []                                       # (from, to, voiceprint)
+
+    def heard(self, a, b, x):
+        np = self.np
+        if len(x) < RATE // 4:
+            self.said.append((a, b, None))
+            return
+        if len(x) < RATE // 2:
+            x = np.concatenate([x, x])
+        st = self.ex.create_stream()
+        st.accept_waveform(RATE, x)
+        st.input_finished()
+        e = np.array(self.ex.compute(st), dtype=np.float32)
+        self.said.append((a, b, e / max(float(np.linalg.norm(e)), 1e-9)))
+
+    def people(self):
+        np = self.np
+        good = [i for i, (a, b, e) in enumerate(self.said) if e is not None and b - a >= WORTH] or [i for i, s in enumerate(self.said) if s[2] is not None]
+        if not good:
+            return [[round(a, 2), round(b, 2), 0] for a, b, _ in self.said]
+        E = np.stack([self.said[i][2] for i in good])
+        long = np.array([self.said[i][1] - self.said[i][0] for i in good])
+        groups = self.together(E, long)
+        # a single sentence that is a little like somebody's is theirs, said oddly: not one person more
+        if not self.count and len(groups) > 1:
+            alone = [g for g in groups if len(g) == 1]
+            groups = [g for g in groups if len(g) > 1 or not any(h is not g and float((E[g] @ E[h].T).mean()) > ALIKE / 2 for h in groups)] or alone[:1]
+        middle = np.stack([(E[g] * long[g, None]).sum(0) for g in groups])
+        middle /= np.linalg.norm(middle, axis=1, keepdims=True)
+        out, before = [], 0
+        for a, b, e in self.said:
+            who = before if e is None else int((middle @ e).argmax())
+            before = who
+            out.append([round(a, 2), round(b, 2), who])
+        return out
+
+    def together(self, E, long):
+        """The two groups most alike put together, until none are alike enough (or `count` are left)."""
+        np = self.np
+        # (more than this take minutes: the longest are grouped, the rest go to the nearest)
+        most = 2500
+        pick = np.sort(np.argsort(-long)[:most])
+        sim = E[pick] @ E[pick].T
+        np.fill_diagonal(sim, -2)
+        groups = [[int(i)] for i in pick]
+        n = np.ones(len(groups))
+        left = len(groups)
+        while left > max(1, self.count):
+            i, j = divmod(int(sim.argmax()), len(groups))
+            if sim[i, j] <= -2 or not self.count and sim[i, j] < ALIKE:
+                break
+            i, j = min(i, j), max(i, j)
+            sim[i] = (sim[i] * n[i] + sim[j] * n[j]) / (n[i] + n[j])
+            sim[:, i] = sim[i]
+            sim[i, i] = -2
+            sim[j] = sim[:, j] = -2
+            sim[i][[k for k in range(len(groups)) if not groups[k]]] = -2
+            groups[i] += groups[j]
+            groups[j] = []
+            n[i] += n[j]
+            left -= 1
+        return [sorted(g) for g in groups if g]
 
 
 if __name__ == "__main__":

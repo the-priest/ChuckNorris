@@ -24,8 +24,6 @@ const STT_MODEL_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2";
 const VAD_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
 
-const SPEAKERS_URL: &str =
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const VOICES_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx";
 
@@ -255,7 +253,7 @@ fn model(dir: &Path, files: &[&str], url: &str, label: &str, say: &dyn Fn(&str),
 }
 
 /// What writing down a recording takes: the model for its language, the speech
-/// detector, and to tell the speakers apart two small models more.
+/// detector, and to tell the speakers apart a small model more.
 pub fn recordings(m: crate::hear::Model, speakers: bool, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if which("ffmpeg").is_some() {
@@ -271,8 +269,7 @@ pub fn recordings(m: crate::hear::Model, speakers: bool, say: &dyn Fn(&str), sto
     }
     model(&m.dir(), m.files(), m.url(), &format!("the speech model for {}", m.knows()), say, stop)?;
     if speakers {
-        let [parts, voices] = crate::hear::speaker_files();
-        model(parts.parent().unwrap_or(&stt), &["model.onnx"], SPEAKERS_URL, "the speaker model", say, stop)?;
+        let voices = crate::hear::voices();
         if !voices.exists() {
             download(VOICES_URL, &voices, "the model that tells voices apart", say, stop)?;
         }

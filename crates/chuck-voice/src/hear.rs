@@ -94,14 +94,13 @@ impl Model {
     /// Is all there that this takes?
     pub fn ready(self, speakers: bool) -> bool {
         voice_python().is_some() && voice_dir().join("stt/silero_vad.onnx").exists() && self.files().iter().all(|f| self.dir().join(f).exists())
-            && (!speakers || speaker_files().iter().all(|f| f.exists()))
+            && (!speakers || voices().exists())
     }
 }
 
-/// What cuts a talk into turns, and what tells the voices apart.
-pub(crate) fn speaker_files() -> [PathBuf; 2] {
-    let d = voice_dir().join("stt");
-    [d.join("speakers/model.onnx"), d.join("voices.onnx")]
+/// The model that tells voices apart.
+pub(crate) fn voices() -> PathBuf {
+    voice_dir().join("stt/voices.onnx")
 }
 
 /// One stretch of speech.
@@ -155,12 +154,11 @@ pub fn hear(file: &Path, m: Model, want: &Want, stop: &dyn Fn() -> bool, on: &mu
     let bad = |e: String| Not::Failed(e);
     let py = voice_python().ok_or_else(|| bad("the voice's Python environment isn't set up".into()))?;
     let script = sidecar("hear.py", SCRIPT).map_err(|e| bad(e.to_string()))?;
-    let [parts, voices] = speaker_files();
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let ask = json!({"file": file, "model": m.dir(), "kind": m.word(), "language": want.language.unwrap_or(""), "vad": voice_dir().join("stt/silero_vad.onnx"),
         // (all but one: the computer stays usable)
         "threads": cores.saturating_sub(1).clamp(1, 8), "watch": m == Model::Parakeet && want.language.is_none(),
-        "speakers": want.speakers.map(|n| json!({"count": n, "segmentation": parts, "embedding": voices}))});
+        "speakers": want.speakers.map(|n| json!({"count": n, "embedding": voices()}))});
     let mut c = std::process::Command::new(py);
     chuck_tools::tag(&mut c);
     c.arg("-I").arg(script).arg(ask.to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).current_dir("/");
