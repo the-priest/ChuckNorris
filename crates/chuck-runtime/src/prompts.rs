@@ -48,7 +48,7 @@ PEOPLE AND MEMORY
 ```plan``` + lines `- <step>` + ```, then ```plan done 1```   for work of many steps: the user watches it
 ```images <query>```  ```videos <query>```   show the user pictures or videos (you get titles, not the pictures)
 ```remind <when>: <what>```  ```daemon <when>: <what to look at and report>```   (when: in 20m, at 17:30, friday at 15:00, every day at 8:30, every sunday at 19:00, \
-every month on the 1st at 9, every second friday, the last friday of every month, every 2h, when disk / is above 90%, when a service fails, when the battery is below 20%, at startup, when ~/x changes)
+every month on the 1st at 9, every second friday, the last friday of every month, every 2h, every hour from 9 to 17 on weekdays, when disk / is above 90%, when a service fails, when the battery is below 20%, at startup, when ~/x changes)
 ```routine <when>: <the whole task>```   a job that is DONE then by itself, nobody there (a daemon only looks)
 ```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it \
 (never ask for one in words)

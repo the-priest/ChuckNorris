@@ -41,7 +41,7 @@
 - **Your other machines.** Phones on USB, PCs over SSH (Linux, Mac, Windows), and a checker on a USB stick
   for one with no network. `/check` and `chuck check` say what is wrong and what is fine, at no cost.
 - **Say when, the way you say it.** Every second Friday, the last Friday of the month, every quarter, every
-  year on 24 December: for reminders, watchers and jobs. `chuck remind "friday at 9: call the bank"`
+  year on 24 December, every 30 minutes from 9 to 5 on weekdays: for reminders, watchers and jobs. `chuck remind "friday at 9: call the bank"`
   and `chuck job "every sunday at 19: tidy my Downloads"` set one from a terminal, with no AI. And what you set
   waits for its time: it no longer goes off once right away.
 - **No more holes in a conversation.** Empty lines a model or a web page sends by the dozen, also those made of

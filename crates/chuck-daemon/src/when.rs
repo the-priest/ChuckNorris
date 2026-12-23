@@ -6,6 +6,7 @@
 //! every 30m / every 2h / every day        {"every": seconds}
 //! daily 08:30 / every day at 8:30         {"daily": "08:30"}
 //! every sunday at 19:00 / weekdays at 8   {"daily": "19:00", "on": ["sun"]}
+//! every hour from 9 to 11 on weekdays     {"daily": "09:00", "also": ["10:00", "11:00"], "on": [...]}
 //! every month on the 1st at 9             {"daily": "09:00", "mday": 1}
 //! every second friday at 9                {"daily": "09:00", "on": ["fri"], "weeks": 2, "from": week}
 //! the last friday of every month          {"daily": "09:00", "on": ["fri"], "nth": 31}
@@ -31,13 +32,20 @@ fn unit(u: &str) -> Option<u64> {
     UNITS.iter().find(|(n, _)| *n == u || u.strip_suffix('s') == Some(n)).map(|(_, s)| *s)
 }
 
+/// A pattern, made once.
+fn re(p: &str) -> regex::Regex {
+    use std::sync::{LazyLock, Mutex};
+    static KEPT: LazyLock<Mutex<std::collections::HashMap<String, regex::Regex>>> = LazyLock::new(Default::default);
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).entry(p.to_string()).or_insert_with(|| regex::Regex::new(p).unwrap()).clone()
+}
+
 /// As `tm_wday` counts them.
 const DAYS: [(&str, &str); 7] = [("sun", "Sunday"), ("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday")];
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const NUMBERS: [&str; 13] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 const SAY_WHEN: &str = "say when: 'in 20m', 'at 17:30', 'tomorrow at 9am', 'friday at 15:00', '24 december at 9', \
-    'every 30m', 'daily 08:30', 'every sunday at 19:00', 'weekdays at 8', 'every month on the 1st at 9', \
+    'every 30m', 'every hour from 9 to 17 on weekdays', 'daily 08:30', 'every sunday at 19:00', 'weekdays at 8', 'every month on the 1st at 9', \
     'every second friday', 'the last friday of every month', 'every year on 24 december', \
     'when ~/src changes', 'when a service fails', 'when disk / is above 90%' or 'when `cmd` changes'";
 
@@ -133,7 +141,6 @@ fn span(words: &[&str]) -> Option<u64> {
 
 /// half past nine → 9:30, quarter to 6 → 5:45, at six → at 6, twice a day → at 9 and 21
 fn clocks(t: &str) -> String {
-    let re = |p: &str| regex::Regex::new(p).unwrap();
     let t = re(r"\b(?:every|each)?\s*(once|twice|(?:three|3) times|(?:four|4) times) (?:a|per|every) day\b").replace_all(t, |c: &regex::Captures| match &c[1] {
         "once" => "daily at 9", "twice" => "daily at 9:00 and 21:00", n if n.starts_with(['f', '4']) => "daily at 8:00 and 12:00 and 16:00 and 20:00", _ => "daily at 8:00 and 14:00 and 20:00" }.to_string());
     let t = re(r"\b(?:a )?(half|quarter|\w+)(?: minutes?| mins?)? (past|to|before) (\w+)\b").replace_all(&t, |c: &regex::Captures| {
@@ -148,13 +155,117 @@ fn clocks(t: &str) -> String {
         Some(h) => format!("{} {h}", &c[1]), None => c[0].to_string() }).into_owned()
 }
 
+/// Every so often, for a part of the day or on some days only: `every hour on
+/// weekdays`, `every 30 minutes from 9 to 5`, `hourly during the day`. None:
+/// it isn't said that way.
+fn within(t: &str, now: f64) -> Option<Result<Value, String>> {
+    let c = re(r"\b(?:(hourly)|(?:every|each)\s+(?:(\d+|half an|half|other|[a-z]+)\s+|(\d+))?(hours?|hrs?|h|minutes?|mins?|m))\b").captures(t)?;
+    let said = c.get(0)?;
+    let rest = format!("{} {}", &t[..said.start()], &t[said.end()..]).trim().to_string();
+    if rest.is_empty() {
+        return None;
+    }
+    let u = if c.get(1).is_some() || c[4].starts_with('h') { 60 } else { 1 };
+    let step = match c.get(2).or(c.get(3)).map(|n| n.as_str()) { None => u, Some("half an" | "half") => u / 2, Some("other") => 2 * u, Some(n) => number(n)? * u };
+    // the part of the day
+    let clock = r"(?:at )?(\d{1,2}(?:[:.]\d\d)?\s?(?:am|pm)?|noon|midday|midnight)(?: o'?clock)?";
+    let span = re(&format!(r"\b(?:(?:from|between)\s+)?{clock}\s*(?:to|and|until|till|-)\s*{clock}(?:\s|$)"));
+    let named = re(r"\b(?:(?:during|in|within) (?:the )?|at |over )?(day ?time|day|work(?:ing)? hours|office hours|business hours|mornings?|afternoons?|evenings?|nights?)\b");
+    let at = |s: &str, after: Option<i32>| -> Option<i32> {
+        let (n, half) = match s { "noon" | "midday" => ("12", None), "midnight" => ("24", None), s => match s.strip_suffix("pm") { Some(n) => (n, Some(12)), None => s.strip_suffix("am").map_or((s, None), |n| (n, Some(0))) } };
+        let (h, m) = n.trim().split_once([':', '.']).unwrap_or((n.trim(), "0"));
+        let (h, m): (i32, i32) = (h.parse().ok()?, m.parse().ok()?);
+        let h = match half { Some(add) if h <= 12 => h % 12 + add, Some(_) => return None, None => h };
+        let v = h * 60 + m;
+        // (9 to 5 ends at 17)
+        let v = if half.is_none() && after.is_some_and(|a| v < a && v + 720 > a && h < 12 && a < 720) { v + 720 } else { v };
+        (h <= 24 && m < 60 && v <= 1440).then_some(v)
+    };
+    let (from, to, days) = if let Some(s) = span.captures(&rest) {
+        let (Some(a), whole) = (at(s[1].trim(), None), s.get(0)?) else { return Some(Err("that time doesn't exist".into())) };
+        let Some(b) = at(s[2].trim(), Some(a)) else { return Some(Err("that time doesn't exist".into())) };
+        (a, b, format!("{} {}", &rest[..whole.start()], &rest[whole.end()..]))
+    } else if let Some(s) = named.captures(&rest).filter(|s| !rest[..s.get(0).map_or(0, |m| m.start())].ends_with("every ") || s[1].ends_with('s')) {
+        let whole = s.get(0)?;
+        let (a, b) = match &s[1] { w if w.contains("hours") => (540, 1020), w if w.starts_with("day") => (480, 1200), w if w.starts_with("morning") => (360, 720), w if w.starts_with("afternoon") => (720, 1080), w if w.starts_with("evening") => (1080, 1380), _ => (1320, 360) };
+        (a, b, format!("{} {}", &rest[..whole.start()], &rest[whole.end()..]))
+    } else {
+        (0, 1440 - 1, rest.clone())
+    };
+    // the days: whatever a time could be said for
+    let days = days.split_whitespace().filter(|w| !matches!(*w, "every" | "each" | "on" | "day")).collect::<Vec<_>>().join(" ");
+    let mut t = if days.is_empty() {
+        if (from, to) == (0, 1439) { return None }
+        json!({})
+    } else {
+        match day_and_time(&format!("every {days} at 00:00"), now) {
+            Ok(t) if t.get("on").is_some() && t.as_object().is_some_and(|o| o.len() == 2) => json!({"on": t["on"]}),
+            _ => return None,
+        }
+    };
+    if step < 5 {
+        return Some(Err("for a part of the day or some days, 5 minutes is the shortest: 'every 5 minutes from 9 to 17'".into()));
+    }
+    let last = if to <= from { to + 1440 } else { to };
+    let mut all: Vec<i32> = (0..).map(|k| from + k * step as i32).take_while(|m| *m <= last).map(|m| m % 1440).collect();
+    all.sort_unstable();
+    all.dedup();
+    let mut all: Vec<String> = all.iter().map(|m| format!("{:02}:{:02}", m / 60, m % 60)).collect();
+    t["daily"] = json!(all.remove(0));
+    if !all.is_empty() {
+        t["also"] = json!(all);
+    }
+    Some(Ok(t))
+}
+
+/// More times a day than are worth naming, as far apart as each other:
+/// `every hour from 09:00 to 17:00`.
+fn regular(times: &[&str]) -> Option<String> {
+    let m: Vec<i32> = times.iter().filter_map(|t| t.split_once(':')).filter_map(|(h, m)| Some(h.parse::<i32>().ok()? * 60 + m.parse::<i32>().ok()?)).collect();
+    if m.len() < 5 {
+        return None;
+    }
+    let gaps: Vec<i32> = (0..m.len()).map(|i| (m[(i + 1) % m.len()] - m[i]).rem_euclid(1440)).collect();
+    let step = *gaps.iter().min()?;
+    let each = match step { 60 => "every hour".to_string(), s if s % 60 == 0 => format!("every {} hours", s / 60), s => format!("every {s} minutes") };
+    let odd: Vec<usize> = (0..m.len()).filter(|i| gaps[*i] != step).collect();
+    match odd[..] {
+        [] => Some(each),
+        // (the one longer gap is the rest of the day; the first time after it begins the stretch)
+        [i] if i + 1 == m.len() && m[0] == 0 && gaps[i] < 2 * step => Some(each),
+        [i] => Some(format!("{each} from {} to {}", times[(i + 1) % m.len()], times[i])),
+        _ => None,
+    }
+}
+
 /// A time and the days it is meant for, in the words people use.
 fn day_and_time(t: &str, now: f64) -> Result<Value, String> {
+    read(t, now, 0)
+}
+
+/// (`deep`: how often it was taken apart already)
+fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
+    if deep > 3 {
+        return Err(SAY_WHEN.into());
+    }
     let t = clocks(t);
     let words: Vec<&str> = t.split_whitespace().collect();
     let odd = |w: &str| format!("'{w}' isn't part of a time I know: {SAY_WHEN}");
     let none = || String::from("that time doesn't exist");
-    let clock = regex::Regex::new(r"^(\d{1,2})(?:[:.h](\d\d))?(am|pm)?h?$").unwrap();
+    // on the 1st of March and September: that day of the month, in those months
+    let mut named: Vec<i32> = words.iter().filter_map(|w| month(w)).collect();
+    if named.len() > 1 {
+        let rest: Vec<&str> = words.iter().copied().filter(|w| month(w).is_none() && !matches!(*w, "of" | "and" | "year" | "every" | "each" | "in")).collect();
+        let mut t = read(&format!("every month {}", rest.join(" ")), now, deep + 1)?;
+        if t.get("mday").is_none() || t.as_object().is_none_or(|o| o.keys().any(|k| !matches!(k.as_str(), "daily" | "also" | "mday"))) {
+            return Err(SAY_WHEN.into());
+        }
+        named.sort_unstable();
+        named.dedup();
+        t["months"] = json!(named);
+        return Ok(t);
+    }
+    let clock = re(r"^(\d{1,2})(?:[:.h](\d\d))?(am|pm)?h?$");
     let (mut every, mut next, mut on, mut mday, mut ahead) = (false, false, Vec::<usize>::new(), None::<u32>, None::<i32>);
     // (year, month from 0, day); (hour, minute, is it clear which half of the day)
     let (mut date, mut time, mut part) = (None::<(Option<i32>, i32, i32)>, None::<(i32, i32, bool)>, None::<&str>);
@@ -289,8 +400,10 @@ fn day_and_time(t: &str, now: f64) -> Result<Value, String> {
         all.dedup();
         let first = all.remove(0);
         // (this one parsed again with its first time only, then given the others)
-        let again: Vec<&str> = words.iter().copied().filter(|w| !clock.is_match(w) && !matches!(*w, "am" | "pm" | "noon" | "midday" | "midnight" | "at" | "and" | "morning" | "evening" | "afternoon" | "night")).collect();
-        let mut t = day_and_time(&format!("{} at {first}", again.join(" ")), now)?;
+        // (the 10 of "10 march" is no time)
+        let dated = |i: usize| words.get(i + 1).is_some_and(|m| month(m).is_some()) || i > 0 && month(words[i - 1]).is_some() && (i < 2 || !clock.is_match(words[i - 2])) || i > 0 && matches!(words[i - 1], "every" | "each");
+        let again: Vec<&str> = words.iter().copied().enumerate().filter(|(i, w)| dated(*i) || !clock.is_match(w) && !matches!(*w, "am" | "pm" | "noon" | "midday" | "midnight" | "at" | "and" | "morning" | "evening" | "afternoon" | "night")).map(|w| w.1).collect();
+        let mut t = read(&format!("{} at {first}", again.join(" ")), now, deep + 1)?;
         t["also"] = json!(all);
         return Ok(t);
     } else if !more.is_empty() {
@@ -379,14 +492,13 @@ fn expand(p: &str) -> String {
 
 /// when I log in, every time the computer starts
 fn starts(t: &str) -> bool {
-    regex::Regex::new(r"^(?:when|every time|each time)\s+(?:i\s+(?:turn on|start|boot|switch on)\s+(?:the|my|this)\s+(?:computer|pc|laptop|machine)|i\s+log\s*in|(?:the|my|this)\s+(?:computer|pc|laptop|machine)\s+(?:starts|boots|is turned on|turns on)(?:\s+up)?)$").unwrap().is_match(t)
+    re(r"^(?:when|every time|each time)\s+(?:i\s+(?:turn on|start|boot|switch on)\s+(?:the|my|this)\s+(?:computer|pc|laptop|machine)|i\s+log\s*in|(?:the|my|this)\s+(?:computer|pc|laptop|machine)\s+(?:starts|boots|is turned on|turns on)(?:\s+up)?)$").is_match(t)
 }
 
 /// What people write -> a trigger. Err: what to write instead.
 pub fn parse_when(text: &str, now: f64) -> Result<Value, String> {
     let raw = text.trim().trim_end_matches([':', ',']).trim();
     let t = raw.to_lowercase();
-    let re = |p: &str| regex::Regex::new(p).unwrap();
     if !t.starts_with("when") {
         let t = t.replace("a.m.", "am").replace("p.m.", "pm").replace(',', " ").replace('\u{2013}', "-");
         let words: Vec<&str> = t.split_whitespace().collect();
@@ -400,7 +512,7 @@ pub fn parse_when(text: &str, now: f64) -> Result<Value, String> {
             ["at" | "on", "startup" | "start" | "boot" | "login"] | ["every" | "each", "startup" | "boot" | "login" | "start"] => Ok(json!({"startup": true})),
             ["every" | "each", "time", ..] if starts(&t) => Ok(json!({"startup": true})),
             ["every" | "each", ref rest @ ..] if span(rest).is_some() => every(span(rest).unwrap_or(0)),
-            _ => day_and_time(&t, now),
+            _ => within(&words.join(" "), now).unwrap_or_else(|| day_and_time(&t, now)),
         };
     }
     if starts(&t) {
@@ -495,6 +607,9 @@ pub fn describe(trig: &Value) -> String {
         return format!("every {n}s");
     }
     if trig.get("daily").is_some() {
+        if let Some(d) = regular(&times(trig)) {
+            return match &on_days(trig)[..] { [] => d, [1, 2, 3, 4, 5] => format!("{d}, on weekdays"), on => format!("{d}, on {}", in_words(&on.iter().map(|k| DAYS[*k].1).collect::<Vec<_>>())) };
+        }
         let d = in_words(&times(trig));
         let on: Vec<usize> = on_days(trig);
         let nth = |n: u64| match n { 31 => "last".to_string(), n => format!("{n}{}", match n { 1 | 21 => "st", 2 | 22 => "nd", 3 | 23 => "rd", _ => "th" }) };
@@ -734,7 +849,7 @@ mod tests {
             ("every first monday of the month", "on the first Monday of every month at 09:00"), ("on the last friday of every month at 16:00", "on the last Friday of every month at 16:00"),
             ("the 2nd tuesday of each month at 8", "on the second Tuesday of every month at 08:00"), ("every year on 24 dec", "every year on 24 December at 09:00"),
             ("yearly on december 24th at 18:00", "every year on 24 December at 18:00"), ("every quarter", "on the 1st of January, April, July and October at 09:00"),
-            ("every 3 months at 10", "on the 10th of March, June, September and December at 10:00"), ("every other month on the 1st", "on the 1st of January, March, May, July, September and November at 09:00"),
+            ("every 3 months at 10", "on the 10th of March, June, September and December at 10:00"), ("on the 1st of march and september at 9", "on the 1st of March and September at 09:00"), ("every january and july on the last day", "on the last day of January and July at 09:00"), ("every other month on the 1st", "on the 1st of January, March, May, July, September and November at 09:00"),
             ("every 6 months on the last day at 17:00", "on the last day of March and September at 17:00"), ("every month on the last day at 17:00", "on the last day of every month at 17:00"),
             ("every last day of the month at 18:00", "on the last day of every month at 18:00"), ("every second day of the month", "on the 2nd of every month at 09:00"),
             ("every 2 months on the first friday", "! that is two rules"), ("every second week of the month", "! that is two rules"),
@@ -751,6 +866,12 @@ mod tests {
             ("in half an hour", "at Tue 10 Mar 10:30"), ("in 1h30m", "at Tue 10 Mar 11:30"), ("in an hour and a half", "at Tue 10 Mar 11:30"), ("in two days", "at Thu 12 Mar 10:00"),
             ("in 2 hours and 15 minutes", "at Tue 10 Mar 12:15"), ("every half an hour", "every 30 minutes"), ("hourly", "every hour"), ("every other day", "every 2 days"),
             ("when my disk gets full", "when disk / is above 90%"), ("at midnight", "at Wed 11 Mar 00:00"), ("every hour:", "every hour"),
+            ("every hour on weekdays", "every hour, on weekdays"), ("hourly on weekdays", "every hour, on weekdays"), ("every 30 minutes from 9 to 17", "every 30 minutes from 09:00 to 17:00"),
+            ("every hour from 9 to 5 on weekdays", "every hour from 09:00 to 17:00, on weekdays"), ("on weekdays every hour from 9am to 5pm", "every hour from 09:00 to 17:00, on weekdays"),
+            ("every 2 hours between 8am and 8 pm", "every 2 hours from 08:00 to 20:00"), ("every half hour during the day", "every 30 minutes from 08:00 to 20:00"), ("every 15 minutes during work hours on monday and friday", "every 15 minutes from 09:00 to 17:00, on Monday and Friday"),
+            ("every other hour on weekends", "every 2 hours, on Sunday and Saturday"), ("every hour at night", "every hour from 22:00 to 06:00"), ("every hour between 22:00 and 6:00", "every hour from 22:00 to 06:00"), ("every hour, 9-17, mon-fri", "every hour from 09:00 to 17:00, on weekdays"),
+            ("every 3 hours on sunday", "every 3 hours, on Sunday"), ("every 6 hours from 8 to 20", "daily at 08:00, 14:00 and 20:00"), ("every weekday, every hour from 9:30 to 12:30", "every weekday at 09:30, 10:30, 11:30 and 12:30"),
+            ("every hour from noon to midnight", "every hour from 12:00 to 00:00"), ("every hour from 10pm to 2am", "every hour from 22:00 to 02:00"),
         ] {
             assert!(if d.starts_with("! ") { says(w).starts_with(d) } else { says(w) == d }, "{w}: {}, not {d}", says(w));
         }
@@ -763,7 +884,7 @@ mod tests {
             let one = around(&parse_when(w, now).unwrap(), now).1.unwrap();
             assert_eq!(next(w, one + 60.0), then, "{w}, the one after");
         }
-        for (w, e) in [("every 5 months", "every 2, 3, 4 or 6"), ("friday at 8 and 20", "one time"), ("every day from 9 to 17", "'from'"), ("when https://example.org/news changes", "every 2h: look at"), ("this morning", "has passed"), ("today at 9", "has passed"), ("31 february at 9", "doesn't exist"), ("2025-01-01 at 9", "has passed"), ("every blue moon", "'blue'"), ("9", "say when"), ("every friday tomorrow", "say when")] {
+        for (w, e) in [("every 5 months", "every 2, 3, 4 or 6"), ("friday at 8 and 20", "one time"), ("every day from 9 to 17", "'from'"), ("every minute on weekdays", "5 minutes"), ("every hour from 25 to 30", "doesn't exist"), ("every hour on fish", "'hour'"), ("when https://example.org/news changes", "every 2h: look at"), ("this morning", "has passed"), ("today at 9", "has passed"), ("31 february at 9", "doesn't exist"), ("2025-01-01 at 9", "has passed"), ("every blue moon", "'blue'"), ("9", "say when"), ("every friday tomorrow", "say when")] {
             assert!(says(w).starts_with("! ") && says(w).contains(e), "{w}: {}", says(w));
         }
         for bad in ["every 10s", "daily 25:00", "sometime", ""] {
@@ -772,6 +893,39 @@ mod tests {
         }
         assert_eq!(describe(&json!({"every": 7200})), "every 2 hours");
         assert_eq!(describe(&json!({"every": 86400})), "every day");
+    }
+
+    /// Any words at all: understood or told what to say, and what is understood
+    /// is said back in words that mean the same.
+    #[test]
+    fn any_words_are_understood_or_refused() {
+        const W: &[&str] = &["every", "each", "at", "on", "in", "from", "to", "between", "and", "the", "of", "day", "days", "hour", "hours", "minutes", "week", "month", "year", "weekdays", "weekend", "monday", "fri", "sun", "first", "second", "last", "31st", "0", "1", "2", "5",
+            "9", "17", "24", "31", "99", "2026", "2400", "99999999999", "4294967295", "9am", "12am", "12pm", "17:30", "9.30", "25:61", "31.02.2026", "2026-13-45", "february", "dec", "half", "quarter", "past", "noon", "midnight", "tomorrow", "today", "tonight", "next", "morning", "night",
+            "hourly", "daily", "when", "changes", "disk", "battery", "below", "%", "é", "-", "9-17", "mon-fri", "sun-sat", "1h30m", "0m", "other", "during", "until", ","];
+        let mut n = 7u64;
+        let mut roll = |k: usize| { n ^= n << 13; n ^= n >> 7; n ^= n << 17; (n % k as u64) as usize };
+        let now = local_at(2026, 2, 10, 10, 0);
+        let mut known = 0;
+        for _ in 0..if cfg!(debug_assertions) { 6000 } else { 60_000 } {
+            let s = (0..roll(8) + 1).map(|_| W[roll(W.len())]).collect::<Vec<_>>().join(" ");
+            let t = std::panic::catch_unwind(|| parse_when(&s, now)).unwrap_or_else(|_| panic!("{s:?}"));
+            match t {
+                Err(e) => assert!(e.len() > 10, "{s:?}: {e:?}"),
+                Ok(t) => {
+                    known += 1;
+                    let said = describe(&t);
+                    assert!(said != "?", "{s:?}: {t}");
+                    if t.get("daily").is_some() {
+                        assert!(around(&t, now).1.is_some_and(|a| a > now), "{s:?} never comes: {t}");
+                        if t.get("from").is_none() {
+                            assert_eq!(parse_when(&said, now).map(|t| describe(&t)), Ok(said.clone()), "{s:?} is said as {said:?}");
+                        }
+                    }
+                    let _ = check(&t, &json!({}), now - 1000.0, now, &Fake::default());
+                }
+            }
+        }
+        assert!(known > 150, "{known}");
     }
 
     #[test]

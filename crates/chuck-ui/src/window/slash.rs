@@ -12,7 +12,7 @@ const HELP: &str = "\
 - `/undo`: put the project back to before the last job · `/diff`: every change it made
 - `/remind <when>: <what>`: a reminder (in 20m, at 17:30, friday at 15:00, every day at 8:30, every second friday, on the 1st of every month)
 - `/job <when>: <what>`: a job done by itself then (every day at 8: sort my Downloads)
-- `/daemon <when>: <what>`: something to look at when it happens (every 2h, when a service fails, when the battery is below 20%, \
+- `/daemon <when>: <what>`: something to look at when it happens (every 2h, every hour from 9 to 17 on weekdays, when a service fails, when the battery is below 20%, \
 when disk / is above 90%, when ~/src changes); it only looks, and reports to the Inbox
 - `/doctor`: does everything Chuck needs work? · `/update` · `/restart`
 - `/export`: this conversation as Markdown · `/cost`: what was spent · `/clear`: a new conversation
