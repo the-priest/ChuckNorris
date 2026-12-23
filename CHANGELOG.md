@@ -47,6 +47,12 @@
 - **Old files too.** A list from an old Windows program or a CSV from Excel is read as it's meant (`Straße`, not
   `Stra?e`), found by a search, and keeps its encoding and line ends when it is changed. It looks into an SQLite
   database too: its tables, how many rows, and the first few.
+- **"Translate this contract, it should look the same."** A Word file, slides or an OpenDocument text says something
+  else and keeps its whole layout: headings, bold words, tables, lists, headers and footers, even which language the
+  spelling check uses. It reads all of them now, too: a list made with a style was read as plain lines, and what
+  stands above and below the pages wasn't read at all.
+- **It asks databases** the way you would: an SQLite file, PostgreSQL, MySQL. The step says what it asked ("Asked shop:
+  select …"), not the command around it, and a change to the data counts as a change.
 - **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
   brings its code along.
 - **It thinks where that pays:** before a job that needs a plan, before it repairs something, and after

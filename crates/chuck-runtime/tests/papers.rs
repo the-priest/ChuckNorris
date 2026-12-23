@@ -167,3 +167,29 @@ fn a_pdf_form_is_filled_in_signed_and_seen() {
     assert!(pics == 1 && second.contains("(page 2 of 2)"), "{second}");
     assert!(chuck_office::see::pdf_text(&d.join("form.pdf")).unwrap().contains("Đorđe Šćepanović"));
 }
+
+#[test]
+fn a_translation_looks_the_same_and_a_database_is_asked() {
+    let h = home();
+    std::fs::create_dir_all(h.join("Deals")).unwrap();
+    chuck_office::write(&h.join("Deals/Vertrag.docx"), "---\nheader: Weber GmbH\n---\n# Vertrag\n\nDie **Miete** ist am Ersten fällig.\n\n- Küche\n- Bad\n").unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```write Deals/Contract.docx like Deals/Vertrag.docx\n# Contract\n\n**Rent** is due on the first.\n\n- Kitchen\n- Bathroom\n\n[header] Weber Ltd\n```\n\
+         ```write Deals/Short.docx like Deals/Vertrag.docx\n# Contract\n```\n```write Deals/None.docx like Deals/nothing.docx\n# Contract\n```",
+        "```sql Deals/rents.db\ncreate table rent(who text, euro int);\ninsert into rent values ('Ana', 745), ('Ben', 910);\nselect who, euro from rent where euro > 800;\n```\nThis shows it:\n```sql\nselect 1\n```",
+        "Done: the contract is in English, and Ben pays the most.",
+    ]));
+    let (r, events) = run("like", &model, h.clone(), Access::Full);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (first, _) = heard(&c[1]);
+    assert!(first.contains("[created Deals/Contract.docx") && first.contains("the layout of Vertrag.docx, with 5 of its 5 lines"), "{first}");
+    assert!(first.contains("the old text has 5 lines and cells, the new one 1") && first.contains("there is no file"), "{first}");
+    assert!(!h.join("Deals/Short.docx").exists() && !h.join("Deals/None.docx").exists());
+    let now = chuck_office::read::read(&h.join("Deals/Contract.docx")).unwrap();
+    assert!(now.contains("**Rent** is due on the first.") && now.contains("- Kitchen\n- Bathroom") && now.contains("[header] Weber Ltd"), "{now}");
+    let (second, _) = heard(&c[2]);
+    assert!(second.contains("Ben") && !second.contains("Ana  "), "{second}");
+    let done: Vec<String> = events.iter().filter_map(|e| if let Event::Action { tool, arg, ok, summary, .. } = e { let d = chuck_runtime::words::did(tool, arg, *ok, summary); Some(format!("{} {}", d.verb, d.what)) } else { None }).collect();
+    assert!(done.iter().any(|d| d.starts_with("In rents.db: create table rent")), "{done:?}");
+}

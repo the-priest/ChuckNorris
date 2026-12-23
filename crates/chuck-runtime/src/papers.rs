@@ -65,6 +65,37 @@ pub fn write(dir: &Path, rel: &str, body: &str, access: Access) -> Result<(chuck
     Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }
 
+/// Write a document that looks like another one and says something else.
+/// -> (its change, what came of it)
+pub fn fill(dir: &Path, rel: &str, like: &Path, body: &str) -> Result<(chuck_tools::Change, String), String> {
+    let p = chuck_tools::fs::writable(dir, rel).map_err(|e| e.to_string())?;
+    if !like.is_file() {
+        return Err(format!("there is no file {}", like.display()));
+    }
+    let (bytes, said) = chuck_office::like::fill(like, body)?;
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("couldn't make its folder: {e}"))?;
+    }
+    let before = p.is_file().then(|| chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default());
+    if ext(&p) == "pdf" {
+        // (printed by LibreOffice: a browser doesn't know the layout)
+        let tmp = p.with_file_name(format!(".chuck-{}.{}", std::process::id(), ext(like)));
+        std::fs::write(&tmp, bytes).map_err(|e| format!("couldn't write there: {e}"))?;
+        let r = see::convert(&tmp, "pdf");
+        let _ = std::fs::remove_file(&tmp);
+        let out = r?;
+        let done = std::fs::copy(&out, &p).map_err(|e| e.to_string());
+        let _ = std::fs::remove_dir_all(out.parent().unwrap_or(&out));
+        done?;
+    } else {
+        chuck_office::zip::replace(&p, &bytes)?;
+    }
+    let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
+    let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
+    Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
+}
+
 /// The pictures a text shows.
 fn pictures(body: &str) -> Vec<String> {
     body.split("![").skip(1).filter_map(|r| {

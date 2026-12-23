@@ -82,6 +82,9 @@ fn docx(f: &Files) -> Result<String, String> {
     let doc = part(f, "word/document.xml").ok_or("it isn't a Word document inside")?;
     // which styles are headings, whatever they are called in this language
     let mut level: HashMap<String, usize> = HashMap::new();
+    // which styles are lists by themselves ("List Bullet"): (list, level), and what each is based on
+    let mut lists: HashMap<String, (String, String)> = HashMap::new();
+    let mut based: HashMap<String, String> = HashMap::new();
     if let Some(st) = part(f, "word/styles.xml") {
         let mut id = String::new();
         for b in bits(&st) {
@@ -92,6 +95,9 @@ fn docx(f: &Files) -> Result<String, String> {
                         "title" => drop(level.insert(id.clone(), 1)),
                         n => if let Some(k) = n.strip_prefix("heading ").and_then(|k| k.parse::<usize>().ok()) { level.insert(id.clone(), k); },
                     },
+                    "w:basedOn" => drop(based.insert(id.clone(), attr(attrs, "w:val").unwrap_or_default())),
+                    "w:numId" => lists.entry(id.clone()).or_default().0 = attr(attrs, "w:val").unwrap_or_default(),
+                    "w:ilvl" => lists.entry(id.clone()).or_default().1 = attr(attrs, "w:val").unwrap_or_default(),
                     _ => {}
                 }
             }
@@ -119,6 +125,16 @@ fn docx(f: &Files) -> Result<String, String> {
             kinds.extend(by.iter().filter(|(k, _)| k.0 == a).map(|(k, v)| ((n.clone(), k.1.clone()), *v)));
         }
     }
+    let of_style = |style: &str| {
+        let mut s = style;
+        for _ in 0..12 {
+            if let Some(l) = lists.get(s).filter(|l| !l.0.is_empty()) {
+                return Some(l.clone());
+            }
+            s = based.get(s)?;
+        }
+        None
+    };
     let links = rels(f, "word/_rels/document.xml.rels");
     let extra = |name: &str, tag: &str| -> HashMap<String, String> {
         let Some(x) = part(f, name) else { return HashMap::new() };
@@ -139,7 +155,7 @@ fn docx(f: &Files) -> Result<String, String> {
     // tables in tables: the innermost is written into the cell it is in
     let mut tables: Vec<(Vec<Vec<String>>, String)> = Vec::new();
     let (mut p, mut style, mut lvl, mut num) = (String::new(), String::new(), String::new(), String::new());
-    let (mut bold, mut italic, mut text, mut gone, mut in_run, mut code) = (false, false, false, 0, false, 0);
+    let (mut bold, mut italic, mut under, mut text, mut gone, mut in_run, mut code) = (false, false, false, false, 0, false, 0);
     let mut link: Vec<String> = Vec::new();
     let mut foot: Vec<String> = Vec::new();
     let mut counts: HashMap<(String, usize), u32> = HashMap::new();
@@ -151,9 +167,10 @@ fn docx(f: &Files) -> Result<String, String> {
                 "w:pStyle" => style = attr(attrs, "w:val").unwrap_or_default(),
                 "w:ilvl" => lvl = attr(attrs, "w:val").unwrap_or_default(),
                 "w:numId" => num = attr(attrs, "w:val").unwrap_or_default(),
-                "w:r" => (bold, italic, in_run) = (false, false, true),
+                "w:r" => (bold, italic, under, in_run) = (false, false, false, true),
                 "w:b" if in_run => bold = on(attrs),
                 "w:i" if in_run => italic = on(attrs),
+                "w:u" if in_run && link.is_empty() => under = on(attrs),
                 "w:t" => text = !empty,
                 "w:tab" if in_run => p.push('\t'),
                 "w:br" | "w:cr" => if attr(attrs, "w:type").as_deref() != Some("page") { p.push('\n') },
@@ -180,13 +197,15 @@ fn docx(f: &Files) -> Result<String, String> {
                 let t = unesc(t);
                 let head = level.contains_key(&style) || tables.last().is_some_and(|t| t.0.len() == 1);
                 let mark = if head || t.trim().is_empty() { "" } else { match (bold, italic) { (true, true) => "***", (true, _) => "**", (_, true) => "*", _ => "" } };
+                let under = under && !head && !t.trim().is_empty();
+                let (open, close) = if under { (format!("<u>{mark}"), format!("{mark}</u>")) } else { (mark.to_string(), mark.to_string()) };
                 // (two runs set alike are one)
-                if !mark.is_empty() && p.ends_with(mark) && !p.ends_with(&format!(" {mark}")) && p.len() > mark.len() {
-                    p.truncate(p.len() - mark.len());
-                    p += &format!("{t}{mark}");
+                if !close.is_empty() && p.ends_with(&close) && !p.ends_with(&format!(" {close}")) && p.len() > close.len() {
+                    p.truncate(p.len() - close.len());
+                    p += &format!("{t}{close}");
                 } else {
                     let (a, b) = (t.len() - t.trim_start().len(), t.trim_end().len());
-                    if mark.is_empty() { p += &t } else { p += &format!("{}{mark}{}{mark}{}", &t[..a], &t[a..b], &t[b..]) }
+                    if close.is_empty() { p += &t } else { p += &format!("{}{open}{}{close}{}", &t[..a], &t[a..b], &t[b..]) }
                 }
             }
             Bit::Close(name) => match name {
@@ -196,6 +215,12 @@ fn docx(f: &Files) -> Result<String, String> {
                 "w:instrText" => code -= 1,
                 "w:hyperlink" => if let Some(u) = link.pop().filter(|u| !u.is_empty()) { p += &format!("]({u})") },
                 "w:p" => {
+                    if num.is_empty() && !level.contains_key(&style) {
+                        if let Some((n, l)) = of_style(&style) {
+                            num = n;
+                            if lvl.is_empty() { lvl = l }
+                        }
+                    }
                     let l: usize = lvl.parse().unwrap_or(0);
                     let line = if let Some(k) = level.get(&style) {
                         if p.trim().is_empty() { String::new() } else { format!("\n{} {}\n\n", "#".repeat(*k), p.trim()) }
@@ -207,7 +232,11 @@ fn docx(f: &Files) -> Result<String, String> {
                             format!("{n}.")
                         } else { "-".into() };
                         format!("{}{mark} {}\n", "  ".repeat(l), p.trim())
-                    } else if p.trim().is_empty() { "\n".into() } else { format!("{p}\n\n") };
+                    } else if p.trim().is_empty() { "\n".into() } else {
+                        // (what follows a list isn't part of its last item)
+                        let gap = if tables.is_empty() && out.ends_with('\n') && !out.ends_with("\n\n") { "\n" } else { "" };
+                        format!("{gap}{p}\n\n")
+                    };
                     match tables.last_mut() { Some(t) => t.1 += &format!("{}\n", p.trim()), None => out += &line }
                     p.clear();
                     for s in said.drain(..) {
@@ -231,6 +260,22 @@ fn docx(f: &Files) -> Result<String, String> {
     }
     for (i, t) in foot.iter().enumerate() {
         out += &format!("\n[^{}]: {t}\n", i + 1);
+    }
+    // what stands above and below every page (the same in several places: once)
+    let mut names: Vec<&String> = f.keys().filter(|n| n.ends_with(".xml") && (n.starts_with("word/header") || n.starts_with("word/footer"))).collect();
+    names.sort_by_key(|n| (!n.contains("header"), n.as_str()));
+    let mut edges: Vec<String> = Vec::new();
+    for n in names {
+        let kind = if n.contains("header") { "header" } else { "footer" };
+        for p in crate::edit::paras(&part(f, n).unwrap_or_default(), "docx") {
+            for l in p.text.lines().filter(|l| l.contains(char::is_alphabetic)) {
+                let l = format!("[{kind}] {}", l.trim());
+                if !edges.contains(&l) { edges.push(l) }
+            }
+        }
+    }
+    if !edges.is_empty() {
+        out += &format!("\n{}\n", edges.join("\n"));
     }
     Ok(out)
 }
@@ -435,16 +480,24 @@ fn xlsx(f: &Files) -> Result<String, String> {
     Ok(out)
 }
 
-fn pptx(f: &Files) -> Result<String, String> {
+/// The slides in their order: the file of each, and that of its notes.
+pub(crate) fn slides(f: &Files) -> Vec<(String, Option<String>)> {
     let links = rels(f, "ppt/_rels/presentation.xml.rels");
-    let main = part(f, "ppt/presentation.xml").ok_or("it isn't a PowerPoint file inside")?;
-    let order: Vec<String> = bits(&main).filter_map(|b| match b { Bit::Open { name: "p:sldId", attrs, .. } => links.get(&attr(attrs, "r:id")?).cloned(), _ => None }).collect();
-    let mut out = String::new();
-    for (i, t) in order.iter().enumerate() {
+    let main = part(f, "ppt/presentation.xml").unwrap_or_default();
+    bits(&main).filter_map(|b| match b { Bit::Open { name: "p:sldId", attrs, .. } => links.get(&attr(attrs, "r:id")?).cloned(), _ => None }).map(|t| {
         let file = if let Some(t) = t.strip_prefix('/') { t.to_string() } else { format!("ppt/{t}") };
-        out += &format!("\n## Slide {}\n\n{}\n", i + 1, part(f, &file).map(|x| slide(&x)).unwrap_or_default());
         let own = rels(f, &file.replace("slides/", "slides/_rels/").replace(".xml", ".xml.rels"));
-        if let Some(n) = own.values().find(|t| t.contains("notesSlide")).and_then(|t| part(f, &format!("ppt/{}", t.trim_start_matches("../")))) {
+        let notes = own.values().find(|t| t.contains("notesSlide")).map(|t| format!("ppt/{}", t.trim_start_matches("../")));
+        (file, notes)
+    }).collect()
+}
+
+fn pptx(f: &Files) -> Result<String, String> {
+    part(f, "ppt/presentation.xml").ok_or("it isn't a PowerPoint file inside")?;
+    let mut out = String::new();
+    for (i, (file, notes)) in slides(f).iter().enumerate() {
+        out += &format!("\n## Slide {}\n\n{}\n", i + 1, part(f, file).map(|x| slide(&x)).unwrap_or_default());
+        if let Some(n) = notes.as_ref().and_then(|t| part(f, t)) {
             let n = slide(&n);
             let n: Vec<&str> = n.lines().filter(|l| !l.trim().is_empty() && l.trim().parse::<u32>().is_err()).collect();
             if !n.is_empty() {

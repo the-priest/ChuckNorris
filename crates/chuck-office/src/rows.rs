@@ -28,8 +28,13 @@ pub fn is(l: &str) -> bool {
     l.len() > 1 && l.starts_with('|') && l.ends_with('|')
 }
 
-/// The cells of `| a | b |`; none for the line under the headings.
+/// The cells of `| a | b |` without their marks; none for the line under the headings.
 fn split(l: &str) -> Vec<String> {
+    cells(l).iter().map(|c| plain(c)).collect()
+}
+
+/// The cells of `| a | b |` as they are written.
+pub(crate) fn cells(l: &str) -> Vec<String> {
     let l = l.trim();
     let mut v = vec![String::new()];
     let mut it = l[1..l.len() - 1].chars().peekable();
@@ -41,7 +46,7 @@ fn split(l: &str) -> Vec<String> {
         }
     }
     let rule = |c: &String| { let c = c.trim().trim_matches(':'); !c.is_empty() && c.chars().all(|c| c == '-') };
-    if v.iter().all(rule) { vec![] } else { v.iter().map(|c| plain(c)).collect() }
+    if v.iter().all(rule) { vec![] } else { v }
 }
 
 fn plain(c: &str) -> String {

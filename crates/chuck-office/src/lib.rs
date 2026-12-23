@@ -9,6 +9,7 @@ pub mod edit;
 pub mod formula;
 mod functions;
 pub mod html;
+pub mod like;
 pub mod md;
 pub mod num;
 pub mod pdf;

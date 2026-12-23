@@ -172,6 +172,9 @@ fn shows(cmd: &str) -> bool {
 
 /// `mv … && ls …`: it changes something and shows how that turned out.
 pub(crate) fn ends_looking(cmd: &str) -> bool {
+    if chuck_tools::sql::ends_reading(cmd) {
+        return true;
+    }
     // a small script that reads and prints (`python3 - <<'E' … E`, `python3 -c '…'`) looks as well
     static HERE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static WRITES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -422,7 +425,7 @@ impl Exec<'_> {
         let before = if watch { fingerprint(self.root) } else { 0 };
         let (t_start, clock) = (now_secs(), std::time::SystemTime::now());
         let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
-        self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: cmd.clone() });
+        self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: chuck_tools::sql::shown(&cmd) });
         // a verification's exit status must be the whole pipeline's: `make test | tail` can't pass a
         // failure (a criterion's own verify command is a verification whichever tool runs it)
         let verifies = tag == "test" || {
@@ -632,7 +635,7 @@ impl Exec<'_> {
                            if files_changed { " · files changed" } else { "" });
         self.act(tag, cmd, r.ok(), &head);
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
-                                  clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else {
+                                  clip(&chuck_tools::sql::shown(cmd), 300), if out.trim().is_empty() { "(no output)".into() } else {
                                       chuck_core::evidence::fit(&r.output, self.shown()) }));
         if let Some(l) = r.letters {
             res.feedback.push(format!("[that came in {l}, not UTF-8: a program that reads it has to be told]"));

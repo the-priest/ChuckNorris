@@ -39,7 +39,10 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
         "write" => ("Making", what.into(), false),
         "edit" => ("Changing", what.into(), false),
         "mcp" => ("Using", what.into(), false),
-        _ => ("Running", command(what).into(), true),
+        _ => match chuck_tools::sql::about(command(what)) {
+            Some((db, q)) => ("Asking the database:", format!("{db}: {q}"), true),
+            None => ("Running", command(what).into(), true),
+        },
     }
 }
 
@@ -74,7 +77,10 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     match tool {
         "bash" | "sh" | "pc" => match crate::apps::opened(arg).filter(|_| ok) {
             Some(app) => d("computer", "Opened", ["xdg-open ", "gio open ", "gtk-launch "].iter().find_map(|t| app.strip_prefix(t)).unwrap_or(&app), &exit(summary)),
-            None => d("terminal", "Ran", command(arg), &exit(summary)),
+            None => match chuck_tools::sql::about(command(arg)) {
+                Some((db, q)) => d("terminal", &format!("{} {db}:", if chuck_tools::sql::changes(arg) { "In" } else { "Asked" }), &q, &exit(summary)),
+                None => d("terminal", "Ran", command(arg), &exit(summary)),
+            },
         },
         "test" => d("check", either("Checked", "Check failed:"), command(arg), &exit(summary)),
         "on" => d("computer", &format!("Ran on {first}"), rest, &exit(summary)),
@@ -253,6 +259,10 @@ mod tests {
         assert_eq!(f("write", "report.docx"), "Making report.docx");
         assert_eq!(f("bash", "cd x && make"), "Running make");
         assert_eq!(f("on pixel", "ls"), "Running ls");
+        let q = chuck_tools::sql::asked("```sql postgresql://a:b@h/shop\nselect 1\n```").trim_matches('`').trim_start_matches("bash\n").trim().to_string();
+        assert_eq!(f("bash", &q), "Asking the database: shop: select 1");
+        let d = did("bash", &q, true, "exit 0");
+        assert_eq!((d.verb.as_str(), d.what.as_str()), ("Asked shop:", "select 1"));
     }
 
     #[test]

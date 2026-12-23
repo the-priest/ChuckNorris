@@ -548,7 +548,13 @@ fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
                 continue;
             }
             '*' | '_' | '~' => {
-                let n = rest.chars().take_while(|x| *x == c).count().min(3);
+                let n = rest.chars().take_while(|x| *x == c).count();
+                // (a line to sign on is one)
+                if n > 3 {
+                    plain.push_str(&rest[..n]);
+                    i += n;
+                    continue;
+                }
                 let ok = match c { '~' => n == 2, '_' => !s[..i].ends_with(char::is_alphanumeric), _ => true };
                 let inner = &rest[n..];
                 if ok && inner.chars().next().is_some_and(|c| !c.is_whitespace()) {

@@ -432,13 +432,16 @@ pub fn glob_in(root: &Path, base: &Path, pattern: &str, max: usize) -> Result<St
 }
 
 /// A hash of every file's path, size and mtime: equal before and after a
-/// command means it changed nothing.
+/// command means it changed nothing. (A log that grew isn't a change: the
+/// server that writes it does that whatever the command was.)
 pub fn fingerprint(root: &Path) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let mut rows: Vec<(String, u64, i128)> = walk(root).filter_map(|e| {
         let m = e.metadata().ok()?;
         let mt = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as i128;
-        Some((e.path().strip_prefix(root).ok()?.to_string_lossy().into_owned(), m.len(), mt))
+        let log = e.path().extension().is_some_and(|x| x == "log");
+        let (len, mt) = if log { (0, 0) } else { (m.len(), mt) };
+        Some((e.path().strip_prefix(root).ok()?.to_string_lossy().into_owned(), len, mt))
     }).collect();
     rows.sort();
     rows.hash(&mut h);

@@ -28,10 +28,13 @@ Much data, or it comes out of a program: have a command print that same text int
 .docx .pdf .odt: Markdown. Optional first lines between --- : title, subtitle, author, date, font, size, accent: #RRGGBB, landscape: yes, header, footer, toc: yes. A chart: a line `chart: column | Title` (bar, line, area, stacked, pie) right above a table (it is drawn instead of the table). The few numbers that matter, large: a line `figures: €1.8M revenue in 2026 | 38% left after costs`. `\\newpage`, `![caption](picture.png)`. A .pdf can be your own HTML instead.
 .pptx: the same; each `## Title` is a slide (`# Title`: a title slide), `Notes: …` what to say.
 .xlsx: comma-separated rows, `# Name` before each sheet, formulas as typed (`=SUM(B2:B9)`), `€1,200.00` `12%` `2026-03-31` are typed as such, `chart: line | Title | A1:C9` under the rows (each column a series; `| rows` at the end: each row). You're told what every formula comes to.
+```write new.docx like old.docx``` + the old one's whole text as ```read``` shows it, line for line, in its new words + ```   a translation or a rewording in the same layout (.pptx, .odt too; `new.pdf like old.docx`)
 ```edit``` changes one that exists and keeps its look: SEARCH/REPLACE its words, or for .xlsx lines like `B7 = 42`, `Costs!C3 = =SUM(C1:C2)`; for a .pdf lines like `field name = value` (a form: ```read``` lists its fields), \
 `page 2 after \"Signature:\" = sign.png` or `= some words` (under, above, over \"…\", at 72,140), `delete page 3`, `keep pages 1-4`, `rotate page 2 right`, `add other.pdf 2-5 after page 1`, `add scan.jpg`.
 RUN
 ```bash``` + commands + ```                  shell commands
+```sql <database>``` + statements + ```      ask a database: an SQLite file, postgresql://…, mysql://… (what changes much: between begin and commit, looked at in there first; \
+what you only tried on real data goes out again)
 ```pc``` + commands + ```                    the same, on the real computer: software, services, devices, the user's logins \
 and files anywhere; `sudo` works (the user is asked; no password in the command). A program with a window (`gimp a.png`) opens on their screen \
 and stays there for them

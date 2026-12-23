@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Word, Excel, PowerPoint and PDF: read, written and changed without any of them installed"
 
 [dependencies]
+regex = "1.13.1"
 base64 = "0.23"
 flate2 = "1.1"
 libc = "0.2.191"

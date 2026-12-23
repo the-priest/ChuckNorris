@@ -153,6 +153,7 @@ An AI writes a document as the text it is good at, and Chuck sets it: `write rep
 `write book.xlsx` with rows and formulas. What comes back is what a person would check: what each formula
 comes to, which picture wasn't found, and, when the model can see, the pages themselves. A document that is
 read, searched or changed shows up as text everywhere, so a diff of a Word file is a diff of its words.
+`write new.docx like old.docx` puts a new text into an old layout, line for line as it was read (`chuck-office::like`).
 
 ## The rest
 
@@ -161,7 +162,7 @@ read, searched or changed shows up as text everywhere, so a diff of a Word file 
 | `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch`; `md` draws Markdown in a terminal |
 | `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
-| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`) |
+| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`), a database asked with the program that knows it (`sql`) |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `pdf` takes a PDF apart (a damaged or protected one too), fills in its form, puts words and pictures on its pages, moves pages, and adds the change at the end of the file, or writes it anew when something was taken out. `see` calls the few programs that draw pages and open scans, old formats and films |
 | `chuck-mail` | the mail and calendars other programs keep on this computer, read without disturbing them: `boxes` (which programs, which folders; finding), `mime`, `days` and `cal` (calendars, what repeats), `db` (their SQLite files, also while they are locked), `write` (drafts and appointments as files). Nothing in it can send |
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |

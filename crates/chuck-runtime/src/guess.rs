@@ -47,7 +47,7 @@ pub fn alters(cmd: &str) -> bool {
     static CHANGES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])(?:(?:rm|mv|cp|ln|touch|mkdir|rmdir|chmod|chown|install|kill|pkill|killall|tee|dd|patch|unzip|make|crontab|xdg-settings|update-\w+)\s|sed\s+(?:-\w+\s+)*-i|(?:npm|pnpm|yarn|pip3?|pipx|cargo|gem|go)\s+(?:i|ci|install|add|remove|uninstall|update|upgrade)\b|git\s+(?:checkout|apply|reset|pull|clone|stash|merge|restore)\b|(?:gsettings|dconf|xfconf-query|kwriteconfig\d?)\s+(?:set|write|reset|--)|systemctl\s+(?:--\w+\s+)*(?:start|stop|restart|reload|enable|disable|mask|unmask|daemon-reload|edit)\b)").expect("valid regex"));
     static NOWHERE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9&]?>{1,2}\s*(?:/dev/null|&\d)").expect("valid regex"));
     static INTO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:^|\s)[0-9&]?>{1,2}\s*["']?[\w~./$]"#).expect("valid regex"));
-    chuck_sandbox::root_word(cmd).is_some() || CHANGES.is_match(cmd) || INTO.is_match(&NOWHERE.replace_all(cmd, " "))
+    chuck_sandbox::root_word(cmd).is_some() || CHANGES.is_match(cmd) || chuck_tools::sql::changes(cmd) || INTO.is_match(&NOWHERE.replace_all(cmd, " "))
         || chuck_sandbox::about_the_computer(cmd).is_some_and(|w| w.starts_with("it installs"))
 }
 

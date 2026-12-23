@@ -100,6 +100,19 @@ pub fn written_from(head: &str) -> Option<(&str, &str)> {
     (clean(to) && clean(from)).then(|| (to.trim(), from.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`'))))
 }
 
+/// "contract-en.docx like Vertrag.docx" -> (what is written, the document whose look it takes).
+pub fn written_like(head: &str) -> Option<(&str, &str)> {
+    const PAPERS: &[&str] = &["docx", "docm", "dotx", "pptx", "pptm", "ppsx", "odt", "odp"];
+    fn bare(p: &str) -> &str {
+        p.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`'))
+    }
+    let end = |p: &str| p.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    let (to, like) = head.rsplit_once(" like ")?;
+    let (to, like) = (bare(to), bare(like));
+    let (a, b) = (end(to), end(like));
+    (PAPERS.contains(&b.as_str()) && (a == "pdf" || PAPERS.contains(&a.as_str()) && a[..2] == b[..2])).then_some((to, like))
+}
+
 /// ```write / ```edit / ```patch blocks, nested-fence aware.
 pub fn file_blocks(text: &str) -> Vec<FileBlock> {
     let lines: Vec<&str> = text.split('\n').collect();
@@ -565,6 +578,9 @@ mod tests {
         assert_eq!(v, [("~/Spending.xlsx from /tmp/plan.txt", "", false), ("b.docx from `notes.md`", "", false), ("c.txt", "from here\n", false)]);
         assert_eq!(written_from(v[0].0), Some(("~/Spending.xlsx", "/tmp/plan.txt")));
         assert_eq!(written_from(v[1].0), Some(("b.docx", "notes.md")));
+        assert_eq!(written_like("\"Rental contract.docx\" like Mietvertrag.docx"), Some(("Rental contract.docx", "Mietvertrag.docx")));
+        assert_eq!(written_like("en.pdf like de.docx"), Some(("en.pdf", "de.docx")));
+        assert!(written_like("what I like most.docx").is_none() && written_like("a.docx like b.pptx").is_none());
         assert_eq!(written_from("letters from home.txt"), Some(("letters", "home.txt"))); // (only when it has no body of its own)
     }
 

@@ -899,7 +899,7 @@ impl<'a> LeadRun<'a> {
             };
             // calls in the model's own format run as the blocks they mean; what it wrote as the
             // user's next words (and anything after) is invented
-            let reply = chuck_tools::normalize_calls(&reply, LEAD_TAGS).0;
+            let reply = chuck_tools::sql::asked(&chuck_tools::normalize_calls(&reply, LEAD_TAGS).0);
             let reply = chuck_tools::without_made_up_turns(&reply).to_string();
             convo.assistant(&reply);
             let mut reply = chuck_tools::refang(&reply);

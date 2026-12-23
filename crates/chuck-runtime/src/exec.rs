@@ -320,7 +320,8 @@ impl<'a> Exec<'a> {
         // what reaches the window is text it can show (a NUL from a binary file would bring GTK down)
         let shown = |s: &str, n: usize| s.chars().filter(|c| *c != '\0').take(n).collect();
         // (a command is told by what it does, not by the folder it goes to first: only its start is shown)
-        let arg = if matches!(tool, "bash" | "sh" | "pc" | "test") || tool.starts_with("on ") { crate::words::command(arg) } else { arg };
+        let runs = matches!(tool, "bash" | "sh" | "pc" | "test") || tool.starts_with("on ");
+        let arg = &if runs { chuck_tools::sql::shown(crate::words::command(arg)) } else { arg.to_string() };
         self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, 200), ok,
                                          summary: shown(summary, 300) });
     }
@@ -573,6 +574,24 @@ impl<'a> Exec<'a> {
     }
 
     fn file(&self, b: &chuck_tools::FileBlock, all: &[CriterionId], res: &mut StepResult) {
+        // ```write contract-en.docx like Vertrag.docx```: the same document with these words
+        let (named, mut like) = (b, None);
+        let own;
+        let b = match chuck_tools::written_like(&b.path).filter(|_| b.tag == "write" && !b.body.trim().is_empty()) {
+            None => b,
+            Some((to, old)) => match self.place_of(old, res) {
+                Ok(p) => {
+                    like = Some(p);
+                    own = chuck_tools::FileBlock { path: to.to_string(), ambiguous: false, ..named.clone() };
+                    &own
+                }
+                Err(e) => {
+                    self.act(&b.tag, to, false, &e);
+                    res.feedback.push(format!("[nothing was written to {to}: {e}]"));
+                    return;
+                }
+            },
+        };
         // ```write report.xlsx from rows.txt```: its content is in a file a command made
         let taken;
         let b = match chuck_tools::written_from(&b.path).filter(|_| b.tag == "write" && b.body.trim().is_empty()) {
@@ -668,7 +687,7 @@ impl<'a> Exec<'a> {
         let t0 = Instant::now();
         let paper = crate::papers::is(&b.path);
         if paper || b.tag == "edit" && crate::papers::editable(&b.path) {
-            return self.paper(b, (&dir, &rel, kept), all, res);
+            return self.paper(b, (&dir, &rel, kept), like.as_deref(), all, res);
         }
         let r = match b.tag.as_str() {
             "write" => chuck_tools::write_file(&dir, &rel, &b.body),
@@ -701,8 +720,8 @@ impl<'a> Exec<'a> {
         }
     }
 
-    /// The text of a file that is to be another one's content.
-    fn text_of(&self, from: &str, res: &mut StepResult) -> Result<String, String> {
+    /// A file this job may read, where it is.
+    fn place_of(&self, from: &str, res: &mut StepResult) -> Result<PathBuf, String> {
         let abs = match self.tool_outside(from, &format!("read {from}"), res)? {
             Some(p) => p,
             None => chuck_tools::safe(self.root, from).map_err(|e| e.to_string())?,
@@ -710,6 +729,12 @@ impl<'a> Exec<'a> {
         if secret_path(&abs) {
             self.logins(&format!("read {}", abs.display()), res)?;
         }
+        Ok(abs)
+    }
+
+    /// The text of a file that is to be another one's content.
+    fn text_of(&self, from: &str, res: &mut StepResult) -> Result<String, String> {
+        let abs = self.place_of(from, res)?;
         let size = abs.metadata().map_err(|_| format!("there is no file {from} (in a sandboxed folder /tmp is a command's own: write it inside the folder)"))?.len();
         if size > 20 << 20 {
             return Err(format!("{from} is too big ({} MB)", size >> 20));
@@ -719,12 +744,15 @@ impl<'a> Exec<'a> {
 
     /// A document (Word, Excel, PowerPoint, PDF…): made from what was
     /// written, or changed in place; then the AI sees how it came out.
-    fn paper(&self, b: &chuck_tools::FileBlock, (dir, rel, kept): (&Path, &str, Option<PathBuf>), all: &[CriterionId], res: &mut StepResult) {
+    fn paper(&self, b: &chuck_tools::FileBlock, (dir, rel, kept): (&Path, &str, Option<PathBuf>), like: Option<&Path>, all: &[CriterionId], res: &mut StepResult) {
         let ext = chuck_office::ext(Path::new(rel));
         let t0 = Instant::now();
         self.events.emit(Event::Running { id: self.id, tool: b.tag.clone(), cmd: b.path.clone() });
         let r = match b.tag.as_str() {
-            "write" => crate::papers::write(dir, rel, &b.body, self.sandbox.access).map(|(c, s)| (c, s, None)),
+            "write" => match like {
+                Some(l) => crate::papers::fill(dir, rel, l, &b.body),
+                None => crate::papers::write(dir, rel, &b.body, self.sandbox.access),
+            }.map(|(c, s)| (c, s, None)),
             "edit" if crate::papers::editable(rel) => crate::papers::edit(dir, rel, self.root, &b.body, self.sandbox.access),
             "edit" => Err(format!("a .{ext} isn't changed in place: ```read``` it and ```write``` it anew")),
             _ if ext == "pdf" => Err("a .pdf isn't added to piece by piece: ```write``` it whole; more pages go in with ```edit``` (`add other.pdf`)".into()),

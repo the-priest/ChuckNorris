@@ -85,11 +85,14 @@ fn port(cmd: &str, said: &str, dir: &Path) -> Option<String> {
         format!("port {port} is held by {} (process {pid}{place}): {}", read("comm"), crate::exec::clip(&read("cmdline"), 160))
     };
     let Some(p) = ports(said).last().or(ports(cmd).last()).copied() else {
-        // it doesn't say which: one started from here before is the likely one (the browser Chuck looks with isn't)
+        // it doesn't say which: those started from here before are the likely ones (the browser Chuck looks with
+        // isn't, nor is adb's own server)
         let here = dir.canonicalize().ok()?;
-        let browser = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.contains("chrom"));
-        return all.into_iter().filter_map(|(port, pid)| Some((port, pid?)))
-            .find(|(_, pid)| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|d| d == here) && !browser(*pid)).map(|(port, pid)| who(port, pid));
+        let browser = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.contains("chrom") || c.trim() == "adb");
+        let held: Vec<String> = all.into_iter().filter_map(|(port, pid)| Some((port, pid?)))
+            .filter(|(_, pid)| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|d| d == here) && !browser(*pid))
+            .take(4).map(|(port, pid)| who(port, pid)).collect();
+        return (!held.is_empty()).then(|| held.join("\n"));
     };
     Some(match all.iter().find(|l| l.0 == p)?.1 {
         Some(pid) => who(p, pid),

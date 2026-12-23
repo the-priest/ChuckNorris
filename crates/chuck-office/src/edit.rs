@@ -258,7 +258,7 @@ fn drop_between(o: &mut String, hit: &[&Para], a: usize, b: usize) {
 
 /// What really differs between two texts, word by word: (from, to in the
 /// old one, what is there now).
-fn differs(a: &str, b: &str) -> Vec<(usize, usize, String)> {
+pub(crate) fn differs(a: &str, b: &str) -> Steps {
     let cut = |s: &str| {
         let mut v: Vec<(usize, usize)> = Vec::new();
         let kind = |c: char| if c.is_alphanumeric() || matches!(c, '€' | '$' | '£' | '%') { 0 } else if c.is_whitespace() { 1 } else { 2 };
@@ -314,17 +314,27 @@ pub(crate) fn swap(x: &str, a: &str, b: &str, ext: &str) -> String {
 }
 
 fn swap_by(x: &str, a: &str, steps: &[(usize, usize, String)], ext: &str) -> String {
+    let all = paras(x, ext).iter().enumerate().filter_map(|(k, p)| {
+        let todo: Steps = p.text.match_indices(a).flat_map(|(i, _)| steps.iter().map(move |(s, e, n)| (i + s, i + e, n.clone()))).collect();
+        (!todo.is_empty()).then_some((k, todo))
+    }).collect();
+    set(x, &all, ext, &mut Vec::new())
+}
+
+/// What is to be done to a paragraph's text: (from, to, what is there then).
+pub(crate) type Steps = Vec<(usize, usize, String)>;
+
+/// Paragraphs changed, each (by its number) its own way. `after`: places in
+/// the file that are to stay true for what comes later.
+pub(crate) fn set(x: &str, steps: &HashMap<usize, Steps>, ext: &str, after: &mut [(usize, usize, String)]) -> String {
     let mut change: Vec<(usize, usize, String)> = Vec::new();
-    for p in paras(x, ext) {
-        let todo: Vec<(usize, usize, &str)> = p.text.match_indices(a).flat_map(|(i, _)| steps.iter().map(move |(s, e, n)| (i + s, i + e, n.as_str()))).collect();
-        if todo.is_empty() {
-            continue;
-        }
+    for (k, p) in paras(x, ext).into_iter().enumerate() {
+        let Some(todo) = steps.get(&k) else { continue };
         for (k, (from, to, at)) in p.parts.iter().enumerate() {
             let own = unesc(&x[*from..*to]);
             let end = at + own.len();
             let (mut new, mut pos) = (String::new(), *at);
-            for (s, e, n) in &todo {
+            for (s, e, n) in todo {
                 let mine = if s == e { *s > *at && *s <= end || k == 0 && *s == 0 } else { *s >= *at && *s < end };
                 if !mine && (*e <= pos || *s >= end) {
                     continue;
@@ -345,8 +355,12 @@ fn swap_by(x: &str, a: &str, steps: &[(usize, usize, String)], ext: &str) -> Str
     let mut out = x.to_string();
     change.sort_by_key(|c| std::cmp::Reverse(c.0));
     let br = match ext.get(..2) { Some("do") => "</w:t><w:br/><w:t xml:space=\"preserve\">", Some("od") => "<text:line-break/>", _ => " " };
+    let tab = match ext.get(..2) { Some("do") => "</w:t><w:tab/><w:t xml:space=\"preserve\">", Some("od") => "<text:tab/>", _ => "\t" };
     for (from, to, new) in change {
-        out.replace_range(from..to, &esc(&new).replace('\n', br));
+        let put = esc(&new).replace('\n', br).replace('\t', tab);
+        let more = put.len() as isize - (to - from) as isize + if new != new.trim() && out[..from].ends_with("<w:t>") { " xml:space=\"preserve\"".len() as isize } else { 0 };
+        after.iter_mut().filter(|a| a.0 >= to).for_each(|a| (a.0, a.1) = ((a.0 as isize + more) as usize, (a.1 as isize + more) as usize));
+        out.replace_range(from..to, &put);
         // Word drops spaces at the ends unless told to keep them
         if new != new.trim() && out[..from].ends_with("<w:t>") {
             out.replace_range(from - 1..from, " xml:space=\"preserve\">");
