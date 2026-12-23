@@ -62,7 +62,7 @@ pub fn write(dir: &Path, rel: &str, body: &str, access: Access) -> Result<(chuck
     let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
     let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
-    Ok((chuck_tools::Change { rel, path: p, before, after: Some(after) }, said))
+    Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }
 
 /// The pictures a text shows.

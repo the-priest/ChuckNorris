@@ -634,6 +634,9 @@ impl Exec<'_> {
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
                                   clip(cmd, 300), if out.trim().is_empty() { "(no output)".into() } else {
                                       chuck_core::evidence::fit(&r.output, self.shown()) }));
+        if let Some(l) = r.letters {
+            res.feedback.push(format!("[that came in {l}, not UTF-8: a program that reads it has to be told]"));
+        }
         if let Some(p) = whole {
             res.feedback.push(format!("[all of that output: ```read {0}``` (a page at a time) or ```grep <pattern> {0}```]", p.display()));
         }

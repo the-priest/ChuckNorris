@@ -183,7 +183,7 @@ pub fn diff_between(base: &Path, other: &Path, limit: usize) -> Result<(String, 
         let read = |p: &Path| if p.is_symlink() {
             fs::read_link(p).ok().map(|t| format!("-> {}\n", t.display()))
         } else {
-            fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+            fs::read(p).ok().map(|b| crate::letters::letters_of(&b).map_or_else(|| String::from_utf8_lossy(&b).into_owned(), |l| l.text(&b)))
         };
         let before = if kind == ChangeKind::Added { None } else { read(&base.join(&rel)) };
         let after = if kind == ChangeKind::Deleted { None } else { read(&other.join(&rel)) };

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
     "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
-    "draw", "secret", "think", "routine", "recall", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+    "draw", "secret", "think", "routine", "recall", "mail", "calendar", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
 pub struct LeadCall {
@@ -79,7 +79,7 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 pub(crate) const MADE: &str = "made";
 
 const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
-                         "routine", "recall", "undo"];
+                         "routine", "recall", "mail", "calendar", "undo"];
 
 /// How the lead runs one of them. Returns what the model reads.
 pub type Now<'a> = &'a mut dyn FnMut(&LeadCall, &mut StepResult) -> String;
@@ -687,6 +687,7 @@ impl<'a> Exec<'a> {
                 res.changes += 1;
                 let s = format!("{} {} (+{added} −{removed})", if ch.before.is_some() { "changed" } else { "created" }, ch.rel);
                 self.act(&b.tag, &ch.rel, true, &s);
+                let s = ch.note.iter().fold(s, |s, n| format!("{s}; {n}"));
                 res.feedback.push(match &kept {
                     Some(k) => format!("[{s}; the file as it was is kept at {}]", k.display()),
                     None => format!("[{s}]"),
@@ -712,7 +713,7 @@ impl<'a> Exec<'a> {
         if size > 20 << 20 {
             return Err(format!("{from} is too big ({} MB)", size >> 20));
         }
-        String::from_utf8(std::fs::read(&abs).map_err(|e| format!("{from}: {e}"))?).map_err(|_| format!("{from} isn't text"))
+        chuck_tools::letters::read_text(&abs).map(|t| t.0).map_err(|e| if e.kind() == std::io::ErrorKind::InvalidData { format!("{from} isn't text") } else { format!("{from}: {e}") })
     }
 
     /// A document (Word, Excel, PowerPoint, PDF…): made from what was

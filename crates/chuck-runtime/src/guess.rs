@@ -209,7 +209,7 @@ fn looks(act: &str) -> bool {
     let (tag, rest) = act.split_once(' ').unwrap_or((act, ""));
     match tag {
         "read" | "grep" | "glob" | "map" | "def" | "refs" | "find" | "look" | "check" | "screen" | "recall" | "search" | "fetch" | "browse" | "team" | "review"
-            | "devices" | "skill" => true,
+            | "devices" | "skill" | "mail" | "calendar" => true,
         "bash" | "sh" | "pc" => chuck_daemon::read_only_problem(rest, true).is_empty(),
         "bg" => rest.starts_with("log"),
         _ => false,

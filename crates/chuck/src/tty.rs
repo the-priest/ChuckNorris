@@ -141,7 +141,7 @@ fn take_terminal() -> bool {
 }
 
 /// Columns and rows.
-fn size() -> (usize, usize) {
+pub fn size() -> (usize, usize) {
     // SAFETY: fills a struct of our own
     let w = unsafe {
         let mut w: libc::winsize = std::mem::zeroed();

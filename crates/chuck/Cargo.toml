@@ -30,5 +30,6 @@ chuck-tools = { version = "18.0.0", path = "../chuck-tools" }
 chuck-ui = { version = "18.0.0", path = "../chuck-ui", optional = true }
 chuck-voice = { version = "18.0.0", path = "../chuck-voice" }
 libc = "0.2.191"
+regex = "1.13.1"
 serde_json = "1.0.154"
 unicode-width = "0.2"

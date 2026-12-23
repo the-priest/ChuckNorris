@@ -78,7 +78,7 @@ const PAPER_BYTES: u64 = 60 << 20;
 
 /// One file's matching lines (all of them: the caller keeps the first few).
 fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> Vec<String> {
-    let text = if paper(p) { chuck_office::say(p).and_then(|t| t.ok()) } else { std::fs::read_to_string(p).ok() };
+    let text = if paper(p) { chuck_office::say(p).and_then(|t| t.ok()) } else { crate::letters::read_text(p).ok().map(|t| t.0) };
     let Some(text) = text else { return Vec::new() };
     // most files don't match at all: one pass over the whole text says so, far faster than line by line
     // (`whole` is the pattern with ^ and $ at every line, as the line-by-line match reads them)
@@ -93,8 +93,21 @@ fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> 
 /// The same for one file asked for by name, whatever its size (a log of
 /// gigabytes) and encoding: read line by line. -> (the first `keep`, how many there are)
 fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(Vec<String>, usize), String> {
-    use std::io::BufRead;
-    let f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    use crate::letters::Letters;
+    use std::io::{BufRead, Read, Seek};
+    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    // what it's written in, from how it begins
+    let mut some = Vec::new();
+    let _ = std::io::Read::take(&mut f, 1 << 20).read_to_end(&mut some);
+    let letters = crate::letters::letters_of(&some).unwrap_or(Letters::Utf8);
+    if matches!(letters, Letters::Utf16Le | Letters::Utf16Be) {
+        // (its lines don't end where a byte says so)
+        let mut rows = grep_file(rx, rx, root, p);
+        let n = rows.len();
+        rows.truncate(keep);
+        return Ok((rows, n));
+    }
+    f.rewind().map_err(|e| format!("{}: {e}", p.display()))?;
     let rel = p.strip_prefix(root).unwrap_or(p).display().to_string();
     let (mut r, mut line, mut rows, mut hits) = (std::io::BufReader::with_capacity(1 << 16, f), Vec::new(), Vec::new(), 0);
     for n in 1.. {
@@ -102,7 +115,7 @@ fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(
         if r.read_until(b'\n', &mut line).map_err(|e| format!("{}: {e}", p.display()))? == 0 {
             break;
         }
-        let text = String::from_utf8_lossy(&line);
+        let text = letters.text(&line);
         let text = text.trim_end_matches(['\n', '\r']);
         if rx.is_match(text) {
             hits += 1;

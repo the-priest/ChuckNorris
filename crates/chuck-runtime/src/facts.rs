@@ -119,6 +119,10 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
     if !lost.is_empty() {
         out.push(format!("not on this computer, and not in anything you read: {}. Look for the real name, make it, or leave it out", lost.join(", ")));
     }
+    let calls = unseen_phones(answer, &[seen.text, seen.own]);
+    if !calls.is_empty() {
+        out.push(format!("nothing you read has this phone number: {}. Look at the source again, or leave it out", calls.join(" , ")));
+    }
     let sums = unseen_numbers(answer, &[seen.text, seen.own]);
     if !sums.is_empty() {
         out.push(format!("these numbers are in nothing you ran or read: {}. If you worked them out in your head, compute them with a command; if you \
@@ -259,6 +263,30 @@ fn there(p: &Path) -> bool {
     p.symlink_metadata().is_ok()
 }
 
+/// The digits of a text, those of one number next to each other however it's spaced.
+fn run_together(seen: &[&str]) -> String {
+    seen.iter().flat_map(|s| s.chars().chain(['\n'])).filter(|c| !matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '(' | ')' | '/' | '.' | '-' | '\u{2011}' | '\u{2013}')).collect()
+}
+
+/// Phone numbers nobody wrote (`+49 30 …` is the same as `030 …`).
+fn unseen_phones(answer: &str, seen: &[&str]) -> Vec<String> {
+    static PHONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\+\d|\b0\d|\(0?\d{2,5}\))[\d \u{a0}()/.\-\u{2011}\u{2013}]{5,20}\d\b").unwrap());
+    static DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,2}[./\- ]+\d{1,2}[./\- ]+\d{2,4}|^\d\d\.\d").unwrap());
+    let bare = LINK.replace_all(&CODE.replace_all(answer, " "), " ").into_owned();
+    let some: Vec<(&str, String)> = PHONE.find_iter(&bare).map(|m| m.as_str()).filter(|s| !DAY.is_match(s))
+        .map(|s| (s, s.chars().filter(char::is_ascii_digit).collect::<String>())).filter(|(_, d)| (8..=15).contains(&d.len())).collect();
+    if some.is_empty() {
+        return Vec::new();
+    }
+    let known = run_together(seen);
+    let mut out: Vec<String> = Vec::new();
+    for (s, d) in some {
+        if !known.contains(&d[d.len() - 7..]) && !out.iter().any(|o| o == s) { out.push(s.to_string()); }
+    }
+    out.truncate(4);
+    out
+}
+
 /// Numbers worth a check (three digits that mean something, or more) that
 /// are in nothing it saw, as they are or in other units.
 fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
@@ -271,7 +299,12 @@ fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
     }
     let known: Vec<f64> = seen.iter().flat_map(|s| numbers(s)).map(|(_, v, ..)| v).filter(|v| *v > 0.0).collect();
     let mut out: Vec<String> = Vec::new();
+    let digits = std::cell::LazyCell::new(|| run_together(seen));
     for (said, v, _, place) in wanted {
+        // (0151, 04109, 49 151: a code, or how one begins, is no amount)
+        if said.starts_with('0') && !said.contains(['.', ',']) && digits.contains(said.trim_start_matches('0')) || said.contains(' ') && digits.contains(&said.replace(' ', "")) {
+            continue;
+        }
         // as exact as it was written: 12.3 stands for 12.2 to 12.4 (rounded, or cut off)
         let slack = if place < 1.0 { place } else { place * 0.5 };
         let near = |k: f64, u: f64| (k / u - v).abs() <= (if u == 1.0 || slack > 0.0 { slack } else { 1.0 }) * 1.0001;
@@ -291,6 +324,9 @@ fn numbers(text: &str) -> Vec<(String, f64, usize, f64)> {
     NUMBER.find_iter(text).filter_map(|m| {
         // part of a name, a version, a date or a time
         let before = m.start().checked_sub(1).map(|i| b[i] as char);
+        if before == Some('+') && m.len() > 8 {
+            return None; // (a phone number)
+        }
         let after = b.get(m.end()).map(|c| *c as char);
         if before.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '/' | ':' | '#' | '-' | '.'))
             || after.is_some_and(|c| matches!(c, '_' | '/' | ':' | '-'))
@@ -448,6 +484,13 @@ mod tests {
             assert!(unseen_numbers(fine, &[s]).is_empty(), "{fine}: {:?}", unseen_numbers(fine, &[s]));
         }
         assert_eq!(unseen_numbers("Together 74,127 €, up 18.4 %.", &[s]), ["74,127", "18.4"]);
+        // codes are no amounts
+        let s = "Paul,Maier,0151 2345111\nAnna;0049-30-5550142\n04109 Leipzig, Tel. (0341) 99 88 776\n+49 151 9999003";
+        for fine in ["\"0151…\" and \"+49 151…\" are the same", "04109 Leipzig", "call +49 30 5550142 or 030/5550142", "0151-2345111", "+49 (0) 341 9988776", "from 01.02.2026 to 03.04.2026", "on 05/06/2026 at 08:00"] {
+            assert!(unseen_numbers(fine, &[s]).is_empty() && unseen_phones(fine, &[s]).is_empty(), "{fine}: {:?} {:?}", unseen_numbers(fine, &[s]), unseen_phones(fine, &[s]));
+        }
+        assert_eq!(unseen_numbers("+74,127 € and +1234 lines", &[s]), ["74,127", "1234"]);
+        assert_eq!(unseen_phones("Tel. 030 5550199, +49 341 9988777, (0341) 99 88 776", &[s]), ["030 5550199", "+49 341 9988777"]);
         assert!(unseen_numbers("`74127` in the file", &[s]).is_empty(), "what is quoted is its own");
     }
 }

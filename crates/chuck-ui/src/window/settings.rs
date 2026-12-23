@@ -238,6 +238,10 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let (own, own_list) = combo("In this project", &tilde(&folder), setup::access_of(s, &folder));
     own.set_visible(!whole);
     may.add(&own);
+    let mail = adw::SwitchRow::builder().title("Read my mail and calendar")
+        .subtitle("Off: it asks in each job. On: scheduled jobs can too. It only reads; a reply opens as a draft that you send")
+        .active(s.map.get(chuck_runtime::mail::SETTING).and_then(|v| v.as_bool()) == Some(true)).build();
+    may.add(&mail);
     page.add(&may);
 
     let on = adw::PreferencesGroup::builder().title("Until it's done").build();
@@ -297,6 +301,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         if !whole {
             setup::set_access(s, Some(&folder), own_list[own.selected() as usize]);
         }
+        s.set(chuck_runtime::mail::SETTING, mail.is_active().into());
         s.set("keep_going", persist.is_active().into());
         s.set("fleet_auto_continue", auto.is_active().into());
         s.set("command_timeout", ((cmd_min.value() * 60.0) as i64).into());

@@ -189,9 +189,18 @@ pub fn models_cmd(arg: Option<&str>) {
 }
 
 /// `chuck access [full | no-limits | ask | look | sandbox | sandbox-net] [-C DIR]`
-pub fn access_cmd(word: Option<&str>, folder: Option<&Path>) {
+pub fn access_cmd(word: Option<&str>, more: Option<&str>, folder: Option<&Path>) {
     let mut s = Settings::load();
-    if let Some(w) = word {
+    let mail = chuck_runtime::mail::SETTING;
+    if word == Some("mail") {
+        match more {
+            Some("on" | "yes") => s.set(mail, true.into()),
+            Some("off" | "no" | "ask") => s.set(mail, false.into()),
+            None => {}
+            _ => fail("chuck access mail [on | off]"),
+        }
+        save(&s);
+    } else if let Some(w) = word {
         let a = match w {
             "ask" | "guarded" => Access::Guarded,
             "full" => Access::Full,
@@ -199,7 +208,7 @@ pub fn access_cmd(word: Option<&str>, folder: Option<&Path>) {
             "look" | "readonly" | "read-only" => Access::ReadOnly,
             "sandbox" => Access::Sandbox,
             "sandbox-net" => Access::SandboxNet,
-            _ => fail("chuck access [full | no-limits | ask | look | sandbox | sandbox-net] [-C DIR]"),
+            _ => fail("chuck access [full | no-limits | ask | look | sandbox | sandbox-net] [-C DIR], or chuck access mail [on | off]"),
         };
         setup::set_access(&mut s, folder, a);
         save(&s);
@@ -210,6 +219,7 @@ pub fn access_cmd(word: Option<&str>, folder: Option<&Path>) {
             println!("{k}: {}", Access::parse(v.as_str().unwrap_or("")).label());
         }
     }
+    println!("mail and calendar: {}", if s.map.get(mail).and_then(|v| v.as_bool()) == Some(true) { "every job may read them (chuck access mail off)" } else { "asks in each job (chuck access mail on: never)" });
     println!("\n  full         works without asking; asks only before what nothing can bring back, or reading your saved logins\n  \
         no-limits    asks nothing, ever: a mistake can wipe a disk\n  \
         ask          looks freely, asks before it changes the computer (inside a project it works freely)\n  look         looks, changes nothing\n  \

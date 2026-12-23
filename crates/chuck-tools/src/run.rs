@@ -20,6 +20,8 @@ pub struct RunResult {
     pub timed_out: bool,
     pub stopped: bool,
     pub ms: u64,
+    /// What it wrote in, when that wasn't UTF-8 (`output` is right all the same).
+    pub letters: Option<&'static str>,
 }
 
 impl RunResult {
@@ -115,7 +117,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             Some(a) => a,
             None => return RunResult { exit: 126, output: "(not run: this folder is sandboxed but bubblewrap \
                 isn't installed — install bubblewrap, or give the folder full access)".into(),
-                timed_out: false, stopped: false, ms: 0 },
+                timed_out: false, stopped: false, ms: 0, letters: None },
         },
         None => argv,
     };
@@ -163,7 +165,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let mut child = match c.spawn() {
         Ok(ch) => ch,
         Err(e) => return RunResult { exit: 127, output: format!("couldn't start: {e}"), timed_out: false,
-                                     stopped: false, ms: 0 },
+                                     stopped: false, ms: 0, letters: None },
     };
     drop(c); // (it holds the program's side of its terminal open)
     let pgid = child.id() as i32;
@@ -270,7 +272,8 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     while let Ok(chunk) = rx.try_recv() {
         cap.push(&chunk);
     }
-    let mut output = readable(&cap.text());
+    let (said, letters) = cap.text();
+    let mut output = readable(&said);
     if left && !(lingered && o.theirs) {
         output.push_str("\n(something it started as root is still running: it can't be stopped from here)");
     }
@@ -291,7 +294,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         Err(_) => 128,
     };
     let exit = if (timed_out || stopped) && exit == 0 { 124 } else { exit };
-    RunResult { exit, output, timed_out, stopped, ms: t0.elapsed().as_millis() as u64 }
+    RunResult { exit, output, timed_out, stopped, ms: t0.elapsed().as_millis() as u64, letters }
 }
 
 /// How long a command that starts a server or a watcher in the foreground
@@ -374,16 +377,26 @@ impl Capped {
         }
     }
 
-    fn text(self) -> String {
-        let mut out = String::from_utf8_lossy(&self.head).into_owned();
+    /// (what it said, and what it wrote in when that isn't UTF-8)
+    fn text(self) -> (String, Option<&'static str>) {
+        use crate::letters::{letters_of, Letters};
+        let mut old = None;
+        let mut say = |b: &[u8]| match letters_of(b) {
+            Some(l @ Letters::Old(_)) => { old = l.name(); l.text(b) }
+            _ => String::from_utf8_lossy(b).into_owned(),
+        };
+        let mut out = say(&self.head);
         if !self.tail.is_empty() {
             let elided = self.total.saturating_sub(self.head.len() + self.tail.len());
             if elided > 0 {
                 out.push_str(&format!("\n… {elided} bytes elided …\n"));
             }
-            out.push_str(&String::from_utf8_lossy(&self.tail.into_iter().collect::<Vec<_>>()));
+            // (it can begin in the middle of a letter)
+            let tail: Vec<u8> = self.tail.into_iter().collect();
+            let cut = tail.iter().take(3).take_while(|b| (0x80..0xc0).contains(*b)).count();
+            out.push_str(&say(if elided > 0 { &tail[cut..] } else { &tail }));
         }
-        out
+        (out, old)
     }
 }
 

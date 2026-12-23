@@ -855,7 +855,7 @@ pub fn rename(mgr: Option<&Manager>, root: &Path, name: &str, new_name: &str, ti
     for (p, edits) in files {
         let rel = syntax::rel_in(root, &p).ok_or_else(|| LspError(format!("the rename would change {}, outside the project",
                                                                            p.display())))?;
-        let before = std::fs::read_to_string(root.join(&rel)).map_err(|e| LspError(format!("{rel}: {e}")))?;
+        let before = chuck_tools::fs::read_keep(&root.join(&rel)).map_err(|e| LspError(format!("{rel}: {e}")))?;
         for e in &edits {
             // every edit must replace the name itself: anything else means the
             // server saw a different version of the file than the one on disk

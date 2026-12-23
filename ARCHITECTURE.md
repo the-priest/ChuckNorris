@@ -43,6 +43,7 @@ Three ideas hold it together:
 | `hands` | other devices, the screen, health checks, programs left running, the plan |
 | `apps` | programs with a window: they are started apart from Chuck, and stay when it ends |
 | `browse` | the browser, open for the whole job |
+| `mail` | the user's mail and calendar: asked for once, found and read through `chuck-mail`, answered with a draft in their own program |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
 | `make` | pictures (`draw`), keys it uses and never sees (`secret`), time to think (`think`) |
@@ -161,6 +162,7 @@ read, searched or changed shows up as text everywhere, so a diff of a Word file 
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
 | `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `pdf` takes a PDF apart (a damaged or protected one too), fills in its form, puts words and pictures on its pages, moves pages, and adds the change at the end of the file, or writes it anew when something was taken out. `see` calls the few programs that draw pages and open scans, old formats and films |
+| `chuck-mail` | the mail and calendars other programs keep on this computer, read without disturbing them: `boxes` (which programs, which folders; finding), `mime`, `days` and `cal` (calendars, what repeats), `db` (their SQLite files, also while they are locked), `write` (drafts and appointments as files). Nothing in it can send |
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |

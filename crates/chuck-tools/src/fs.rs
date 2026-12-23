@@ -1,8 +1,8 @@
 //! Files inside a working folder, the way a careful engineer edits them.
 
+use crate::letters::{letters_of, read_text, Letters};
 use crate::blocks::edit_pairs;
 use std::fs;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 pub const MAX_FILE_BYTES: usize = 2 << 20;
@@ -127,9 +127,19 @@ fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 pub fn read_keep(p: &Path) -> std::io::Result<String> {
-    let mut s = String::new();
-    fs::File::open(p)?.read_to_string(&mut s)?;
-    Ok(s)
+    crate::letters::read_exact(p).map(|t| t.0)
+}
+
+/// A text file written in the letters it's kept in. (what there is to say of that)
+/// `turn`: a file they don't suffice for becomes UTF-8; else that is refused.
+fn put(p: &Path, rel: &str, text: &str, l: Letters, turn: bool) -> Result<Option<String>, FsError> {
+    let (bytes, note) = match (l.bytes(text), l.name()) {
+        (Ok(b), name) => (b, name.map(|n| format!("in {n}, as it was"))),
+        (Err(c), Some(n)) if turn => (text.as_bytes().to_vec(), Some(format!("it is UTF-8 now: {n}, which it was in, has no “{c}”"))),
+        (Err(c), n) => return Err(FsError::Refused(format!("{rel} is kept in {}, which has no “{c}”: say it with other signs, or turn the file into UTF-8 first (iconv)", n.unwrap_or("UTF-8")))),
+    };
+    write_atomic(p, &bytes).map_err(|e| FsError::Failed(format!("couldn't write {rel}: {e}")))?;
+    Ok(note)
 }
 
 /// "\r\n" when every line of the file ends in CRLF.
@@ -149,6 +159,8 @@ pub struct Change {
     pub path: PathBuf,
     pub before: Option<String>,
     pub after: Option<String>,
+    /// What else there is to say (the letters the file is kept in).
+    pub note: Option<String>,
 }
 
 impl Change {
@@ -167,8 +179,12 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
     if content.len() > MAX_FILE_BYTES {
         return Err(FsError::Refused("file too large (2 MB cap)".into()));
     }
-    let before = if p.is_file() { read_keep(&p).ok() } else { None };
-    let mut data = content.to_string();
+    let (before, letters) = match read_text(&p) {
+        Ok((t, l)) => (Some(t), l),
+        Err(_) => (None, Letters::Utf8),
+    };
+    // (the mark in front is the file's, and not twice)
+    let mut data = if letters == Letters::Utf8 { content } else { content.trim_start_matches('\u{feff}') }.to_string();
     if !data.contains('\r') {
         if let Some(b) = &before {
             data = with_eol(&data, eol_of(b));
@@ -177,7 +193,7 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| FsError::Failed(format!("couldn't write {rel}: {e}")))?;
     }
-    write_atomic(&p, data.as_bytes()).map_err(|e| FsError::Failed(format!("couldn't write {rel}: {e}")))?;
+    let note = put(&p, rel, &data, letters, true)?;
     if p.extension().is_some_and(|e| e == "sh") || data.starts_with("#!") {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(m) = fs::metadata(&p) {
@@ -186,7 +202,7 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
             let _ = fs::set_permissions(&p, perm);
         }
     }
-    Ok(Change { rel: rel_of(root, &p), path: p, before, after: Some(data) })
+    Ok(Change { rel: rel_of(root, &p), path: p, before, after: Some(data), note })
 }
 
 /// Add to the end of a file (created when missing): a big file written in
@@ -202,11 +218,12 @@ pub fn append_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsEr
         None
     };
     let mut whole = before.clone().unwrap_or_default();
-    // the part goes on a line of its own
+    // the part goes on a line of its own, and its lines end as the others do
+    let eol = eol_of(&whole);
     if !whole.is_empty() && !whole.ends_with('\n') {
-        whole.push_str(eol_of(&whole));
+        whole.push_str(eol);
     }
-    whole.push_str(content);
+    whole.push_str(&with_eol(content, eol));
     let mut ch = write_file(root, rel, &whole)?;
     ch.before = before;
     Ok(ch)
@@ -311,7 +328,7 @@ pub fn edit_office(root: &Path, rel: &str, body: &str) -> Result<(Change, String
     let before = chuck_office::say(&p).and_then(|t| t.ok());
     let said = chuck_office::edit::edit(&p, &pairs).map_err(|e| FsError::Refused(format!("{rel}: {e}")))?;
     let after = chuck_office::say(&p).and_then(|t| t.ok());
-    Ok((Change { rel: rel_of(root, &p), path: p, before, after }, said))
+    Ok((Change { rel: rel_of(root, &p), path: p, before, after, note: None }, said))
 }
 
 /// Changing a PDF: its form filled in, words and pictures put on its pages,
@@ -331,7 +348,7 @@ pub fn edit_pdf(root: &Path, rel: &str, body: &str, find: &dyn Fn(&str) -> Optio
     let before = chuck_office::say(&p).and_then(|t| t.ok());
     let done = chuck_office::pdf::edit(&p, &lines, find).map_err(|e| FsError::Refused(format!("{rel}: {e}")))?;
     let after = chuck_office::say(&p).and_then(|t| t.ok());
-    Ok((Change { rel: rel_of(root, &p), path: p, before, after }, done))
+    Ok((Change { rel: rel_of(root, &p), path: p, before, after, note: None }, done))
 }
 
 /// SEARCH text copied from a `read` page keeps its line numbers ("  229  if
@@ -382,7 +399,7 @@ pub fn edit_file(root: &Path, rel: &str, body: &str) -> Result<Change, FsError> 
         }
         return Err(FsError::Refused(format!("no such file: {rel} (read it first, or write it)")));
     }
-    let raw = read_keep(&p).map_err(|e| FsError::Failed(format!("couldn't read {rel}: {e}")))?;
+    let (raw, letters) = crate::letters::read_exact(&p).map_err(|e| FsError::Failed(format!("couldn't read {rel}: {e}")))?;
     let eol = eol_of(&raw);
     let mut text = if eol == "\r\n" { raw.replace("\r\n", "\n") } else { raw.clone() };
     for (n, (search, repl)) in blocks.iter().enumerate() {
@@ -411,8 +428,8 @@ pub fn edit_file(root: &Path, rel: &str, body: &str) -> Result<Change, FsError> 
         }
     }
     let data = with_eol(&text, eol);
-    write_atomic(&p, data.as_bytes()).map_err(|e| FsError::Failed(format!("couldn't edit {rel}: {e}")))?;
-    Ok(Change { rel: rel_of(root, &p), path: p, before: Some(raw), after: Some(data) })
+    let note = put(&p, rel, &data, letters, false)?;
+    Ok(Change { rel: rel_of(root, &p), path: p, before: Some(raw), after: Some(data), note })
 }
 
 pub fn delete_file(root: &Path, rel: &str) -> Result<Change, FsError> {
@@ -420,7 +437,7 @@ pub fn delete_file(root: &Path, rel: &str) -> Result<Change, FsError> {
     if p == root.canonicalize().unwrap_or_else(|_| root.to_path_buf()) {
         return Err(FsError::Refused("that's the whole project".into()));
     }
-    let before = if p.is_file() { read_keep(&p).ok() } else { None };
+    let before = if p.is_file() { read_text(&p).ok().map(|t| t.0) } else { None };
     if p.is_dir() {
         fs::remove_dir_all(&p).map_err(|e| FsError::Failed(e.to_string()))?;
     } else if p.exists() || p.is_symlink() {
@@ -428,7 +445,7 @@ pub fn delete_file(root: &Path, rel: &str) -> Result<Change, FsError> {
     } else {
         return Err(FsError::Refused(format!("no such file: {rel}")));
     }
-    Ok(Change { rel: rel_of(root, &p), path: p, before, after: None })
+    Ok(Change { rel: rel_of(root, &p), path: p, before, after: None, note: None })
 }
 
 /// A page of a file: numbered lines `start..end` (1-based), at most `limit`
@@ -455,6 +472,15 @@ pub fn page_spec<'a>(root: &Path, spec: &'a str) -> (&'a str, usize, Option<usiz
     }
 }
 
+/// What a kind of file says that another part of Chuck reads (a mail).
+type Also = fn(&Path) -> Option<String>;
+static ALSO: std::sync::OnceLock<Also> = std::sync::OnceLock::new();
+
+/// Files `f` can put into words are read as those words.
+pub fn also_reads(f: Also) {
+    let _ = ALSO.set(f);
+}
+
 /// The most of one line a read shows.
 const LONG_LINE: usize = 2000;
 
@@ -474,10 +500,13 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     if !meta.is_file() {
         return Err(FsError::Refused(format!("{path} isn't a regular file")));
     }
-    if meta.len() > 200 << 20 {
+    let also = ALSO.get().and_then(|f| f(&p));
+    if meta.len() > 200 << 20 && also.is_none() {
         return Err(FsError::Refused(format!("{path} is {} MB: grep in it, or take the part you need with a command (tail, sed -n)", meta.len() >> 20)));
     }
-    let text = if let Some(said) = chuck_office::say(&p) {
+    let text = if let Some(said) = also {
+        said
+    } else if let Some(said) = chuck_office::say(&p) {
         let t = said.map_err(|e| FsError::Failed(format!("{path}: {e}")))?;
         if t.trim().is_empty() {
             return Err(FsError::Refused(format!("{path} {NO_WORDS}: see it with ```look {path}```")));
@@ -485,26 +514,21 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
         t
     } else {
         let bytes = fs::read(&p).map_err(|e| FsError::Failed(e.to_string()))?;
-        if bytes[..bytes.len().min(4096)].contains(&0) {
-            return Err(FsError::Refused(match utf16(&bytes) {
-                Some(t) => return Ok(page_of(path, &t, start, end, limit)),
-                None => format!("{path} is a binary file ({}): a command that knows its kind can say more (file, strings, sqlite3, exiftool…)", kind_of(&bytes)),
-            }));
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
+        let Some(l) = letters_of(&bytes) else {
+            return Err(FsError::Refused(format!("{path} is a binary file ({}): a command that knows its kind can say more (file, strings, sqlite3, exiftool…)", kind_of(&bytes))));
+        };
+        let page = page_of(path, &l.text(&bytes), start, end, limit);
+        return Ok(match l.name() {
+            // (what a program that reads it has to be told)
+            Some(n) => format!("{page}[it is kept in {n}, not plain UTF-8: a program has to be told, as in Python's open(…, encoding=\"{}\"); ```edit``` and ```write``` keep it so]\n", l.codec()),
+            None => page,
+        });
     };
     Ok(page_of(path, &text, start, end, limit))
 }
 
 /// What is said of a document that is only pictures of its pages.
 pub const NO_WORDS: &str = "has no words in it, only pictures (a scan)";
-
-/// Text as Windows' Notepad and exports keep it.
-fn utf16(b: &[u8]) -> Option<String> {
-    let le = match b.get(..2)? { [0xff, 0xfe] => true, [0xfe, 0xff] => false, _ => return None };
-    let u: Vec<u16> = b[2..].chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
-    Some(String::from_utf16_lossy(&u))
-}
 
 fn kind_of(b: &[u8]) -> &'static str {
     const KINDS: &[(&[u8], &str)] = &[(b"\x7fELF", "a program"), (b"SQLite format 3", "an SQLite database"), (b"\x89PNG", "a picture"), (b"\xff\xd8", "a picture"), (b"GIF8", "a picture"), (b"RIFF", "a picture, sound or film"),
@@ -771,5 +795,48 @@ mod tests {
         let (d, a, rm) = unified("x.py", Some("a\nb\n"), Some("a\nc\nd\n"));
         assert_eq!((a, rm), (2, 1));
         assert!(d.contains("--- a/x.py") && d.contains("+c"));
+    }
+
+    /// An old list stays what it is: read as it's meant, changed in its own
+    /// letters, and never half destroyed.
+    #[test]
+    fn a_file_in_old_letters_is_read_and_kept_so() {
+        let r = tmp();
+        let old = |s: &str| encoding_rs::WINDOWS_1252.encode(s).0.into_owned();
+        let list = "Name;Straße\r\nJürgen Groß;Am Bühl 3\r\n";
+        fs::write(r.join("a.csv"), old(list)).unwrap();
+        let page = read_page(&r, "a.csv", 9000).unwrap();
+        assert!(page.contains("Jürgen Groß;Am Bühl 3") && page.contains("windows-1252") && page.contains("encoding=\"cp1252\""), "{page}");
+        let ch = edit_file(&r, "a.csv", "<<<<<<< SEARCH\nJürgen Groß;Am Bühl 3\n=======\nJürgen Groß;Am Bühl 5\nZoë;Höhe 1\n>>>>>>> REPLACE").unwrap();
+        assert_eq!(fs::read(r.join("a.csv")).unwrap(), old("Name;Straße\r\nJürgen Groß;Am Bühl 5\r\nZoë;Höhe 1\r\n"));
+        assert_eq!(ch.note.as_deref(), Some("in windows-1252, as it was"));
+        let no = edit_file(&r, "a.csv", "<<<<<<< SEARCH\nZoë\n=======\nZoë → Łódź\n>>>>>>> REPLACE").unwrap_err().to_string();
+        assert!(no.contains("has no “→”") && fs::read(r.join("a.csv")).unwrap().ends_with(&old("Zoë;Höhe 1\r\n")), "{no}");
+        append_file(&r, "a.csv", "Oma;Süd 2\n").unwrap();
+        assert!(fs::read(r.join("a.csv")).unwrap().ends_with(&old("Höhe 1\r\nOma;Süd 2\r\n")));
+        let ch = write_file(&r, "a.csv", "Łódź → ß\n").unwrap();
+        assert!(ch.note.unwrap().contains("UTF-8 now") && fs::read_to_string(r.join("a.csv")).unwrap() == "Łódź → ß\r\n");
+        // Excel's mark in front stays, and is not a letter of the first word
+        fs::write(r.join("b.csv"), "\u{feff}Größe;b\n1;2\n").unwrap();
+        assert!(read_page(&r, "b.csv", 9000).unwrap().contains("    1  Größe;b"));
+        write_file(&r, "b.csv", "Größe;b\n3;4\n").unwrap();
+        assert_eq!(fs::read_to_string(r.join("b.csv")).unwrap(), "\u{feff}Größe;b\n3;4\n");
+        // what couldn't be written back as it was isn't touched
+        let damaged = b"gr\xc3\xbcn bl\xc3\xa4ulich \xff rot\n".to_vec();
+        fs::write(r.join("c.txt"), &damaged).unwrap();
+        assert!(read_page(&r, "c.txt", 9000).unwrap().contains("grün bläulich"));
+        assert!(edit_file(&r, "c.txt", "<<<<<<< SEARCH\nrot\n=======\nblau\n>>>>>>> REPLACE").is_err());
+        assert_eq!(fs::read(r.join("c.txt")).unwrap(), damaged);
+        // found in a search, by name and in the folder
+        fs::write(r.join("d.txt"), old("eins\nStraße\n")).unwrap();
+        fs::write(r.join("e.txt"), Letters::Utf16Le.bytes("eins\r\nStraße\r\n").unwrap()).unwrap();
+        let g = crate::search::grep(&r, "Straße", "", 20).unwrap();
+        assert!(g.contains("d.txt:2:Straße") && g.contains("e.txt:2:Straße"), "{g}");
+        for f in ["d.txt", "e.txt"] {
+            assert!(crate::search::grep(&r, "Straße", f, 20).unwrap().contains("txt:2:Straße"), "{f}");
+        }
+        // and what a command says
+        let o = crate::run::bash("cat d.txt", crate::run::RunOpts::new(&r));
+        assert_eq!((o.output.trim_end(), o.letters), ("eins\nStraße", Some("windows-1252")));
     }
 }

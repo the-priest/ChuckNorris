@@ -98,6 +98,7 @@ It still asks before:
 
 - anything nothing could bring back, such as wiping a disk or running a script straight off the web;
 - reading your saved logins, or typing a password or key into a website;
+- reading your mail or calendar, once for a job;
 - setting up a job that will run later by itself.
 
 | Access | What it means |
@@ -156,9 +157,10 @@ chuck kit /media/usb
 | | |
 |---|---|
 | **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running; your screen, mouse and keyboard: it reads what stands where and clicks a button by its name |
-| **Files** | any text; precise edits rather than rewrites. PDFs, scans, photos and videos, which it looks at the way you would |
+| **Files** | any text, also in old Windows encodings, which stay as they are; precise edits rather than rewrites. SQLite databases. PDFs, scans, photos and videos, which it looks at the way you would |
 | **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, the numbers that matter large, real Office charts, and formulas it works out itself (dates, look-ups, loans, over a hundred functions), so it knows what the sheet says before you do. It changes a file you have without losing how it looks, and looks at the pages before it says they're done. No Office needed |
 | **PDF forms and pages** | fills in a form you were sent (it knows what each box is for), puts your signature and the date where they belong, takes pages out, turns them, puts them in order, joins files and scans into one. Protected and damaged files too, in any script. Nothing goes to a website for it |
+| **Mail and calendar** | reads what Thunderbird, Evolution, KMail, Geary or Claws keep on your computer: finds a mail and the talk it belongs to, saves what's attached, says which of the offered times is free. An answer opens as a draft in your mail program, and an appointment opens in your calendar. **It never sends anything itself**, you do |
 | **The web** | search over several engines, news by date, reading pages and PDFs (it answers with links and says when they were written), and a real browser it clicks and types in. Sites stay signed in between jobs, in a profile only Chuck uses |
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |

@@ -18,6 +18,7 @@ pub mod hands;
 mod hints;
 pub mod lead;
 pub mod loops;
+pub mod mail;
 mod make;
 pub mod apps;
 pub mod papers;
@@ -335,6 +336,7 @@ pub(crate) fn wrap_lsp(cfg: &RuntimeConfig, folder: &Path) {
 impl Runtime {
     pub fn new(model: Arc<dyn ChatModel>, cfg: RuntimeConfig, events: Events) -> Runtime {
         let kernel = Arc::new(Kernel::new(cfg.slots));
+        chuck_tools::fs::also_reads(mail::in_file);
         Runtime { kernel, model, cfg, events }
     }
 

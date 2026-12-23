@@ -6,6 +6,7 @@ mod connect;
 mod devices;
 mod edit;
 mod job;
+mod md;
 mod term;
 mod tty;
 mod watch;
@@ -53,6 +54,7 @@ SETTINGS (the window has the same ones)
       no-limits  everything, never asking: a mistake can wipe a disk
       ask        it shows you each change to the computer first
       look       nothing is changed
+  chuck access mail [on | off]   whether jobs may read your mail and calendar without asking
   chuck doctor                 check everything Chuck itself depends on
   chuck voice [install|say …]  speaking and listening
   chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
@@ -338,7 +340,7 @@ fn main() {
                 let d = PathBuf::from(args.get(i + 1).unwrap_or_else(|| fail("-C needs a folder")));
                 d.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", d.display())))
             });
-            connect::access_cmd(word(1).filter(|w| !w.starts_with('-')), dir.as_deref());
+            connect::access_cmd(word(1).filter(|w| !w.starts_with('-')), word(2).filter(|w| !w.starts_with('-') && word(1) == Some("mail")), dir.as_deref());
             0
         }
         Some("check") => devices::check_cmd(&args[1..]),

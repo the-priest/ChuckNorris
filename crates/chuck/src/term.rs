@@ -44,6 +44,8 @@ pub struct View {
     pub said: String,
     /// What is printed already of what it is saying: whole lines.
     begun: String,
+    /// Markdown made readable, in a terminal (into a file it goes as it is).
+    md: Option<crate::md::Md>,
     tokens: u64,
     usd: f64,
     prompt: u64,
@@ -76,7 +78,7 @@ fn one_line(s: &str, n: usize) -> String {
 
 impl View {
     pub fn new(color: bool, verbose: bool, out: Box<dyn Write>) -> View {
-        View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), begun: String::new(), tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
+        View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), begun: String::new(), md: None, tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
     }
 
     pub fn header(&mut self, text: &str) {
@@ -92,7 +94,25 @@ impl View {
         self.names.get(&id).is_some_and(|(n, r)| *r == Role::Lead && (n == "lead" || n == "chuck"))
     }
 
+    /// Words of Chuck's, as this terminal shows them. `more`: they go on.
+    fn told(&mut self, text: &str, more: bool) -> Option<String> {
+        if !self.st.color {
+            return Some(text.to_string());
+        }
+        let m = self.md.get_or_insert_with(|| crate::md::Md::new(crate::tty::size().0.clamp(24, 110)));
+        let mut s = m.lines(text);
+        let empty = s.is_empty() && !text.trim().is_empty();
+        if !more {
+            if let Some(t) = self.md.take().and_then(|mut m| m.end()) {
+                s = if empty { t } else { format!("{s}\n{t}") };
+                return Some(s);
+            }
+        }
+        (!empty).then_some(s)
+    }
+
     fn line(&mut self, s: String) {
+        let s = if self.st.color { crate::md::fold(&s, crate::tty::size().0.max(24)) } else { s };
         let _ = writeln!(self.out, "{s}");
         let _ = self.out.flush();
     }
@@ -117,18 +137,31 @@ impl View {
                 let Some(n) = text.rfind('\n').filter(|_| self.is_lead(*id)) else { return };
                 let lines = text[..n].trim();
                 let Some(new) = after(lines, &self.begun).filter(|t| !t.trim().is_empty()) else { return };
-                let s = if self.begun.is_empty() { format!("\n{new}") } else { new.to_string() };
+                let (first, new) = (self.begun.is_empty(), new.to_string());
+                if first {
+                    self.md = None;
+                }
                 self.begun = lines.to_string();
-                s
+                let Some(s) = self.told(&new, true) else {
+                    if first { self.line(String::new()); }
+                    return;
+                };
+                if first { format!("\n{s}") } else { s }
             }
             Event::Said { id, text } => {
                 if self.is_lead(*id) {
                     self.said = text.trim().to_string();
                     let begun = std::mem::take(&mut self.begun);
                     match after(text.trim(), &begun) {
-                        Some("") if !begun.is_empty() => return,
-                        Some(rest) if !begun.is_empty() => rest.to_string(),
-                        _ => format!("\n{}", text.trim()),
+                        Some("") if !begun.is_empty() => match self.md.take().and_then(|mut m| m.end()) {
+                            Some(t) => t,
+                            None => return,
+                        },
+                        Some(rest) if !begun.is_empty() => self.told(rest, false).unwrap_or_default(),
+                        _ => {
+                            self.md = None;
+                            format!("\n{}", self.told(text.trim(), false).unwrap_or_default())
+                        }
                     }
                 } else if self.verbose {
                     let who = self.who(*id);
@@ -185,7 +218,8 @@ impl View {
                 st.dim(chunk.trim_end())
             }
             Event::Gate { id, task: None, phase, unmet } => {
-                if !self.is_lead(*id) {
+                // (what the next step sees to anyway)
+                if !self.is_lead(*id) || !self.verbose {
                     return;
                 }
                 let key = (phase.clone(), unmet.len());
@@ -287,7 +321,7 @@ impl View {
         match o {
             // (the last thing it said was the summary: once is enough)
             Outcome::Done { summary } if summary.trim() == self.said => format!("\n{}  {spend}", st.good(&st.bold("DONE"))),
-            Outcome::Done { summary } => format!("\n{}  {spend}\n{}", st.good(&st.bold("DONE")), summary.trim()),
+            Outcome::Done { summary } => format!("\n{}  {spend}\n{}", st.good(&st.bold("DONE")), if st.color { crate::md::whole(summary.trim(), crate::tty::size().0.clamp(24, 110)) } else { summary.trim().to_string() }),
             Outcome::Answered { .. } => format!("\n{spend}"),
             Outcome::Paused { gaps } => {
                 let why = gaps.first().map_or("it stopped", |g| g.trim_start_matches("stopped by the kernel: "));

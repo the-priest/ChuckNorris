@@ -67,14 +67,14 @@ pub fn project_files(root: &Path, limit: usize) -> Vec<String> {
     out
 }
 
-/// A source file's text, or None (too big, binary, not UTF-8).
+/// A source file's text, or None (too big, binary).
 pub fn source(root: &Path, rel: &str) -> Option<String> {
     let p = root.join(rel);
     let ext = Path::new(rel).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if SKIP_EXT.contains(&ext.as_str()) || p.metadata().ok()?.len() > MAX_FILE_BYTES {
         return None;
     }
-    std::fs::read_to_string(p).ok()
+    chuck_tools::letters::read_text(&p).ok().map(|t| t.0)
 }
 
 fn re(p: &str) -> Regex {
@@ -189,7 +189,7 @@ pub fn valid_name(s: &str) -> bool {
 
 /// The text of line `n` (1-based) of a file.
 pub fn line_of(root: &Path, rel: &str, n: usize) -> String {
-    std::fs::read_to_string(root.join(rel)).ok()
+    chuck_tools::letters::read_text(&root.join(rel)).ok().map(|t| t.0)
         .and_then(|t| t.lines().nth(n.saturating_sub(1)).map(|l| l.trim_end().to_string())).unwrap_or_default()
 }
 

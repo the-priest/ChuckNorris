@@ -184,6 +184,11 @@ pub fn kept(cmd: &str, behind: bool) -> Option<String> {
     Some(out)
 }
 
+/// One program for the user, started so that it stays.
+pub fn stays(cmd: &str) -> String {
+    format!("{OPEN}__open '{}'", cmd.replace('\'', r"'\''"))
+}
+
 /// Starts one: its first lines are read for three seconds, then it is on its own.
 const OPEN: &str = r#"__open() {
   local L P i; L=$(mktemp) || return 1

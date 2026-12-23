@@ -381,8 +381,8 @@ pub fn chat_cmd(args: &[String]) -> i32 {
     let mut first = Some(std::mem::take(&mut a.task)).filter(|t| !t.is_empty());
     let mut images = a.images;
     if let Some(r) = resume::load(&se.folder) {
-        eprintln!("{}", st.dim(&format!("a job here wasn't finished: \"{}\". Say \"keep going\" to carry it on",
-                                        chuck_core::evidence::clip(&r.ask, 90))));
+        eprintln!("{}", st.dim(&crate::md::fold(&format!("a job here wasn't finished: \"{}\". Say \"keep going\" to carry it on",
+                                                         chuck_core::evidence::clip(&r.ask, 90)), crate::tty::size().0.max(24))));
         se.paused = Some(r);
     }
     loop {

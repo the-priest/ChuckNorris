@@ -181,9 +181,13 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.wait("/check [device]", 1);
     // what it was told and never got to read is back on the line; the first Ctrl-C empties that
     let n = c.text().matches("Ctrl-C again").count();
-    std::thread::sleep(Duration::from_millis(300));
-    let after_help = c.text().rsplit("/quit").next().unwrap_or("").to_string();
-    assert!(after_help.contains("/nope"), "{after_help:?}");
+    let t = Instant::now();
+    loop {
+        let after_help = c.text().rsplit("/quit").next().unwrap_or("").to_string();
+        if after_help.contains("/nope") { break }
+        assert!(t.elapsed() < Duration::from_secs(10), "{after_help:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     c.key("\x03");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(c.text().matches("Ctrl-C again").count(), n);

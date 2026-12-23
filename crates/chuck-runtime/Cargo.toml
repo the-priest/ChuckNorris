@@ -10,6 +10,7 @@ chuck-code = { version = "18.0.0", path = "../chuck-code" }
 chuck-core = { version = "18.0.0", path = "../chuck-core" }
 chuck-daemon = { version = "18.0.0", path = "../chuck-daemon" }
 chuck-device = { version = "18.0.0", path = "../chuck-device" }
+chuck-mail = { version = "18.0.0", path = "../chuck-mail" }
 chuck-mcp = { version = "18.0.0", path = "../chuck-mcp" }
 chuck-model = { version = "18.0.0", path = "../chuck-model" }
 chuck-office = { version = "18.0.0", path = "../chuck-office" }

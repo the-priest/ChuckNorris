@@ -2,6 +2,7 @@
 //! files safely, run commands, and keep the folder as a job found it.
 
 pub mod blocks;
+pub mod letters;
 pub mod markers;
 pub mod native;
 pub mod snapshot;

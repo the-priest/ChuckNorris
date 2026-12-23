@@ -4,7 +4,7 @@
 pub const TOOLS: &str = "\
 Tools are fenced blocks in your reply; use as many per reply as you like, they run in order; results come back next turn.
 LOOK
-```read path``` or ```read path:120-400```   a file (paged), a folder's list; also PDFs, Word, Excel, PowerPoint, e-books; pictures and films are shown to you
+```read path``` or ```read path:120-400```   a file (paged), a folder's list; also PDFs, Word, Excel, PowerPoint, e-books, a mail (.eml), an SQLite database (its tables and first rows); pictures and films are shown to you
 ```look <file> [3-5]```   see a file as a person does: pictures, a PDF's or document's pages, slides
 ```grep <regex> [path]```  ```glob <pattern> [path]```   search files (in PDFs and Office files too)
 ```search <query>```  ```search news: <query>```  ```search <query> | past week```   the web, results with their dates (past day, week, month, year)
@@ -45,6 +45,12 @@ scroll <n>, wait <ms>, zoom <x,y x,y> to see that part from near) + ```   see an
 ```check```   a full health check of this computer (disk, memory, heat, services, updates, security, battery…)
 ```on <device>``` + commands + ```   run on a phone or another computer (```devices``` lists them; ```screen @<device>``` too; \
 ```push <device> <local> <remote>```  ```pull <device> <remote> <local>``` copy files)
+THE USER'S MAIL AND CALENDAR (as their programs keep them on this computer; the user is asked once)
+```mail```   the latest; ```mail <words> | past month```   finds some (`from:anna subject:invoice has:file`); ```mail #3```   opens one, with the rest of its conversation; ```mail save #3 [folder]```   what is attached
+```mail write``` + lines `To:` `Subject:` or `Reply to: #3`, `Attach: <file>`, an empty line, the text + ```   opens it in the user's mail program, ready to send. YOU never send; they do. \
+Write as they would: in the language of the mail, with their name
+```calendar [next week | january | <words>]```   what is in it; ```calendar``` + lines `2027-01-15 09:00-11:00` + ```   which of these times are free (ask it, don't work it out); \
+```calendar add``` + lines `Title:` `When:` `Place:` `Repeat:` `Remind:` `Notes:` + ```   opens a new one in their calendar
 PEOPLE AND MEMORY
 ```ask``` + the question + 2-4 lines `- <option> :: <why>` + ```   only for a decision that is truly the user's
 ```plan``` + lines `- <step>` + ```, then ```plan done 1```   for work of many steps: the user watches it

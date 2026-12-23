@@ -20,6 +20,11 @@
   still empty. It puts your signature, a date or a few words where they belong on a page. It takes pages out (and
   then they are really gone from the file), turns and orders them, and joins files, photos and scans into one.
   Tried on hundreds of real files, tax forms among them. All of it on your computer.
+- **Your mail and your calendar.** "The landlord wrote about an appointment, which one fits? Write an answer." Chuck reads
+  what your mail program and calendar keep on this computer (Thunderbird, Evolution, KMail, Geary, Claws, Maildir;
+  no password, nothing to set up), notices when a later mail changed what an earlier one said, and tells which times are
+  free. The answer opens as a finished draft in your own mail program, an appointment in your calendar. It never sends
+  anything, and it asks before it reads (Settings › Jobs, or `chuck access mail on`, to allow it for good).
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.
@@ -34,6 +39,9 @@
   longer closes when the job ends or when you close Chuck.
 - **It sees files.** Scans, photos, slides, PDFs and videos are looked at; searches find words inside PDFs
   and Office files too.
+- **Old files too.** A list from an old Windows program or a CSV from Excel is read as it's meant (`Straße`, not
+  `Stra?e`), found by a search, and keeps its encoding and line ends when it is changed. It looks into an SQLite
+  database too: its tables, how many rows, and the first few.
 - **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
   brings its code along.
 - **It thinks where that pays:** before a job that needs a plan, before it repairs something, and after
@@ -49,7 +57,8 @@
   at all, also when a window and a terminal write at the same moment; a file that got damaged is kept beside and
   you are told, never written over.
 - **Long answers flow.** While an answer is written, only its end is drawn anew, so the window stays smooth however
-  long it gets, and it doesn't jump when it is finished. In the terminal an answer appears line by line as it is
+  long it gets, and it doesn't jump when it is finished. In the terminal bold is bold, tables have columns and long
+  lines break between words. An answer appears there line by line as it is
   written, not all at once at the end. Stop it in the middle and what was written stays, on the screen and in what
   Chuck knows afterwards, and what it cost is counted.
 - **Read in peace.** Scroll up while it writes, as slowly as you like, and the view stays where you put it. "Show earlier"
