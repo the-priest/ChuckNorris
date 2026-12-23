@@ -105,12 +105,7 @@ fn ways(slot: &Rc<RefCell<Option<Shared>>>, which: impl Iterator<Item = &'static
             match idea {
                 Idea::Run(cmd) => start(&sh, cmd.into()),
                 Idea::Devices => settings_dialog(&sh, "devices"),
-                Idea::Type(t) => {
-                    let input = sh.borrow().ui.input.clone();
-                    input.buffer().set_text(t);
-                    input.buffer().place_cursor(&input.buffer().end_iter());
-                    input.grab_focus();
-                }
+                Idea::Type(t) => help::type_in(&sh, t),
             }
         });
         flow.insert(&btn, -1);

@@ -8,6 +8,7 @@ mod attach;
 mod aloud;
 mod cards;
 mod fold;
+mod help;
 mod menus;
 mod settings;
 mod side;
@@ -865,6 +866,11 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     if text.is_empty() {
         return;
     }
+    if let Some(open) = slash::opener(&text).filter(|_| images.is_empty() && !st.behind) {
+        let sh = shared.clone();
+        crate::next(move || open(&sh));
+        return;
+    }
     // what you send is seen, also when you were reading further up (going on by itself doesn't take you away)
     if !st.behind && text != "/continue" {
         st.follow.set(true);
@@ -1234,15 +1240,7 @@ fn open_palette(shared: &Shared, query: &str) {
     let sh = shared;
     let run = |cmd: &'static str| -> Run { let sh = sh.clone(); Box::new(move || start(&sh, cmd.into())) };
     let with = |f: fn(&Shared)| -> Run { let sh = sh.clone(); Box::new(move || f(&sh)) };
-    let type_in = |text: &'static str| -> Run {
-        let sh = sh.clone();
-        Box::new(move || {
-            let input = sh.borrow().ui.input.clone();
-            input.buffer().set_text(text);
-            input.buffer().place_cursor(&input.buffer().end_iter());
-            input.grab_focus();
-        })
-    };
+    let type_in = |text: &'static str| -> Run { let sh = sh.clone(); Box::new(move || help::type_in(&sh, text)) };
     let it = |title: &str, group: &'static str, keywords: &'static str, shortcut: &'static str, run: Run| Item {
         title: title.into(), group, keywords, shortcut, run };
     let items = vec![
@@ -1276,7 +1274,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("What was spent", "Settings", "cost money budget tokens", "", run("/cost")),
         it("Does everything Chuck needs work?", "Settings", "doctor diagnose", "", run("/doctor")),
         it("Update Chuck", "Settings", "upgrade version newest", "", run("/update")),
-        it("Every command", "Settings", "help keys slash", "", run("/help")),
+        it("Every command and key", "Settings", "help keys slash", "", run("/help")),
     ];
     let win = sh.borrow().ui.window.clone();
     let sh = sh.clone();

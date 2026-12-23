@@ -322,6 +322,7 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .palette-group { color: @faint; font-size: 12.5px; }
 .palette-head { color: @faint; font-size: 12px; font-weight: 600; padding: 12px 12px 5px 12px; }
 .palette-list > row:first-child .palette-head { padding-top: 4px; }
+.cmd { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 12.5px; color: @body; background-color: alpha(@ink, 0.07); border-radius: 6px; padding: 3px 8px; }
 .key { color: @mute; font-size: 11.5px; font-weight: 500; background-color: alpha(@ink, 0.07); border-radius: 6px; padding: 2px 7px; }
 .chats entry { background-color: alpha(@ink, 0.05); border-radius: 10px; border: none; box-shadow: none; min-height: 34px; font-size: 13px; }
 .side-head { color: @faint; font-size: 12px; font-weight: 600; margin: 14px 10px 4px 10px; }

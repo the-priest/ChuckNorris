@@ -2,22 +2,19 @@
 
 use super::*;
 
-const HELP: &str = "\
-**Just say what you want.** These are shortcuts.\n\n\
-- `/check [device]`: what's wrong with this computer (or a phone, another PC) and what's fine
-- `/fix [device] [what's wrong]`: find the cause and repair it
-- `/devices`: connect a phone or another PC
-- `/access`: what Chuck may do without asking · `/model`: which AI thinks · `/connect`: your key
-- `/continue [what to add]`: carry on a job that paused, exactly where it stopped
-- `/undo`: put the project back to before the last job · `/diff`: every change it made
-- `/remind <when>: <what>`: a reminder (in 20m, at 17:30, friday at 15:00, every day at 8:30, every second friday, on the 1st of every month)
-- `/job <when>: <what>`: a job done by itself then (every day at 8: sort my Downloads)
-- `/daemon <when>: <what>`: something to look at when it happens (every 2h, every hour from 9 to 17 on weekdays, when a service fails, when the battery is below 20%, \
-when disk / is above 90%, when ~/src changes); it only looks, and reports to the Inbox
-- `/doctor`: does everything Chuck needs work? · `/update` · `/restart`
-- `/export`: this conversation as Markdown · `/cost`: what was spent · `/clear`: a new conversation
-- `/snags`: what keeps getting in Chuck's way\n\n\
-Ctrl+K finds any of these. Ctrl+M writes down what you say, Ctrl+T starts a hands-free talk. Ctrl and + or − make the text bigger or smaller. Esc stops everything.";
+/// A command that only opens something here: nothing is said by it, so nothing of it stays in the conversation.
+pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
+    fn pop(b: gtk::MenuButton) { b.popup() }
+    Some(match cmd {
+        "/help" | "/?" => help::help,
+        "/devices" | "/device" => |sh| settings_dialog(sh, "devices"),
+        "/connect" | "/key" | "/setup" | "/settings" => |sh| settings_dialog(sh, "ai"),
+        "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
+        "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
+        "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
+        _ => return None,
+    })
+}
 
 pub(super) enum Slash {
     /// It isn't one: a message like any other.
@@ -39,6 +36,9 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
         crate::next(move || f(&sh));
         Slash::Done
     };
+    if let Some(f) = opener(cmd) {
+        return later(f);
+    }
     match cmd {
         "/check" | "/health" => {
             check_device(st, shared, arg);
@@ -56,12 +56,6 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
                 (true, None) => dev.ask("Check its health, then fix what's wrong."),
             })
         }
-        "/devices" | "/device" => later(|sh| settings_dialog(sh, "devices")),
-        "/connect" | "/key" | "/setup" => later(|sh| settings_dialog(sh, "ai")),
-        "/settings" => later(|sh| settings_dialog(sh, "ai")),
-        "/access" => later(|sh| { let b = sh.borrow().ui.access_btn.clone(); b.popup(); }),
-        "/model" | "/models" => later(|sh| { let b = sh.borrow().ui.model_btn.clone(); b.popup(); }),
-        "/folder" | "/open" => later(|sh| { let b = sh.borrow().ui.scope_btn.clone(); b.popup(); }),
         "/remind" | "/daemon" | "/job" => {
             remind(st, shared, cmd, arg);
             Slash::Done
@@ -105,7 +99,6 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
 fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
     let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
     match cmd {
-        "/help" | "/?" => st.add(card("Commands", "info-card", HELP.into())),
         "/clear" | "/new" => {
             let sh = shared.clone();
             crate::next(move || {

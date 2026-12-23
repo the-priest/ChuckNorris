@@ -16,7 +16,7 @@
   plain letters, and the voice says it in words. A file is coloured already while it is being written. Settings has its pages down the side and
   shows each look before you pick it, Ctrl+K has a picture and a place for every command, Ctrl and + or − changes the size
   of the text, and the window works down to the width of a phone. The first start points straight at the one thing it
-  needs, a key.
+  needs, a key. `/help` opens every command and key in a window of its own, and a click uses one.
 - **Talk to it, hands-free.** Ctrl+T starts a talk: you speak, it notices when you have finished, does the work and
   answers aloud, and listens again. You can cut in while it speaks, answer its questions by voice, and pause it with
   the space bar. Ctrl+M still just writes down what you say. Understanding what you said happens on your computer too, with a model that
