@@ -321,7 +321,7 @@ fn main() {
                                                  shot: Some((out, ms)),
                                                  width: std::env::var("CHUCK_SHOT_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(1280),
                                                  height: 860,
-                                                 settings: page, open: if matches!(mode.as_str(), "welcome" | "setup") { None }
+                                                 settings: page, open: if matches!(mode.as_str(), "welcome" | "setup") || std::env::var_os("CHUCK_SHOT_PLAIN").is_some() { None }
                                                      else { Some(open) }, web,
                                                  listen: mode == "voice",
                                                  palette: (mode == "palette").then(|| "do".to_string()),
@@ -332,7 +332,12 @@ fn main() {
                                                  then: if mode == "several" { [(600, "new"), (800, "say Clean the build output"), (2000, "new"),
                                                      (2200, "say Why does int() fail on an empty string?"), (3300, "new"),
                                                      (3500, "say The parser crashes on empty input. Fix it and add tests.")]
-                                                     .map(|(t, s)| (t, s.to_string())).to_vec() } else { Vec::new() } });
+                                                     .map(|(t, s)| (t, s.to_string())).to_vec() }
+                                                     // (what else is done meanwhile: "1500 unfold|2000 say Thanks")
+                                                     else { std::env::var("CHUCK_SHOT_THEN").unwrap_or_default().split('|').filter_map(|t| {
+                                                         let (ms, what) = t.split_once(' ')?;
+                                                         Some((ms.parse().ok()?, what.to_string()))
+                                                     }).collect() } });
     if std::env::var_os("CHUCK_SHOT_FOLDER").is_none() {
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -55,13 +55,13 @@ fn copy_button(text: &str) -> gtk::Button {
     b
 }
 
-/// What can be done with a text, there when you point at it.
-fn tools(st: &State, text: &str) -> gtk::Box {
+/// What can be done with a text.
+pub(super) fn tools(st: &State, text: &str) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     row.add_css_class("row-tools");
     row.set_valign(gtk::Align::Start);
-    row.append(&read_aloud(&st.voice, &st.ui.status, text));
     row.append(&copy_button(text));
+    row.append(&read_aloud(&st.voice, &st.ui.status, text));
     row
 }
 
@@ -97,16 +97,9 @@ impl Reply {
     pub fn new() -> Reply {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
         root.set_hexpand(true);
-        let row = gtk::Grid::builder().column_spacing(12).build();
+        let row = gtk::Grid::new();
         row.add_css_class("bot-row");
         row.attach(&root, 0, 0, 1, 1);
-        // (room for the buttons that come when it is done, or every line would break anew then)
-        let room = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        room.add_css_class("row-tools");
-        for _ in 0..2 {
-            room.append(&gtk::Button::builder().icon_name("chuck-copy-symbolic").sensitive(false).build());
-        }
-        row.attach(&room, 1, 0, 1, 1);
         Reply { row, root, parts: vec![] }
     }
 
@@ -252,6 +245,8 @@ fn columns(head: &[String], rows: &[Vec<String>]) -> Columns {
 
 fn cell(m: &str, c: usize, head: bool, of: &Columns) -> gtk::Label {
     let l = markup(&if head { format!("<b>{m}</b>") } else { m.to_string() }, &["prose", "md-cell"]);
+    // (a short one stays on one line where there's room for it)
+    l.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
     l.set_selectable(true);
     l.set_max_width_chars(28);
     if of.wide {
@@ -314,6 +309,7 @@ fn widget(p: &Part, first: bool) -> gtk::Widget {
             // (one line under all of the head, however many lines its cells have)
             let line = gtk::Separator::new(gtk::Orientation::Horizontal);
             line.add_css_class("md-rule");
+            line.add_css_class("md-head-rule");
             grid.attach(&line, 0, 1, shape.cols.len() as i32, 1);
             for (c, h) in head.iter().enumerate() {
                 grid.attach(&cell(h, c, true, &shape), c as i32, 0, 1, 1);
@@ -404,7 +400,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let (c, body, _foot) = card(&format!("Looked at the page · {}×{}, {:.1} s", b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() || !missed.is_empty() { "gap-card" } else { "info-card" });
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let of = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-    let chip = label(&if n > 0 { of(n, "JS error") } else if !missed.is_empty() { format!("{} didn't work", of(missed.len(), "step")) } else { "no errors".into() },
+    let chip = label(&if n > 0 { of(n, "error") } else if !missed.is_empty() { format!("{} didn't work", of(missed.len(), "step")) } else { "no errors".into() },
                      &["chip", if n > 0 || !missed.is_empty() { "chip-bad" } else { "chip-ok" }]);
     chip.set_wrap(false);
     chip.set_valign(gtk::Align::Center);
@@ -427,6 +423,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
         let h = (b.size.1 as f64 * 620.0 / b.size.0.max(1) as f64).clamp(120.0, 320.0);
         pic.set_size_request(-1, h as i32);
         pic.set_tooltip_text(Some(p));
+        pic.add_css_class("page-shot");
         body.append(&pic);
     }
     if let Some(l) = &b.look {
@@ -497,7 +494,8 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         let r = gtk::Revealer::builder().transition_duration(140).build();
         col.append(&r);
         let out = out.trim_end().to_string();
-        b.connect_clicked(move |_| {
+        b.connect_clicked(move |b| {
+            stay(b);
             let open = !r.reveals_child();
             if open && r.child().is_none() {
                 let text = label(&out, &["panel-mono"]);
@@ -518,7 +516,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
 }
 
 /// A line of the lane: something done, or a note among the steps.
-fn step_row(e: &Entry) -> Option<gtk::Box> {
+pub(super) fn step_row(e: &Entry) -> Option<gtk::Box> {
     match e {
         Entry::Did { tool, arg, ok, summary, out } => Some(did_row(tool, arg, *ok, summary, out)),
         Entry::Note { kind, text } => Some(note_row(kind, &label(&chuck_tools::close_up(text), &[]))),
@@ -1069,20 +1067,16 @@ impl State {
     /// More of the earlier parts, above what is shown (which begins with the
     /// entry `to`): what you are reading stays where it is.
     pub(super) fn show_earlier(&mut self, to: usize) {
-        let from = to.saturating_sub(400);
+        let from = super::fold::begin_at(&self.saved.entries, to, 400);
         let view = self.stage.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>();
         let first = self.drawn.front().map(|d| d.0.clone());
         let place = view.zip(first).and_then(|(v, f)| height_in(&f, &v).map(|y| (f, y)));
-        let (lane, drawn, entries) = (self.lane.take(), std::mem::take(&mut self.drawn), std::mem::take(&mut self.saved.entries));
+        let (lane, drawn) = (self.lane.take(), std::mem::take(&mut self.drawn));
         // (drawn aside, then put in: nothing that is there is touched)
         let shown = std::mem::replace(&mut self.ui.transcript, super::transcript());
-        for (i, e) in entries.iter().enumerate().take(to).skip(from) {
-            self.drawing = Some(i);
-            self.draw(e);
-        }
-        self.drawing = None;
+        self.draw_kept(from, to);
         let older = std::mem::replace(&mut self.ui.transcript, shown);
-        (self.lane, self.saved.entries) = (lane, entries);
+        self.lane = lane;
         self.earlier(from);
         let mut above: Option<gtk::Widget> = self.more.clone().filter(|_| from > 0).and_upcast();
         while let Some(w) = older.first_child() {
@@ -1093,6 +1087,13 @@ impl State {
         self.drawn.extend(drawn);
         self.follow.set(false);
         self.hold.set(place);
+    }
+
+    /// What was held back until its line was there: now it is.
+    pub(super) fn unhold(&mut self) {
+        for e in std::mem::take(&mut self.held) {
+            self.add(e);
+        }
     }
 
     /// Record an entry that's already on screen (an answered card).
@@ -1136,6 +1137,7 @@ impl State {
             let folded: Rc<RefCell<Vec<Entry>>> = Rc::default();
             let (steps, into) = (folded.clone(), older_box.clone());
             older.connect_expanded_notify(move |x| {
+                stay(x);
                 while let Some(c) = into.first_child() {
                     into.remove(&c);
                 }
@@ -1240,16 +1242,10 @@ impl State {
             }
             // (nothing in it to read: nothing to draw)
             Entry::Lead { text, .. } if chuck_tools::close_up(text).is_empty() => {}
-            Entry::Lead { text, model } => {
+            Entry::Lead { text, .. } => {
                 // (one that was seen being written stays where it is)
                 let mut r = self.grown.take().unwrap_or_else(Reply::new);
                 r.show(text);
-                let t = tools(self, text);
-                t.set_tooltip_text(Some(model).filter(|m| !m.is_empty()).map(|m| format!("Written by {m}")).as_deref());
-                if let Some(room) = r.row.child_at(1, 0) {
-                    r.row.remove(&room);
-                }
-                r.row.attach(&t, 1, 0, 1, 1);
                 if self.ui.transcript.last_child().as_ref() != Some(r.row.upcast_ref()) {
                     off_screen(self, r.row.upcast_ref());
                     self.append(&r.row);
@@ -1257,6 +1253,7 @@ impl State {
                 self.lane = None;
             }
             Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
+            Entry::Worked { .. } => {}
             Entry::Card { kind, class, text, opens } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });
@@ -1333,7 +1330,8 @@ impl State {
     /// Draw a whole saved conversation: its end at once, the rest when it's
     /// asked for (a long one has thousands of rows).
     pub(super) fn redraw(&mut self) {
-        let from = self.saved.entries.len().saturating_sub(SHOWN_AT_FIRST);
+        let all = self.saved.entries.len();
+        let from = super::fold::begin_at(&self.saved.entries, all, SHOWN_AT_FIRST);
         while let Some(c) = self.ui.transcript.first_child() {
             self.ui.transcript.remove(&c);
         }
@@ -1343,13 +1341,7 @@ impl State {
         self.drawn.clear();
         self.more = None;
         self.earlier(from);
-        let entries = std::mem::take(&mut self.saved.entries);
-        for (i, e) in entries.iter().enumerate().skip(from) {
-            self.drawing = Some(i);
-            self.draw(e);
-        }
-        self.drawing = None;
-        self.saved.entries = entries;
+        self.draw_kept(from, all);
         if !self.behind {
             self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });
         }

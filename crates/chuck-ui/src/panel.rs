@@ -194,7 +194,7 @@ impl Panel {
         let research = mk("research", "From the web");
         research.body.append(&label("Searches and the pages agents read appear here, with links.", &["panel-dim"]));
 
-        let gate = mk("gate", "What done means");
+        let gate = mk("gate", "Goals");
         let gate_unmet = gtk::Box::new(gtk::Orientation::Vertical, 1);
         let gate_criteria = gtk::Box::new(gtk::Orientation::Vertical, 4);
         gate.body.append(&gate_criteria);
@@ -270,6 +270,11 @@ impl Panel {
             row.set_margin_top(5);
             self.plan.body.append(&row);
         }
+    }
+
+    /// Does it say something a glance at the conversation doesn't: a plan, goals, a server that is up?
+    pub fn worth_a_look(&self) -> bool {
+        [&self.plan, &self.gate, &self.programs].iter().any(|s| s.root.get_visible())
     }
 
     // ── devices ──
@@ -479,7 +484,7 @@ impl Panel {
         }
     }
 
-    // ── what done means ──
+    // ── the goals ──
 
     /// Where the job stands: what still keeps it from being done.
     /// (Shown once there are criteria: a plain question has nothing to check.)
@@ -489,7 +494,7 @@ impl Panel {
             return;
         }
         // (a criterion that isn't shown yet says so itself, above)
-        for u in chuck_runtime::words::still_open(unmet).iter().filter(|u| !u.ends_with("not shown yet")).take(6) {
+        for u in chuck_runtime::words::still_open(unmet).iter().filter(|u| !u.ends_with(chuck_runtime::words::NOT_YET)).take(6) {
             self.gate_unmet.append(&label(&chuck_runtime::words::plain(u), &["panel-warn"]));
         }
     }
@@ -499,7 +504,7 @@ impl Panel {
         self.gate.root.set_visible(!criteria.is_empty());
         let proven = |ev: &[String]| ev.iter().any(|e| e.contains("pass"));
         let shown = criteria.iter().filter(|c| proven(&c.3)).count();
-        self.gate.summary.set_label(&if shown == criteria.len() { "All shown".to_string() } else { format!("{shown} of {} shown", criteria.len()) });
+        self.gate.summary.set_label(&if shown == criteria.len() { "All reached".to_string() } else { format!("{shown} of {} reached", criteria.len()) });
         for (_, text, verify, ev) in criteria {
             let ok = proven(ev);
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -510,11 +515,11 @@ impl Panel {
             let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
             body.add_css_class("panel-detail");
             if let Some(v) = verify {
-                body.append(&label("Shown by", &["panel-meta"]));
+                body.append(&label("Checked with", &["panel-meta"]));
                 body.append(&mono(v));
             }
             if ev.is_empty() {
-                body.append(&label("Not shown yet", &["panel-dim"]));
+                body.append(&label("Not checked yet", &["panel-dim"]));
             }
             for e in ev.iter().rev().take(12) {
                 body.append(&mono(e));

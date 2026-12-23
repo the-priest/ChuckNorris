@@ -156,7 +156,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "criteria" => {
             let named = if summary.is_empty() { arg } else { summary };
             let plain: Vec<&str> = named.split(" · ").map(|c| c.split_once(": ").filter(|(id, _)| id.len() < 5 && id.starts_with('c')).map_or(c, |x| x.1)).collect();
-            d("flag", "Set what done means:", &plain.join("; "), "")
+            d("flag", if plain.len() == 1 { "Set the goal:" } else { "Set the goals:" }, &plain.join("; "), "")
         }
         "plan" => d("list", if arg.starts_with("done") { "Ticked off a step" } else { "Planned the steps" }, "", summary),
         "folder" => d("folder", "Went to", if arg.is_empty() { summary } else { arg }, ""),
@@ -234,6 +234,9 @@ pub fn tally(tool: &str, printed: &str) -> String {
     }), more)
 }
 
+/// How a goal nothing has shown to be reached is spoken of.
+pub const NOT_YET: &str = "not there yet";
+
 /// What a job still lacks, for a person: once each, without how the tools
 /// call it.
 pub fn still_open(gaps: &[String]) -> Vec<String> {
@@ -246,7 +249,7 @@ pub fn still_open(gaps: &[String]) -> Vec<String> {
             continue
         } else if let Some((_, text)) = g.split_once(" has no evidence: ").filter(|_| is_id) {
             unshown.push(id);
-            format!("{} — not shown yet", text.trim().trim_end_matches('.'))
+            format!("{} — {NOT_YET}", text.trim().trim_end_matches('.'))
         } else if is_id && g.contains("'s verification ") {
             if unshown.contains(&id) {
                 continue; // the same thing, said once
@@ -326,7 +329,7 @@ mod tests {
         assert_eq!(say("fetch", "https://www.cups.org/doc", true, "CUPS help"), "Read CUPS help cups.org");
         assert_eq!(say("bg", "send py print(1)", true, "sent"), "Typed into py: print(1)");
         assert_eq!(say("bg", "start web npm run dev", true, ""), "Started web: npm run dev");
-        assert_eq!(say("criteria", "", true, "c1: it opens · c2: note: it saves"), "Set what done means: it opens; note: it saves");
+        assert_eq!(say("criteria", "", true, "c1: it opens · c2: note: it saves"), "Set the goals: it opens; note: it saves");
         assert_eq!(say("test", "pytest -q", false, "exit 1"), "Check failed: pytest -q exit 1");
         // whatever comes, it says something and never panics
         for t in crate::exec::LEAD_TAGS.iter().chain(&["write", "append", "edit", "patch", "nosuch"]) {
@@ -354,7 +357,7 @@ mod tests {
                  "c1's verification `df -h /` hasn't passed since the last change".into(),
                  "c2's verification `pytest -q` hasn't passed since the last change".into(),
                  "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into()];
-        assert_eq!(still_open(&g), ["the disk has room again — not shown yet", "`pytest -q` hasn't passed since the last change",
+        assert_eq!(still_open(&g), ["the disk has room again — not there yet", "`pytest -q` hasn't passed since the last change",
                                     "It hasn't been checked again since the last change"]);
     }
 }

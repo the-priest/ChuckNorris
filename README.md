@@ -55,7 +55,7 @@ model on your own machine.
 
 ## How it works on a job
 
-<img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was verified, and on the right what done means, each point shown to hold" width="100%">
+<img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was verified, and on the right its goals, each one checked" width="100%">
 
 1. **You ask.** Type it, say it (Ctrl+M), paste a screenshot or drop files on the box.
 2. **It works.** Every step appears as it happens, in plain words. A running command shows what it

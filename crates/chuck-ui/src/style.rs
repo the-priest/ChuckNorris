@@ -231,11 +231,19 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .quote label { color: @mute; }
 .md-rule { background-color: @line; min-height: 1px; margin: 8px 0; }
 .row-tools button { min-height: 26px; min-width: 26px; padding: 0; opacity: 0; color: @mute; background: transparent; box-shadow: none; }
-.bot-row:hover .row-tools button, .card:hover .row-tools button, .row-tools button:focus-visible { opacity: 0.75; }
+.card .row-tools button { opacity: 0.55; }
+.under-answer button { opacity: 0.7; }
+.card:hover .row-tools button, .row-tools button:focus-visible { opacity: 0.85; }
 .row-tools button:hover, .row-tools button.reading { opacity: 1; color: @ink; }
 .row-tools button.reading { color: @accent_hi; }
 
+.under-answer { margin: 6px 0 0 -6px; }
+.foot-took { color: @faint; font-size: 12.5px; margin-left: 6px; font-feature-settings: "tnum"; }
+
 .lane     { margin-top: 10px; }
+.work-in  { margin: 4px 0 4px 5px; padding: 2px 0 6px 16px; border-left: 2px solid @line; }
+.work-said { margin: 10px 0 6px 0; }
+.work-said .prose { color: @mute; font-size: 14px; }
 .did      { border-radius: 8px; padding: 3px 8px; margin-left: -8px; }
 button.did { background: transparent; box-shadow: none; border: none; font-weight: 400; min-height: 0; }
 button.did:hover { background-color: alpha(@ink, 0.05); }
@@ -271,6 +279,8 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .live-code  { color: @mute; font-size: 12.5px; }
 .md-table-frame { border: 1px solid @line; border-radius: 12px; padding: 2px 14px; }
 .md-cell { padding: 8px 4px; font-size: 14px; line-height: 1.1; }
+.md-head-rule { margin: 0 0 2px 0; }
+.page-shot { border: 1px solid @line; border-radius: 10px; }
 
 .card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; }
 .card-head { padding: 14px 18px 0 18px; }

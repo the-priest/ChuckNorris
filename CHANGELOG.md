@@ -6,7 +6,9 @@
   middle that asks what needs doing; conversations and the computer's disk, memory and last check on the
   left; what a job is doing on the right. Dark, light or the desktop's own, in five colours (Settings ›
   Look). Every step is said in plain words, a running command shows what it prints, and its output is a
-  click away afterwards. Nobody pops up any more.
+  click away afterwards. When the job is done its steps fold into one line ("Worked for 2 min · 14 steps"), so
+  the answer stands right under your question, with copy, read aloud, time and cost beneath it. The right side
+  opens by itself only when it has a plan, goals or a running server to show. Nobody pops up any more.
 - **Anything, not only code.** It works on the computer itself: it checks and repairs it, makes documents,
   tidies files, uses the screen, and does what you ask in a browser that keeps its sign-ins. A server it
   starts for you stays up after the job, with buttons to open and stop it.

@@ -39,6 +39,8 @@ pub enum Entry {
     Gallery { query: String, items: Vec<Picture> },
     /// Videos Chat found.
     Videos { query: String, items: Vec<Video> },
+    /// The end of a turn: how long it took to the answer above, and what it cost.
+    Worked { secs: u64, usd: f64 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -175,6 +177,7 @@ pub fn markdown(s: &Saved) -> String {
                 }
                 out.push('\n');
             }
+            Entry::Worked { .. } => {}
             Entry::Browser(b) => {
                 out.push_str(&format!("> **BROWSER** {} ({}×{}, {} JS error{})\n", b.url, b.size.0, b.size.1, b.errors.len(),
                                       if b.errors.len() == 1 { "" } else { "s" }));

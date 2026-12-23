@@ -394,7 +394,7 @@ mod tests {
         assert!(s.contains("On it."));
         assert!(s.contains("✓ Wrote a.rs +3"), "{s}");
         assert!(s.contains("NOT FINISHED") && s.contains("this job's budget ran out"), "{s}");
-        assert!(s.contains("- it opens — not shown yet"), "{s}");
+        assert!(s.contains("- it opens — not there yet"), "{s}");
         assert!(!s.contains('\x1b'));
     }
 

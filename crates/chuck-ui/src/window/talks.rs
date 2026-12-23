@@ -22,6 +22,7 @@ pub(super) struct Talk {
     writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
     live_cards: Vec<gtk::Box>,
     typing: Option<Reply>,
+    held: Vec<Entry>,
     printed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
     waiting: Vec<Waits>,
@@ -82,6 +83,7 @@ impl State {
         swap(&mut self.writing, &mut t.writing);
         swap(&mut self.live_cards, &mut t.live_cards);
         swap(&mut self.typing, &mut t.typing);
+        swap(&mut self.held, &mut t.held);
         swap(&mut self.printed, &mut t.printed);
         swap(&mut self.at_work, &mut t.at_work);
         swap(&mut self.waiting, &mut t.waiting);
@@ -98,7 +100,7 @@ impl State {
         self.save();
         let mut t = Talk {
             transcript: transcript(), panel: (self.new_panel)(), folder: self.folder.clone(), file: PathBuf::new(), saved: Saved::fresh(),
-            running: None, names: HashMap::new(), models: HashMap::new(), lane: None, drawn: VecDeque::new(), more: None, writing: None, live_cards: Vec::new(), typing: None,
+            running: None, names: HashMap::new(), models: HashMap::new(), lane: None, drawn: VecDeque::new(), more: None, writing: None, live_cards: Vec::new(), typing: None, held: Vec::new(),
             printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(), auto_cancel: Rc::new(Cell::new(false)), last_ps: Vec::new(),
             later: Vec::new(), unsaved: false, unseen: false, draft: String::new(),
         };
@@ -150,6 +152,14 @@ impl State {
         self.mcp.set_roots(std::iter::once(&self.folder).chain(self.away.iter().filter(|t| t.running.is_some()).map(|t| &t.folder)).cloned().collect());
         self.set_running(self.running.is_some());
         self.refresh_header();
+        // (what stood beside the last one may be nothing beside this one)
+        if self.ui.side_btn.is_active() && !self.ui.split.is_collapsed() && self.opts.open.is_none() && !self.panel.worth_a_look()
+            && !Settings::load().map.contains_key("side_panel") {
+            self.ui.side_btn.set_active(false);
+        }
+        if !self.saved.entries.is_empty() {
+            self.show_panel();
+        }
         refresh_checkpoints(self, shared);
         refresh_daemons(self, shared);
         refresh_devices(self, shared);

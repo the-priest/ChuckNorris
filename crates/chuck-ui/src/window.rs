@@ -6,6 +6,7 @@
 
 mod attach;
 mod cards;
+mod fold;
 mod menus;
 mod settings;
 mod side;
@@ -82,7 +83,7 @@ pub struct Options {
     /// Pictures to attach before anything is sent (as if pasted).
     pub attach: Vec<PathBuf>,
     /// What the user does after so many ms, for a scripted session: `new`,
-    /// `say <text>`, `open <words of its title>`, `stop`.
+    /// `say <text>`, `open <words of its title>`, `unfold`, `stop`.
     pub then: Vec<(u64, String)>,
 }
 
@@ -101,6 +102,8 @@ enum Do {
     Fix(Box<chuck_device::health::Report>),
     /// Draw this many earlier entries too.
     Earlier(usize),
+    /// Put these entries (work that was folded away) into this box.
+    Open(gtk::Box, Rc<Vec<usize>>),
 }
 
 /// The AI in use: the service, the model that does the work, and the ones
@@ -186,6 +189,29 @@ fn height_in(part: &gtk::Widget, view: &gtk::ScrolledWindow) -> Option<f64> {
     part.compute_point(view, &gtk::graphene::Point::zero()).map(|p| p.y() as f64)
 }
 
+thread_local! {
+    /// Whether the conversation's view follows its end, and what has to stay where it is.
+    static VIEW: RefCell<Option<(Rc<Cell<bool>>, Hold)>> = const { RefCell::new(None) };
+}
+
+/// Something in the conversation opens or closes under your hand: it stays
+/// where it is, also when the view was following the end.
+fn stay(w: &impl IsA<gtk::Widget>) {
+    let w = w.upcast_ref::<gtk::Widget>();
+    let Some(view) = w.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().filter(|v| v.has_css_class("chat-scroll")) else { return };
+    let Some((stick, hold)) = VIEW.with(|v| v.borrow().clone()) else { return };
+    let Some(y) = height_in(w, &view) else { return };
+    let followed = stick.replace(false);
+    hold.set(Some((w.clone(), y)));
+    // (it all still fits, or it closed again: then the end is followed as before)
+    glib::timeout_add_local_once(Duration::from_millis(500), move || {
+        let a = view.vadjustment();
+        if followed && a.upper() - a.page_size() - a.value() <= 1.0 {
+            stick.set(true);
+        }
+    });
+}
+
 struct State {
     ui: Ui,
     panel: Panel,
@@ -228,6 +254,8 @@ struct State {
     typing: Option<Reply>,
     /// The same, for the reply that is about to be added: it is on the screen, whole.
     grown: Option<Reply>,
+    /// What was found or seen, until the line that says how it was looked for is there: it goes under that.
+    held: Vec<Entry>,
     /// What each running command printed so far (its end), for its line in the lane.
     printed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
@@ -419,13 +447,14 @@ impl State {
     }
 
     /// The side panel is there while there's something in it to see, unless
-    /// you closed it.
+    /// you closed it (and always, if you opened it).
     fn show_panel(&self) {
         // (in a narrow window it would lie over the conversation)
-        if self.behind || self.ui.split.is_collapsed() {
+        if self.behind || self.ui.split.is_collapsed() || self.ui.side_btn.is_active() {
             return;
         }
-        if self.opts.open.is_some() || Settings::load().map.get("side_panel").and_then(|v| v.as_bool()) != Some(false) {
+        let wanted = Settings::load().map.get("side_panel").and_then(|v| v.as_bool());
+        if self.opts.open.is_some() || wanted.unwrap_or_else(|| self.panel.worth_a_look()) {
             // (libadwaita slides it in by its width: before the window's first layout that is 0,
             // and 0/0 tears the whole window for as long as the slide lasts)
             if self.ui.split.width() == 0 {
@@ -474,6 +503,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Said { id, text } => {
             let who = st.who(id);
             if st.is_lead(id) {
+                st.unhold();
                 let model = st.models.get(&id).cloned().unwrap_or_default();
                 st.grown = st.typing.take();
                 clear_live(st);
@@ -510,12 +540,13 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Plan { steps } => {
             st.panel.set_plan(&steps);
+            st.show_panel();
             st.saved.progress.plan = steps;
             st.unsaved = true;
         }
         Event::Health { report } => {
             st.health.insert(report.device.clone(), report.clone());
-            st.add(Entry::Health { report });
+            st.held.push(Entry::Health { report });
             refresh_devices(st, shared);
         }
         Event::Running { id, tool, cmd } => {
@@ -545,6 +576,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 st.panel.research(&tool, &arg, ok, &summary);
             }
             st.add(Entry::Did { tool, arg, ok, summary, out });
+            st.unhold();
         }
         Event::Notice { id, text } => {
             let _ = id;
@@ -571,19 +603,20 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Board { criteria } => {
             st.panel.set_board(&criteria);
+            st.show_panel();
             st.saved.progress.board = criteria;
         }
         Event::Browsed { id, url, title, size, ms, engine, errors, failed, warnings, steps, refused, shot, look } => {
             let _ = id;
-            st.add(Entry::Browser(Box::new(chat::Browsed { url, title, size, ms, engine, errors, failed, warnings, steps, refused,
+            st.held.push(Entry::Browser(Box::new(chat::Browsed { url, title, size, ms, engine, errors, failed, warnings, steps, refused,
                                                            shot: shot.map(|p| p.display().to_string()), look })));
         }
         Event::Gallery { query, items } => {
-            st.add(Entry::Gallery { query, items: items.into_iter().map(|p| chat::Picture {
+            st.held.push(Entry::Gallery { query, items: items.into_iter().map(|p| chat::Picture {
                 path: p.path.display().to_string(), src: p.src, page: p.page, title: p.title }).collect() });
         }
         Event::Videos { query, items } => {
-            st.add(Entry::Videos { query, items: items.into_iter().map(|v| chat::Video {
+            st.held.push(Entry::Videos { query, items: items.into_iter().map(|v| chat::Video {
                 title: v.title, url: v.url, thumb: v.thumb.map(|t| t.display().to_string()), length: v.length }).collect() });
         }
         Event::Ask { question, options, .. } => ask(st, shared, question, options),
@@ -643,6 +676,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         // SAFETY: may be called at any time, from any thread
         unsafe { libc::malloc_trim(0) };
     });
+    st.unhold();
     clear_live(st);
     for (_, l) in st.at_work.drain() {
         l.gone();
@@ -673,10 +707,9 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     };
     let worked = (!chuck_sandbox::whole_computer(&report.folder)).then(|| report.folder.clone());
     st.saved.progress.work = worked.as_ref().filter(|w| **w != st.folder).map(|w| w.display().to_string());
+    let took = st.running.as_ref().map_or(0, |r| r.started.elapsed().as_secs());
     if !kind.is_empty() {
-        let took = st.running.as_ref().map_or(0, |r| r.started.elapsed().as_secs());
-        let head = format!("{kind} · {} · {}", if took < 60 { format!("{} s", took.max(1)) } else if took < 3600 { format!("{} min", took / 60) }
-            else { format!("{} h {} min", took / 3600, took % 3600 / 60) }, fmt_usd(report.usd));
+        let head = format!("{kind} · {} · {}", fold::time(took), fmt_usd(report.usd));
         // the summary is on the card: the same words right above it would be there twice
         if matches!(st.saved.entries.last(), Some(Entry::Lead { text, .. }) if text.trim() == reply.trim()) {
             st.saved.entries.pop();
@@ -695,6 +728,9 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
             let opens = if matches!(report.outcome, Outcome::Done { .. }) { made(&report.folder, &report.gate, &reply, since) } else { vec![] };
             st.add(Entry::Card { kind: head, class: class.into(), text, opens });
         }
+    }
+    if matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. }) {
+        st.turn_over(took, report.usd);
     }
     // keep going on its own when only the job's budget ran out, if the user turned that on (never past the daily limit)
     if let Some(r) = report.resume.as_ref().filter(|r| r.out_of_budget()) {
@@ -740,6 +776,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     st.panel.job_finished();
     st.panel.tick();
     refresh_programs(st, shared);
+    st.show_panel(); // (a server it left up has its buttons there)
     refresh_daemons(st, shared);
     st.saved.progress.finished = done;
     // (stopped in the middle of its words: it knows later what it had said)
@@ -1222,6 +1259,7 @@ fn chip(icon: &str, up: bool) -> (gtk::MenuButton, gtk::Label) {
 fn head_button(icon: &str, tip: &str) -> gtk::Button {
     let b = gtk::Button::from_icon_name(&format!("chuck-{icon}-symbolic"));
     b.add_css_class("headerbtn");
+    b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(tip));
     b
 }
@@ -1229,6 +1267,7 @@ fn head_button(icon: &str, tip: &str) -> gtk::Button {
 fn head_toggle(icon: &str, tip: &str) -> gtk::ToggleButton {
     let b = gtk::ToggleButton::builder().icon_name(format!("chuck-{icon}-symbolic")).build();
     b.add_css_class("headerbtn");
+    b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(tip));
     b
 }
@@ -1294,7 +1333,7 @@ pub fn build(app: &adw::Application, opts: Options) {
 
     // the conversation
     let transcript = transcript();
-    let clamp = adw::Clamp::builder().maximum_size(840).child(&transcript).build();
+    let clamp = adw::Clamp::builder().maximum_size(808).child(&transcript).build();
     let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
     scroller.add_css_class("chat-scroll");
     // follow the conversation while you're at the bottom; stay where you are when you scrolled up
@@ -1307,6 +1346,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     jump.set_visible(false);
     let stick = Rc::new(Cell::new(true));
     let hold: Hold = Rc::default();
+    VIEW.with(|v| v.replace(Some((stick.clone(), hold.clone()))));
     let adj = scroller.vadjustment();
     let (s1, j1, was) = (stick.clone(), jump.clone(), Cell::new(0.0));
     adj.connect_value_changed(move |a| {
@@ -1439,7 +1479,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     bottom.append(&line);
     bottom.append(&belt);
     bottom.append(&comp);
-    let bclamp = adw::Clamp::builder().maximum_size(840).child(&bottom).build();
+    let bclamp = adw::Clamp::builder().maximum_size(808).child(&bottom).build();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&stack);
     column.append(&bclamp);
@@ -1595,7 +1635,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
+        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),
@@ -1618,6 +1658,10 @@ pub fn build(app: &adw::Application, opts: Options) {
                 Do::Settings(at) => settings_dialog(&sh, at),
                 Do::Check(name) => check_device(&mut sh.borrow_mut(), &sh, &name),
                 Do::Earlier(to) => sh.borrow_mut().show_earlier(to),
+                Do::Open(into, way) => {
+                    let st = sh.borrow();
+                    way.iter().filter_map(|i| fold::part(st.saved.entries.get(*i)?)).for_each(|w| into.append(&w));
+                }
                 Do::Send(text) if !busy => start(&sh, text),
                 Do::Continue if !busy => start(&sh, "/continue".into()),
                 Do::Fix(r) if !busy => start(&sh, if r.device == chuck_device::THIS { "/fix".into() } else { format!("/fix {}", r.device) }),
@@ -1889,6 +1933,16 @@ pub fn build(app: &adw::Application, opts: Options) {
         glib::timeout_add_local_once(Duration::from_millis(ms), move || match what.split_once(' ').unwrap_or((&what, "")) {
             ("new", _) => sh.borrow_mut().new_chat(&sh),
             ("say", text) => start(&sh, text.into()),
+            ("unfold", _) => {
+                let chat = sh.borrow().ui.transcript.clone();
+                let mut next = chat.first_child();
+                while let Some(w) = next {
+                    next = w.next_sibling();
+                    if let Some(e) = w.first_child().and_downcast::<gtk::Expander>() {
+                        e.set_expanded(true);
+                    }
+                }
+            }
             ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
                 open_chat(&sh, l);
             },
