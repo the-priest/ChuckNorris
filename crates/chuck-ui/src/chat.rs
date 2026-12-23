@@ -236,16 +236,14 @@ pub fn save(folder: &Path, s: &Saved) {
     save_to(&path_for(folder), s);
 }
 
-/// Written whole and renamed into place, readable only by you.
-pub fn save_to(p: &Path, s: &Saved) {
+/// Written whole and renamed into place, readable only by you. -> it is.
+pub fn save_to(p: &Path, s: &Saved) -> bool {
     let mut s = s.clone();
     if s.entries.len() > KEEP {
         let cut = s.entries.len() - KEEP;
         s.entries.drain(..cut);
     }
-    if let Ok(text) = serde_json::to_string(&s) {
-        let _ = chuck_store::write_whole(p, text.as_bytes());
-    }
+    serde_json::to_string(&s).is_ok_and(|text| chuck_store::write_whole(p, text.as_bytes()).is_ok())
 }
 
 /// Where a folder's conversation is kept once another one takes its place:

@@ -182,8 +182,8 @@ impl View {
                     (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
                 })
             }
-            // (the notice that follows says it to the user; this is what the AI is told)
-            Event::Snag { kind, .. } if matches!(kind.as_str(), "doubt" | "guessing") => return,
+            // (what the AI is told about its own step; what matters of it is said to the user by the step or a notice)
+            Event::Snag { .. } if !self.verbose => return,
             Event::Snag { who, kind, text, .. } => st.dim(&format!("  ⚠ {who} · {kind}: {}", one_line(text, 140))),
             Event::Gallery { query, items } => {
                 let mut s = format!("  {} {query}", st.accent(&format!("◉ {} pictures", items.len())));

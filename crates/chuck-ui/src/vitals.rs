@@ -52,6 +52,11 @@ fn size(bytes: u64) -> String {
         else { format!("{:.0} MB", bytes as f64 / 1e6) }
 }
 
+/// So full that it matters: a big disk that is nearly full has room for years.
+fn little(full: f64, left: u64) -> bool {
+    full > 0.92 && left < 15_000_000_000 || full > 0.5 && left < 1_000_000_000
+}
+
 struct Row {
     root: gtk::Box,
     bar: gtk::ProgressBar,
@@ -114,7 +119,7 @@ impl Vitals {
                 if full { r.bar.add_css_class("full") } else { r.bar.remove_css_class("full") }
             }
         };
-        put(&self.rows[0], s.disk.map(|(f, left)| (f, format!("{} free", size(left)), f > 0.92)));
+        put(&self.rows[0], s.disk.map(|(f, left)| (f, format!("{} free", size(left)), little(f, left))));
         put(&self.rows[1], s.memory.map(|(f, left)| (f, format!("{} free", size(left)), f > 0.92)));
         put(&self.rows[2], s.battery.map(|(f, on)| (f, format!("{:.0}%{}", f * 100.0, if on { " · in" } else { "" }), f < 0.15 && !on)));
     }
@@ -148,6 +153,12 @@ impl Vitals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_disk_is_one_with_little_left() {
+        assert!(little(0.95, 3_000_000_000) && little(0.7, 500_000_000) && little(1.0, 0));
+        assert!(!little(0.95, 100_000_000_000) && !little(0.6, 3_000_000_000) && !little(0.1, 900_000_000));
+    }
 
     #[test]
     fn the_signs_are_read_right() {

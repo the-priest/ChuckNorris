@@ -46,6 +46,10 @@ name = "closing"
 harness = false
 
 [[test]]
+name = "full_disk"
+harness = false
+
+[[test]]
 name = "wide"
 harness = false
 

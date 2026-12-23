@@ -59,9 +59,19 @@ pub fn command(cmd: &str) -> &str {
     if at.trim().is_empty() { cmd } else { at.trim_start() }
 }
 
+fn unnumbered(s: &str) -> String {
+    let s = s.replace("the disk is full: No space left on device", "the disk is full");
+    match s.split_once(" (os error ") {
+        Some((a, b)) => format!("{a}{}", b.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(')').unwrap_or(b)),
+        None => s,
+    }
+}
+
 /// An action (as [`crate::Event::Action`] tells it) in words.
 pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
-    let (arg, summary) = (arg.trim(), summary.trim());
+    // (the system's number for an error means nothing to anybody)
+    let said = unnumbered(summary.trim());
+    let (arg, summary) = (arg.trim(), said.as_str());
     let first = arg.split_whitespace().next().unwrap_or("");
     let rest = arg[first.len()..].trim();
     // (home is said as ~, as everybody does)
@@ -87,7 +97,10 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         t if t.starts_with("on ") => d("computer", &format!("Ran on {}", &t[3..]), arg, &exit(summary)),
         "write" | "append" | "edit" | "patch" => match change(summary) {
             Some((path, count)) => d("pencil", if summary.starts_with("created") { "Wrote" } else { "Edited" }, &path, &count),
-            None => d("pencil", either("Edited", "Couldn't edit"), if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
+            None => {
+                let (no, why) = if tool == "write" { ("Couldn't write", summary.strip_prefix(&format!("couldn't write {arg}: ")).unwrap_or(summary)) } else { ("Couldn't edit", summary) };
+                d("pencil", either("Edited", no), if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { why })
+            }
         },
         "rename" => d("pencil", "Renamed", arg, summary),
         "read" => d("page", either("Read", "Couldn't read"), arg, if ok { "" } else { summary }),
@@ -305,6 +318,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_error_is_said_without_its_number() {
+        let d = did("write", "a.txt", false, "couldn't write a.txt: the disk is full: No space left on device (os error 28)");
+        assert_eq!((d.verb.as_str(), d.what.as_str(), d.result.as_str()), ("Couldn't write", "a.txt", "the disk is full"));
+        assert_eq!(did("read", "b", false, "Permission denied (os error 13), it is root's").result, "Permission denied, it is root's");
     }
 
     #[test]

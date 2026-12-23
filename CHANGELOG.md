@@ -53,6 +53,9 @@
   stands above and below the pages wasn't read at all.
 - **It asks databases** the way you would: an SQLite file, PostgreSQL, MySQL. The step says what it asked ("Asked shop:
   select …"), not the command around it, and a change to the data counts as a change.
+- **A full disk loses nothing.** A conversation that can't be saved was lost without a word. Now it is said across the
+  top of the window, tried again until it works, and asked about before the window closes. Every icon is there, too:
+  they came from files Chuck first had to write.
 - **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
   brings its code along.
 - **It thinks where that pays:** before a job that needs a plan, before it repairs something, and after

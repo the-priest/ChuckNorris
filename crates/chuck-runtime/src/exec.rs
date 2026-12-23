@@ -714,8 +714,10 @@ impl<'a> Exec<'a> {
                 res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
             }
             Err(e) => {
-                self.act(&b.tag, &b.path, false, &e.to_string());
+                let e = e.to_string();
+                self.act(&b.tag, &b.path, false, &e);
                 res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
+                res.feedback.extend(crate::hints::hint("", &e, self.root).map(|h| format!("[{h}]")));
             }
         }
     }
@@ -783,6 +785,7 @@ impl<'a> Exec<'a> {
             Err(e) => {
                 self.act(&b.tag, &b.path, false, &e);
                 res.feedback.push(format!("[{} failed, nothing was changed: {e}]", b.tag));
+                res.feedback.extend(crate::hints::hint("", &e, self.root).map(|h| format!("[{h}]")));
             }
         }
     }

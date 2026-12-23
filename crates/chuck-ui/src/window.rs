@@ -132,6 +132,8 @@ struct Running {
 
 struct Ui {
     window: adw::ApplicationWindow,
+    /// Said across the top while Chuck can't keep anything (the disk is full).
+    trouble: adw::Banner,
     stack: gtk::Stack,
     transcript: gtk::Box,
     input: gtk::TextView,
@@ -316,9 +318,17 @@ impl State {
     fn save(&mut self) {
         if self.unsaved {
             self.saved.folder = self.folder.display().to_string();
-            chat::save_to(&self.file, &self.saved);
-            self.unsaved = false;
+            self.unsaved = !chat::save_to(&self.file, &self.saved);
         }
+    }
+
+    /// Every conversation that isn't on the disk yet. -> now all are.
+    fn save_all(&mut self) -> bool {
+        self.save();
+        for t in self.away.iter_mut().filter(|t| t.unsaved) {
+            t.unsaved = !chat::save_to(&t.file, &t.saved);
+        }
+        !self.unsaved && !self.away.iter().any(|t| t.unsaved)
     }
 
     fn who(&self, id: AgentId) -> String {
@@ -988,6 +998,18 @@ fn tick(shared: &Shared) {
     if *st.marked.borrow() != st.marks() {
         refresh_chats(&st, shared);
     }
+    // (a full disk: what couldn't be kept is tried again, and it is said until it is)
+    if st.ui.trouble.is_revealed() && st.ticks.is_multiple_of(10) {
+        st.save_all();
+    }
+    match chuck_store::whole::trouble() {
+        Some(why) => {
+            let talk = st.unsaved || st.away.iter().any(|t| t.unsaved);
+            st.ui.trouble.set_title(&unkept(&why, talk));
+            st.ui.trouble.set_revealed(true);
+        }
+        None => st.ui.trouble.set_revealed(false),
+    }
     if let Some(line) = st.notice.as_ref().and_then(|rx| rx.try_recv().ok()) {
         st.notice = None;
         if st.running.is_none() {
@@ -1076,6 +1098,27 @@ fn shut_down(shared: &Shared) {
 /// Quit for good — a signal, a logout: everything is stopped and saved
 /// first, and an open dialog can't hold the app open (libadwaita takes a
 /// window close with Settings open as "close Settings").
+/// Said while something can't be kept.
+fn unkept(why: &str, talk: bool) -> String {
+    format!("Can't save{}: {why}{}", if talk { " this conversation" } else { "" }, if talk { ". It stays here as long as the window is open" } else { "" })
+}
+
+/// Closing would lose what couldn't be saved: the user says whether it may.
+fn lose(w: &adw::ApplicationWindow, why: &str) {
+    let d = adw::AlertDialog::new(Some("This conversation isn't saved"), Some(&format!("It couldn't be: {why}. Make some room, and Chuck saves it by itself.")));
+    d.add_responses(&[("stay", "Keep it open"), ("go", "Close and lose it")]);
+    d.set_response_appearance("go", adw::ResponseAppearance::Destructive);
+    d.set_default_response(Some("stay"));
+    d.set_close_response("stay");
+    let win = w.clone();
+    d.connect_response(Some("go"), move |_, _| {
+        if let Some(app) = win.application() {
+            app.quit();
+        }
+    });
+    d.present(Some(w));
+}
+
 fn quit(w: &adw::ApplicationWindow, shared: &Shared) {
     shut_down(shared);
     if let Some(d) = w.visible_dialog() {
@@ -1489,6 +1532,14 @@ pub fn build(app: &adw::Application, opts: Options) {
     let show_chats = settings.map.get("chats_sidebar").and_then(|v| v.as_bool()).unwrap_or(true);
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
+    let trouble = adw::Banner::builder().button_label("Try again").build();
+    content.add_top_bar(&trouble);
+    let sh = slot.clone();
+    trouble.connect_button_clicked(move |t| {
+        if let Some(Ok(mut st)) = sh.borrow().as_ref().map(|s| s.try_borrow_mut()) {
+            t.set_revealed(!st.save_all());
+        }
+    });
     content.set_content(Some(&split));
     let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&pane)
         .content(&content).show_sidebar(show_chats).min_sidebar_width(240.0).max_sidebar_width(280.0)
@@ -1531,7 +1582,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| std::env::current_dir().ok().filter(|d| *d != home && !home.starts_with(d) && d != Path::new("/")))
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
-    let ui = Ui { window: window.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
+    let ui = Ui { window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
                   status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(),
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
@@ -1759,8 +1810,14 @@ pub fn build(app: &adw::Application, opts: Options) {
 
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
-    window.connect_close_request(move |_| {
+    window.connect_close_request(move |w| {
         shut_down(&sh);
+        // (what isn't kept anywhere is gone with the window: that is asked first)
+        let kept = sh.borrow_mut().save_all();
+        if let (false, Some(why)) = (kept, chuck_store::whole::trouble()) {
+            lose(w, &why);
+            return glib::Propagation::Stop;
+        }
         glib::Propagation::Proceed
     });
     for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {

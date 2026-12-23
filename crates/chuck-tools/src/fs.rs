@@ -130,6 +130,11 @@ pub fn read_keep(p: &Path) -> std::io::Result<String> {
     crate::letters::read_exact(p).map(|t| t.0)
 }
 
+fn unwritten(rel: &str, e: &std::io::Error) -> FsError {
+    let full = if e.kind() == std::io::ErrorKind::StorageFull { "the disk is full: " } else { "" };
+    FsError::Failed(format!("couldn't write {rel}: {full}{e}"))
+}
+
 /// A text file written in the letters it's kept in. (what there is to say of that)
 /// `turn`: a file they don't suffice for becomes UTF-8; else that is refused.
 fn put(p: &Path, rel: &str, text: &str, l: Letters, turn: bool) -> Result<Option<String>, FsError> {
@@ -138,7 +143,7 @@ fn put(p: &Path, rel: &str, text: &str, l: Letters, turn: bool) -> Result<Option
         (Err(c), Some(n)) if turn => (text.as_bytes().to_vec(), Some(format!("it is UTF-8 now: {n}, which it was in, has no “{c}”"))),
         (Err(c), n) => return Err(FsError::Refused(format!("{rel} is kept in {}, which has no “{c}”: say it with other signs, or turn the file into UTF-8 first (iconv)", n.unwrap_or("UTF-8")))),
     };
-    write_atomic(p, &bytes).map_err(|e| FsError::Failed(format!("couldn't write {rel}: {e}")))?;
+    write_atomic(p, &bytes).map_err(|e| unwritten(rel, &e))?;
     Ok(note)
 }
 
@@ -191,7 +196,7 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
         }
     }
     if let Some(parent) = p.parent() {
-        fs::create_dir_all(parent).map_err(|e| FsError::Failed(format!("couldn't write {rel}: {e}")))?;
+        fs::create_dir_all(parent).map_err(|e| unwritten(rel, &e))?;
     }
     let note = put(&p, rel, &data, letters, true)?;
     if p.extension().is_some_and(|e| e == "sh") || data.starts_with("#!") {

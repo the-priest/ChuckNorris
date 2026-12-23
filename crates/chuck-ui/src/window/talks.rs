@@ -28,7 +28,7 @@ pub(super) struct Talk {
     auto_cancel: Rc<Cell<bool>>,
     last_ps: Vec<ProcInfo>,
     pub later: Vec<Receiver<Entry>>,
-    unsaved: bool,
+    pub(super) unsaved: bool,
     unseen: bool,
     /// What was typed and not sent when you left it.
     draft: String,
@@ -110,7 +110,7 @@ impl State {
         t.draft = buf.text(&buf.start_iter(), &buf.end_iter(), false).to_string();
         buf.set_text("");
         self.away.push(t);
-        let idle: Vec<usize> = (0..self.away.len()).filter(|i| self.away[*i].running.is_none() && self.away[*i].later.is_empty()).collect();
+        let idle: Vec<usize> = (0..self.away.len()).filter(|i| self.away[*i].running.is_none() && self.away[*i].later.is_empty() && !self.away[*i].unsaved).collect();
         if idle.len() > IDLE {
             self.away.remove(idle[0]);
         }

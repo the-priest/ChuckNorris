@@ -303,6 +303,9 @@ impl Session {
         // found again by the window's Recent, and by Chuck itself (```recall```)
         let turns: Vec<(bool, String)> = self.history.iter().map(|(who, t)| (who == "user", t.clone())).collect();
         chuck_store::chats::keep(&chuck_store::ledger::data_dir(), &self.folder, &self.begun, &turns, &main);
+        if let Some(why) = chuck_store::whole::trouble() {
+            eprintln!("(this conversation couldn't be saved: {why})");
+        }
         Ok(code)
     }
 

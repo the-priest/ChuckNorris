@@ -2,13 +2,47 @@
 //! the same moment, and never thrown away because they couldn't be read.
 
 use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
+
+/// What couldn't be written, and why.
+static TROUBLE: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+/// Why something of Chuck's own can't be kept just now, if so. What is
+/// written after all is no trouble any more.
+pub fn trouble() -> Option<String> {
+    TROUBLE.lock().ok()?.values().next().cloned()
+}
+
+/// What the system says when a file can't be written, in plain words.
+pub fn plain(e: &std::io::Error) -> String {
+    match e.kind() {
+        ErrorKind::StorageFull => "the disk is full".into(),
+        ErrorKind::QuotaExceeded => "your share of the disk is used up".into(),
+        ErrorKind::ReadOnlyFilesystem => "the disk can be read but not written to".into(),
+        ErrorKind::PermissionDenied => "the folder doesn't let it be written".into(),
+        _ => e.to_string(),
+    }
+}
 
 /// Write all of `path` or nothing of it, readable only by its owner. A link
 /// stays a link: what it points at is replaced.
 pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let r = whole(path, data);
+    if let Ok(mut t) = TROUBLE.lock() {
+        match &r {
+            Ok(()) => { t.remove(path); }
+            Err(e) => { t.insert(path.to_path_buf(), plain(e)); }
+        }
+    }
+    r
+}
+
+fn whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let real = if path.is_symlink() { path.canonicalize().unwrap_or_else(|_| path.to_path_buf()) } else { path.to_path_buf() };
     if let Some(d) = real.parent() {
