@@ -4,7 +4,8 @@
 # -> OUTDIR/chuck-<kind>-<arch>-<commit>.tar.gz and, beside it, its line for `latest`.
 # `portable` is the window that brings its own GTK. That is an archive of its own, chuck-gtk-<arch>-<its checksum>,
 # so whoever has it doesn't fetch it again with every version.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "tools/package.sh, line $LINENO: $BASH_COMMAND: exit $?" >&2' ERR
 kind="$1"; bin="$2"; commit="$3"; out="$4"; arch="${ARCH:-$(uname -m)}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 d="$(mktemp -d)"
@@ -30,7 +31,8 @@ if [ "$kind" = "portable" ]; then
   echo "$gtk" > "$d/chuck/gtk"
   # it starts: from where the installer would put it
   "$d"/portable/lib/ld-linux* --library-path "$d/portable/lib" "$d/chuck/chuck" settle "$d/chuck/chuck" "$d/portable/lib" "$d/try"
-  "$d/try" version | grep -F "(portable)"
+  v="$("$d/try" version)"; echo "$v"
+  case "$v" in *"(portable)"*) ;; *) echo "it doesn't say that it is the portable one" >&2; exit 1 ;; esac
 else
   install -m 755 "$bin" "$d/chuck/chuck"
   if [ "$arch" = "$(uname -m)" ]; then "$d/chuck/chuck" version; fi

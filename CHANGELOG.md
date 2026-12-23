@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.7.1
+
+- The build of the window that brings its own GTK failed on GitHub's machine, so 19.7.0 never came out. This is it, with that put right.
+
 ## 19.7.0
 
 - **The conversation no longer shoots up when Chuck asks you something.** In a long one, a question or the field for a password took GTK to

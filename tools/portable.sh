@@ -4,7 +4,9 @@
 #   tools/portable.sh BINARY OUTDIR
 # -> OUTDIR/chuck and OUTDIR/lib. It doesn't start as it is: `chuck settle` writes into the program where its libraries
 # are (crates/chuck/src/settle.rs), so it stays one program, and nothing is set for what it starts.
-set -euo pipefail
+set -Eeuo pipefail
+# (never a failure without a word)
+trap 'echo "tools/portable.sh, line $LINENO: $BASH_COMMAND: exit $?" >&2' ERR
 bin="$1"; out="$2"
 command -v patchelf >/dev/null || { echo "patchelf is missing" >&2; exit 1; }
 mkdir -p "$out/lib"
@@ -36,7 +38,9 @@ done
 "$libdir/glib-2.0/gio-querymodules" "$out/lib/gtk/4.0.0/immodules" 2>/dev/null || true
 # what GTK looks up about itself
 mkdir -p "$out/lib/schemas" "$out/lib/none"
-cp /usr/share/glib-2.0/schemas/org.gtk.gtk4.*.xml /usr/share/glib-2.0/schemas/org.gnome.desktop.{enums,interface,wm.preferences,a11y,a11y.interface,privacy,sound,input-sources}*.xml "$out/lib/schemas/" 2>/dev/null
+for f in /usr/share/glib-2.0/schemas/org.gtk.gtk4.*.xml /usr/share/glib-2.0/schemas/org.gnome.desktop.{enums,interface,wm.preferences,a11y,privacy,sound,input-sources}*.xml; do
+  if [ -f "$f" ]; then cp "$f" "$out/lib/schemas/"; else echo "(there is no $f)" >&2; fi
+done
 "$(command -v glib-compile-schemas || echo "$libdir/glib-2.0/glib-compile-schemas")" "$out/lib/schemas"; rm "$out"/lib/schemas/*.xml
 # what kind of picture a file is
 mkdir -p "$out/lib/mime"; cp /usr/share/mime/mime.cache "$out/lib/mime/"
