@@ -78,7 +78,7 @@ impl LeadRun<'_> {
             // (a word or two are no notes: the plain way of making room does it then)
             if notes.trim().len() > 80 {
                 convo.hand_over(&notes);
-                self.ctx.events.emit(Event::Notice { id: self.id, text: "the conversation was full: Chuck wrote itself notes and goes on".into() });
+                self.ctx.events.emit(Event::Step { id: self.id, text: "The conversation was full: it wrote itself notes and goes on".into() });
             }
         }
     }

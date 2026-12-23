@@ -22,6 +22,18 @@ fn caption(text: &str) -> gtk::Label {
     l
 }
 
+/// One alone is worth more room, and is shown whole.
+fn whole(path: &Path, w: i32, h: i32) -> gtk::Widget {
+    let t = thumb(path, w, h);
+    if let Some(p) = t.downcast_ref::<gtk::Picture>().and_then(|t| t.paintable()) {
+        let (pw, ph) = (p.intrinsic_width().max(1) as f64, p.intrinsic_height().max(1) as f64);
+        // (a small one isn't blown up more than twice)
+        let k = (w as f64 / pw).min(h as f64 / ph).min(2.0);
+        t.set_size_request((pw * k).max(48.0) as i32, (ph * k).max(48.0) as i32);
+    }
+    t
+}
+
 fn thumb(path: &Path, w: i32, h: i32) -> gtk::Widget {
     if path.is_file() {
         let pic = gtk::Picture::for_filename(path);
@@ -40,19 +52,24 @@ fn thumb(path: &Path, w: i32, h: i32) -> gtk::Widget {
 
 /// The pictures, side by side; a click opens the page each came from.
 pub fn gallery(body: &gtk::Box, items: &[Picture]) {
-    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true)
+    let one = items.len() == 1;
+    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true).halign(if one { gtk::Align::Start } else { gtk::Align::Fill })
         .column_spacing(10).row_spacing(10).max_children_per_line(3).min_children_per_line(1).build();
     for it in items {
         let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let btn = gtk::Button::new();
         btn.add_css_class("flat");
         btn.add_css_class("thumb-btn");
-        btn.set_child(Some(&thumb(Path::new(&it.path), 190, 140)));
-        btn.set_tooltip_text(Some(&format!("Open {}", it.page)));
-        let page = it.page.clone();
+        btn.set_child(Some(&if items.len() == 1 { whole(Path::new(&it.path), 420, 320) } else { thumb(Path::new(&it.path), 190, 140) }));
+        // a picture Chuck drew opens itself: there is no page it came from
+        let own = it.page.is_empty() || it.page.starts_with('/');
+        let page = if own { gio::File::for_path(if it.page.is_empty() { &it.path } else { &it.page }).uri().to_string() } else { it.page.clone() };
+        btn.set_tooltip_text(Some(&if own { "Open it".to_string() } else { format!("Open {page}") }));
         btn.connect_clicked(move |b| open_uri(&page, b));
         cell.append(&btn);
-        cell.append(&caption(&if it.title.is_empty() { chuck_web::domain(&it.page) } else {
+        cell.append(&caption(&if own {
+            Path::new(if it.page.is_empty() { &it.path } else { &it.page }).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        } else if it.title.is_empty() { chuck_web::domain(&it.page) } else {
             format!("{} · {}", it.title, chuck_web::domain(&it.page)) }));
         flow.insert(&cell, -1);
     }

@@ -503,8 +503,8 @@ impl Voice {
             Some("kokoro") => format!("Kokoro · {}", p.kokoro_voice),
             Some("piper") => format!("Piper · {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
                 .unwrap_or_default()),
-            Some(_) => "espeak-ng (robotic: Settings › Voice › Set up, or `chuck voice install`, gets the natural one)".into(),
-            None => "No voice yet. `chuck voice install` gets a natural one".into(),
+            Some(_) => "espeak-ng, a robotic one. Set up the natural one below, or with: chuck voice install".into(),
+            None => "No voice yet. Set up a natural one below, or with: chuck voice install".into(),
         };
         if err.is_empty() { base } else { format!("{base} — last problem: {err}") }
     }

@@ -154,6 +154,18 @@ fn a_researched_answer_is_checked_and_goes_out_once() {
     assert!(last_user(&seen[3]).contains("statement by statement"), "{}", last_user(&seen[3]));
     drop(seen);
 
+    // however it says so, after looking once more, or with only the part it would change: the user gets the answer, never the word about it
+    for (rest, want) in [
+        (vec!["Done."], answer.trim().to_string()),
+        (vec!["Let me see it once more.\n```fetch BASE/vote```", "I checked every statement and it all holds."], answer.trim().to_string()),
+        (vec!["Correction: it was in the afternoon.", "OK, that is all."], answer.trim().to_string()),
+        (vec!["Correction: it was in the afternoon.", "As I said: in the afternoon."], format!("{}\n\nAs I said: in the afternoon.", answer.trim())),
+    ] {
+        let model = Arc::new(Scripted::new().replies([format!("```fetch {base}/vote```"), answer.clone()].into_iter().chain(rest.iter().map(|r| r.replace("BASE", &base)))));
+        let rep = Runtime::new(model.clone(), cfg.clone(), Events(None)).run(Job::new("what happened with the budget?", &dir));
+        assert!(matches!(&rep.outcome, Outcome::Answered { text } if *text == want), "{rest:?}: {:?}", rep.outcome);
+    }
+
     // what doesn't hold is put right, and only that is said
     let wrong = answer.replace("81 votes", "91 votes");
     let model = Arc::new(Scripted::new().replies([format!("```fetch {base}/vote```"), wrong, answer.clone()]));

@@ -99,7 +99,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary),
         "screen" => d("eye", "Looked at the screen", arg, ""),
         "skill" => d("book", "Read how to", arg, ""),
-        "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary } else { arg }, if ok { "" } else { summary }),
+        "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary.trim_start_matches("made ") } else { arg }, if ok { "" } else { summary }),
         "secret" => d("key", either("Got", "Wasn't given"), arg, ""),
         "think" => d("spark", "Thought it over", "", ""),
         "recall" => d("history", "Looked back for", if arg.is_empty() { "recent conversations" } else { arg }, summary),

@@ -271,7 +271,6 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .live-code  { color: @mute; font-size: 12.5px; }
 .md-table-frame { border: 1px solid @line; border-radius: 12px; padding: 2px 14px; }
 .md-cell { padding: 8px 4px; font-size: 14px; line-height: 1.1; }
-.md-head { border-bottom: 1px solid @line; color: @ink; }
 
 .card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; }
 .card-head { padding: 14px 18px 0 18px; }

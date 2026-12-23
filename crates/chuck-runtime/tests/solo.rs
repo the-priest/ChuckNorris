@@ -222,7 +222,7 @@ fn a_command_repeated_hundreds_of_times_is_never_run_and_is_asked_for_again() {
     let (report, _) = run_within(30, rt, Job::new("make a say 1", &dir));
     assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
     let seen: Vec<Event> = rx.try_iter().collect();
-    assert!(seen.iter().any(|e| matches!(e, Event::Notice { text, .. } if text.contains("stuck repeating itself"))));
+    assert!(seen.iter().any(|e| matches!(e, Event::Step { text, .. } if text.contains("stuck repeating itself"))));
     assert!(!seen.iter().any(|e| matches!(e, Event::Running { cmd, .. } if cmd.contains("launcher"))) && !dir.join("ran").exists(), "never run");
     assert!(model.sent.load(Ordering::SeqCst) < 200, "stopped soon: {}", model.sent.load(Ordering::SeqCst));
     let _ = std::fs::remove_dir_all(&dir);

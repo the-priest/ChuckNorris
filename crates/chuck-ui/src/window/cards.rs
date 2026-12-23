@@ -147,17 +147,18 @@ pub(super) fn render(text: &str) -> gtk::Box {
                     l.set_selectable(true);
                     l.set_max_width_chars(28);
                     l.set_valign(gtk::Align::Start);
-                    if head {
-                        l.add_css_class("md-head");
-                    }
                     l
                 };
+                // (one line under all of the head, however many lines its cells have)
+                let line = gtk::Separator::new(gtk::Orientation::Horizontal);
+                line.add_css_class("md-rule");
+                grid.attach(&line, 0, 1, head.len().max(1) as i32, 1);
                 for (c, h) in head.iter().enumerate() {
                     grid.attach(&cell(h, true), c as i32, 0, 1, 1);
                 }
                 for (r, row) in rows.iter().enumerate() {
                     for (c, v) in row.iter().enumerate() {
-                        grid.attach(&cell(v, false), c as i32, r as i32 + 1, 1, 1);
+                        grid.attach(&cell(v, false), c as i32, r as i32 + 2, 1, 1);
                     }
                 }
                 // framed, as wide as it needs up to the chat's width (long cells wrap)
@@ -536,6 +537,17 @@ pub(super) fn attention(st: &State, title: &str, text: &str) {
 }
 
 /// May it? What it wants to do, why, and what each answer allows.
+/// A line of Chuck's own with `code` in it, as code.
+fn prose_of(line: &str, class: &str) -> gtk::Label {
+    let mut out = String::new();
+    for (i, part) in line.split('`').enumerate() {
+        out.push_str(&if i % 2 == 1 { format!("<tt>{}</tt>", crate::md::escape(part)) } else { crate::md::escape(part) });
+    }
+    let l = label("", &[class]);
+    l.set_markup(&out);
+    l
+}
+
 pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: String, outside: Vec<String>, critical: bool, always: String) {
     let kind = if critical && why.contains("it runs a program") { "This runs something unchecked. Sure?" } else if critical { "This can't be undone. Sure?" } else if outside.is_empty() { "May I do this?" } else { "This reaches outside the folder. May I?" };
     attention(st, "Chuck needs your yes", &command);
@@ -554,7 +566,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     }
     let mut first = why.chars();
     let why_line = first.next().map(|c| c.to_uppercase().collect::<String>() + first.as_str()).unwrap_or_default();
-    body.append(&label(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?']) { "" } else { "." }), &["card-why"]));
+    body.append(&prose_of(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?']) { "" } else { "." }), "card-why"));
     if !outside.is_empty() {
         body.append(&label(&format!("It reaches: {}", outside.iter().map(|p| super::menus::tilde(Path::new(p))).collect::<Vec<_>>().join(", ")), &["card-why"]));
     }
@@ -1058,7 +1070,8 @@ impl State {
                 self.lane = None;
             }
             Entry::Gallery { query, items } => {
-                let (c, body, _foot) = card(&format!("Pictures · {}", items.len()), "info-card");
+                let one = items.len() == 1;
+                let (c, body, _foot) = card(&if one { "Picture".to_string() } else { format!("Pictures · {}", items.len()) }, "info-card");
                 body.append(&label(query, &["panel-dim"]));
                 crate::media::gallery(&body, items);
                 self.append(&c);

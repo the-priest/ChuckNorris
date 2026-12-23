@@ -528,5 +528,5 @@ fn a_fix_is_not_guessed() {
     assert!(matches!(rep.outcome, Outcome::Done { .. }), "{:?}", rep.outcome);
     let there = |n: &str| dir.join(n).exists();
     assert!(!there("restarted") && there("one") && there("two") && !there("three") && there("key"), "what waited never ran");
-    assert!(all.iter().any(|e| matches!(e, Event::Notice { text, .. } if text.contains("finding the cause"))));
+    assert!(all.iter().any(|e| matches!(e, Event::Step { text, .. } if text.contains("Finding the cause"))));
 }

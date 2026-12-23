@@ -118,7 +118,8 @@ fn listening() -> Vec<(u32, Option<u32>)> {
         for fd in std::fs::read_dir(p.path().join("fd")).into_iter().flatten().flatten() {
             if let Ok(to) = std::fs::read_link(fd.path()) {
                 if let Some(i) = sockets.iter().position(|s| to.as_os_str() == s.1.as_str()) {
-                    out[i].1 = Some(pid);
+                    // (a server's workers share its socket: the one that started them is the one to stop)
+                    out[i].1 = Some(out[i].1.map_or(pid, |first| first.min(pid)));
                 }
             }
         }

@@ -520,6 +520,12 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             let _ = id;
             st.say("warn", text);
         }
+        Event::Step { id, text } => {
+            if st.is_lead(id) {
+                clear_live(st);
+            }
+            st.say("step", text);
+        }
         Event::Usage { id, tokens, usd, prompt, cached } => {
             let _ = id;
             st.tokens += tokens;
@@ -800,7 +806,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         if models.main.is_empty() {
             models = chuck_core::Models::default();
         }
-        (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(),
+        (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true,
                                            browser: Some(setup::browser_pref(&settings)),
                                            resume_dir: Some(chuck_runtime::resume::default_dir()), ..Default::default() })
     });

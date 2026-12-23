@@ -96,7 +96,7 @@ fn main() {
     std::fs::write(proj.join("src/parse.py"), "def parse(s):\n    return [int(x) for x in s.split(',')]\n").unwrap();
     // a stand-in pytest so the render doesn't depend on one being installed
     std::fs::write(proj.join("pytest.sh"), "#!/bin/sh\necho '3 passed in 0.02s'\n").unwrap();
-    let (web, base) = if matches!(mode.as_str(), "research" | "chat" | "badchat" | "pictures") { research_web() } else { (None, String::new()) };
+    let (web, base) = if matches!(mode.as_str(), "research" | "chat" | "badchat" | "pictures" | "news" | "newswait") { research_web() } else { (None, String::new()) };
     if mode == "daemons" {
         // a reminder and a daemon, both due: the window's first check fires them
         let cfg = chuck_store::settings::config_dir();
@@ -182,6 +182,22 @@ fn main() {
             "`int('')` raises `ValueError: invalid literal for int() with base 10: ''` — the docs say `int()` \
              accepts only a string of digits, optionally signed and surrounded by whitespace, so an empty input has to be \
              handled before converting: guard for blank input and skip empty fields.".to_string()])),
+        // a question about the news: the first answer names no source and quotes nobody, so it goes back ("newswait": while it does)
+        "news" | "newswait" => {
+            let (n, wait) = (std::sync::atomic::AtomicUsize::new(0), mode == "newswait");
+            let good = format!("**The vote was on Tuesday, and it passed 61 to 48.** From March the city's buses are free for everyone under 18 \
+                ([city council]({base}/howto/robust-parsing)).\n\nWhat it means:\n\n- **Under 18:** ride free with a school card, on all lines.\n\
+                - **Everyone else:** the price stays as it is.\n- **When:** the first free day is March 1.\n\nWhat isn't decided yet is who pays \
+                after the first year ([functions]({base}/docs/functions)).");
+            Arc::new(Scripted::new().respond(move |_| match n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => "Let me see what was written about it this week.\n```search news: free buses vote | past week```\n```search free buses city council```".into(),
+                1 => format!("```fetch {base}/howto/robust-parsing```\n```fetch {base}/docs/functions```"),
+                2 => "The vote passed 61 to 48. The mayor said: \"This is the greatest day our buses have ever seen, and everybody rides\". From March, all \
+                      the buses in the city are free for everyone under 18 who has a school card, and nothing changes for anybody else.".into(),
+                3 => { if wait { std::thread::sleep(std::time::Duration::from_secs(30)); } good.clone() }
+                _ => "OK".into(),
+            }))
+        }
         // a long command, to prove closing the window ends it (tools: kill the app mid-run)
         "longcmd" => Arc::new(Scripted::new().replies([
             "Running the long build.\n```criteria\n- built :: verify: test -f after.txt\n```\n```bash\nnohup sleep 4242 >/dev/null 2>&1 &\nsetsid sleep 4243 >/dev/null 2>&1 < /dev/null &\n```\n```bash\nsleep 120; touch after.txt\n```"])),
@@ -257,6 +273,7 @@ fn main() {
         "outside" => Some("Use the logo from my design-assets folder".to_string()),
         "paused" => Some("The parser crashes on empty input. Fix it.".to_string()),
         "research" | "chat" | "badchat" => Some("Why does int() fail on an empty string? Check the docs.".to_string()),
+        "news" | "newswait" => Some("any news about the free buses?".to_string()),
         "voice" => Some("What does ls -la show?".to_string()),
         "pasted" => Some("why do the pieces fall through?".to_string()),
         "ask" => Some("make me a tetris".to_string()),
@@ -279,6 +296,7 @@ fn main() {
         "server" => 5000,
         "daemons" => 6000,
         "browse" => 9000,
+        "news" | "newswait" => 6000,
         "longcmd" => 600_000,
         "long" => 40_000,
         _ => 2500,
@@ -286,7 +304,7 @@ fn main() {
     let open: Vec<String> = match mode.as_str() {
         "run" | "live" => vec!["gate", "commands"],
         "midrun" => vec!["commands", "gate"],
-        "research" | "chat" | "badchat" | "pictures" => vec!["research"],
+        "research" | "chat" | "badchat" | "pictures" | "news" | "newswait" => vec!["research"],
         "daemons" => vec!["inbox", "daemons"],
         "computer" => vec!["plan", "gate", "devices"],
         "health" => vec!["devices"],

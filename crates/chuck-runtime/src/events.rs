@@ -40,7 +40,11 @@ pub enum Event {
     Gate { id: AgentId, task: Option<String>, phase: String, unmet: Vec<String> },
     /// The job's criteria as they stand: (id, text, verify, evidence labels).
     Board { criteria: Vec<(String, String, Option<String>, Vec<String>)> },
+    /// Something the user should know: it went wrong, or waits.
     Notice { id: AgentId, text: String },
+    /// What it turns to now, in the ordinary course of things ("checking the
+    /// answer…"). What it was writing before is dropped: it isn't said.
+    Step { id: AgentId, text: String },
     /// A question for the user, and the ways to go the Lead offers (none:
     /// an open question).
     Ask { id: AgentId, question: String, options: Vec<Choice> },

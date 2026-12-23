@@ -708,7 +708,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                 if kept.trim().is_empty() && circles < 2 {
                     circles += 1;
                     book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
-                    ctx.events.emit(Event::Notice { id, text: "the AI got stuck repeating itself — stopped, and asked again".into() });
+                    ctx.events.emit(Event::Step { id, text: "The AI got stuck repeating itself: stopped, and asked again".into() });
                     ctx.events.emit(Event::Typing { id, text: String::new() });
                     msgs.push(json!({"role": "user", "content": note}));
                     continue;

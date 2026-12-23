@@ -107,7 +107,7 @@ pub struct LeadRun<'a> {
     opened: bool,
     paper: bool,
     /// The answer that goes out as it is once it has said that it holds.
-    standing: Option<String>,
+    standing: Option<Held>,
     /// Changes that didn't help, one after another.
     guesses: crate::guess::Guesses,
     /// The last command meant to change something, when it failed and nothing has worked since.
@@ -483,6 +483,10 @@ impl<'a> LeadRun<'a> {
         }
     }
     fn pause(&mut self, why: &str) -> Outcome {
+        // (what it had found out by then isn't kept from the user)
+        if let Some(held) = self.standing.take() {
+            self.tell(&format!("{}\n\n*(Chuck stopped before this was checked to the end.)*", held.text));
+        }
         self.paused_why = Some(why.to_string());
         let mut gaps = vec![why.to_string()];
         gaps.extend(self.gate.lock().unwrap().pause());
@@ -613,15 +617,16 @@ impl<'a> LeadRun<'a> {
         const HOLD: &str = "each name, number, date, quotation and cause. Is it on a page you opened, not only in a line of a search result? Does the page's \
             date fit? Do the sources agree? Does each link lead to the page that says it? Is what was asked answered";
         if found.is_empty() {
-            self.standing = Some(answer.to_string());
+            self.standing = Some(Held { text: answer.to_string(), good: true, asked: false });
             self.think_hard = self.think_hard.max(CHECKING);
-            self.ctx.events.emit(Event::Notice { id: self.id, text: "checking the answer against the pages it read".into() });
+            self.ctx.events.emit(Event::Step { id: self.id, text: "Checking the answer against the pages it read".into() });
             return Some(format!("[before the user relies on that{}: hold it against what you read, statement by statement: {HOLD}?\nAll of it holds: reply with \
                 just OK, and it goes out as it is. Else look up what is missing, or put right what doesn't hold (say plainly what couldn't be confirmed), and give \
                 the whole answer again: the user hasn't seen that one]", if self.paper { " (and on the document you wrote)" } else { "" }));
         }
+        self.standing = Some(Held { text: answer.to_string(), good: false, asked: false });
         crate::snag(&self.ctx.events, self.id, "lead", "doubt", &found.join(" / "));
-        self.ctx.events.emit(Event::Notice { id: self.id, text: "checking something it said before that's final".into() });
+        self.ctx.events.emit(Event::Step { id: self.id, text: "Checking the answer before you see it".into() });
         Some(format!("[before the user relies on that:\n- {}\nThen give the whole answer again, right this time (the user hasn't seen that one). What was \
             right after all stays as it was{}]", found.join("\n- "),
             if research { format!("; and hold the rest against what you read, statement by statement: {HOLD}?") } else { String::new() }))
@@ -851,6 +856,7 @@ impl<'a> LeadRun<'a> {
                     verified and what is not]");
             }
             if let Some(s) = self.steering() {
+                self.standing = None; // (what they say now changes what the answer is to be)
                 // fold into the pending feedback turn, so the conversation keeps alternating
                 match convo.msgs.last_mut() {
                     Some(m) if m["role"] == "user" => {
@@ -896,15 +902,35 @@ impl<'a> LeadRun<'a> {
             }
             // "OK": the answer that was held against its sources goes out as it was
             let mut said = said;
-            if let Some(a) = self.standing.take() {
+            if let Some(held) = self.standing.take() {
                 let calls = chuck_tools::tool_blocks(&reply, LEAD_TAGS);
                 let word = match calls.as_slice() {
-                    [d] if d.tag == "done" && said.trim().is_empty() => format!("{} {}", d.arg, d.body),
-                    [] => said.clone(),
-                    _ => String::new(),
-                };
-                if it_holds(&word) && chuck_tools::file_blocks(&reply).is_empty() {
-                    (said, unsaid, reply) = (a.clone(), true, a);
+                    _ if !chuck_tools::file_blocks(&reply).is_empty() => None,
+                    [d] if d.tag == "done" => Some(format!("{said}\n{} {}", d.arg, d.body)),
+                    [] => Some(said.clone()),
+                    _ => None,
+                }.map(|w| w.trim().to_string());
+                match word {
+                    // (it looks something up first: the answer waits on)
+                    None => self.standing = Some(held),
+                    Some(w) if w.is_empty() => self.standing = Some(held),
+                    Some(w) => match held.with(&w) {
+                        Weighed::Whole => {}
+                        Weighed::Stands => (said, unsaid, reply) = (held.text.clone(), true, held.text),
+                        Weighed::Part if !held.asked => {
+                            self.standing = Some(Held { asked: true, ..held });
+                            convo.user("[the user has seen no answer yet, and that isn't one. Send the whole answer now, with what you put right in it; \
+                                or just OK, if it stands exactly as you wrote it]");
+                            (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
+                            self.autosave();
+                            continue;
+                        }
+                        // never lost: as it was, with what was said about it
+                        Weighed::Part => {
+                            said = if it_holds(&w) { held.text } else { format!("{}\n\n{w}", held.text) };
+                            (unsaid, reply) = (true, said.clone());
+                        }
+                    },
                 }
             }
             let doubted = self.doubted;
@@ -969,8 +995,8 @@ impl<'a> LeadRun<'a> {
                     _ => {}
                 }
                 self.used.0 |= got.actions.iter().any(|a| !["criteria", "snag", "look"].iter().any(|t| a.starts_with(t)));
-                self.used.1 |= got.actions.iter().any(|a| ["search", "fetch", "browse", "team"].iter().any(|t| a.starts_with(t)));
-                self.opened |= got.actions.iter().any(|a| ["fetch", "browse", "team"].iter().any(|t| a.starts_with(t)));
+                self.used.1 |= got.actions.iter().any(|a| ["search", "fetch", "team"].iter().any(|t| a.starts_with(t)) || on_the_web(a));
+                self.opened |= got.actions.iter().any(|a| ["fetch", "team"].iter().any(|t| a.starts_with(t)) || on_the_web(a));
                 self.paper |= got.mutated && got.actions.iter().any(|a| a.split_once(' ').is_some_and(|(t, p)| t == "write" && crate::papers::is(p)
                     || matches!(t, "write" | "append") && p.ends_with(".md")));
                 if got.computer > 0 || got.mutated || got.changes > 0 {
@@ -1098,7 +1124,7 @@ impl<'a> LeadRun<'a> {
                 match self.guesses.turn(&turn, r.waiting > 0, trouble, ctx.cfg.web.is_some()) {
                     crate::guess::Say::Nothing => {}
                     crate::guess::Say::Cause(why) => {
-                        ctx.events.emit(Event::Notice { id: self.id, text: "that didn't fix it: finding the cause before anything else is changed".into() });
+                        ctx.events.emit(Event::Step { id: self.id, text: "That didn't fix it. Finding the cause before anything else is changed".into() });
                         crate::snag(&ctx.events, self.id, "lead", "guessing", &why);
                         think_next = true;
                         notes.push(why);
@@ -1115,7 +1141,7 @@ impl<'a> LeadRun<'a> {
                     return self.pause(&why);
                 }
                 // not done is not over: again, from what is known
-                ctx.events.emit(Event::Notice { id: self.id, text: format!("not finished — starting again with another approach ({})", clip(&why, 160)) });
+                ctx.events.emit(Event::Step { id: self.id, text: format!("Not finished: starting again with another approach ({})", clip(&why, 160)) });
                 self.fresh_start(&mut convo, &why, &tried, fresh);
                 (progress, nudged, gate_nudged, think_next) = (Progress::default(), false, false, true);
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
@@ -1161,10 +1187,60 @@ fn worth_a_thought(ask: &str, whole: bool) -> u32 {
     }
 }
 
-/// "OK", in a few words at most: what it said before stands.
+/// A site opened in the browser; a page of the user's own (a file, a server on
+/// this computer) is work, not something looked up.
+fn on_the_web(act: &str) -> bool {
+    let Some(at) = act.strip_prefix("browse ").and_then(|a| a.split_whitespace().next()) else { return false };
+    let host = at.split("://").last().unwrap_or("").split(['/', ':', '?', '#']).next().unwrap_or("").to_lowercase();
+    let page = |h: &str| [".html", ".htm", ".svg", ".pdf", ".php", ".xhtml", ".png", ".jpg"].iter().any(|e| h.ends_with(e));
+    !at.starts_with("file:") && !at.starts_with(['/', '~', '.']) && host.contains('.') && !host.starts_with("127.") && host != "0.0.0.0"
+        && !host.starts_with("192.168.") && !host.starts_with("10.") && !host.ends_with(".local") && !host.ends_with(".localhost")
+        && (at.contains("://") || !page(&host))
+}
+
+/// An answer the user hasn't seen: it was sent back to be held against what was read.
+struct Held {
+    text: String,
+    /// Nothing in it was found wrong: "OK" sends it out as it is.
+    good: bool,
+    /// The whole answer was asked for once more already.
+    asked: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum Weighed {
+    /// A whole answer, in place of the one held.
+    Whole,
+    /// The one held is right as it was.
+    Stands,
+    /// Only a word about it, or what was changed in it.
+    Part,
+}
+
+impl Held {
+    fn with(&self, word: &str) -> Weighed {
+        let (new, old) = (word.split_whitespace().count(), self.text.split_whitespace().count());
+        if self.good && it_holds(word) {
+            Weighed::Stands
+        } else if it_holds(word) || old >= 40 && new < 40 && new * 3 < old {
+            Weighed::Part
+        } else {
+            Weighed::Whole
+        }
+    }
+}
+
+/// "OK", "Done.", "I checked each of them, and it all holds": what it said
+/// before stands. (Asked for an OK, a model says it in many ways.)
 fn it_holds(word: &str) -> bool {
-    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"(?i)^\W*(?:ok(?:ay)?|it (?:all )?holds|all (?:of it )?holds)\b\W*(?:\w+\W+){0,12}$").expect("valid regex")).is_match(&format!("{} ", word.trim()))
+    static YES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BUT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // ("nothing is wrong", "no corrections needed" say yes)
+    static NONE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let none = NONE.get_or_init(|| regex::Regex::new(r"(?i)\b(?:nothing|no|none)\s+(?:\w+\s+){0,3}?(?:wrong|incorrect|correct(?:ed|ions?)|missing|change[sd]?|should|need(?:ed|s)?)\b(?:\s+(?:needed|to be \w+))?").expect("valid regex"));
+    let yes = YES.get_or_init(|| regex::Regex::new(r"(?i)\b(?:ok(?:ay)?|holds?|done|correct|confirmed|verified|accurate|checks? out|stands?|unchanged|no changes?|all good|yes|matches|u redu|in ordnung|todo bien|tout est bon)\b|✅|✓|好|可以|没问题").expect("valid regex"));
+    let but = BUT.get_or_init(|| regex::Regex::new(r"(?i)\b(?:but|except|however|wrong|incorrect|inaccurate|unverified|unconfirmed|correction|corrected|should|instead|actually|not|doesn['’]?t|don['’]?t|isn['’]?t|wasn['’]?t|can['’]?t|cannot|couldn['’]?t|let me|i['’]ll|need|missing)\b").expect("valid regex"));
+    word.split_whitespace().count() <= 30 && yes.is_match(word) && !but.is_match(&none.replace_all(word, " "))
 }
 
 /// Something is wrong, by the words of it, and it is to be put right.
@@ -1208,6 +1284,32 @@ fn after_each_folder(reply: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_of_ones_own_is_not_the_web() {
+        for a in ["browse https://nodejs.org/en/blog 1024x640", "browse nodejs.org", "browse www.bbc.co.uk/news"] {
+            assert!(on_the_web(a), "{a}");
+        }
+        for a in ["browse index.html 1024x640", "browse http://localhost:8642", "browse http://127.0.0.1:5000/x", "browse ./site/a.html", "browse file:///tmp/a.html", "browse", "read a.b", "browse http://pi.local/"] {
+            assert!(!on_the_web(a), "{a}");
+        }
+    }
+
+    #[test]
+    fn a_held_answer_is_never_lost_to_a_word_about_it() {
+        let held = |good| Held { text: "The vote was on Tuesday and it passed. ".repeat(10), good, asked: false };
+        for ok in ["OK", "ok.", "Done.", "All of it holds.", "I checked every statement against the two pages: it all holds.", "Yes, everything is correct ✅",
+                   "Nothing is wrong, it stands as it was.", "OK, no changes needed.", "Confirmed: the dates and names match the page."] {
+            assert_eq!(held(true).with(ok), Weighed::Stands, "{ok}");
+            assert_eq!(held(false).with(ok), Weighed::Part, "something in it was wrong: {ok}");
+        }
+        for part in ["Correction: the vote was on Wednesday.", "OK, but the date should be March 4.", "Let me check the date once more.", "The date isn't confirmed by the page."] {
+            assert_eq!(held(true).with(part), Weighed::Part, "{part}");
+        }
+        assert_eq!(held(true).with(&"The vote was on Wednesday and it passed. ".repeat(9)), Weighed::Whole);
+        let short = Held { text: "It's 42 km (https://a.org).".into(), good: false, asked: false };
+        assert_eq!(short.with("It's 41 km (https://a.org)."), Weighed::Whole, "short questions have short answers");
+    }
 
     #[test]
     fn an_ask_splits_into_question_and_explained_options() {

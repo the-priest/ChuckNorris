@@ -191,7 +191,7 @@ impl LeadRun<'_> {
         });
         let (shown, to) = match made { Ok(x) => x, Err(e) => return bad(format!("it was drawn, but couldn't be kept: {e}")) };
         ctx.events.emit(Event::Gallery { query: clip(body.lines().next().unwrap_or(""), 80), items: vec![crate::Picture {
-            path: shown, src: String::new(), page: String::new(), title: clip(body.lines().next().unwrap_or(""), 120) }] });
+            path: shown, src: String::new(), page: to.display().to_string(), title: clip(body.lines().next().unwrap_or(""), 120) }] });
         self.made_file();
         let short = to.strip_prefix(&self.root).unwrap_or(&to).display().to_string();
         (true, format!("made {short}"), format!("[drew {} with {model}; the user sees it. ```read {}``` shows it to you]",

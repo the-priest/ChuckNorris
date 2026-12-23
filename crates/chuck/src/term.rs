@@ -200,6 +200,7 @@ impl View {
             Event::Secret { prompt, .. } => format!("\n{} {}\n  {}", st.bold("🔒 Password needed:"), prompt.trim(),
                 st.dim("typed here it goes to that program only: not shown, not kept, never sent to the AI (empty: don't)")),
             Event::Notice { text, .. } => st.warn(&format!("  ! {text}")),
+            Event::Step { text, .. } => st.dim(&format!("  › {text}")),
             Event::Ask { question, options, .. } => {
                 let mut s = format!("\n{} {}", st.bold("? Chuck asks:"), question.trim());
                 for (i, o) in options.iter().enumerate() {
