@@ -28,6 +28,21 @@ fn change(summary: &str) -> Option<(String, String)> {
     Some((path.trim().to_string(), count.to_string()))
 }
 
+/// What is at work now: what it does, with what, and whether that is a command.
+/// ("Running report.docx" is what no person would say.)
+pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
+    let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
+    match tool {
+        "test" => ("Checking", command(what).into(), true),
+        "hear" => ("Listening to", last(what), false),
+        "browse" => ("In the browser:", what.into(), false),
+        "write" => ("Making", what.into(), false),
+        "edit" => ("Changing", what.into(), false),
+        "mcp" => ("Using", what.into(), false),
+        _ => ("Running", command(what).into(), true),
+    }
+}
+
 /// What a command is about: where it goes to first, its settings and its
 /// remarks aside (`cd x && make` -> `make`).
 pub fn command(cmd: &str) -> &str {
@@ -229,6 +244,15 @@ mod tests {
             assert_eq!(command(c), what, "{c}");
         }
         assert_eq!(did("look", "a.mp4", true, "a film of 0:25, twelve moments of it in order").result, "a film of 0:25");
+    }
+
+    #[test]
+    fn what_is_at_work_is_said_as_people_say_it() {
+        let f = |t: &str, w: &str| { let d = doing(t, w); format!("{} {}", d.0, d.1) };
+        assert_eq!(f("hear", "/home/a/My talk.m4a"), "Listening to My talk.m4a");
+        assert_eq!(f("write", "report.docx"), "Making report.docx");
+        assert_eq!(f("bash", "cd x && make"), "Running make");
+        assert_eq!(f("on pixel", "ls"), "Running ls");
     }
 
     #[test]

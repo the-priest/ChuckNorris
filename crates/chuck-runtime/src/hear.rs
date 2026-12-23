@@ -165,7 +165,7 @@ impl LeadRun<'_> {
         // a long one is kept whole beside the job, and its beginning handed back
         let mut shown = text.as_str();
         if text.len() > page {
-            let cut = text[..text.floor_char_boundary(page)].rfind('\n').unwrap_or(0);
+            let cut = text.match_indices('\n').map(|(i, _)| i).take_while(|i| *i <= page).last().unwrap_or(0);
             let whole = long.and_then(|d| {
                 std::fs::create_dir_all(d).ok()?;
                 let f = crate::make::unused(d.join(format!("{}.txt", p.file_stem()?.to_string_lossy())));

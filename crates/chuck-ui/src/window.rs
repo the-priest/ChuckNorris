@@ -1006,7 +1006,7 @@ fn tick(shared: &Shared) {
         }).unwrap_or_else(|| "starting".into());
         let cmds = st.panel.busy();
         let doing = match st.panel.now() {
-            Some(cmd) if !doing.starts_with("waiting") => format!("Running {cmd}"),
+            Some(now) if !doing.starts_with("waiting") => now,
             _ if doing == "acting" => "Working".into(),
             _ => capital(&doing),
         };

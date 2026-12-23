@@ -544,10 +544,11 @@ impl AtWork {
         let icon = gtk::Image::from_icon_name("chuck-now-symbolic");
         icon.set_margin_end(2);
         row.append(&icon);
-        let v = label(match tool { "test" => "Checking", _ => "Running" }, &["did-verb"]);
+        let (does, what, code) = chuck_runtime::words::doing(tool, cmd);
+        let v = label(does, &["did-verb"]);
         v.set_wrap(false);
         row.append(&v);
-        let w = label(&one_line(chuck_runtime::words::command(cmd), 160), &["did-what", "did-code"]);
+        let w = label(&one_line(&what, 160), if code { &["did-what", "did-code"] } else { &["did-what"] });
         w.set_wrap(false);
         w.set_ellipsize(pango::EllipsizeMode::End);
         row.append(&w);
