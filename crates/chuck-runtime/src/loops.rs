@@ -13,7 +13,12 @@ pub struct Circle {
 impl Circle {
     /// What repeats, on one line, with nothing in it that reads as a block.
     pub fn shown(&self) -> String {
-        chuck_core::evidence::clip(&self.unit.replace('`', "").trim_matches(['&', ';', '|', ' ', '\n']).split_whitespace().collect::<Vec<_>>().join(" "), 200)
+        let s = self.unit.replace('`', "").trim_matches(['&', ';', '|', ' ', '\n']).split_whitespace().collect::<Vec<_>>().join(" ");
+        match s.is_empty() {
+            true if self.unit.trim().is_empty() => "nothing but empty space".into(),
+            true => self.unit.trim().replace('`', "'"),
+            false => chuck_core::evidence::clip(&s, 200),
+        }
     }
 }
 
@@ -110,6 +115,11 @@ mod tests {
         let Circle { at, .. } = text(&looped).expect("a loop");
         assert!(looped[..at].starts_with(good) && looped[..at].matches("70300000").count() == 1, "{}", &looped[..at]);
         assert!(text(&"0".repeat(5000)).is_some());
+        // nothing but empty lines, or a sign: said in words that mean something
+        for (unit, said) in [("\n", "nothing but empty space"), (" \n", "nothing but empty space"), ("`", "'"), ("|", "|"), ("ab;", "ab")] {
+            let c = text(&format!("Well.{}", unit.repeat(4000))).expect(unit);
+            assert!(c.at < 12 && c.shown().trim_end_matches(';') == said, "{unit:?}: {c:?} {:?}", c.shown());
+        }
         // a 22-row board literal and a long ordinary file are code
         let board = format!("const board = [\n{}];\n", "  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],\n".repeat(22));
         assert!(text(&board).is_none());

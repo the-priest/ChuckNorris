@@ -174,6 +174,14 @@ struct Lane {
     now: gtk::Box,
 }
 
+/// A part of the conversation, and how far down in the view it is.
+type Hold = Rc<Cell<Option<(gtk::Widget, f64)>>>;
+
+/// How far down in `view` a part is.
+fn height_in(part: &gtk::Widget, view: &gtk::ScrolledWindow) -> Option<f64> {
+    part.compute_point(view, &gtk::graphene::Point::zero()).map(|p| p.y() as f64)
+}
+
 struct State {
     ui: Ui,
     panel: Panel,
@@ -194,6 +202,8 @@ struct State {
     /// Where the open conversation is shown, and whether the view follows its end.
     stage: adw::Clamp,
     follow: Rc<Cell<bool>>,
+    /// What has to stay where it is while something comes above it.
+    hold: Hold,
     new_panel: Rc<dyn Fn() -> Panel>,
     running: Option<Running>,
     names: HashMap<AgentId, (String, Role)>,
@@ -759,6 +769,10 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     if text.is_empty() {
         return;
     }
+    // what you send is seen, also when you were reading further up (going on by itself doesn't take you away)
+    if !st.behind && text != "/continue" {
+        st.follow.set(true);
+    }
     let shown: Vec<String> = images.iter().map(|p| p.display().to_string()).collect();
     if let Some(r) = &st.running {
         // mid-job: it steers Chuck (a picture as its file, which it can look at)
@@ -1234,10 +1248,13 @@ pub fn build(app: &adw::Application, opts: Options) {
     jump.set_margin_bottom(12);
     jump.set_visible(false);
     let stick = Rc::new(Cell::new(true));
+    let hold: Hold = Rc::default();
     let adj = scroller.vadjustment();
-    let (s1, j1) = (stick.clone(), jump.clone());
+    let (s1, j1, was) = (stick.clone(), jump.clone(), Cell::new(0.0));
     adj.connect_value_changed(move |a| {
-        let at_bottom = a.value() + a.page_size() >= a.upper() - 48.0;
+        // (a little way up is up, too: whoever moves away from the end wants to read)
+        let (below, up) = (a.upper() - a.page_size() - a.value(), a.value() < was.replace(a.value()));
+        let at_bottom = below <= if up { 1.0 } else { 48.0 };
         s1.set(at_bottom);
         if at_bottom {
             j1.set_visible(false);
@@ -1245,12 +1262,27 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     let (s2, j2) = (stick.clone(), jump.clone());
     adj.connect_upper_notify(move |a| {
-        if s2.get() {
-            let a = a.clone();
-            glib::idle_add_local_once(move || a.set_value(a.upper() - a.page_size()));
-        } else if a.upper() > a.page_size() {
+        if !s2.get() && a.upper() > a.page_size() {
             j2.set_visible(true);
         }
+    });
+    // (between working out where things go and painting them: the end is never seen to slip away and
+    // come back, whatever grew: the talk, the message box, the window)
+    let (s3, h3) = (stick.clone(), hold.clone());
+    scroller.connect_realize(move |w| {
+        let Some(clock) = w.frame_clock() else { return };
+        let (w, s, h) = (w.downgrade(), s3.clone(), h3.clone());
+        clock.connect_layout(move |_| {
+            let Some(w) = w.upgrade().filter(|w| w.is_mapped()) else { return };
+            let a = w.vadjustment();
+            if let Some((part, y)) = h.take() {
+                if let Some(now) = height_in(&part, &w) {
+                    a.set_value(a.value() + now - y);
+                }
+            } else if s.get() && a.upper() - a.page_size() - a.value() > 0.5 {
+                a.set_value(a.upper() - a.page_size());
+            }
+        });
     });
     let (a3, s3) = (adj.clone(), stick.clone());
     jump.connect_clicked(move |b| {
@@ -1496,7 +1528,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
-        marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, new_panel, running: None, names: HashMap::new(),
+        marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
         models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
@@ -1519,7 +1551,7 @@ pub fn build(app: &adw::Application, opts: Options) {
             match what {
                 Do::Settings(at) => settings_dialog(&sh, at),
                 Do::Check(name) => check_device(&mut sh.borrow_mut(), &sh, &name),
-                Do::Earlier(from) => sh.borrow_mut().redraw_from(from.saturating_sub(400)),
+                Do::Earlier(to) => sh.borrow_mut().show_earlier(to),
                 Do::Send(text) if !busy => start(&sh, text),
                 Do::Continue if !busy => start(&sh, "/continue".into()),
                 Do::Fix(r) if !busy => start(&sh, if r.device == chuck_device::THIS { "/fix".into() } else { format!("/fix {}", r.device) }),

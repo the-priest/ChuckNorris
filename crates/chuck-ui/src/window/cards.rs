@@ -1043,6 +1043,35 @@ impl State {
         self.more = Some(more);
     }
 
+    /// More of the earlier parts, above what is shown (which begins with the
+    /// entry `to`): what you are reading stays where it is.
+    pub(super) fn show_earlier(&mut self, to: usize) {
+        let from = to.saturating_sub(400);
+        let view = self.stage.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>();
+        let first = self.drawn.front().map(|d| d.0.clone());
+        let place = view.zip(first).and_then(|(v, f)| height_in(&f, &v).map(|y| (f, y)));
+        let (lane, drawn, entries) = (self.lane.take(), std::mem::take(&mut self.drawn), std::mem::take(&mut self.saved.entries));
+        // (drawn aside, then put in: nothing that is there is touched)
+        let shown = std::mem::replace(&mut self.ui.transcript, super::transcript());
+        for (i, e) in entries.iter().enumerate().take(to).skip(from) {
+            self.drawing = Some(i);
+            self.draw(e);
+        }
+        self.drawing = None;
+        let older = std::mem::replace(&mut self.ui.transcript, shown);
+        (self.lane, self.saved.entries) = (lane, entries);
+        self.earlier(from);
+        let mut above: Option<gtk::Widget> = self.more.clone().filter(|_| from > 0).and_upcast();
+        while let Some(w) = older.first_child() {
+            older.remove(&w);
+            self.ui.transcript.insert_child_after(&w, above.as_ref());
+            above = Some(w);
+        }
+        self.drawn.extend(drawn);
+        self.follow.set(false);
+        self.hold.set(place);
+    }
+
     /// Record an entry that's already on screen (an answered card).
     pub(super) fn record(&mut self, e: Entry) {
         self.saved.entries.push(e);
@@ -1280,10 +1309,7 @@ impl State {
     /// Draw a whole saved conversation: its end at once, the rest when it's
     /// asked for (a long one has thousands of rows).
     pub(super) fn redraw(&mut self) {
-        self.redraw_from(self.saved.entries.len().saturating_sub(SHOWN_AT_FIRST));
-    }
-
-    pub(super) fn redraw_from(&mut self, from: usize) {
+        let from = self.saved.entries.len().saturating_sub(SHOWN_AT_FIRST);
         while let Some(c) = self.ui.transcript.first_child() {
             self.ui.transcript.remove(&c);
         }
