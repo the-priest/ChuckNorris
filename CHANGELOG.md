@@ -51,6 +51,22 @@
   else and keeps its whole layout: headings, bold words, tables, lists, headers and footers, even which language the
   spelling check uses. It reads all of them now, too: a list made with a style was read as plain lines, and what
   stands above and below the pages wasn't read at all.
+- **Logs of any size.** A log of two million lines is read in a second with 35 MB of memory (it took 450), and comes
+  as what it is made of: each kind of line once, how many, from when to when. The one warning that explains half a
+  million errors is right there.
+- **Long tables, to the last row.** Of a list with thousands of rows it knows what every column holds (from when to
+  when, the smallest, the middle and the largest) and which rows are odd: a day twice or missing, an amount a hundred
+  times the others, a comma where a point belongs, a word where a number should be. With the line it's in.
+- **It reads aloud in the language of the text.** German is read by a German voice and Croatian with Croatian sounds,
+  not everything as if it were English: about thirty languages, told apart by themselves. Most are ready at once; for
+  the others a voice (about 65 MB) comes the first time. Dates, times, amounts and "z. B." are said as they are said
+  there, and "$12.99" is "12 dollars and 99 cents". And while the voice loads the window no longer stands still.
+- **Charts keep every name.** Names that are too long for their place stand on two lines or aslant instead of being
+  left out, and no number runs into the next.
+- **It knows when a script crashed** although the command around it said all was well (`python3 report.py | tail`).
+- **The last word is checked.** Why it stopped, what it left lying around, a `[Your name]` that is still in the letter,
+  an answer in another language than yours: said, or put right, before you read it. "Put it back as it was" is offered
+  when there is something to put back.
 - **Files with a password.** Tell it the password of a spreadsheet, a document or a PDF and it reads and changes it; the
   file stays locked. "Send it with a password" works too (Excel, Word, PowerPoint, PDF). It knows a file by what is in
   it, not by its name: an "Excel file" from a web shop is often a web page or a plain list.

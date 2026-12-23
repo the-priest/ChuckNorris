@@ -5,10 +5,11 @@
 //! another, each with the silence that belongs after it. A sentence is broken
 //! only when it is very long, and then where a speaker would breathe.
 
+use crate::other::Says;
 use fancy_regex::{Captures, Regex};
 use std::sync::OnceLock;
 
-fn re(p: &str) -> Regex {
+pub(crate) fn re(p: &str) -> Regex {
     Regex::new(p).expect("valid regex")
 }
 
@@ -19,24 +20,24 @@ macro_rules! rx {
     }};
 }
 
-fn sub(r: &Regex, s: &str, rep: &str) -> String {
+pub(crate) fn sub(r: &Regex, s: &str, rep: &str) -> String {
     r.replace_all(s, rep).into_owned()
 }
 
-fn sub_with(r: &Regex, s: &str, f: impl Fn(&Captures<'_, str>) -> String) -> String {
+pub(crate) fn sub_with(r: &Regex, s: &str, f: impl Fn(&Captures<'_, str>) -> String) -> String {
     r.replace_all(s, |c: &Captures<'_, str>| f(c)).into_owned()
 }
 
 /// Short inline code is part of the sentence ("run `make test` first"):
 /// keep its words, drop the symbols nobody says aloud.
-fn say_code(code: &str) -> String {
+fn say_code(code: &str, w: &Says) -> String {
     let code = code.trim();
     if code.is_empty() {
         return " ".into();
     }
     if code.chars().count() > 32 || code.contains('\n') {
         let cmd = rx!(r"^(?:sudo |pip|npm|git|apt|pacman|cargo|python|make|docker|curl|cd )");
-        return if cmd.is_match(code).unwrap_or(false) { " the command shown ".into() } else { " the code shown ".into() };
+        return format!(" {} ", if cmd.is_match(code).unwrap_or(false) { w.command } else { w.code });
     }
     let code = if code.contains('/') && !code.contains(' ') { sub(rx!(r"^.*/(?=.)"), code, "") } else { code.to_string() };
     format!(" {} ", sub(rx!(r"[-_=<>{}()\[\];$`\\|]+"), &code, " ").trim())
@@ -79,6 +80,7 @@ fn abbr() -> &'static [(Regex, &'static str)] {
 
 /// Dots, colons and slashes inside a word or a number are said, not paused at.
 fn say_inside(s: String) -> String {
+    let s = money(s);
     let mut s = sub_with(rx!(r"\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b"), &s, |c| {
         let h = c[1].trim_start_matches('0');
         let h = if h.is_empty() { "0" } else { h };
@@ -166,33 +168,8 @@ fn blocks(text: &str) -> String {
     s
 }
 
-/// Turn a chat reply into something worth listening to: blocks of whole
-/// sentences, parted by line breaks.
-pub fn clean(text: &str) -> String {
-    let text = text.replace('\r', "");
-    // code blocks: a fence closes only with one as long (```` holds ```), and
-    // one left open (a reply cut short) runs to the end
-    let mut s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &text, "\n");
-    s = sub(rx!(r"(?s)```.*?```"), &s, " ");
-    s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1]));
-    s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
-    s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
-    s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
-    s = sub(rx!(r"(?m)^[ \t]*>+[ \t]?"), &s, "");
-    s = sub(rx!(r"<((?:https?|ftp)://[^>\s]+)>"), &s, "$1");
-    s = sub(rx!(r"!\[[^\]]*\]\([^)]*\)"), &s, " ");
-    s = sub(rx!(r"\[([^\]]+)\]\([^)]*\)"), &s, "$1");
-    s = sub_with(rx!(r"https?://\S+|www\.\S+"), &s, |c| {
-        let tail = rx!(r"[.,;:!?)\]]*$").find(&c[0]).ok().flatten().map(|m| m.as_str().to_string()).unwrap_or_default();
-        format!(" the link{tail} ")
-    });
-    s = sub_with(rx!(r"(?<![\w.])(?:~|\.{1,2})?(?:/[\w.+-]+){2,}/?"), &s, |c| {
-        let end = if c[0].ends_with('.') { "." } else { "" };
-        format!(" {}{end} ", c[0].trim_end_matches(['/', '.']).rsplit('/').next().unwrap_or(""))
-    });
-    s = sub(rx!("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]"), &s, " ");
-    s = blocks(&s);
-    s = sub(rx!(r"\.{3,}|(?:\. ){2,}\."), &s, "…");
+/// The abbreviations and signs of an English text.
+fn english(mut s: String) -> String {
     for (r, rep) in abbr() {
         s = sub(r, &s, rep);
     }
@@ -212,9 +189,86 @@ pub fn clean(text: &str) -> String {
     s = sub(rx!(r"(?<=\w)[ \t]+=[ \t]+(?=\w)"), &s, " equals ");
     s = sub(rx!(r"\b([CF])#"), &s, "$1 sharp");
     s = sub(rx!(r"\bC\+\+"), &s, "C plus plus");
+    s
+}
+
+/// Money before other numbers: "$5", "€12.99", "£3 million" are said the other way round.
+fn money(s: String) -> String {
+    let name = |sign: &str, one: bool| match (sign, one) {
+        ("$" | "US$" | "USD", true) => ("dollar", "cent"), ("$" | "US$" | "USD", false) => ("dollars", "cents"),
+        ("£" | "GBP", true) => ("pound", "penny"), ("£" | "GBP", false) => ("pounds", "pence"),
+        ("¥", _) => ("yen", ""), (_, true) => ("euro", "cent"), _ => ("euros", "cents"),
+    };
+    let say = |sign: &str, n: &str, step: &str| {
+        let bare = n.replace(',', "");
+        if !step.is_empty() {
+            return format!("{n} {} {}", step.to_lowercase(), name(sign, false).0);
+        }
+        match bare.split_once('.') {
+            // (a price to the cent; $0.0011 is a number)
+            Some((a, b)) if b.len() == 2 && !name(sign, false).1.is_empty() => {
+                let (whole, cents) = (a.parse::<u64>().unwrap_or(0), b.parse::<u64>().unwrap_or(0));
+                let big = n.rsplit_once('.').map_or(n, |x| x.0);
+                match (whole, cents) {
+                    (0, c) => format!("{c} {}", name(sign, c == 1).1),
+                    (w, 0) => format!("{big} {}", name(sign, w == 1).0),
+                    (w, c) => format!("{big} {} and {c} {}", name(sign, w == 1).0, name(sign, c == 1).1),
+                }
+            }
+            _ => format!("{n} {}", name(sign, bare == "1").0),
+        }
+    };
+    let s = sub_with(rx!(r"(?<![\w$])(US\$|\$|€|£|¥|USD |EUR |GBP )\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(million|billion|trillion|thousand|[Mm]illion|[KkMB]n?)\b)?(?!\d)"), &s, |c| {
+        let step = match c.get(3).map_or("", |m| m.as_str()) { "k" | "K" => "thousand", "M" | "Mn" => "million", "B" | "Bn" => "billion", o => o };
+        say(c[1].trim(), &c[2], step)
+    });
+    sub_with(rx!(r"(?<![\w.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s?(€|£|EUR|USD|GBP)(?!\w)"), &s, |c| say(&c[2], &c[1], ""))
+}
+
+/// Turn a chat reply into something worth listening to: blocks of whole
+/// sentences, parted by line breaks.
+pub fn clean(text: &str) -> String {
+    clean_in(text, "en")
+}
+
+/// The same in the language of that code.
+pub fn clean_in(text: &str, lang: &str) -> String {
+    if lang == "sr" {
+        return clean_in(&crate::other::latin(text), "hr");
+    }
+    let w = crate::other::says(lang);
+    let text = text.replace('\r', "");
+    // code blocks: a fence closes only with one as long (```` holds ```), and
+    // one left open (a reply cut short) runs to the end
+    let mut s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &text, "\n");
+    s = sub(rx!(r"(?s)```.*?```"), &s, " ");
+    s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
+    s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
+    s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
+    s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
+    s = sub(rx!(r"(?m)^[ \t]*>+[ \t]?"), &s, "");
+    s = sub(rx!(r"<((?:https?|ftp)://[^>\s]+)>"), &s, "$1");
+    s = sub(rx!(r"!\[[^\]]*\]\([^)]*\)"), &s, " ");
+    s = sub(rx!(r"\[([^\]]+)\]\([^)]*\)"), &s, "$1");
+    s = sub_with(rx!(r"https?://\S+|www\.\S+"), &s, |c| {
+        let tail = rx!(r"[.,;:!?)\]]*$").find(&c[0]).ok().flatten().map(|m| m.as_str().to_string()).unwrap_or_default();
+        format!(" {}{tail} ", w.link)
+    });
+    s = sub_with(rx!(r"(?<![\w.])(?:~|\.{1,2})?(?:/[\w.+-]+){2,}/?"), &s, |c| {
+        let end = if c[0].ends_with('.') { "." } else { "" };
+        format!(" {}{end} ", c[0].trim_end_matches(['/', '.']).rsplit('/').next().unwrap_or(""))
+    });
+    s = sub(rx!("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]"), &s, " ");
+    s = blocks(&s);
+    s = sub(rx!(r"\.{3,}|(?:\. ){2,}\."), &s, "…");
+    s = if lang == "en" { english(s) } else {
+        let s = sub(rx!(r"[ \t]*(?:->|=>|→)[ \t]*"), &s, ", ");
+        let s = sub(rx!("[\u{2190}-\u{21FF}]"), &s, " ");
+        sub(rx!(r"[ \t]+-{1,3}[ \t]+"), &s, " — ")
+    };
     s = sub(rx!(r"(\*\*|__|~~)(.+?)\1"), &s, "$2");
     s = sub(rx!(r"(?<!\w)[*_](\S(?:.*?\S)?)[*_](?!\w)"), &s, "$1");
-    s = say_inside(s);
+    s = if lang == "en" { say_inside(s) } else { crate::other::spoken(s, lang) };
     s = s.replace(['|', '_'], " ");
     s = sub(rx!(r"(?<!\w)[*#~`](?!\w)|[*`]+"), &s, " ");
     s = sub(rx!(r"[ \t]+(?=[.,!?;:)…])"), &s, "");

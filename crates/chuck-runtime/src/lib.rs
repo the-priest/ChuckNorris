@@ -405,7 +405,7 @@ impl Runtime {
         self.events.emit(Event::AgentEnded { id: lead, status: label.into() });
         let (tokens, usd) = self.kernel.info(lead).map(|p| (p.tokens, p.usd)).unwrap_or_default();
         let gate = run.gate.lock().unwrap().clone();
-        let checkpoint = run.first_checkpoint.clone();
+        let checkpoint = run.to_go_back_to();
         let mut unheard = run.unheard();
         // a paused job can carry on later, even after Chuck was closed; a finished one is done with
         let resume = match &outcome {

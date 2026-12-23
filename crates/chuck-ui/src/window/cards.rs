@@ -25,6 +25,7 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
         b.set_icon_name("chuck-stop-symbolic");
         b.add_css_class("reading");
         b.set_tooltip_text(Some("Stop reading"));
+        super::voice::follow(&voice, &status, mine.get());
         // back to "read" when it's done (or another one started)
         let (b2, v2, m2) = (b.clone(), voice.clone(), mine.clone());
         glib::timeout_add_local(Duration::from_millis(300), move || {

@@ -28,6 +28,16 @@ static MAKES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(?:how (?:
 static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)+)\b").unwrap());
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"“([^”\n]{16,400})”|"([^"\n]{16,400})""#).unwrap());
 
+/// The user wants to know something, not only to have it done.
+static ASKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\?|\b(?:why|find out|figure out|what|which|how (?:many|much|long|come|often|big)|tell me|explain|show me|compare|who|when|where|warum|wieso|weshalb|welche[rsn]?|was ist|sag mir|erkl[äa]re?|za[šs]to|[šs]to|reci mi|pourquoi|dis-moi|por qu[eé]|dime|perch[eé]|dimmi)(?:\b|$)").unwrap());
+/// Words that say nothing about the matter itself.
+static STOCK: LazyLock<HashSet<&'static str>> = LazyLock::new(|| "a about above after again all also an and any are as asked at back be been behaves better both can carefully cause changes check checked clean cleanly \
+    code complete completed correct correctly corrected did do does done error errors every everything expected file files fine finished fix fixed fixes for found from go good got green \
+    has have hello here i identified identify in intended into investigated is issue issues it its itself i've job let like looked made make me my necessary need needed no not now of ok okay on \
+    out pass passed passes passing perfectly please problem problems program project proper properly ready repaired requested resolved result results root run running runs should so solved \
+    success successful successfully sure task test tested tests that that's the them there these they this to up updated user verified want was we were what will with work worked working works you your"
+    .split_whitespace().collect());
+
 static ADMITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:fail\w*|error\w*|couldn['’]?t|could not|can['’]?t|cannot|didn['’]?t|did not|not|no|unable|refused|denied|missing|already|unless|except|problem|instead|only)\b").unwrap());
 
 /// What the answer is held against.
@@ -53,12 +63,46 @@ pub struct Seen<'a> {
     pub ask: &'a str,
     /// Folders a path in the answer may be meant from.
     pub places: Vec<PathBuf>,
+    /// What it made on the way and left lying in the user's folder.
+    pub left: Vec<String>,
+}
+
+/// It was asked for something, and the answer holds nothing: "Found it and fixed it."
+fn says_nothing(answer: &str, ask: &str) -> bool {
+    ASKS.is_match(ask) && !answer.contains(['/', '`', '|']) && !answer.chars().any(|c| c.is_ascii_digit())
+        && answer.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’')).filter(|w| !w.is_empty())
+            .all(|w| STOCK.contains(w.to_lowercase().replace('’', "'").as_str()))
+        // (yes and no can be all there is to say)
+        && !Regex::new(r"(?i)^\W*(?:yes|no|nein|ja|da|ne|oui|non|s[ií]|nothing|none|never)\b").unwrap().is_match(answer)
+}
+
+/// Of these new names in the user's folder, those that look like something
+/// made on the way: a second build folder, a script to try something out.
+pub fn on_the_way(new: Vec<String>, spoken_of: &[&str]) -> Vec<String> {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"(?i)^(?:build[-_.]\w+|(?:tmp|temp|scratch|debug|repro|try|foo|bar|asdf|xx+|delete[-_]?me|old|backup|copy|extracted|unpacked)(?:[-_.\d].*)?",
+        r"|test[-_]?(?:out|output|tmp|temp|run|script|file|page|\d+)(?:[-_.].*)?|(?:check|verify|inspect|analy[sz]e|explore|probe|dump)(?:[-_].*)?\.(?:py|js|mjs|ts|sh|txt|json|html|cpp|c|rs)|(?:out|output|result|log|stdout|stderr)\d*\.(?:txt|log|json)|.*\.(?:bak|orig|tmp|rej|swp|old)|nohup\.out|core(?:\.\d+)?|a\.out|vgcore\.\d+)$")).unwrap());
+    let said = spoken_of.join("\n").to_lowercase();
+    new.into_iter().filter(|n| R.is_match(n.trim_end_matches('/')) && !said.contains(&n.trim_end_matches('/').to_lowercase())).take(8).collect()
 }
 
 /// What in `answer` nothing seen bears out, each as a line for the one who
 /// wrote it. `dead`: which of these links lead nowhere (asked of the web).
 pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
+    if seen.used_tools && says_nothing(answer, seen.ask) {
+        out.push(format!("the user asked \"{}\", and this doesn't tell them. They see none of what you read or ran: say what it was (the cause, the place, the \
+                          number, the name) and what you did about it, in a few plain sentences", chuck_core::evidence::clip(seen.ask.trim(), 200)));
+    }
+    if let Some((theirs, this)) = chuck_voice::tongue::another(seen.ask, answer) {
+        out.push(format!("the user wrote to you in {theirs}, and this answer is in {this}: they may not read it. Say it in {theirs} (what you made for them stays as it is)"));
+    }
+    let blanks = blanks(answer, seen);
+    if !blanks.is_empty() {
+        out.push(format!("what you wrote has blanks that only the user can fill in, and the answer doesn't say so: {}. Fill in what can be found on this computer, and name the rest", blanks.join(", ")));
+    }
+    if !seen.left.is_empty() {
+        out.push(format!("this wasn't in the user's folder before, and you don't mention it: {}. Remove what was only for you, or say what it is for", seen.left.join(", ")));
+    }
     let strange: Vec<String> = links(answer).into_iter().filter(|l| !seen.text.contains(l.trim_end_matches('/'))).take(8).collect();
     if !strange.is_empty() {
         let gone = dead(&strange);
@@ -236,6 +280,32 @@ fn of_today(answer: &str) -> Option<&str> {
 }
 
 /// Files the answer names as being there, that are not, and that nothing read ever named.
+/// `[Your name]`, `[Datum]`: left for the user to fill in, in the documents of this job as they are now.
+fn blanks(answer: &str, seen: &Seen) -> Vec<String> {
+    static BLANK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([\p{Lu}][^\]\[\n(){}=;$]{2,45})\](?:[^(\[]|$)|\b(X{3,}|T\.?B\.?D\.?)\b|(Lorem ipsum)").unwrap());
+    static TOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)fill|placeholder|bracket|blank|\[|ausfüll|eintrag|ergänz|platzhalter|klammer|lücke|ispun|popun|zagrad|rempli|crochet|rellen|corchete|compil|preench|invul").unwrap());
+    let mut out: Vec<String> = Vec::new();
+    let written = seen.own.lines().filter_map(|l| l.strip_prefix("write ")).map(|p| p.split(" like ").next().unwrap_or(p).split(" password:").next().unwrap_or(p).trim());
+    let papers: HashSet<&str> = written.filter(|p| p.rsplit_once('.').is_some_and(|(_, e)| ["docx", "odt", "pdf", "txt", "eml", "pptx", "odp"].contains(&e.to_lowercase().as_str()))).collect();
+    if papers.is_empty() || TOLD.is_match(answer) {
+        return out;
+    }
+    for p in papers.into_iter().take(5) {
+        let at = match p.strip_prefix("~/") {
+            Some(rest) => std::env::var_os("HOME").map(|h| Path::new(&h).join(rest)),
+            None => seen.places.iter().map(|d| d.join(p)).find(|p| there(p)),
+        };
+        let Some(at) = at.filter(|p| there(p)) else { continue };
+        let text = chuck_office::say(&at).and_then(Result::ok).or_else(|| std::fs::read_to_string(&at).ok()).unwrap_or_default();
+        for c in BLANK.captures_iter(&text) {
+            let b = c.get(1).map(|m| format!("[{}]", m.as_str())).unwrap_or_else(|| c[0].trim().to_string());
+            if !out.contains(&b) { out.push(b) }
+        }
+    }
+    out.truncate(6);
+    out
+}
+
 fn missing_files(answer: &str, seen: &Seen) -> Vec<String> {
     let text = CODE.replace_all(answer, " ");
     let mut out: Vec<String> = Vec::new();
@@ -384,7 +454,26 @@ mod tests {
     use super::*;
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
-        Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()] }
+        Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()], left: Vec::new() }
+    }
+
+    #[test]
+    fn found_it_and_fixed_it_tells_nobody_why() {
+        let ask = "my program crashes. find out why and fix it properly";
+        for empty in ["Found it and fixed it.", "Done! The problem was found and fixed, all tests pass now.", "Fixed the issue. Everything works as expected."] {
+            assert!(says_nothing(empty, ask), "{empty}");
+            assert!(!says_nothing(empty, "fix my program"), "{empty}");
+        }
+        for said in ["The list was changed while it was being gone through.", "On 14 July.", "`purge` erased while iterating.", "Because the disk was full.", "Yes, it is.", "Es lag am Speicher: die Liste wurde beim Durchgehen verändert."] {
+            assert!(!says_nothing(said, ask), "{said}");
+        }
+    }
+
+    #[test]
+    fn what_was_made_on_the_way_is_named() {
+        let new = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(on_the_way(new(&["build-asan/", "src/", "debug.py", "report.pdf", "test_best.cpp", "out.txt", "notes.txt.bak", "build/", "check_links.py", "Old recipes.docx", "try.sh"]), &["the ask", "I left out.txt for you"]),
+                   ["build-asan/", "debug.py", "notes.txt.bak", "check_links.py", "try.sh"]);
     }
 
     #[test]
@@ -503,5 +592,18 @@ mod tests {
         assert_eq!(unseen_numbers("+74,127 € and +1234 lines", &[s]), ["74,127", "1234"]);
         assert_eq!(unseen_phones("Tel. 030 5550199, +49 341 9988777, (0341) 99 88 776", &[s]), ["030 5550199", "+49 341 9988777"]);
         assert!(unseen_numbers("`74127` in the file", &[s]).is_empty(), "what is quoted is its own");
+    }
+
+    #[test]
+    fn blanks_and_another_language_are_said() {
+        let d = std::env::temp_dir().join(format!("chuck-blanks-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        chuck_office::write(&d.join("Brief.docx"), "[Dein Name]\n[PLZ und Ort]\n\nseit Montag ist die Heizung kaputt [siehe](https://a.b). [x] TBD\n").unwrap();
+        let seen = |ask| Seen { text: "", own: "write Brief.docx\n[Dein Name]", used_tools: true, used_web: false, opened: false, answer: false, has_web: true, failed: None, ask, places: vec![d.clone()], left: Vec::new() };
+        let ask = "write a letter to my landlord, the heating is broken and he doesnt answer. im in germany";
+        let got = doubts("Der Brief ist fertig. Schick ihn am besten mit der Post, damit du auch zeigen kannst, dass er da ist.", &seen(ask), &|_| Vec::new());
+        assert!(got.iter().any(|g| g.contains("in English") && g.contains("is in German")) && got.iter().any(|g| g.contains(": [Dein Name], [PLZ und Ort], TBD.")), "{got:?}");
+        assert!(doubts("The letter is ready: fill in your name and address at the top, then send it by registered post.", &seen(ask), &|_| Vec::new()).is_empty());
+        std::fs::remove_dir_all(d).ok();
     }
 }

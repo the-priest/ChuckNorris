@@ -390,3 +390,23 @@ fn with_checkpoints_the_real_diff_comes_from_the_first_one_and_a_shell_stub_is_c
     assert_eq!(model.calls(), 2, "the stub was caught, then fixed");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_last_word_tells_what_was_asked_and_what_is_left_lying() {
+    let dir = tmp("lastword");
+    let proj = dir.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join("x.txt"), "1\n").unwrap();
+    let model = Arc::new(Scripted::new().replies([
+        "```criteria\n- x.txt holds 2 :: verify: grep -qx 2 x.txt\n```\n```write x.txt\n2\n```\n```bash\nmkdir -p build-try && echo x > build-try/a && echo y > debug.txt\n```",
+        "```done\nFound it and fixed it.\n```",
+        "```bash\nrm -r build-try debug.txt\n```\n```done\nx.txt held 1 where the reader wants 2: that was the crash. It holds 2 now.\n```",
+    ]));
+    let cfg = RuntimeConfig { store: dir.join("store"), data: dir.join("data"), check_facts: true, ..RuntimeConfig::default() };
+    let (report, _) = run_within(20, Runtime::new(model.clone(), cfg, Events::none()), Job::new("it crashes, find out why and fix it", &proj));
+    let c = model.seen.lock().unwrap();
+    let last = c.last().unwrap().messages.iter().rev().find(|m| m["role"] == "user").unwrap()["content"].as_str().unwrap().to_string();
+    assert!(last.contains("this doesn't tell them") && last.contains("you don't mention it: ") && last.contains("build-try/") && last.contains("debug.txt"), "{last}");
+    assert!(matches!(&report.outcome, Outcome::Done { summary } if summary.starts_with("x.txt held 1")), "{:?}", report.outcome);
+    let _ = std::fs::remove_dir_all(&dir);
+}

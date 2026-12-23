@@ -147,7 +147,7 @@ only what the user would want kept: their setup, preferences, names, standing in
 pub fn folder_view(root: &std::path::Path) -> String {
     let (files, more) = chuck_tools::listing(root, 120);
     if files.is_empty() {
-        return "THE FOLDER IS EMPTY: build from scratch — there is nothing to read or list first.".into();
+        return "THE FOLDER IS EMPTY: there is nothing in it to read or list.".into();
     }
     format!("THE PROJECT'S FILES NOW{} (dependencies and build output left out; no need to list them again):\n{}{}",
             if more > 0 { ", the shallowest" } else { "" }, files.join("\n"),

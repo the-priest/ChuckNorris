@@ -273,11 +273,13 @@ impl Session {
         if !self.chat && self.programs.running().is_empty() {
             chuck_tools::kill_all();
         }
-        self.undo = report.checkpoint.clone().filter(|_| !matches!(report.outcome, Outcome::Answered { .. })).map(|cp| (report.folder.clone(), cp));
         let hint = |t: String| println!("{}", view.st.dim(&t));
-        if let Some((folder, cp)) = &self.undo {
+        // (a question in between doesn't take away the way back from the job before it)
+        if let Some(cp) = report.checkpoint.clone() {
+            let folder = &report.folder;
             hint(if self.chat { "/undo puts every file back".into() } else {
                 format!("put {} back as it was:  chuck rewind -C {} {}", folder.file_name().unwrap_or_default().to_string_lossy(), folder.display(), &cp[..10]) });
+            self.undo = Some((folder.clone(), cp));
         }
         self.paused = report.resume.clone();
         if self.paused.is_some() {
@@ -369,7 +371,7 @@ asked before, Tab finishes a command or a file's name.
   /cd DIR            work in another folder (/cd ~ is the whole computer)
   /access full|no-limits|ask|look   what Chuck may do in this chat without asking
   /model [name]      the models on your account, or choose one
-  /undo              put every file back as it was before the last job
+  /undo              put every file back as it was before the last job that changed one
   /new               forget this conversation
   /quit";
 

@@ -36,8 +36,8 @@ fn home() -> &'static PathBuf {
         // a raw player that keeps what it's given; a wav player that notes the file
         exe(&bin.join("paplay"), "#!/bin/sh\nif [ \"$1\" = --raw ]; then cat >> \"$HOME/played.raw\"; \
             else echo \"$1\" >> \"$HOME/played.wav.log\"; fi\n");
-        exe(&bin.join("espeak-ng"), "#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = -w ] && out=\"$2\"; shift; done\n\
-            cat > /dev/null; head -c 200 /dev/zero > \"$out\"; echo spoken >> \"$HOME/espeak.log\"\n");
+        exe(&bin.join("espeak-ng"), "#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = -w ] && out=\"$2\"; [ \"$1\" = -v ] && lang=\"$2\"; shift; done\n\
+            cat > /dev/null; head -c 200 /dev/zero > \"$out\"; echo spoken $lang >> \"$HOME/espeak.log\"\n");
         // (the listener is a stand-in too: it only wants to be told of one)
         exe(&bin.join("arecord"), "#!/bin/sh\nexec sleep 30\n");
         std::env::set_var("HOME", &h);
@@ -112,6 +112,30 @@ fn speaking_listening_and_stopping() {
     voice3.speak("First part is fine. BREAK here, and the rest must still be heard.", &Prefs::default());
     assert!(wait_for(|| h.join("espeak.log").exists(), 20), "espeak-ng took over");
     assert_eq!(voice3.engine_for(&p), Some("espeak"), "Kokoro rests for a while after breaking");
+
+    // another language: by Kokoro's own speaker of it, by a voice of its own, else by espeak-ng, never with English sounds
+    let who = || std::fs::read_to_string(h.join("kokoro.who")).unwrap_or_default().lines().last().unwrap_or_default().to_string();
+    let voice4 = Voice::new();
+    let n = voice4.speak("El informe está listo y no hay errores en la lista.", &p);
+    assert!(wait_for(|| !voice4.speaking(n), 20) && voice4.trouble(n).is_none());
+    assert_eq!(who(), "em_alex es -");
+    let own = h.join(".local/share/chucknorris/voices/languages/de");
+    std::fs::create_dir_all(&own).unwrap();
+    for f in ["de_DE-thorsten-medium.onnx", "de_DE-thorsten-medium.onnx.json"] {
+        std::fs::write(own.join(f), "x").unwrap();
+    }
+    for t in ["Der Bericht ist fertig, und es sind keine Fehler mehr in der Liste.", "Fertig."] {
+        let n = voice4.speak(t, &p);
+        assert!(wait_for(|| !voice4.speaking(n), 20));
+        assert!(who().ends_with("de_DE-thorsten-medium.onnx"), "a word that doesn't tell goes with the last: {}", who());
+    }
+    let n = voice4.speak("レポートの準備ができました。リストにエラーはありません。", &p);
+    assert!(wait_for(|| !voice4.speaking(n), 20) && voice4.trouble(n).is_none());
+    assert_eq!(std::fs::read_to_string(h.join("espeak.log")).unwrap().lines().last(), Some("spoken ja"));
+    let n = voice4.speak("The report is ready, and there are no errors in the list.", &p);
+    assert!(wait_for(|| !voice4.speaking(n), 20));
+    assert!(who().starts_with("am_michael") && who().ends_with("en-us -"), "{}", who());
+    voice4.shutdown();
 
     // listening: what was said comes back, trimmed
     let ears = Ears::new();

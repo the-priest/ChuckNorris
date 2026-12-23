@@ -110,9 +110,13 @@ impl StepResult {
 /// A call just put off for the lead is made now, if it is one of those whose
 /// turn counts.
 fn in_turn(before: usize, res: &mut StepResult, now: &mut Option<Now>) {
-    if res.lead_calls.len() > before && IN_ORDER.contains(&res.lead_calls[before].tag.as_str()) {
+    if res.lead_calls.len() > before && res.lead_calls[before].body != MADE && IN_ORDER.contains(&res.lead_calls[before].tag.as_str()) {
         if let Some(now) = now.as_mut() {
             let call = res.lead_calls.pop().expect("just pushed");
+            if call.tag == "look" {
+                // (what it asks to see needn't be shown once more at the end)
+                res.lead_calls.retain(|c| c.body != MADE || !same_file(&c.arg, &call.arg));
+            }
             let line = now(&call, res);
             res.actions.push(call.step());
             if !line.is_empty() {
@@ -120,6 +124,29 @@ fn in_turn(before: usize, res: &mut StepResult, now: &mut Option<Now>) {
             }
         }
     }
+}
+
+/// What was written in this reply is looked at once, at its end, as it is then.
+fn look_at_made(res: &mut StepResult, now: &mut Option<Now>) {
+    if now.is_some() {
+        let (made, rest) = std::mem::take(&mut res.lead_calls).into_iter().partition(|c| c.body == MADE);
+        res.lead_calls = rest;
+        let made: Vec<LeadCall> = made;
+        for call in made {
+            let line = now.as_mut().map(|now| now(&call, res)).unwrap_or_default();
+            res.actions.push(call.step());
+            if !line.is_empty() {
+                res.feedback.push(line);
+            }
+        }
+    }
+}
+
+/// `/a/b.pdf` and `/a/b.pdf 2-3`
+fn same_file(a: &str, b: &str) -> bool {
+    let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let bare = |s: &str| s.rsplit_once(' ').filter(|(_, p)| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit() || c == b'-')).map_or(s.to_string(), |x| x.0.to_string());
+    a == b || bare(a) == bare(b)
 }
 
 /// What an agent hears when it called a tool in its own native format.
@@ -557,6 +584,7 @@ impl<'a> Exec<'a> {
                 }
             }
         }
+        look_at_made(&mut res, &mut now);
         if held > 0 {
             res.feedback.push(if fails >= FAILS_IN_A_ROW {
                 format!("[{FAILS_IN_A_ROW} commands failed in a row, so this reply's other {held} weren't run. Read the \
@@ -871,9 +899,9 @@ impl<'a> Exec<'a> {
                     if said.is_empty() { "" } else { "\n" }, clip(&said, 6000)));
                 res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
                 if !ext.starts_with("xls") && ext != "ods" || b.tag == "write" && b.body.contains("chart:") {
-                    // (changed several times in one reply: looked at once, as it is in the end)
+                    // (changed several times in one reply: looked at once, as it is in the end: `look_at_made`)
                     let at = ch.path.display().to_string();
-                    res.lead_calls.retain(|c| c.body != MADE || !c.arg.starts_with(&at));
+                    res.lead_calls.retain(|c| c.body != MADE || !same_file(&c.arg, &at));
                     let pages = pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default();
                     res.lead_calls.push(LeadCall { tag: "look".into(), arg: at + &pages, body: MADE.into() });
                 }

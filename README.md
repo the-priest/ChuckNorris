@@ -168,7 +168,7 @@ chuck kit /media/usb
 | **Several at once** | helpers look into different questions at the same time and report back |
 | **Memory** | facts you want kept, earlier conversations it can look things up in, and how-tos it worked out |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
-| **Voice** | it reads replies aloud and listens, all on your machine |
+| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens, all on your machine |
 | **MCP servers** | from `~/.config/chucknorris/mcp.json`, in the format Claude Desktop uses |
 
 <img src="assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
@@ -230,7 +230,7 @@ The same Chuck, with the same settings, conversations and limits.
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |
 | `chuck devices` · `connect` · `on` · `kit` | your other machines |
 | `chuck setup` · `key` · `models` · `access` | the AI, its key and model, and what Chuck may do |
-| `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it |
+| `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it (`install german` fetches a language's voice ahead) |
 | `chuck remind 'friday at 9: call the bank'` · `chuck job 'every sunday at 19: tidy my Downloads'` | a reminder · a job done by itself then |
 | `chuck watch on` · `daemons` · `inbox` | background jobs, and what they reported |
 | `chuck doctor` · `ledger` · `update` | is everything all right · what was run · the newest Chuck |

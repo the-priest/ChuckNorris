@@ -22,6 +22,8 @@ if script == "kokoro_server.py":
             f.write(bytes([n % 256, 0]) * 2400)          # 0.1 s of sample value n
         with open(os.path.join(os.environ["HOME"], "kokoro.log"), "a") as f:
             f.write(req["text"] + "\n")
+        with open(os.path.join(os.environ["HOME"], "kokoro.who"), "a") as f:
+            f.write(f"{req['voice']} {req['lang']} {req.get('model', '-')}\n")
         print(json.dumps({"id": req["id"], "ok": True, "samples": 2400}), flush=True)
 elif script == "stt_server.py":
     print(json.dumps({"event": "ready"}), flush=True)

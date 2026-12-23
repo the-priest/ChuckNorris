@@ -506,8 +506,24 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
         return Err(FsError::Refused(format!("{path} isn't a regular file")));
     }
     let also = ALSO.get().and_then(|f| f(&p));
-    if meta.len() > 200 << 20 && also.is_none() {
-        return Err(FsError::Refused(format!("{path} is {} MB: grep in it, or take the part you need with a command (tail, sed -n)", meta.len() >> 20)));
+    let kept = |page: String, l: crate::letters::Letters| match l.name() {
+        // (what a program that reads it has to be told)
+        Some(n) => format!("{page}[it is kept in {n}, not plain UTF-8: a program has to be told, as in Python's open(…, encoding=\"{}\"); ```edit``` and ```write``` keep it so]\n", l.codec()),
+        None => page,
+    };
+    if meta.len() > BIG && also.is_none() {
+        // (a document this big is read by what knows it, below)
+        let e = chuck_office::ext(&p);
+        // (a table is looked at whole, for rows that don't fit)
+        let table = matches!(e.as_str(), "csv" | "tsv") && meta.len() < 80 << 20;
+        if !(table || e == "pdf" || chuck_office::read::can(&e)) {
+            if let Some((page, l)) = big_page(&p, path, start, end, limit).map_err(|e| FsError::Failed(e.to_string()))? {
+                return Ok(kept(page, l));
+            }
+        }
+        if meta.len() > 400 << 20 {
+            return Err(FsError::Refused(format!("{path} is {} MB, and no plain text: take the part you need with a command that knows its kind", meta.len() >> 20)));
+        }
     }
     let text = if let Some(said) = also {
         said
@@ -524,12 +540,7 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
         let Some(l) = letters_of(&bytes) else {
             return Err(FsError::Refused(format!("{path} is a binary file ({}): a command that knows its kind can say more (file, strings, sqlite3, exiftool…)", kind_of(&bytes))));
         };
-        let page = page_of(path, &l.text(&bytes), start, end, limit);
-        return Ok(match l.name() {
-            // (what a program that reads it has to be told)
-            Some(n) => format!("{page}[it is kept in {n}, not plain UTF-8: a program has to be told, as in Python's open(…, encoding=\"{}\"); ```edit``` and ```write``` keep it so]\n", l.codec()),
-            None => page,
-        });
+        return Ok(kept(page_of(path, &l.text(&bytes), start, end, limit), l));
     };
     Ok(page_of(path, &text, start, end, limit))
 }
@@ -547,36 +558,127 @@ fn kind_of(b: &[u8]) -> &'static str {
     KINDS.iter().find(|(k, _)| b.starts_with(k)).map_or("of a kind I don't know", |k| k.1)
 }
 
-fn page_of(path: &str, text: &str, start: usize, end: Option<usize>, limit: usize) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let total = lines.len();
-    let mut out = String::new();
-    let mut last = start.saturating_sub(1);
-    for (i, l) in lines.iter().enumerate().skip(start - 1) {
-        if end.is_some_and(|e| i + 1 > e) {
-            break;
-        }
+/// A page being put together from the lines of a file, one after the other.
+struct Page<'a> {
+    path: &'a str,
+    start: usize,
+    end: Option<usize>,
+    limit: usize,
+    out: String,
+    /// The last line shown, how many there are, and whether the page is full.
+    last: usize,
+    total: usize,
+    full: bool,
+    /// Of what didn't fit: how it ends, and what all of it is made of.
+    tail: std::collections::VecDeque<String>,
+    kinds: Option<crate::kinds::Kinds>,
+}
+
+/// So much of a log is shown of its beginning and of its end, with its kinds of lines.
+const ENDS: usize = 12;
+
+/// A table with more lines than this is shown by its first ones and what its columns hold.
+const LONG_TABLE: usize = 200;
+
+impl<'a> Page<'a> {
+    fn new(path: &'a str, start: usize, end: Option<usize>, limit: usize) -> Page<'a> {
+        Page { path, start, end, limit, out: String::new(), last: start.saturating_sub(1), total: 0, full: false, tail: Default::default(), kinds: (start == 1 && end.is_none()).then(Default::default) }
+    }
+
+    fn row(n: usize, l: &str) -> String {
         // one line of a minified or generated file can be a megabyte: shown in part, and said so
-        let l: std::borrow::Cow<str> = if l.chars().count() > LONG_LINE {
-            format!("{} … (this line is {} characters: a minified or generated file? grep in it for what you need)",
-                    l.chars().take(LONG_LINE).collect::<String>(), l.chars().count()).into()
-        } else {
-            (*l).into()
-        };
-        let row = format!("{:>5}  {l}\n", i + 1);
-        if out.len() + row.len() > limit && !out.is_empty() {
+        match l.char_indices().nth(LONG_LINE) {
+            Some((cut, _)) => format!("{n:>5}  {} … (this line is {} characters: a minified or generated file? grep in it for what you need)\n", &l[..cut], l.chars().count()),
+            None => format!("{n:>5}  {l}\n"),
+        }
+    }
+
+    fn add(&mut self, l: &str) {
+        self.total += 1;
+        let n = self.total;
+        if let Some(k) = &mut self.kinds {
+            k.add(n, l);
+        }
+        if n < self.start || self.end.is_some_and(|e| n > e) {
+            return;
+        }
+        if !self.full {
+            let row = Page::row(n, l);
+            self.full = self.out.len() + row.len() > self.limit && !self.out.is_empty();
+            if !self.full {
+                self.out.push_str(&row);
+                self.last = n;
+                return;
+            }
+        }
+        if self.kinds.is_some() {
+            let mut was = if self.tail.len() >= ENDS { self.tail.pop_front().unwrap_or_default() } else { String::new() };
+            was.clear();
+            was.push_str(l);
+            self.tail.push_back(was);
+        }
+    }
+
+    /// (`more`: what else is to be said of the file)
+    fn done(self, more: &str) -> String {
+        let (path, total, last) = (self.path, self.total, self.last);
+        let cut = last < self.end.unwrap_or(total).min(total);
+        let count = if total == 1 { "1 line".to_string() } else { format!("{total} lines") };
+        if let Some(kinds) = self.kinds.filter(|_| cut).and_then(|k| k.say()) {
+            let first: String = self.out.split_inclusive('\n').take(ENDS).collect();
+            let from = total + 1 - self.tail.len();
+            let end: String = self.tail.iter().enumerate().map(|(i, l)| Page::row(from + i, l)).collect();
+            return format!("{path} ({count})\n{first}…\n{end}{more}\n{kinds}\n[any part of it: ```read {path}:<line>-<line>``` or ```grep <pattern> {path}```]\n");
+        }
+        // (a long table whose columns are known: its first rows show how it is written)
+        if more.contains(" looked at, column by column") && total > LONG_TABLE {
+            let first: String = self.out.split_inclusive('\n').take(LONG_TABLE / 5).collect();
+            return format!("{path} ({count})\n{first}… {} more lines — any part of them: ```read {path}:{}-{}```\n{more}", total - LONG_TABLE / 5, LONG_TABLE / 5 + 1, LONG_TABLE);
+        }
+        let next = if cut { format!("… {} more lines — continue with ```read {path}:{}```\n", total - last, last + 1) } else { String::new() };
+        format!("{path} ({count})\n{}{next}{more}", self.out)
+    }
+}
+
+fn page_of(path: &str, text: &str, start: usize, end: Option<usize>, limit: usize) -> String {
+    let mut page = Page::new(path, start, end, limit);
+    text.lines().for_each(|l| page.add(l));
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    let more = match ext.as_str() {
+        _ if start > 1 || end.is_some() => String::new(),
+        "csv" | "tsv" => ragged(path, text).unwrap_or_default() + &crate::columns::of(text).unwrap_or_default(),
+        "xlsx" | "xlsm" | "xltx" | "xls" | "ods" => crate::columns::of_sheets(text).unwrap_or_default(),
+        _ => String::new(),
+    };
+    page.done(&more)
+}
+
+/// From this size on a file isn't taken into memory to be read.
+const BIG: u64 = 8 << 20;
+
+/// The same of a file of any size, line by line. None: its lines don't end
+/// where a byte says so (UTF-16), or it is no text.
+fn big_page(p: &Path, path: &str, start: usize, end: Option<usize>, limit: usize) -> std::io::Result<Option<(String, crate::letters::Letters)>> {
+    use std::io::{BufRead, Read, Seek};
+    let mut f = fs::File::open(p)?;
+    let mut some = Vec::new();
+    Read::take(&mut f, 1 << 20).read_to_end(&mut some)?;
+    let Some(mut l) = crate::letters::Lines::new(&some) else { return Ok(None) };
+    drop(some);
+    f.rewind()?;
+    let (mut r, mut line, mut page) = (std::io::BufReader::with_capacity(1 << 17, f), Vec::new(), Page::new(path, start, end, limit));
+    let t0 = std::time::Instant::now();
+    let mut more = String::new();
+    while { line.clear(); r.read_until(b'\n', &mut line)? > 0 } {
+        let b = line.strip_suffix(b"\n").unwrap_or(&line);
+        page.add(&l.text(b.strip_suffix(b"\r").unwrap_or(b)));
+        // (a file of a hundred gigabytes: what was read says what it is)
+        if page.total % 4096 == 0 && t0.elapsed().as_secs() > 60 {
+            more = "[it is so big that only this much of it was looked at in a minute]\n".into();
             break;
         }
-        out.push_str(&row);
-        last = i + 1;
     }
-    if last < end.unwrap_or(total).min(total) {
-        out.push_str(&format!("… {} more lines — continue with ```read {path}:{}```\n", total - last, last + 1));
-    }
-    if start == 1 {
-        out.push_str(&ragged(path, text).unwrap_or_default());
-    }
-    format!("{path} ({total} lines)\n{out}")
+    Ok(Some((page.done(&more), l.letters)))
 }
 
 /// A table with a few rows that don't fit the others (a comma in the text

@@ -358,17 +358,18 @@ impl DoneGate {
     }
 
     fn only_papers(&self) -> bool {
-        const PAPERS: [&str; 24] = ["docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "csv", "tsv", "pptx", "ppt", "odp", "pdf", "md", "txt", "ics", "vcf", "srt",
+        const PAPERS: [&str; 27] = ["tex", "svg", "eml", "docx", "doc", "odt", "rtf", "xlsx", "xls", "ods", "csv", "tsv", "pptx", "ppt", "odp", "pdf", "md", "txt", "ics", "vcf", "srt",
             "png", "jpg", "jpeg", "webp", "gif", "epub"];
         let files: Vec<String> = match &self.observed {
-            Some((patch, _)) => patch.lines().filter_map(|l| {
+            // (nothing in the project is different: what was written is elsewhere)
+            Some((patch, _)) if !patch.trim().is_empty() => patch.lines().filter_map(|l| {
                 let f = match l.strip_prefix("diff --git ") {
                     Some(r) => r.rsplit_once(" b/").map_or(r, |x| x.1),
                     None => l.strip_prefix("+++ ").or(l.strip_prefix("--- ")).filter(|f| !f.starts_with("/dev/null"))?,
                 };
                 Some(f.trim().trim_matches('"').to_string())
             }).collect(),
-            None => self.latest_sections().into_iter().map(|(f, _)| f).collect(),
+            _ => self.latest_sections().into_iter().map(|(f, _)| f).collect(),
         };
         !files.is_empty() && files.iter().all(|f| f.rsplit_once('.').is_some_and(|(_, e)| PAPERS.contains(&e.to_lowercase().as_str())))
     }
@@ -882,6 +883,12 @@ mod tests {
         g.observe("diff --git a/list.csv b/list.csv\n--- /dev/null\n+++ b/list.csv\n+a\ndiff --git a/run.py b/run.py\n--- /dev/null\n+++ b/run.py\n+b\n".into(), 2);
         assert_eq!(g.check_work(), vec![Unmet::NoCriteria], "a program is another matter");
         g.observe(String::new(), 0);
+        assert!(!g.loose());
+        // written to the user's Documents: nothing in the project is different
+        let wrote = |g: &mut DoneGate, f: &str| { g.record(AgentId(1), vec![], EvidenceKind::Diff { files: vec![f.into()], added: 1, removed: 0, patch: format!("--- /dev/null\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n") }, true); g.observe(String::new(), 0); };
+        wrote(&mut g, "Our power 2026.pdf");
+        assert!(g.loose() && g.check_work().is_empty(), "{:?}", g.latest_sections());
+        wrote(&mut g, "tool.py");
         assert!(!g.loose());
     }
 

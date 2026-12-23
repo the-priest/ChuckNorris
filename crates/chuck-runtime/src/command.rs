@@ -208,6 +208,26 @@ pub(crate) fn ends_looking(cmd: &str) -> bool {
         && (chuck_daemon::read_only_problem(last, true).is_empty() || asks.is_match(last) && !last.contains(" --fix") && !crate::guess::alters(last))
 }
 
+/// `python3 x.py | tail`: the exit code is only `tail`'s. Did what came before
+/// it fail, by what it says? Then the sign of it.
+fn hidden_by_a_pipe(cmd: &str, out: &str) -> Option<String> {
+    static SIGN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static LOOKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let looks = LOOKS.get_or_init(|| regex::Regex::new(r"^(?:sudo\s+)?(?:cat|bat|tac|grep|rg|egrep|zgrep|zcat|xzcat|sed|awk|head|tail|less|sort|cut|echo|printf|find|strings|journalctl|dmesg|coredumpctl|docker|podman|kubectl|git|gh|curl|wget|history|ls|jq|diff)\b").expect("valid regex"));
+    let line = cmd.trim_end().rsplit(['\n', ';']).find(|l| !l.trim().is_empty())?.rsplit("&&").next()?.trim();
+    let line = line.replace("||", "\u{1}");
+    let (first, _) = line.split_once('|')?;
+    // (what is read may well speak of an error: another's)
+    if line.contains('\u{1}') || looks.is_match(first.trim()) {
+        return None;
+    }
+    let sign = SIGN.get_or_init(|| regex::Regex::new(r"(?m)^(?:Traceback \(most recent call last\):|thread '.*' panicked at .*|.*: command not found|.*[Ss]egmentation fault.*|npm (?:ERR!|error) .*|error(?:\[E\d+\])?: could not compile.*|Exception in thread .*|python3?: can't open file .*|.*\bNo such file or directory$)").expect("valid regex"));
+    let at = sign.find(out)?;
+    // (of a traceback the last line says what it was)
+    let said = if at.as_str().starts_with("Traceback") { out[at.end()..].lines().skip(1).find(|l| !l.is_empty() && !l.starts_with([' ', '\t'])).unwrap_or(at.as_str()) } else { at.as_str() };
+    Some(clip(said.trim(), 160))
+}
+
 /// Can it run once more with nothing changed by it? (What is inside `$(…)`
 /// counts as well. Not a wall: it ran already.)
 fn only_asks(cmd: &str) -> bool {
@@ -631,16 +651,23 @@ impl Exec<'_> {
         res.mutated |= changed;
         res.changes += u32::from(changed);
         res.verified |= verified;
-        let head = format!("exit {}{}{}", r.exit, if r.timed_out { " (timed out)" } else { "" },
+        let hidden = if r.ok() { hidden_by_a_pipe(cmd, &r.output) } else { None };
+        if hidden.is_some() {
+            res.last_exit = Some(1);
+        }
+        let head = format!("exit {}{}{}{}", r.exit, if hidden.is_some() { " (only of what came last in the pipe: what came before it failed)" } else { "" }, if r.timed_out { " (timed out)" } else { "" },
                            if files_changed { " · files changed" } else { "" });
-        self.act(tag, cmd, r.ok(), &head);
+        self.act(tag, cmd, r.ok() && hidden.is_none(), &hidden.unwrap_or_else(|| head.clone()));
+        // (a log too long to be shown: what it is made of says more than a hundred of its lines)
+        let kinds = whole.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| chuck_tools::kinds::of(&t));
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
                                   clip(&chuck_tools::sql::shown(cmd), 300), if out.trim().is_empty() { "(no output)".into() } else {
-                                      chuck_core::evidence::fit(&r.output, self.shown()) }));
+                                      chuck_core::evidence::fit(&r.output, if kinds.is_some() { 3000 } else { self.shown() }) }));
         if let Some(l) = r.letters {
             res.feedback.push(format!("[that came in {l}, not UTF-8: a program that reads it has to be told]"));
         }
         if let Some(p) = whole {
+            res.feedback.extend(kinds);
             res.feedback.push(format!("[all of that output: ```read {0}``` (a page at a time) or ```grep <pattern> {0}```]", p.display()));
         }
         if hollow {
@@ -713,6 +740,16 @@ mod tests {
         for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x", "curl -X POST localhost/x -d a=b", "curl -so f https://x.org/f", "wget http://x.org/a.zip", "sqlite3 a.db 'delete from t'", "unzip a.zip",
                   "tar xzf a.tgz", "ruff check . --fix", "make", "docker compose up -d", "echo hi", "rm a; echo gone"] {
             assert!(!ends_looking(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_pipe_does_not_hide_that_it_crashed() {
+        let trace = "Traceback (most recent call last):\n  File \"x.py\", line 3, in <module>\n    main()\n    ~~~~^^\nValueError: could not convert\n\nreal 0m2s\n";
+        assert_eq!(hidden_by_a_pipe("cp a b; time timeout 9 python3 x.py sales.csv 2>&1 | tail -3", trace).as_deref(), Some("ValueError: could not convert"));
+        assert!(hidden_by_a_pipe("nope --x | head", "bash: line 1: nope: command not found\n").is_some());
+        for (cmd, out) in [("cat error.log | tail -20", trace), ("python3 x.py", trace), ("python3 x.py || true", trace), ("python3 x.py | tail -3", "all good\n"), ("journalctl -b | grep x", "a: command not found\n")] {
+            assert_eq!(hidden_by_a_pipe(cmd, out), None, "{cmd}");
         }
     }
 

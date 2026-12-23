@@ -616,8 +616,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     lstatus.set_subtitle_lines(2);
     // set up (or repair) the natural voice and voice input, here and now
     let setup = adw::ActionRow::builder().title("Natural voice and voice input")
-        .subtitle("Kokoro and Moonshine, about 600 MB, all on this machine").build();
-    setup.set_subtitle_lines(2);
+        .subtitle("Kokoro and Moonshine, about 600 MB, all on this machine. Texts in other languages are read by voices of their own, \
+            fetched the first time (about 65 MB each).").build();
+    setup.set_subtitle_lines(3);
     let get = gtk::Button::with_label(if chuck_voice::speak::kokoro_ready() && chuck_voice::listen::ready() { "Repair" }
                                       else { "Set up" });
     get.add_css_class("pill-sm");

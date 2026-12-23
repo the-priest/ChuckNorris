@@ -92,24 +92,27 @@ fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> 
 
 /// The same for one file asked for by name, whatever its size (a log of
 /// gigabytes) and encoding: read line by line. -> (the first `keep`, how many there are)
-fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(Vec<String>, usize), String> {
-    use crate::letters::Letters;
+/// and, of a log with more of them than that, what kinds of lines they are.
+fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(Vec<String>, usize, Option<String>), String> {
     use std::io::{BufRead, Read, Seek};
     let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
     // what it's written in, from how it begins
     let mut some = Vec::new();
     let _ = std::io::Read::take(&mut f, 1 << 20).read_to_end(&mut some);
-    let letters = crate::letters::letters_of(&some).unwrap_or(Letters::Utf8);
-    if matches!(letters, Letters::Utf16Le | Letters::Utf16Be) {
+    let wide = some.starts_with(b"\xff\xfe") || some.starts_with(b"\xfe\xff");
+    // (no text: its words are looked for all the same)
+    let mut letters = crate::letters::Lines::new(&some).unwrap_or(crate::letters::Lines::new(b"").expect("nothing is text"));
+    if wide {
         // (its lines don't end where a byte says so)
         let mut rows = grep_file(rx, rx, root, p);
         let n = rows.len();
         rows.truncate(keep);
-        return Ok((rows, n));
+        return Ok((rows, n, None));
     }
     f.rewind().map_err(|e| format!("{}: {e}", p.display()))?;
     let rel = p.strip_prefix(root).unwrap_or(p).display().to_string();
     let (mut r, mut line, mut rows, mut hits) = (std::io::BufReader::with_capacity(1 << 16, f), Vec::new(), Vec::new(), 0);
+    let mut kinds = crate::kinds::Kinds::default();
     for n in 1.. {
         line.clear();
         if r.read_until(b'\n', &mut line).map_err(|e| format!("{}: {e}", p.display()))? == 0 {
@@ -119,12 +122,17 @@ fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(
         let text = text.trim_end_matches(['\n', '\r']);
         if rx.is_match(text) {
             hits += 1;
+            kinds.add(n, text);
             if rows.len() < keep {
                 rows.push(format!("{rel}:{n}:{}", text.chars().take(220).collect::<String>()));
             }
         }
     }
-    Ok((rows, hits))
+    let kinds = if hits > keep { kinds.say() } else { None };
+    if kinds.is_some() {
+        rows.truncate(10);
+    }
+    Ok((rows, hits, kinds))
 }
 
 /// What a ```grep``` was asked, however it's written.
@@ -331,7 +339,7 @@ fn grep_rows(root: &Path, base: &Path, wanted: &dyn Fn(&Path) -> bool, pattern: 
             let n = r.len();
             r.truncate(max_hits);
             Ok((r, n, String::new()))
-        } else { grep_named(&rx, root, base, max_hits).map(|(r, n)| (r, n, String::new())) };
+        } else { grep_named(&rx, root, base, max_hits).map(|(r, n, k)| (r, n, k.map_or(String::new(), |k| format!("\n{k}")))) };
     }
     let mut big = Vec::new();
     let files: Vec<std::path::PathBuf> = files_of(base).take_while(|_| t0.elapsed() < LIMIT).filter(|e| {

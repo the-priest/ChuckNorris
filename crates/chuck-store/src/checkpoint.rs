@@ -281,6 +281,14 @@ impl Shadow {
         Ok(sha)
     }
 
+    /// Is nothing in the folder different from a snapshot? (Not if that can't be told.)
+    pub fn is_as_it_was(&self, sha: &str) -> bool {
+        let _mine = self.hold();
+        self.unlock();
+        let _ = self.git(&["add", "-A", "--ignore-errors"], false);
+        self.git_raw(&["diff", "--cached", "--name-only", "--no-renames", sha], true).is_ok_and(|o| o.is_empty())
+    }
+
     /// Paths that differ between a snapshot and the folder now.
     pub fn changed_since(&self, sha: &str) -> Vec<String> {
         let _mine = self.hold();
@@ -449,8 +457,9 @@ mod tests {
         std::fs::create_dir_all(proj.join("gen/deep")).unwrap();
         std::fs::write(proj.join("gen/deep/x.rs"), "new\n").unwrap();
         std::fs::write(proj.join(".env"), "SECRET=2\n").unwrap();
-        assert_eq!(sh.changed_since(&cp).len(), 3);
+        assert_eq!((sh.changed_since(&cp).len(), sh.is_as_it_was(&cp), sh.is_as_it_was("no-such-point")), (3, false, false));
         let (undo, changed) = sh.restore(&cp).unwrap();
+        assert!(sh.is_as_it_was(&cp) && !sh.is_as_it_was(&undo));
         assert_eq!(std::fs::read_to_string(proj.join("src/a.rs")).unwrap(), "one\n");
         assert_eq!(std::fs::read_to_string(proj.join("del.txt")).unwrap(), "bye\n");
         assert!(!proj.join("gen").exists(), "new files and the folders they made are gone");

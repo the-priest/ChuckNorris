@@ -8,7 +8,10 @@ pub mod clean;
 pub mod hear;
 pub mod install;
 pub mod listen;
+mod other;
 pub mod speak;
+pub mod tongue;
+pub mod voices;
 
 pub use listen::{Ears, Heard};
 pub use speak::{Prefs, Voice};

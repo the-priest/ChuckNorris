@@ -163,14 +163,14 @@ A file with a password is opened into a place only the job reads, worked on ther
 | `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch`; `md` draws Markdown in a terminal |
 | `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once), `panel` (what a job is doing), `style` (colours and rules for every look), `md`, `vitals`, `palette` |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence. No I/O |
-| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`), a database asked with the program that knows it (`sql`) |
+| `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`), a long log told by its kinds of lines (`kinds`) and a long table by its columns (`columns`), a database asked with the program that knows it (`sql`) |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `pdf` takes a PDF apart (a damaged or protected one too), fills in its form, puts words and pictures on its pages, moves pages, and adds the change at the end of the file, or writes it anew when something was taken out. `see` calls the few programs that draw pages and open scans, old formats and films |
 | `chuck-mail` | the mail and calendars other programs keep on this computer, read without disturbing them: `boxes` (which programs, which folders; finding), `mime`, `days` and `cal` (calendars, what repeats), `db` (their SQLite files, also while they are locked), `write` (drafts and appointments as files). Nothing in it can send |
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge) |
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
 | `chuck-mcp` | MCP servers |
-| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `hear`: recordings written down, by a model that knows their language |
+| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `tongue`: which language a text is in; `voices`: who reads it; `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `hear`: recordings written down, by a model that knows their language |
 
 Each job has its own OS thread and talks to the window over channels. There is no async runtime: a
 blocking read of a stream is simple and costs nothing while it waits.

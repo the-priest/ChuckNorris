@@ -12,8 +12,34 @@ pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
 pub(super) fn speak(st: &State, text: &str) {
     let s = Settings::load();
     if !st.behind && st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true) {
-        st.voice.speak(text, &chuck_voice::Prefs::from(&s));
+        let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
+        follow(&st.voice, &st.ui.status, n);
     }
+}
+
+/// While speech `n` has yet to begin or can't: say so (a language's voice is
+/// being fetched, or there is none).
+pub(super) fn follow(voice: &chuck_voice::Voice, status: &gtk::Label, n: u64) {
+    if n == 0 {
+        return;
+    }
+    let (voice, status) = (voice.clone(), status.clone());
+    let mut said = String::new();
+    glib::timeout_add_local(Duration::from_millis(300), move || {
+        let on = voice.speaking(n);
+        let now = match voice.trouble(n) {
+            Some(why) => format!("Can't read aloud: {why}"),
+            None => voice.doing().filter(|_| on).unwrap_or_default(),
+        };
+        if now != said {
+            // (only over its own words)
+            if !now.is_empty() || status.label() == said {
+                status.set_label(&now);
+            }
+            said = now;
+        }
+        if on { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
 }
 
 /// The microphone: start listening, or stop.

@@ -17,10 +17,14 @@ raw 16-bit mono PCM at 24 kHz with no silence at its end: how long to pause
 after it is for whoever plays it to say. Between two sentences of one text it
 pauses as asked ("sentence", "comma", in seconds) where the engine can; "ready"
 says whether it does ("pauses").
+
+A language Kokoro doesn't speak has a voice of its own: with "model" (the
+.onnx of a Piper voice, its .onnx.json beside it) that one says the text.
 """
 import inspect
 import json
 import sys
+import unicodedata
 
 _TYPES = {"tensor(float)": "float32", "tensor(double)": "float64", "tensor(int32)": "int32",
           "tensor(int64)": "int64"}
@@ -76,6 +80,66 @@ def trimmed(np, audio, rate=24000):
     return audio
 
 
+class Piper:
+    """A Piper voice, run with what Kokoro needs anyway: espeak-ng for the
+    sounds, onnxruntime for the voice."""
+
+    def __init__(self, np, path, sounds):
+        import onnxruntime
+        with open(path + ".json", encoding="utf-8") as fh:
+            c = json.load(fh)
+        self.np, self.sounds = np, sounds
+        self.ids, self.lang = c["phoneme_id_map"], c["espeak"]["voice"]
+        self.letters = c.get("phoneme_type") == "text"   # it learned from letters, not from sounds
+        self.rate = int(c["audio"]["sample_rate"])
+        i = c.get("inference") or {}
+        self.noise, self.long, self.noise_w = (float(i.get(k) or d) for k, d in
+                                               (("noise_scale", 0.667), ("length_scale", 1.0), ("noise_w", 0.8)))
+        self.many = int(c.get("num_speakers") or 1) > 1
+        self.sess = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+
+    def say(self, text, speed):
+        np = self.np
+        said = text.strip().lower() if self.letters else self.sounds(text, self.lang)
+        ids = list(self.ids["^"]) + list(self.ids["_"])
+        for c in unicodedata.normalize("NFD", said):
+            if c in self.ids:
+                ids += list(self.ids[c]) + list(self.ids["_"])
+        ids += list(self.ids["$"])
+        feed = {"input": np.array([ids], dtype="int64"), "input_lengths": np.array([len(ids)], dtype="int64"),
+                "scales": np.array([self.noise, self.long / speed, self.noise_w], dtype="float32")}
+        if self.many:
+            feed["sid"] = np.array([0], dtype="int64")
+        return level(np, self.sess.run(None, feed)[0], self.rate)
+
+
+def sounds(text, lang):
+    """How it is said, in espeak-ng's letters for sounds. A foreign name in it
+    is said the foreign way, without the marks espeak-ng puts around it."""
+    import phonemizer
+    return phonemizer.phonemize(text.strip(), lang, preserve_punctuation=True, with_stress=True,
+                                language_switch="remove-flags").strip()
+
+
+def level(np, audio, rate):
+    """As loud as Kokoro is, at its rate."""
+    audio = np.asarray(audio, dtype="float32").reshape(-1)
+    loud = float(np.abs(audio).max()) if len(audio) else 0.0
+    return resampled(np, audio * (0.75 / loud) if loud > 1e-4 else audio, rate)
+
+
+def resampled(np, audio, rate, to=24000):
+    """At `to` samples a second (through its spectrum: nothing is added)."""
+    if rate == to or len(audio) < 2:
+        return audio
+    n = round(len(audio) * to / rate)
+    f = np.fft.rfft(audio)
+    g = np.zeros(n // 2 + 1, dtype=f.dtype)
+    k = min(len(f), len(g))
+    g[:k] = f[:k]
+    return (np.fft.irfft(g, n) * (n / len(audio))).astype("float32")
+
+
 def main():
     model, voices = sys.argv[1], sys.argv[2]
     try:
@@ -87,7 +151,7 @@ def main():
     except Exception as ex:                      # report, don't just die
         print(json.dumps({"ready": False, "error": f"{ex.__class__.__name__}: {ex}"}), flush=True)
         return 1
-    styles = {}
+    styles, others = {}, {}
 
     def style(spec):
         """'am_michael' or a blend 'am_michael:0.6,am_fenrir:0.4'."""
@@ -119,9 +183,18 @@ def main():
             how = {}
             if pauses:
                 how = {"sentence_pause": float(req.get("sentence") or 0.4), "clause_pause": float(req.get("comma") or 0.12)}
-            audio, _sr = engine.create(req["text"], voice=style(req.get("voice") or "am_michael"),
-                                       speed=speed_now[0],
-                                       lang=req.get("lang") or "en-us", **how)
+            if req.get("model"):
+                if req["model"] not in others:
+                    others.clear()                  # one at a time is enough memory
+                    others[req["model"]] = Piper(np, req["model"], sounds)
+                audio = others[req["model"]].say(req["text"], speed_now[0])
+            else:
+                text, lang = req["text"], req.get("lang") or "en-us"
+                if not lang.startswith("en"):
+                    text = "".join(c for c in sounds(text, lang) if c in engine.tokenizer.vocab or c.isspace())
+                    how["is_phonemes"] = True
+                audio, _sr = engine.create(text, voice=style(req.get("voice") or "am_michael"),
+                                           speed=speed_now[0], lang=lang, **how)
             audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:

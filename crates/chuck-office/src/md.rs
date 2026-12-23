@@ -427,10 +427,20 @@ fn list(lines: &[&str], mut i: usize) -> (Block, usize) {
     (Block::List(items), i)
 }
 
+/// Are these lines meant as lines (an address, a signature, a verse), or is
+/// it one text that was wrapped? Markdown makes one line of both; nobody wraps
+/// where the next word had ample room.
+fn meant_as_lines(lines: &[&str]) -> bool {
+    let len = |s: &str| s.trim().chars().filter(|c| !matches!(c, '*' | '_' | '`')).count();
+    let room = lines.windows(2).filter(|w| len(w[0]) + 1 + w[1].split_whitespace().next().map_or(0, len) <= 50).count();
+    lines.len() > 1 && room * 2 >= lines.len() - 1
+}
+
 fn paragraph(lines: &[&str]) -> Block {
     let mut t = String::new();
+    let own = meant_as_lines(lines);
     for (n, l) in lines.iter().enumerate() {
-        let hard = l.ends_with("  ") || l.ends_with('\\');
+        let hard = own || l.ends_with("  ") || l.ends_with('\\');
         t.push_str(l.trim().trim_end_matches('\\'));
         if n + 1 < lines.len() {
             t.push(if hard { '\n' } else { ' ' });
@@ -658,6 +668,15 @@ mod tests {
         assert_eq!(set("**unclosed and _this too"), [":**unclosed and _this too"]);
         assert_eq!(set("**Größe:** 5 €"), ["b:Größe:", ": 5 €"]);
         assert_eq!(inline("one<br>two")[0].text, "one\ntwo");
+    }
+
+    #[test]
+    fn an_address_stays_in_its_lines() {
+        let text = |s: &str| match &parse(s).blocks[0] { Block::Para(t, _) => plain(t), b => panic!("{b:?}") };
+        assert_eq!(text("Ana Kovač\nUlica 12\n21000 Split\n"), "Ana Kovač\nUlica 12\n21000 Split");
+        assert_eq!(text("**Von:** Ana\n**Betreff:** Heizung ausgefallen in der Wohnung im dritten Stock seit Montag\nMit Grüßen\n"), "Von: Ana\nBetreff: Heizung ausgefallen in der Wohnung im dritten Stock seit Montag\nMit Grüßen");
+        let wrapped = "The heating in my flat has been out of order since Monday, 21 December, and\nI could not reach you by telephone since then. Please have it repaired at\nonce.\n";
+        assert_eq!(text(wrapped), wrapped.trim().replace('\n', " "));
     }
 
     #[test]

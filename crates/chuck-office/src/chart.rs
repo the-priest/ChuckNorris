@@ -106,6 +106,8 @@ impl Chart {
         let fill = |c: &str| format!("<a:solidFill><a:srgbClr val=\"{c}\"/></a:solidFill>");
         let line = |c: &str, w: u32| format!("<a:ln w=\"{w}\" cap=\"rnd\">{}<a:round/></a:ln>", fill(c));
         let fmt = esc(&self.format);
+        let all = || self.series.iter().flat_map(|s| s.1.iter().flatten().copied());
+        let on_axis = if all().fold(0.0, f64::max) - all().fold(0.0, f64::min) >= 20.0 { esc(&whole(&self.format)) } else { fmt.clone() };
         let pie = self.kind == Kind::Pie;
         let strings = |v: &[String]| format!("<c:ptCount val=\"{}\"/>{}", v.len(), v.iter().enumerate().map(|(i, s)| format!("<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", esc(s))).collect::<String>());
         let mut ser = String::new();
@@ -155,12 +157,15 @@ impl Chart {
             Kind::Area => format!("<c:areaChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{ser}<c:axId val=\"111\"/><c:axId val=\"222\"/></c:areaChart>"),
             Kind::Pie => format!("<c:pieChart><c:varyColors val=\"1\"/>{ser}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
         };
+        // (the number of a bar to the left needs its place beside the names. Not in a workbook: its numbers change, and the axis with them)
+        let (low, high) = (all().fold(0.0, f64::min), all().fold(0.0, f64::max));
+        let room = if self.kind == Kind::Bar && self.labelled() && low < 0.0 && at.is_none() { format!("<c:min val=\"{}\"/>", num::show(low - (high - low) * 0.2)) } else { String::new() };
         let (cat_pos, val_pos) = if self.kind == Kind::Bar { ("l", "b") } else { ("b", "l") };
         let axes = if pie { String::new() } else {
             format!("<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"{}\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{cat_pos}\"/><c:numFmt formatCode=\"General\" sourceLinked=\"0\"/>\
                 <c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"low\"/><c:spPr><a:ln w=\"9525\">{}</a:ln></c:spPr>{}<c:crossAx val=\"222\"/><c:crosses val=\"autoZero\"/>\
                 <c:auto val=\"0\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>\
-                <c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"{}\"/><c:axPos val=\"{val_pos}\"/>{}<c:numFmt formatCode=\"{fmt}\" sourceLinked=\"0\"/>\
+                <c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/>{room}</c:scaling><c:delete val=\"{}\"/><c:axPos val=\"{val_pos}\"/>{}<c:numFmt formatCode=\"{on_axis}\" sourceLinked=\"0\"/>\
                 <c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>{}<c:crossAx val=\"111\"/><c:crosses val=\"{}\"/>\
                 <c:crossBetween val=\"{}\"/></c:valAx>",
                 // (a bar chart fills from the bottom: turned over, so it reads as the table does)
@@ -183,12 +188,35 @@ impl Chart {
 
     /// Few enough for each bar to say its own number.
     fn labelled(&self) -> bool {
-        matches!(self.kind, Kind::Column | Kind::Bar) && self.series.len() == 1 && self.cats.len() <= 12
+        // (side by side, so all of them have to fit into one line)
+        let widest = || self.series[0].1.iter().flatten().map(|v| wide(&written(*v, &self.format))).fold(0.0, f64::max);
+        self.series.len() == 1 && match self.kind {
+            Kind::Bar => self.cats.len() <= 40,
+            Kind::Column => self.cats.len() <= 12 && (widest() + 6.0) * self.cats.len() as f64 <= 640.0,
+            _ => false,
+        }
+    }
+
+    /// The names of the series in rows that fit `w`: (which one, where it begins).
+    fn legend(&self, w: f64) -> Vec<Vec<(usize, f64)>> {
+        let mut rows: Vec<Vec<(usize, f64)>> = vec![];
+        let mut x = f64::MAX;
+        for (k, s) in self.series.iter().enumerate().filter(|_| self.series.len() > 1) {
+            let own = 15.0 + wide(&short(&s.0, 60));
+            if x + own > w {
+                (x, _) = (0.0, rows.push(vec![]));
+            }
+            rows.last_mut().expect("just made").push((k, x));
+            x += own + 19.0;
+        }
+        rows
     }
 
     /// The chart as a picture, `w` wide.
     pub fn svg(&self, w: f64) -> String {
-        let h = match self.kind { Kind::Bar => 60.0 + 30.0 * self.cats.len() as f64 * self.series.len().max(1) as f64, Kind::Pie => 260.0, _ => 300.0 };
+        let legend = if self.kind == Kind::Pie { vec![] } else { self.legend(w) };
+        let more = 18.0 * legend.len().saturating_sub(1) as f64;
+        let h = more + match self.kind { Kind::Bar => 60.0 + 30.0 * self.cats.len() as f64 * self.series.len().max(1) as f64, Kind::Pie => 260.0, _ => 300.0 };
         let mut o = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" font-family=\"inherit\" font-size=\"11\">");
         let mut top = 8.0;
         if !self.title.is_empty() {
@@ -212,7 +240,7 @@ impl Chart {
                 }
                 let y = top + 18.0 + i as f64 * 22.0;
                 o.push_str(&format!("<rect x=\"{}\" y=\"{}\" width=\"10\" height=\"10\" rx=\"2\" fill=\"{}\"/><text x=\"{}\" y=\"{y}\" fill=\"#{INK}\">{} <tspan fill=\"#{SOFT}\">{} · {:.0}%</tspan></text>",
-                    cx + r + 40.0, y - 9.0, color(i), cx + r + 56.0, esc(&self.cats[i]), esc(&show(*v)), v / sum * 100.0));
+                    cx + r + 40.0, y - 9.0, color(i), cx + r + 56.0, esc(&short(&self.cats[i], 44)), esc(&show(*v)), v / sum * 100.0));
                 a = b;
             }
             return o + "</svg>";
@@ -223,13 +251,13 @@ impl Chart {
         let all: Vec<f64> = if stacked { sums } else { self.series.iter().flat_map(|s| s.1.iter().flatten().copied()).collect() };
         let (lo, hi) = (all.iter().copied().fold(0.0, f64::min), all.iter().copied().fold(0.0, f64::max));
         let step = nice((hi - lo).max(1e-9) / 4.0);
-        let (lo, hi) = ((lo / step).floor() * step, (hi / step).ceil().max(1.0) * step);
-        let legend = self.series.len() > 1;
-        let bottom = h - if legend { 46.0 } else { 24.0 };
-        let wide = |s: &str| s.chars().count() as f64 * 6.2;
+        // (with its numbers on it, it needs no round ends)
+        let (lo, hi) = if self.labelled() && hi > lo { (lo, hi) } else { ((lo / step).floor() * step, (hi / step).ceil().max(1.0) * step) };
+        let under_it = if legend.is_empty() { 0.0 } else { 22.0 + more };
+        let bottom = h - 24.0 - under_it;
         if self.kind == Kind::Bar {
             let left = self.cats.iter().map(|c| wide(c)).fold(40.0, f64::max).min(w * 0.35) + 10.0;
-            let (right, bottom) = (w - 70.0, h - if legend { 30.0 } else { 6.0 });
+            let (right, bottom) = (w - self.series.iter().flat_map(|s| s.1.iter().flatten()).map(|v| wide(&show(*v))).fold(40.0, f64::max) - 12.0, h - 6.0 - if legend.is_empty() { 0.0 } else { 24.0 + more });
             let x = |v: f64| left + (v - lo) / (hi - lo) * (right - left);
             let band = (bottom - top) / n as f64;
             let thick = (band * 0.72 / self.series.len() as f64).min(22.0);
@@ -247,20 +275,42 @@ impl Chart {
             }
         } else {
             let ticks = ((hi - lo) / step).round() as usize;
-            let left = if self.labelled() { 4.0 } else { (0..=ticks).map(|t| wide(&show(lo + step * t as f64))).fold(20.0, f64::max) + 10.0 };
-            let y = |v: f64| bottom - (v - lo) / (hi - lo) * (bottom - top - 14.0);
+            // (`€5,000,000` along the side says as much as `€5,000,000.00`)
+            let on_axis = if step.fract() == 0.0 { whole(&self.format) } else { self.format.clone() };
+            let show_axis = |v: f64| written(v, &on_axis);
+            let left = if self.labelled() { 4.0 } else { (0..=ticks).map(|t| wide(&show_axis(lo + step * t as f64))).fold(20.0, f64::max) + 10.0 };
+            // every name, on two lines where one is too short for it. When even that is too little: of days and
+            // numbers each second one, third … says enough; other names stand aslant, all of them
+            let band = (w - left) / n as f64;
+            let mut names: Vec<Vec<String>> = self.cats.iter().filter_map(|c| in_two(c, band - 5.0)).collect();
+            let (mut every, mut aslant) = (1, false);
+            if names.len() < n {
+                let counted = self.cats.iter().filter(|c| c.contains(|c: char| c.is_ascii_digit())).count() * 2 > n;
+                aslant = !counted && band >= 13.0;
+                every = if aslant { 1 } else { (self.cats.iter().map(|c| wide(c)).fold(0.0, f64::max).min(90.0) / band).ceil().max(1.0) as usize };
+                let room = if aslant { 22 } else { ((band * every as f64) / 6.0) as usize };
+                names = self.cats.iter().map(|c| vec![short(c, room)]).collect();
+            }
+            let bottom = bottom - if aslant { names.iter().map(|l| wide(&l[0])).fold(0.0, f64::max) * 0.6 - 2.0 } else if names.iter().any(|l| l.len() > 1) { 13.0 } else { 0.0 };
+            // (room for a number below the lowest bar)
+            let floor = bottom - if self.labelled() && lo < 0.0 { 16.0 } else { 0.0 };
+            let y = |v: f64| floor - (v - lo) / (hi - lo) * (floor - top - 18.0);
             if !self.labelled() {
                 for t in 0..=ticks {
                     let v = lo + step * t as f64;
                     o.push_str(&format!("<line x1=\"{left}\" x2=\"{w}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#{GRID}\"/><text x=\"{1}\" y=\"{2:.1}\" text-anchor=\"end\" fill=\"#{SOFT}\">{3}</text>",
-                        y(v), left - 8.0, y(v) + 4.0, esc(&show(v))));
+                        y(v), left - 8.0, y(v) + 4.0, esc(&show_axis(v))));
                 }
             }
-            let band = (w - left) / n as f64;
-            let every = (self.cats.iter().map(|c| wide(c)).fold(0.0, f64::max).min(90.0) / band).ceil().max(1.0) as usize;
-            for (i, c) in self.cats.iter().enumerate().filter(|(i, _)| i % every == 0) {
-                o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#{SOFT}\">{}</text>", left + band * (i as f64 + 0.5), bottom + 16.0,
-                    esc(&short(c, ((band * every as f64) / 6.0) as usize))));
+            for (i, name) in names.iter().enumerate().filter(|(i, _)| i % every == 0) {
+                let at = left + band * (i as f64 + 0.5);
+                if aslant {
+                    o.push_str(&format!("<text x=\"{at:.1}\" y=\"{0:.1}\" text-anchor=\"end\" fill=\"#{SOFT}\" transform=\"rotate(-37 {at:.1} {0:.1})\">{1}</text>", bottom + 13.0, esc(&name[0])));
+                    continue;
+                }
+                for (k, l) in name.iter().enumerate() {
+                    o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"#{SOFT}\">{}</text>", at, bottom + 16.0 + 13.0 * k as f64, esc(l)));
+                }
             }
             let thick = (band * 0.7 / if stacked { 1.0 } else { self.series.len() as f64 }).min(if n < 5 { 48.0 } else { 34.0 });
             let mut under = vec![0.0; n];
@@ -299,11 +349,10 @@ impl Chart {
             }
             o.push_str(&format!("<line x1=\"{left}\" x2=\"{w}\" y1=\"{0:.1}\" y2=\"{0:.1}\" stroke=\"#{AXIS}\"/>", y(0.0_f64.max(lo))));
         }
-        if legend {
-            let mut x = 0.0;
-            for (k, s) in self.series.iter().enumerate() {
-                o.push_str(&format!("<rect x=\"{x:.1}\" y=\"{:.1}\" width=\"10\" height=\"10\" rx=\"2\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{:.1}\" fill=\"#{SOFT}\">{}</text>", h - 13.0, color(k), x + 15.0, h - 4.0, esc(&s.0)));
-                x += 34.0 + wide(&s.0);
+        for (r, row) in legend.iter().enumerate() {
+            let y = h - 4.0 - 18.0 * (legend.len() - 1 - r) as f64;
+            for (k, x) in row {
+                o.push_str(&format!("<rect x=\"{x:.1}\" y=\"{:.1}\" width=\"10\" height=\"10\" rx=\"2\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{y:.1}\" fill=\"#{SOFT}\">{}</text>", y - 9.0, color(*k), x + 15.0, esc(&short(&self.series[*k].0, 60))));
             }
         }
         o + "</svg>"
@@ -327,6 +376,36 @@ fn rounded(x: f64, y: f64, w: f64, h: f64, end: char) -> String {
 fn nice(raw: f64) -> f64 {
     let p = 10f64.powf(raw.log10().floor());
     [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * p).find(|s| *s >= raw * 0.999).unwrap_or(10.0 * p)
+}
+
+/// The same format without decimals.
+fn whole(format: &str) -> String {
+    let Some((a, r)) = format.split_once("0.0") else { return format.into() };
+    format!("{a}0{}", r.trim_start_matches('0'))
+}
+
+/// How wide small text is, about. (Chinese, Japanese and Korean signs take twice the room.)
+fn wide(s: &str) -> f64 {
+    s.chars().map(|c| match c {
+        '\u{1100}'..='\u{fdff}' => 11.0,
+        'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | '(' | ')' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | ' ' => 3.6,
+        'm' | 'w' | 'M' | 'W' | '%' | '@' => 9.4,
+        c if c.is_uppercase() => 7.2,
+        _ => 6.2,
+    }).sum()
+}
+
+/// A name on one line, or on two that each fit. None: it fits on neither.
+fn in_two(s: &str, room: f64) -> Option<Vec<String>> {
+    if wide(s) <= room {
+        return Some(vec![s.into()]);
+    }
+    // (`Dec` over `(to 10th)`)
+    if let Some((a, b)) = s.split_once(" (").filter(|(a, b)| wide(a) <= room && wide(b) + 3.6 <= room) {
+        return Some(vec![a.into(), format!("({b}")]);
+    }
+    s.match_indices([' ', '-', '/']).map(|(i, c)| (s[..i + if c == " " { 0 } else { 1 }].trim().to_string(), s[i + 1..].trim().to_string()))
+        .filter(|(a, b)| wide(a) <= room && wide(b) <= room).min_by_key(|(a, b)| a.len().abs_diff(b.len())).map(|(a, b)| vec![a, b])
 }
 
 fn short(s: &str, n: usize) -> String {
@@ -383,6 +462,32 @@ mod tests {
         let c = Chart::from_rows(Kind::Pie, "", &["a".into(), "b".into()], &(1..=20).map(|i| vec![format!("k{i}"), i.to_string()]).collect::<Vec<_>>(), false).unwrap();
         assert_eq!((c.cats.len(), c.cats[7].as_str(), c.series[0].1[7]), (8, "Other", Some((1..=13).sum::<i32>() as f64)));
         assert!(Chart::from_rows(Kind::Line, "", &["a".into(), "b".into()], &[vec!["x".into(), "y".into()]], false).is_none());
+    }
+
+    #[test]
+    fn every_name_is_there_and_nothing_runs_into_the_next() {
+        let rows = |f: &dyn Fn(usize) -> String, n: usize| (0..n).map(|i| vec![["Jan", "Feb", "Mar", "Dec (to 10th)"][i % 4].to_string(), f(i)]).collect::<Vec<_>>();
+        let head: Vec<String> = ["Month".into(), "Euros".into()].into();
+        let c = Chart::from_rows(Kind::Column, "Paid", &head, &rows(&|i| format!("{}.50", i * 9), 12), false).unwrap();
+        let svg = c.svg(640.0);
+        assert_eq!((svg.matches(">Feb<").count(), svg.matches(">Dec<").count(), svg.matches(">(to 10th)<").count(), svg.matches("<line").count()), (3, 3, 3, 1), "{svg}");
+        // long numbers side by side would be one line of digits: an axis then
+        let c = Chart::from_rows(Kind::Column, "", &head, &rows(&|i| format!("€{},250,000.00", i + 1), 12), false).unwrap();
+        assert!(!c.labelled() && c.svg(640.0).matches("<line").count() > 3 && Chart { kind: Kind::Bar, ..c }.labelled());
+        assert_eq!([whole("\"€\"#,##0.00"), whole("0.0%"), whole("0")], ["\"€\"#,##0", "0%", "0"]);
+        // of many countries each has its name; of many days every so many
+        let c = Chart::from_rows(Kind::Column, "", &head, &(0..30).map(|i| vec![format!("Bosnia and Herzegovina {}", ["a", "b"][i % 2]), "5".into()]).collect::<Vec<_>>(), false).unwrap();
+        assert_eq!(c.svg(640.0).matches("rotate(").count(), 30);
+        let c = Chart::from_rows(Kind::Line, "", &head, &(1..31).map(|i| vec![format!("2026-01-{i:02}"), i.to_string()]).collect::<Vec<_>>(), false).unwrap();
+        let shown = c.svg(640.0).matches(">2026-01-").count();
+        assert!((5..20).contains(&shown) && !c.svg(640.0).contains("rotate("), "{shown}");
+        // names of series that don't fit one line
+        let head: Vec<String> = std::iter::once("a".to_string()).chain((0..6).map(|i| format!("A rather long name of a series {i}"))).collect();
+        let c = Chart::from_rows(Kind::Line, "", &head, &[(0..7).map(|i| i.to_string()).collect(), (1..8).map(|i| i.to_string()).collect()], false).unwrap();
+        assert_eq!(c.legend(640.0).iter().map(Vec::len).collect::<Vec<_>>(), [3, 3]);
+        assert!(c.svg(640.0).contains("height=\"318\""));
+        assert_eq!((in_two("New York", 40.0), in_two("Donaudampfschiff", 40.0)), (Some(vec!["New".into(), "York".into()]), None));
+        assert_eq!(in_two("2026-01-15", 45.0).unwrap(), ["2026-", "01-15"]);
     }
 
     #[test]

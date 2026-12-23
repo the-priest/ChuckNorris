@@ -93,6 +93,37 @@ impl Letters {
     }
 }
 
+/// The lines of a file too big to be looked at whole, one after the other:
+/// what it's written in shows in the first that isn't plain, wherever that is.
+pub struct Lines {
+    pub letters: Letters,
+    sure: bool,
+}
+
+impl Lines {
+    /// From how it begins. None: no text, or one whose lines don't end where a byte says so (UTF-16).
+    pub fn new(some: &[u8]) -> Option<Lines> {
+        let letters = letters_of(some).filter(|l| !matches!(l, Letters::Utf16Le | Letters::Utf16Be))?;
+        Some(Lines { letters, sure: !some.is_ascii() })
+    }
+
+    pub fn text<'a>(&mut self, line: &'a [u8]) -> std::borrow::Cow<'a, str> {
+        match std::str::from_utf8(line) {
+            Ok(t) if self.letters == Letters::Utf8 || line.is_ascii() => {
+                self.sure |= !line.is_ascii();
+                t.into()
+            }
+            _ => {
+                if !self.sure {
+                    self.letters = letters_of(line).unwrap_or(Letters::Utf8);
+                    self.sure = true;
+                }
+                self.letters.text(line).into()
+            }
+        }
+    }
+}
+
 /// Like `read_text`, for a file that is to be written back: only when that
 /// would lose nothing of it.
 pub fn read_exact(p: &Path) -> std::io::Result<(String, Letters)> {
@@ -213,6 +244,16 @@ mod tests {
             assert_eq!(letters_of(&b).unwrap().text(&b), text);
         }
         assert_eq!(Letters::Dos(&DOS[0]).bytes("a€"), Err('€'));
+    }
+
+    #[test]
+    fn a_big_file_shows_its_letters_late() {
+        let mut l = Lines::new(b"name;town\n").unwrap();
+        assert_eq!((l.text(b"a;b").into_owned(), l.text(&old("windows-1252", "Müller;Köln")).into_owned(), l.text(&old("windows-1252", "é")).into_owned()), ("a;b".into(), "Müller;Köln".into(), "é".into()));
+        assert!(l.letters.name().is_some());
+        let mut l = Lines::new("Köln".as_bytes()).unwrap();
+        assert_eq!((l.text("Zürich".as_bytes()).into_owned(), l.text(b"a\xffb").into_owned()), ("Zürich".into(), "a\u{fffd}b".into()));
+        assert!(Lines::new(b"\xff\xfea\0").is_none() && Lines::new(b"\x7fELF\0\0").is_none());
     }
 
     fn old(name: &str, text: &str) -> Vec<u8> {

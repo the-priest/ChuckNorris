@@ -222,6 +222,39 @@ pub fn kokoro(say: &dyn Fn(&str)) -> Result<String, String> {
     Ok("natural voice ready (Kokoro)".into())
 }
 
+/// The voice of one more language (about 65 MB), once.
+pub(crate) fn language(v: crate::voices::Own, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if v.here() {
+        return Ok(v.model());
+    }
+    let (dir, label) = (v.dir(), format!("the {} voice", crate::tongue::name(v.lang)));
+    std::fs::create_dir_all(dir.parent().unwrap_or(&dir)).map_err(|e| e.to_string())?;
+    let arc = dir.with_extension("tar.bz2");
+    download(&v.url(), &arc, &label, say, stop)?;
+    if !arc.metadata().is_ok_and(|m| m.len() == v.size) || sha256(&arc).is_none_or(|h| h != v.sha) {
+        let _ = std::fs::remove_file(&arc);
+        return Err(format!("{label} arrived damaged (checksum mismatch)"));
+    }
+    say(&format!("unpacking {label}"));
+    let files = v.files();
+    let r = unpack(&arc, &dir, &[&files[0], &files[1]]);
+    let _ = std::fs::remove_file(&arc);
+    r.map(|()| v.model())
+}
+
+/// The voice for the language someone names, for `chuck voice install german`.
+pub fn a_language(name: &str, say: &dyn Fn(&str)) -> Result<String, String> {
+    let Some(l) = crate::voices::called(name) else { return Err(format!("no voice is known for `{name}`")) };
+    if !crate::speak::kokoro_ready() {
+        kokoro(say)?;
+    }
+    if let Some(v) = crate::voices::Own::of(l) {
+        language(v, say, &|| false)?;
+    }
+    Ok(format!("{} can be read aloud", crate::tongue::name(l)))
+}
+
 /// Set up voice input (about 250 MB): sherpa-onnx, the Moonshine model and
 /// the speech detector.
 pub fn listening(say: &dyn Fn(&str)) -> Result<String, String> {

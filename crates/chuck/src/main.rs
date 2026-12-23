@@ -265,7 +265,10 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
                 }
                 let _ = std::io::stdout().flush();
             };
-            let said = chuck_voice::install::all(&say);
+            // (`chuck voice install german croatian`: those voices too, or just those)
+            let said = if rest.is_empty() { chuck_voice::install::all(&say) } else {
+                rest.iter().map(|l| chuck_voice::install::a_language(l, &say)).collect()
+            };
             for r in &said {
                 match r {
                     Ok(m) => say(&format!("✓ {m}")),
@@ -280,13 +283,25 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
             let voice = chuck_voice::Voice::new();
             let text = if rest.is_empty() { std::io::read_to_string(std::io::stdin()).unwrap_or_default() } else { rest.join(" ") };
             let n = voice.speak(&text, &p);
+            let mut said = String::new();
             while voice.speaking(n) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
+                if let Some(d) = voice.doing().filter(|d| *d != said && std::io::stderr().is_terminal()) {
+                    eprint!("\r\x1b[K{d}");
+                    said = d;
+                }
             }
+            if !said.is_empty() {
+                eprint!("\r\x1b[K");
+            }
+            let trouble = voice.trouble(n);
             voice.shutdown();
-            0
+            match trouble {
+                Some(why) => fail(&format!("can't read that aloud: {why}")),
+                None => 0,
+            }
         }
-        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install, say <words>)")),
+        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install, install <language>, say <words>)")),
     }
 }
 

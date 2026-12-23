@@ -29,6 +29,12 @@ pub const MAX_FRESH: u32 = 3;
 /// What an answer's second look at its sources may think for.
 const CHECKING: u32 = 1536;
 
+/// What a folder holds by name (a folder with its `/`).
+fn names_in(dir: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().take(20_000)
+        .map(|e| format!("{}{}", e.file_name().to_string_lossy(), if e.file_type().is_ok_and(|t| t.is_dir()) { "/" } else { "" })).collect()
+}
+
 pub struct LeadRun<'a> {
     pub(crate) ctx: &'a Ctx,
     pub id: AgentId,
@@ -68,6 +74,8 @@ pub struct LeadRun<'a> {
     pub(crate) whole: bool,
     /// The folder the job was started in (`root` moves when it opens a project).
     pub(crate) started_in: PathBuf,
+    /// The names in that folder then.
+    there: std::collections::HashSet<String>,
     /// The request as this run was given it, and what an earlier run of the
     /// same job spent (kept with a job that carries on later).
     pub first: String,
@@ -248,7 +256,7 @@ impl<'a> LeadRun<'a> {
                   answers: answers.map(|a| Arc::new(Mutex::new(a))), store, mutated: false,
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
-                  last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
+                  last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new() }
     }
@@ -449,6 +457,14 @@ impl<'a> LeadRun<'a> {
             self.snapshot = j.join().ok().flatten();
         }
     }
+    /// Where the folder can be put back to: the point it was found at, if anything in it is different now.
+    pub fn to_go_back_to(&mut self) -> Option<String> {
+        self.checkpointed();
+        let cp = self.first_checkpoint.clone()?;
+        let same = self.shadow.as_ref().is_some_and(|s| s.is_as_it_was(&cp));
+        (!same).then_some(cp)
+    }
+
     /// The real change to the folder since the job began: against the
     /// checkpoint it started from (a continued job's too), else the copy.
     pub(crate) fn measure(&mut self) -> Option<(String, usize)> {
@@ -626,7 +642,8 @@ impl<'a> LeadRun<'a> {
         places.extend(std::env::var_os("HOME").map(PathBuf::from).into_iter().flat_map(|h| ["", "Documents", "Downloads", "Desktop", "Pictures"].map(|d| h.join(d))));
         let seen = crate::facts::Seen { text: &text, own: &own, used_tools: used, used_web: self.used.1, opened: self.opened,
                                         answer: self.acted == 0 && !self.mutated,
-                                        has_web: self.ctx.cfg.web.is_some(), failed: self.failed.as_deref(), ask: self.first.as_str(), places };
+                                        has_web: self.ctx.cfg.web.is_some(), failed: self.failed.as_deref(), ask: self.first.as_str(), places,
+                                        left: crate::facts::on_the_way(names_in(&self.started_in).difference(&self.there).cloned().collect(), &[answer, self.first.as_str()]) };
         let web = self.ctx.cfg.web.clone();
         let found = crate::facts::doubts(answer, &seen, &|l| web.as_ref().map(|w| w.dead(l)).unwrap_or_default());
         // researched: held against its pages once more by the one who read them, which costs a word when it all holds
@@ -1005,8 +1022,13 @@ impl<'a> LeadRun<'a> {
                     _ => {}
                 }
                 self.used.0 |= got.actions.iter().any(|a| !["criteria", "snag", "look"].iter().any(|t| a.starts_with(t)));
-                self.used.1 |= got.actions.iter().any(|a| ["search", "fetch", "team"].iter().any(|t| a.starts_with(t)) || on_the_web(a));
-                self.opened |= got.actions.iter().any(|a| ["fetch", "team"].iter().any(|t| a.starts_with(t)) || on_the_web(a));
+                // (a search nobody answered found nothing to hold an answer against)
+                let web = |tags: &[&str]| {
+                    let asked = got.actions.iter().filter(|a| tags.iter().any(|t| a.starts_with(t))).count();
+                    let failed = got.feedback.iter().filter(|f| f.strip_prefix('[').is_some_and(|f| tags.iter().any(|t| f.strip_prefix(t).is_some_and(|r| r.starts_with(' '))))).count();
+                    asked > failed || got.actions.iter().any(|a| a.starts_with("team") || on_the_web(a))
+                };
+                (self.used.1, self.opened) = (self.used.1 || web(&["search", "fetch"]), self.opened || web(&["fetch"]));
                 self.paper |= got.mutated && got.actions.iter().any(|a| a.split_once(' ').is_some_and(|(t, p)| t == "write" && crate::papers::is(p)
                     || matches!(t, "write" | "append") && p.ends_with(".md")));
                 if got.computer > 0 || got.mutated || got.changes > 0 {

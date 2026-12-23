@@ -382,7 +382,7 @@ impl Capped {
         use crate::letters::{letters_of, Letters};
         let mut old = None;
         let mut say = |b: &[u8]| match letters_of(b) {
-            Some(l @ Letters::Old(_)) => { old = l.name(); l.text(b) }
+            Some(l @ (Letters::Old(_) | Letters::Dos(_))) => { old = l.name(); l.text(b) }
             _ => String::from_utf8_lossy(b).into_owned(),
         };
         let mut out = say(&self.head);
