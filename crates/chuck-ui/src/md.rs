@@ -416,6 +416,19 @@ mod fuzz {
         "word", "Qwen3.5", "9B", ":", "~", "\t", "\r", "~~", "__", "***", "<br>", "&nbsp;", "&#39;", "&#60;", "&#x3c;b&#x3e;", "[[1]](https://c.org/a_(b)_c)", "![x](https://d.org)",
         "<https://e.org>", "\u{E002}0\u{E003}", "````", "<b>x</b>", "</summary>", "\u{200b}", "\u{2028}"];
 
+    /// A page pasted in, or an AI that lost the thread: read soon, whatever is in it.
+    #[test]
+    fn no_text_is_slow_to_read() {
+        for unit in ["Some words, **bold** and `code`, in a sentence.\n", "word ", "`", "```\n", "*a **b ", "[", "[a](https://b.org) ", "https://b.org/x ", "| a | b |\n", "|", "> ", "- x\n", "<b>", "&lt;", "_a ", "~~", "`c` ", "&amp; `", "<https://", "[[1]", "(("] {
+            for nl in ["", "\n"] {
+                let s = format!("{unit}{nl}").repeat(60_000 / (unit.len() + nl.len()));
+                let t0 = std::time::Instant::now();
+                parse(&s);
+                assert!(t0.elapsed().as_secs() < 6, "{unit:?} ×{} took {:?}", 60_000 / unit.len(), t0.elapsed());
+            }
+        }
+    }
+
     /// Whatever a model writes, every piece of markup handed to a label is
     /// markup Pango accepts (else the label shows nothing, or raw tags).
     #[test]

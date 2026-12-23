@@ -405,7 +405,6 @@ struct AgentSink<'a> {
     typed_at: Option<std::time::Instant>,
 }
 
-/// The words of a reply still being written: no calls, and not the start of
 /// May another call be paid for? Err: the limit that's reached.
 pub fn within_limits(ctx: &Ctx, id: AgentId) -> Result<(), String> {
     // the limits as they are now: one changed in Settings mid-job applies to the next call
@@ -431,6 +430,7 @@ pub fn book(ctx: &Ctx, id: AgentId, usage: &Usage, usd: f64) {
     ctx.events.emit(Event::Usage { id, tokens: usage.prompt + usage.completion, usd, prompt: usage.prompt, cached: usage.cached });
 }
 
+/// The words of a reply still being written: no calls, and not the start of
 /// one (a line of backticks, a model's own call markup) either.
 fn words_so_far(text: &str, tags: &[&str]) -> String {
     let cut = ["<｜", "<|", "<tool_call", "<function", "<invoke"].iter().filter_map(|m| text.find(m)).min().unwrap_or(text.len());

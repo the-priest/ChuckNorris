@@ -122,7 +122,7 @@ impl Query {
         let mut q = Query { words: s.trim().to_string(), news: false, days: None };
         if let Some(c) = SINCE.get_or_init(|| regex::Regex::new(r"(?i)\s*(?:\||::)\s*(?:in |within |from )?(?:the )?(?:(?:past|last|this)\s+)?(?:(\d+)\s*)?(day|24 hours|24h|week|month|year|today)s?\s*$").unwrap()).captures(s.trim()) {
             let unit = match c[2].to_lowercase().as_str() { "week" => 7, "month" => 31, "year" => 366, _ => 1 };
-            q.days = Some(unit * c.get(1).and_then(|n| n.as_str().parse().ok()).unwrap_or(1));
+            q.days = Some(unit * c.get(1).and_then(|n| n.as_str().parse().ok()).unwrap_or(1).min(9999));
             q.words = s.trim()[..c.get(0).unwrap().start()].trim().to_string();
         }
         if q.words.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("news:")) {
@@ -691,6 +691,9 @@ fn read(url: &str, raw: &str, mime: &str) -> Result<Page, Why> {
 /// http(s) only; a bare "example.com/x" is read as https.
 pub fn normalize(url: &str) -> Result<String, Why> {
     let u = url.trim().trim_matches(['<', '>', '"', '\'', '`']);
+    // (a browser reads `\` as `/`: what is checked must be what is opened)
+    let way = u.find(['?', '#']).unwrap_or(u.len());
+    let u = &format!("{}{}", u[..way].replace('\\', "/"), &u[way..]);
     let lower = u.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return Ok(u.split('#').next().unwrap_or(u).to_string());
@@ -740,16 +743,29 @@ pub fn private(ip: IpAddr) -> bool {
                 return private(IpAddr::V4(v4));
             }
             let s = v.segments();
+            // (an IPv4 address in an IPv6 one's clothes: `::127.0.0.1`, 64:ff9b::/96, 2002::/16)
+            let inner = |a: u16, b: u16| private(IpAddr::V4(std::net::Ipv4Addr::from((a as u32) << 16 | b as u32)));
+            if s[..6] == [0; 6] || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return inner(s[6], s[7]);
+            }
+            if s[0] == 0x2002 && inner(s[1], s[2]) || (s[0] & 0xffc0) == 0xfec0 {
+                return true;
+            }
             v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00
                 || (s[0] & 0xffc0) == 0xfe80
         }
     }
 }
 
-/// A Location header resolved against the page it came from.
+/// A link (or a Location header) resolved against the page it is on, the way
+/// a browser does.
 pub fn join(base: &str, loc: &str) -> String {
     let loc = loc.trim();
-    if loc.contains("://") {
+    // (an address in a link's own query isn't the link's: `/login?next=https://…`)
+    let head = loc.split(['/', '?', '#']).next().unwrap_or("");
+    if head.split_once(':').is_some_and(|(s, _)| s.starts_with(|c: char| c.is_ascii_alphabetic())
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+    {
         return loc.to_string();
     }
     let (scheme, rest) = base.split_once("://").unwrap_or(("https", base));
@@ -757,13 +773,34 @@ pub fn join(base: &str, loc: &str) -> String {
         return format!("{scheme}://{r}");
     }
     let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if loc.starts_with('/') {
-        return format!("{scheme}://{auth}{loc}");
+    let page = rest[auth.len()..].split('#').next().unwrap_or("");
+    let path = page.split('?').next().unwrap_or("");
+    let site = format!("{scheme}://{auth}");
+    match loc.chars().next() {
+        None => format!("{site}{page}"),
+        Some('#') => format!("{site}{page}{loc}"),
+        Some('?') => format!("{site}{}{loc}", if path.is_empty() { "/" } else { path }),
+        Some('/') => format!("{site}{}", straight(loc)),
+        _ => format!("{site}{}", straight(&format!("{}/{loc}", path.rsplit_once('/').map_or("", |(d, _)| d)))),
     }
-    let path = &rest[auth.len()..];
-    let path = path.split(['?', '#']).next().unwrap_or("");
-    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
-    format!("{scheme}://{auth}{dir}/{loc}")
+}
+
+/// A path without its `.` and `..` steps; what follows it (`?…`, `#…`) stays.
+fn straight(path: &str) -> String {
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    let (way, tail) = path.split_at(end);
+    let mut out: Vec<&str> = Vec::new();
+    let steps: Vec<&str> = way.split('/').skip(1).collect();
+    for (i, s) in steps.iter().enumerate() {
+        match *s {
+            "." | ".." => {
+                if *s == ".." { out.pop(); }
+                if i + 1 == steps.len() { out.push(""); }
+            }
+            s => out.push(s),
+        }
+    }
+    format!("/{}{tail}", out.join("/"))
 }
 
 /// Percent-encoding for a query parameter.
@@ -938,6 +975,15 @@ mod tests {
         assert_eq!(join("https://a.org/x/y.html?q", "z.html"), "https://a.org/x/z.html");
         assert_eq!(join("https://a.org/x/y", "/r"), "https://a.org/r");
         assert_eq!(join("https://a.org/x", "//b.org/c"), "https://b.org/c");
+        for (loc, to) in [("?page=2", "https://a.org/x/list?page=2"), ("#top", "https://a.org/x/list?page=1#top"), ("", "https://a.org/x/list?page=1"),
+            ("../y/./z/", "https://a.org/y/z/"), ("../../../..", "https://a.org/"), ("/a/../b?c=../d", "https://a.org/b?c=../d"), (".", "https://a.org/x/"),
+            ("/login?next=https://b.org/", "https://a.org/login?next=https://b.org/"), ("go?u=http://b.org", "https://a.org/x/go?u=http://b.org"),
+            ("HTTPS://B.org", "HTTPS://B.org"), ("mailto:a@b.org", "mailto:a@b.org")]
+        {
+            assert_eq!(join("https://a.org/x/list?page=1#at", loc), to, "{loc:?}");
+        }
+        assert_eq!(join("https://a.org", "?q"), "https://a.org/?q");
+        assert_eq!(normalize("http://127.0.0.1\\@b.org/a?b=\\").unwrap(), "http://127.0.0.1/@b.org/a?b=\\");
         assert_eq!(dec("https%3A%2F%2Fa.org%2Fx%3Fy%3D1+2"), "https://a.org/x?y=1 2");
         assert_eq!(dec("100%"), "100%");
         assert_eq!(enc("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
@@ -963,6 +1009,10 @@ mod tests {
         }
         assert!(!private("93.184.216.34".parse().unwrap()));
         assert!(!private("2606:4700::1111".parse().unwrap()));
+        for hidden in ["::127.0.0.1", "64:ff9b::192.168.1.1", "2002:7f00:1::", "::ffff:10.0.0.1", "fec0::1"] {
+            assert!(private(hidden.parse().unwrap()), "{hidden}");
+        }
+        assert!(!private("64:ff9b::93.184.216.34".parse().unwrap()));
     }
 
     #[test]

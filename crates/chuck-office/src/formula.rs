@@ -560,7 +560,12 @@ fn call(name: &str, args: Vec<Arg>) -> R<Value> {
         "TRIM" => Value::Text(text(&one(0)).split_whitespace().collect::<Vec<_>>().join(" ")),
         "LEFT" => Value::Text(text(&one(0)).chars().take(n(1, 1.0) as usize).collect()),
         "RIGHT" => { let t = text(&one(0)); let k = t.chars().count().saturating_sub(n(1, 1.0) as usize); Value::Text(t.chars().skip(k).collect()) }
-        "DATE" => Value::Num(crate::serial(n(0, 1900.0) as i64, n(1, 1.0) as i64, n(2, 1.0) as i64)),
+        // (a year below 1900 is counted from there, as Excel does; and nothing is after 9999)
+        "DATE" => {
+            let y = crate::whole(n(0, 1900.0));
+            let day = crate::serial(if (0..1900).contains(&y) { y + 1900 } else { y }, crate::whole(n(1, 1.0)), crate::whole(n(2, 1.0)));
+            if (0.0..2_958_466.0).contains(&day) { Value::Num(day) } else { Value::Err("#NUM!") }
+        }
         "YEAR" => Value::Num(crate::civil(n(0, 0.0)).0 as f64),
         "MONTH" => Value::Num(crate::civil(n(0, 0.0)).1 as f64),
         "DAY" => Value::Num(crate::civil(n(0, 0.0)).2 as f64),

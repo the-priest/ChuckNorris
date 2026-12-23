@@ -32,6 +32,9 @@
   the hidden folders of your home, finds folders too, and never says "not there" about what it didn't look at.
 - **It doesn't trip over itself.** A command that ends "everything called X" no longer ends the shell that
   runs it, and what you ask isn't readable in the list of processes.
+- **Nothing throws it off.** Its tests feed it an AI that answers nonsense, a service that breaks off, stalls and
+  refuses, files and pages that are damaged or made to do harm, and a user who presses everything at random.
+  When SiliconFlow is out of credit it says that, not that your key is bad.
 - **It reads failures well.** A port that is taken, a git without a name, a full disk, a command that isn't
   installed: the fact it needs comes along with the error. Tools from nvm, pyenv, cargo and your own `bin`
   are found from the menu, on a schedule and over SSH too.

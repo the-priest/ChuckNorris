@@ -117,7 +117,7 @@ pub fn parse(src: &str) -> Doc {
             }
         }
     }
-    let blocks = blocks(&lines);
+    let blocks = blocks(&lines, 0);
     if meta.title.is_empty() {
         meta.title = blocks.iter().find_map(|b| if let Block::Heading(1, t) = b { Some(plain(t)) } else { None }).unwrap_or_default();
     }
@@ -283,7 +283,8 @@ fn figures(l: &str) -> Option<Vec<(String, String)>> {
     (!v.is_empty() && v.len() <= 8).then_some(v)
 }
 
-fn blocks(lines: &[&str]) -> Vec<Block> {
+/// (`deep`: how many quotes it is in; past a dozen they are one)
+fn blocks(lines: &[&str], deep: usize) -> Vec<Block> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -338,10 +339,10 @@ fn blocks(lines: &[&str]) -> Vec<Block> {
             let mut q = Vec::new();
             while i < lines.len() && !lines[i].trim().is_empty() && (lines[i].trim_start().starts_with('>') || !starts_block(lines[i])) {
                 let t = lines[i].trim_start();
-                q.push(t.strip_prefix('>').map(|t| t.strip_prefix(' ').unwrap_or(t)).unwrap_or(t));
+                q.push(if deep >= 12 { t.trim_start_matches(['>', ' ']) } else { t.strip_prefix('>').map(|t| t.strip_prefix(' ').unwrap_or(t)).unwrap_or(t) });
                 i += 1;
             }
-            out.push(Block::Quote(blocks(&q)));
+            out.push(Block::Quote(blocks(&q, deep + 1)));
         } else if bullet(l).is_some() {
             let (b, next) = list(lines, i);
             out.push(b);
@@ -577,11 +578,15 @@ fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
     flush!();
 }
 
+/// How far the end of a link or of an emphasis is looked for: a mark that is
+/// only a mark costs no more than that.
+const FAR: usize = 6000;
+
 /// Where the run of `n` marks that ends an emphasis begins.
 fn closing(s: &str, c: char, n: usize) -> Option<usize> {
     let mut i = 0;
     let mut code = false;
-    while i < s.len() {
+    while i < s.len().min(FAR) {
         let x = s[i..].chars().next()?;
         if x == '`' {
             code = !code;
@@ -606,7 +611,7 @@ fn closing(s: &str, c: char, n: usize) -> Option<usize> {
 /// `[text](url)` at the start → (text, url, its length)
 fn link(s: &str) -> Option<(&str, &str, usize)> {
     let mut depth = 0;
-    let end = s.char_indices().find(|(_, c)| {
+    let end = s.char_indices().take(FAR).find(|(_, c)| {
         match c {
             '[' => depth += 1,
             ']' => depth -= 1,
@@ -616,7 +621,7 @@ fn link(s: &str) -> Option<(&str, &str, usize)> {
     })?.0;
     let r = s[end + 1..].strip_prefix('(')?;
     let mut depth = 1;
-    let close = r.char_indices().find(|(_, c)| {
+    let close = r.char_indices().take(FAR).find(|(_, c)| {
         match c {
             '(' => depth += 1,
             ')' => depth -= 1,

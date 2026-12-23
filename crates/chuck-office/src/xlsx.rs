@@ -18,32 +18,46 @@ struct Sheet {
 
 /// Rows of a CSV text, quotes minded.
 pub(crate) fn csv(src: &str, sep: char) -> Vec<Vec<String>> {
-    let mut rows = vec![vec![String::new()]];
-    let (mut quoted, mut was) = (false, false);
-    let mut it = src.chars().peekable();
-    while let Some(c) = it.next() {
-        let cell = rows.last_mut().unwrap().last_mut().unwrap();
-        match c {
-            '"' if quoted && it.peek() == Some(&'"') => {
-                it.next();
-                cell.push('"');
-            }
-            '"' if quoted => quoted = false,
-            '"' if cell.trim().is_empty() => {
-                cell.clear();
-                (quoted, was) = (true, true);
-            }
-            c if c == sep && !quoted => rows.last_mut().unwrap().push(String::new()),
-            '\n' if !quoted => rows.push(vec![String::new()]),
-            c => cell.push(c),
+    // a quote that is never closed is a mark like any other (inches, a slip): it mustn't swallow the rows after it
+    let mut marks: Vec<usize> = Vec::new();
+    let mut rows = loop {
+        let (rows, open) = csv_once(src, sep, &marks);
+        match open {
+            Some(at) if marks.len() < 40 => marks.push(at),
+            _ => break rows,
         }
-    }
-    let _ = was;
+    };
     if rows.last().is_some_and(|r| r.len() == 1 && r[0].is_empty()) {
         rows.pop();
     }
     rows.iter_mut().flatten().for_each(|c| *c = c.trim().to_string());
     rows
+}
+
+/// `marks`: the quotes that are only marks. -> the rows, and where a quote
+/// that never closed began.
+fn csv_once(src: &str, sep: char, marks: &[usize]) -> (Vec<Vec<String>>, Option<usize>) {
+    let mut rows = vec![vec![String::new()]];
+    let mut quoted = None;
+    let mut it = src.char_indices().peekable();
+    while let Some((at, c)) = it.next() {
+        let cell = rows.last_mut().unwrap().last_mut().unwrap();
+        match c {
+            '"' if quoted.is_some() && it.peek().is_some_and(|n| n.1 == '"') => {
+                it.next();
+                cell.push('"');
+            }
+            '"' if quoted.is_some() => quoted = None,
+            '"' if cell.trim().is_empty() && !marks.contains(&at) => {
+                cell.clear();
+                quoted = Some(at);
+            }
+            c if c == sep && quoted.is_none() => rows.last_mut().unwrap().push(String::new()),
+            '\n' if quoted.is_none() => rows.push(vec![String::new()]),
+            c => cell.push(c),
+        }
+    }
+    (rows, quoted)
 }
 
 /// What parts the cells of a CSV: a tab, `;`, `|` or `,`, whichever the
@@ -138,14 +152,23 @@ fn sheets(src: &str) -> Vec<Sheet> {
         // Excel's own rules for a sheet's name
         let mut name: String = name.chars().filter(|c| !matches!(c, ':' | '\\' | '/' | '?' | '*' | '[' | ']')).take(31).collect();
         name = name.trim_matches(['\'', ' ']).to_string();
-        if name.is_empty() || seen.contains(&name.to_lowercase()) {
+        if name.is_empty() {
             name = format!("Sheet{}", n + 1);
+        }
+        // (two of a name, and Excel won't open the file)
+        let own = name.clone();
+        for k in 2.. {
+            if !seen.contains(&name.to_lowercase()) {
+                break;
+            }
+            let end = format!(" ({k})");
+            name = own.chars().take(31 - end.len()).collect::<String>().trim_end().to_string() + &end;
         }
         seen.push(name.to_lowercase());
         // a decimal comma only where the numbers are written so
         let comma = comma && rows.iter().flatten().any(|c: &String| num::parse(c, true).is_some_and(|n| n.decimals > 0));
         Sheet { name, rows, comma, charts }
-    }).collect()
+    }).filter(|s| s.rows.iter().any(|r| !r.is_empty())).collect()
 }
 
 /// How a cell looks: an index into the book's styles.

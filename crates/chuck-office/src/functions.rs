@@ -78,7 +78,7 @@ fn formed(v: f64, form: &str) -> Option<String> {
         const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
         const DAYS: [&str; 7] = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
         let (y, m, d) = crate::civil(v);
-        let (month, day) = (MONTHS[(m - 1).clamp(0, 11) as usize], DAYS[(v.floor() as i64).rem_euclid(7) as usize]);
+        let (month, day) = (MONTHS[(m - 1).clamp(0, 11) as usize], DAYS[crate::whole(v).rem_euclid(7) as usize]);
         let (mut out, mut rest) = (String::new(), form);
         while let Some(c) = rest.chars().next() {
             let n = rest.chars().take_while(|x| x.eq_ignore_ascii_case(&c)).count();
@@ -300,13 +300,16 @@ pub(crate) fn call(name: &str, args: &[Arg]) -> Option<Value> {
                 r
             }).collect())
         }
-        "REPT" => { let k = n(1, 0.0).clamp(0.0, 32767.0) as usize; Value::Text(word(0).repeat(k)) }
+        "REPT" => {
+            let (t, k) = (word(0), n(1, 0.0));
+            if k < 0.0 || k.floor() * t.encode_utf16().count() as f64 > 32767.0 { Value::Err("#VALUE!") } else { Value::Text(t.repeat(k as usize)) }
+        }
         "EXACT" => Value::Bool(word(0) == word(1)),
         "VALUE" => word(0).trim().parse().map(Value::Num).ok()?,
         "TEXT" => match num(&one(0)) { Ok(v) => Value::Text(formed(v, &word(1))?), Err(_) => one(0) },
         "DAYS" => Value::Num(n(0, 0.0).floor() - n(1, 0.0).floor()),
         "EDATE" | "EOMONTH" => {
-            let ((y, m, d), by) = (crate::civil(n(0, 0.0)), n(1, 0.0).trunc() as i64);
+            let ((y, m, d), by) = (crate::civil(n(0, 0.0)), crate::whole(n(1, 0.0).trunc()));
             let last = month_end(y, m + by);
             Value::Num(if name == "EOMONTH" { last } else { last.min(crate::serial(y, m + by, d)) })
         }
@@ -324,19 +327,19 @@ pub(crate) fn call(name: &str, args: &[Arg]) -> Option<Value> {
             }
         }
         "WEEKDAY" => {
-            let day = (n(0, 0.0).floor() as i64 - 1).rem_euclid(7); // 0: Sunday
+            let day = (crate::whole(n(0, 0.0)) - 1).rem_euclid(7); // 0: Sunday
             match n(1, 1.0) as i64 { 1 => Value::Num(day as f64 + 1.0), 2 => Value::Num((day + 6).rem_euclid(7) as f64 + 1.0), 3 => Value::Num((day + 6).rem_euclid(7) as f64), _ => return None }
         }
         "ISOWEEKNUM" => {
             let v = n(0, 0.0).floor();
             // the week is that of its Thursday
-            let thursday = v - (v as i64 - 2).rem_euclid(7) as f64 + 3.0;
+            let thursday = v - (crate::whole(v) - 2).rem_euclid(7) as f64 + 3.0;
             Value::Num(((thursday - crate::serial(crate::civil(thursday).0, 1, 1)) / 7.0).floor() + 1.0)
         }
         "NETWORKDAYS" | "WORKDAY" => {
             let (a, b, off) = (n(0, 0.0).floor(), n(1, 0.0).floor(), numbers(2));
-            let works = |d: f64| (d as i64 - 2).rem_euclid(7) < 5 && !off.iter().any(|o| o.floor() == d);
-            if b.abs() > 100_000.0 || name == "NETWORKDAYS" && (b - a).abs() > 100_000.0 {
+            let works = |d: f64| (crate::whole(d) - 2).rem_euclid(7) < 5 && !off.iter().any(|o| o.floor() == d);
+            if b.abs() > 100_000.0 && name == "WORKDAY" || a.abs() > 1e7 || name == "NETWORKDAYS" && (b - a).abs() > 100_000.0 {
                 return None;
             }
             if name == "NETWORKDAYS" {

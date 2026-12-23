@@ -310,7 +310,7 @@ fn shown(v: f64, fmt: &str) -> String {
     }
     if bare.contains('h') && bare.contains('m') {
         let m = ((v.fract()) * 1440.0).round() as i64;
-        return format!("{:02}:{:02}", v.floor() as i64 * 24 + m / 60, m % 60);
+        return format!("{:02}:{:02}", crate::whole(v) * 24 + m / 60, m % 60);
     }
     if bare.contains('%') {
         return format!("{}%", crate::num::show((v * 1e6).round() / 1e4));

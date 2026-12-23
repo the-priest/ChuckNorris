@@ -29,6 +29,8 @@ pub fn drop_tags(raw: &str) -> String {
     let mut closes: HashMap<String, Vec<usize>> = HashMap::new();
     let mut out = String::with_capacity(raw.len());
     let (mut pos, mut inside) = (0, 0usize);
+    // the end of a form that is kept: what is in it was weighed once
+    let mut kept_to = 0;
     for m in open.captures_iter(raw) {
         let whole = m.get(0).unwrap();
         if whole.start() < pos {
@@ -48,7 +50,8 @@ pub fn drop_tags(raw: &str) -> String {
         });
         let k = list.partition_point(|&i| i < whole.end());
         let end = list.get(k).copied();
-        if tag == "form" && end.is_some_and(|e| strip(&raw[whole.end()..e]).chars().count() >= FORM) {
+        if tag == "form" && end.is_some_and(|e| e == kept_to || strip(cut(&raw[whole.end()..e], 60_000)).chars().count() >= FORM) {
+            kept_to = end.unwrap_or(0);
             continue;
         }
         out.push_str(&raw[pos..whole.start()]);
@@ -189,8 +192,10 @@ pub fn readable_with(raw: &str, limit: usize) -> (String, Vec<(String, usize)>) 
     let text = GAPS.get_or_init(|| re(r"\n[ \t]*(?:\n[ \t]*)+")).replace_all(&text, "\n\n");
     let text: String = text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
     let mut text = text.trim().to_string();
-    for (i, c) in code.iter().enumerate() {
-        text = text.replacen(&format!("\u{e010}{i}\u{e011}"), c, 1);
+    if !code.is_empty() {
+        static HELD: OnceLock<Regex> = OnceLock::new();
+        text = HELD.get_or_init(|| re("\u{e010}([0-9]{1,9})\u{e011}"))
+            .replace_all(&text, |c: &regex::Captures| c[1].parse().ok().and_then(|i: usize| code.get(i)).cloned().unwrap_or_default()).into_owned();
     }
     // the places, taken out again
     let (mut out, mut places, mut from, mut at) = (String::with_capacity(text.len()), Vec::new(), 0, 0);
@@ -289,10 +294,14 @@ fn decode_raw(body: &[u8], content_type: &str) -> String {
             return text.into_owned();
         }
     }
-    match std::str::from_utf8(body) {
-        Ok(s) => s.trim_start_matches('\u{feff}').to_string(),
-        Err(_) => encoding_rs::WINDOWS_1252.decode(body).0.into_owned(),
+    // (a byte gone wrong, or a character cut at the end of what was read, costs that character: a page
+    // is in another alphabet only when most of what isn't plain ASCII can't be UTF-8)
+    let text = String::from_utf8_lossy(body);
+    let (lost, good) = text.chars().filter(|c| !c.is_ascii()).fold((0, 0), |(l, g), c| if c == '\u{fffd}' { (l + 1, g) } else { (l, g + 1) });
+    if lost > good {
+        return encoding_rs::WINDOWS_1252.decode(body).0.into_owned();
     }
+    text.trim_start_matches('\u{feff}').to_string()
 }
 
 #[cfg(test)]
@@ -376,6 +385,10 @@ mod tests {
         assert_eq!(decode(b"<meta charset=\"windows-1252\">\x93hi\x94", "text/html"), "<meta charset=\"windows-1252\">“hi”");
         assert_eq!(decode("naïve".as_bytes(), ""), "naïve");
         assert_eq!(decode(b"caf\xe9", ""), "café", "not UTF-8: windows-1252");
+        // one byte gone wrong (or a character cut in two at the end) costs that character only
+        assert_eq!(decode("naïve \u{fffd}é".as_bytes(), "text/html; charset=utf-8"), "naïve \u{fffd}é");
+        assert_eq!(decode(b"na\xc3\xafve caf\xc3", "text/html; charset=utf-8"), "naïve caf\u{fffd}");
+        assert_eq!(decode(b"na\xc3\xafve \xe2\x80\x9cx\xe2\x80", ""), "naïve “x\u{fffd}");
         assert_eq!(decode("ok".as_bytes(), "text/html; charset=nonsense"), "ok");
     }
 
