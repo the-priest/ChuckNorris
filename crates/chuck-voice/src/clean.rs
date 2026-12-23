@@ -343,6 +343,20 @@ pub fn clean(text: &str) -> String {
     clean_in(text, "en")
 }
 
+/// Formulas as somebody would say them; one too long for an ear is on the screen.
+fn formulas(text: &str, lang: &str) -> String {
+    use chuck_core::tex::{plain, said, told};
+    told(text, |f, n| {
+        let end = if f.alone { ".\n" } else { " " };
+        match if lang == "en" { said(n) } else { Some(plain(n)).filter(|p| p.chars().count() <= 40) } {
+            // (a letter is a letter: "a" is no word here)
+            Some(t) => format!(" {}{end}", if lang == "en" { t.split(' ').map(|w| if w == "a" { "A" } else { w }).collect::<Vec<_>>().join(" ") } else { t }),
+            None if lang == "en" => format!(" the formula on the screen{end}"),
+            None => end.into(),
+        }
+    })
+}
+
 /// The same in the language of that code.
 pub fn clean_in(text: &str, lang: &str) -> String {
     if lang == "sr" {
@@ -352,7 +366,7 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     let text = text.replace('\r', "");
     // code blocks: a fence closes only with one as long (```` holds ```), and
     // one left open (a reply cut short) runs to the end
-    let mut s = text;
+    let mut s = formulas(&text, lang);
     if lang == "en" {
         // "run:" and then a block nobody reads out: it says where to look
         s = sub(rx!(r"(?i)\b(run|type|enter|use|try|paste|execute|with|do|add|is)( (?:this|these|it|the following))?[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}))"), &s, "$1 what is on the screen.");
@@ -575,6 +589,8 @@ mod tests {
             ("Run `pip install --upgrade some-long-package-name-here` then restart.", "Run the command shown then restart."),
             ("Version 2 (new) — read/write, TCP/IP.", "Version 2 (new) — read write, TCP IP."),
             ("Done! 🎉 It works ✅.", "Done! It works."),
+            ("So \\(E = mc^2\\), and \\(x_1\\) is $\\frac{1}{2}$.", "So E equals m c squared, and x 1 is one half."),
+            ("It is \\(ax^2 + b \\le 5\\):\n\n\\[\nx = \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix}\n\\]\n\nThen stop.", "It is A x squared plus b is at most 5:\n\nthe formula on the screen.\n\nThen stop."),
         ] {
             assert_eq!(said(written), want, "{written:?}");
         }

@@ -6,6 +6,7 @@ pub mod donegate;
 pub mod evidence;
 pub mod kernel;
 pub mod models;
+pub mod tex;
 pub mod types;
 
 pub use donegate::{DoneGate, Phase, Progress, Scale, Stall, Unmet};

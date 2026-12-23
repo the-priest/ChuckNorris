@@ -389,6 +389,7 @@ dependencies = [
 name = "chuck-voice"
 version = "18.0.0"
 dependencies = [
+ "chuck-core",
  "chuck-model",
  "chuck-store",
  "chuck-tools",

@@ -14,6 +14,8 @@ pub enum Part {
     Code { lang: String, text: String },
     /// A table: its header and rows, each cell as Pango markup.
     Table { head: Vec<String>, rows: Vec<Vec<String>> },
+    /// A formula alone on its line.
+    Formula(chuck_core::tex::Node),
 }
 
 /// What a line quotes: `> so`, `>so`, `>> what they quoted`. None: it is no
@@ -219,7 +221,8 @@ fn page(t: &str) -> Option<usize> {
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
-    let text = &*chuck_tools::close_up(&crate::shown(text));
+    let (text, formulas) = crate::formula::hold(&chuck_tools::close_up(&crate::shown(text)));
+    let text = text.as_str();
     let cell = |c: &String| inline(&escape(&unhtml(c)));
     let mut parts = Vec::new();
     let mut prose: Vec<String> = Vec::new();
@@ -240,6 +243,11 @@ pub fn parse(text: &str) -> Vec<Part> {
     };
     while let Some(line) = lines.next() {
         let t = line.trim_start();
+        if let Some(f) = formulas.alone(t) {
+            flush(&mut prose, &mut parts);
+            parts.push(Part::Formula(f.clone()));
+            continue;
+        }
         // a table: a row of cells, then its rule line, then rows
         let framed = t.starts_with('|');
         if line.contains('|') && lines.peek().is_some_and(|n| table_rule(n) && (framed || n.contains('|'))) {
@@ -333,6 +341,15 @@ pub fn parse(text: &str) -> Vec<Part> {
         }
     }
     flush(&mut prose, &mut parts);
+    for p in &mut parts {
+        match p {
+            Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => formulas.put(m, false),
+            Part::List(l) => l.iter_mut().for_each(|i| formulas.put(&mut i.2, false)),
+            Part::Table { head, rows } => head.iter_mut().chain(rows.iter_mut().flatten()).for_each(|c| formulas.put(c, false)),
+            Part::Code { text, .. } => formulas.put(text, true),
+            Part::Rule | Part::Formula(_) => {}
+        }
+    }
     parts
 }
 
@@ -452,12 +469,13 @@ mod fuzz {
         "[x] ", "[ ] ", "<", ">", "&", "&amp;", "<b>", "</i>", "<span>", "\"", "'", "[", "](", ")", "(", "https://a.org/x?q=1&r=2",
         "[t](https://b.org)", "[t](javascript:x)", "é", "😀", "中", "\u{0}", "\u{E000}", "\u{E001}", "\u{E000}0\u{E001}",
         "word", "Qwen3.5", "9B", ":", "~", "\t", "\r", "~~", "__", "***", "<br>", "&nbsp;", "&#39;", "&#60;", "&#x3c;b&#x3e;", "[[1]](https://c.org/a_(b)_c)", "![x](https://d.org)",
-        "<https://e.org>", "\u{E002}0\u{E003}", "````", "<b>x</b>", "</summary>", "\u{200b}", "\u{2028}"];
+        "<https://e.org>", "\u{E002}0\u{E003}", "````", "<b>x</b>", "</summary>", "\u{200b}", "\u{2028}",
+        "\\(", "\\)", "\\[", "\\]", "$", "$$", "$x^2$", "\\frac{a}{b}", "\\(\\sqrt{x<1}\\)", "\\[\\text{a & b}\\]", "^", "{", "}", "\u{E004}0\u{E005}", "\u{E006}1\u{E005}"];
 
     /// A page pasted in, or an AI that lost the thread: read soon, whatever is in it.
     #[test]
     fn no_text_is_slow_to_read() {
-        for unit in ["Some words, **bold** and `code`, in a sentence.\n", "word ", "`", "```\n", "*a **b ", "[", "[a](https://b.org) ", "https://b.org/x ", "| a | b |\n", "|", "> ", "- x\n", "<b>", "&lt;", "_a ", "~~", "`c` ", "&amp; `", "<https://", "[[1]", "(("] {
+        for unit in ["Some words, **bold** and `code`, in a sentence.\n", "word ", "`", "```\n", "*a **b ", "[", "[a](https://b.org) ", "https://b.org/x ", "| a | b |\n", "|", "> ", "- x\n", "<b>", "&lt;", "_a ", "~~", "`c` ", "&amp; `", "<https://", "[[1]", "((", "\\(x\\) ", "$x$ ", "\\[", "$$", "\\(\\frac{", "$\\sqrt"] {
             for nl in ["", "\n"] {
                 let s = format!("{unit}{nl}").repeat(60_000 / (unit.len() + nl.len()));
                 let t0 = std::time::Instant::now();
@@ -482,7 +500,7 @@ mod fuzz {
                     let marks: Vec<String> = match p {
                         Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => vec![m],
                         Part::List(items) => items.into_iter().map(|i| i.2).collect(),
-                        Part::Code { .. } | Part::Rule => vec![],
+                        Part::Code { .. } | Part::Rule | Part::Formula(_) => vec![],
                         Part::Table { head, rows } => head.into_iter().chain(rows.into_iter().flatten())
                             .chain(std::iter::once(String::new())).collect(),
                     };

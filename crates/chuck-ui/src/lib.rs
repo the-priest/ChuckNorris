@@ -6,6 +6,7 @@
 mod chat;
 mod code;
 mod fonts;
+mod formula;
 mod glyphs;
 mod icons;
 mod md;

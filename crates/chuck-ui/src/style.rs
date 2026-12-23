@@ -595,6 +595,12 @@ flowboxchild { padding: 0; background: transparent; }
 .idea:hover image { color: @accent_hi; }
 .idea-title { color: @ink; font-size: 15px; font-weight: 700; }
 .connect { background-color: @surface; border: 1px solid alpha(@accent, 0.5); border-radius: 16px; padding: 18px 20px; }
+.formula { color: @ink; font-size: 17px; }
+.formula-small { font-size: 12px; }
+.formula-sign { font-size: 27px; margin: -5px 0; }
+.formula-bar { background-color: currentColor; min-height: 1.4px; margin: 1px 0; color: @ink; }
+.formula-roof { border-top: 1.4px solid @ink; }
+.formula-alone { padding: 2px 0 2px 22px; }
 .about-name { font-size: 22px; font-weight: 700; color: @ink; }
 .about-line { font-size: 13.5px; color: @mute; }
 .looks { padding: 18px 12px 14px 12px; }

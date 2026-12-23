@@ -10,7 +10,14 @@ pub struct Md {
     /// The marks that end the code it is in.
     fence: Option<String>,
     table: Vec<String>,
+    /// A formula of several lines, and the marks that end it.
+    formula: Option<(String, &'static str)>,
     wide: usize,
+}
+
+/// A formula alone on its lines.
+fn alone(tex: &str) -> String {
+    chuck_core::tex::lines(&chuck_core::tex::read(tex)).iter().map(|l| format!("    {}", paint(LEAN, l))).collect::<Vec<_>>().join("\n")
 }
 
 const BOLD: &str = "1";
@@ -201,7 +208,7 @@ fn table(rows: &[String], wide: usize) -> String {
 
 impl Md {
     pub fn new(wide: usize) -> Md {
-        Md { fence: None, table: Vec::new(), wide }
+        Md { fence: None, table: Vec::new(), formula: None, wide }
     }
 
     /// Whole lines, as they look. What waits (a table) comes with a later one.
@@ -218,6 +225,36 @@ impl Md {
                 }
                 continue;
             }
+            if let Some((held, end)) = &mut self.formula {
+                // (one that never ends was none)
+                if !t.contains(*end) && !t.is_empty() && held.len() < 3000 {
+                    held.push_str(l);
+                    held.push('\n');
+                    continue;
+                }
+                let (held, end) = (std::mem::take(held), *end);
+                let begun = if end == "$$" { "$$" } else { "\\[" };
+                self.formula = None;
+                if let Some((last, _)) = t.split_once(end) {
+                    out.push(alone(&format!("{held}{last}")));
+                    continue;
+                }
+                out.push(format!("{begun}{}", held.trim_end()));
+            }
+            if let Some((tex, end)) = [("\\[", "\\]"), ("$$", "$$")].iter().find_map(|(a, b)| t.strip_prefix(a).filter(|r| !r.contains(b)).map(|r| (r, *b))) {
+                self.formula = Some((format!("{tex}\n"), end));
+                continue;
+            }
+            let found = chuck_core::tex::formulas(l);
+            if let [f] = &found[..] {
+                if f.alone && l[..f.at.start].trim().is_empty() && matches!(l[f.at.end..].trim(), "" | "." | ",") {
+                    out.push(alone(&f.tex));
+                    continue;
+                }
+            }
+            let told;
+            let l = if found.is_empty() { l } else { told = chuck_core::tex::told(l, |_, n| chuck_core::tex::plain(n)); told.as_str() };
+            let t = l.trim_start();
             if t.starts_with('|') && t.trim_end().len() > 1 {
                 self.table.push(l.to_string());
                 continue;
@@ -259,6 +296,9 @@ impl Md {
     /// The end of a text: what still waited.
     pub fn end(&mut self) -> Option<String> {
         self.fence = None;
+        if let Some((tex, _)) = self.formula.take() {
+            return Some(alone(&tex));
+        }
         (!self.table.is_empty()).then(|| table(&std::mem::take(&mut self.table), self.wide))
     }
 }
@@ -290,6 +330,16 @@ mod tests {
         // code is left as it is
         assert_eq!(plain(&whole("```bash\necho **a** | wc\n  # b\n```\nafter", 80)), "echo **a** | wc\n  # b\nafter");
         assert_eq!(plain(&whole("a `b` ``c ` d`` **`e`**", 80)), "a b c ` d e");
+    }
+
+    #[test]
+    fn formulas_in_letters() {
+        assert_eq!(plain(&whole("So \\(x^2 = 4\\):\n\n\\[\nx = \\frac{-b}{2a}\n\\]\n$$a \\le b$$\n\\[ \\begin{aligned} a &= b \\\\ c &= d \\end{aligned} \\]\ncosts $5 or $6", 80)),
+                   "So x² = 4:\n\n    x = −b/(2a)\n    a ≤ b\n    a = b\n    c = d\ncosts $5 or $6");
+        let mut m = Md::new(80);
+        assert_eq!(m.lines("\\[\nx ="), "");
+        assert_eq!(plain(&m.lines("1 \\]\nso")), "    x = 1\nso");
+        assert_eq!(plain(&whole("\\[\nnot one\n\nafter", 80)), "\\[\nnot one\n\nafter");
     }
 
     #[test]

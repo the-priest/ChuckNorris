@@ -312,6 +312,7 @@ fn widget(p: &Part) -> gtk::Widget {
             q.append(&words(m));
             q.upcast()
         }
+        Part::Formula(f) => crate::formula::draw(f),
         Part::Rule => {
             let r = gtk::Box::new(gtk::Orientation::Vertical, 0);
             r.add_css_class("md-rule");
