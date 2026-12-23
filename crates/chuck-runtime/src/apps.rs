@@ -17,10 +17,13 @@ const LIKELY: &[&str] = &["wine", "wine64", "umu-run", "proton", "gamescope", "g
 /// In the menu too, and they run other programs.
 const RUNS_OTHERS: &[&str] = &["sh", "bash", "zsh", "fish", "env", "java", "perl", "ruby", "node", "wine", "flatpak", "snap", "sudo", "pkexec"];
 
+/// The menu as it was read, and when its folders had last changed then.
+type Menu = Option<(Vec<Option<SystemTime>>, HashSet<String>)>;
+
 /// The programs in this computer's menu, by the command that starts each.
 /// Read again when something was installed.
 fn menu() -> HashSet<String> {
-    static M: Mutex<(Vec<Option<SystemTime>>, Option<HashSet<String>>)> = Mutex::new((Vec::new(), None));
+    static M: Mutex<Menu> = Mutex::new(None);
     let home = chuck_sandbox::jail::home();
     let set = |k: &str, or: String| std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or(or);
     let mut at = vec![set("XDG_DATA_HOME", home.join(".local/share").display().to_string()), home.join(".local/share/flatpak/exports/share").display().to_string(),
@@ -29,11 +32,11 @@ fn menu() -> HashSet<String> {
     let at: Vec<PathBuf> = at.iter().map(|d| Path::new(d).join("applications")).collect();
     let when: Vec<Option<SystemTime>> = at.iter().map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect();
     let mut m = M.lock().unwrap_or_else(|e| e.into_inner());
-    if m.0 != when || m.1.is_none() {
+    if m.as_ref().is_none_or(|(w, _)| *w != when) {
         let files = at.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop"));
-        *m = (when, Some(files.filter_map(|p| started_by(&std::fs::read_to_string(p).ok()?)).collect()));
+        *m = Some((when, files.filter_map(|p| started_by(&std::fs::read_to_string(p).ok()?)).collect()));
     }
-    m.1.clone().unwrap_or_default()
+    m.as_ref().map(|(_, all)| all.clone()).unwrap_or_default()
 }
 
 /// The program a menu entry starts, if it has a window of its own.
@@ -182,7 +185,7 @@ pub fn kept(cmd: &str, behind: bool) -> Option<String> {
 }
 
 /// Starts one: its first lines are read for three seconds, then it is on its own.
-const OPEN: &str = concat!(r#"__open() {
+const OPEN: &str = r#"__open() {
   local L P i; L=$(mktemp) || return 1
   env -u CHUCK_SESSION setsid -f bash -c 'exec 3>"$2" </dev/null; echo $$ >&3; { eval "$1"; echo "ended with $?"; } 2>&1 | { n=0
     while IFS= read -r l; do n=$((n+1)); [ $n -gt 200 ] || printf "%s\n" "$l" >&3; done; }' _ "$1" "$L" >/dev/null 2>&1
@@ -193,7 +196,7 @@ const OPEN: &str = concat!(r#"__open() {
   if grep -q '^ended with ' "$L"; then echo '(open)'; else echo "(open, and it stays open for the user after this. To close it: kill -- -$P)"; fi
   rm -f "$L"
 }
-"#);
+"#;
 
 #[cfg(test)]
 mod tests {
