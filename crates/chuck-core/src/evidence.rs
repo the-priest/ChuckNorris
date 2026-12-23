@@ -115,11 +115,57 @@ pub fn clip_ends(s: &str, n: usize) -> String {
     format!("{a}\n… ({} characters left out) …\n{b}", total - head - tail)
 }
 
-/// Output for reading in at most `n` characters: when it is more, first its
+/// What programs say by routine, line after line ("Compiling …", "Unpacking …",
+/// a test that passed): of many in a row only the first and the last are kept,
+/// and of ffmpeg's account of itself nothing. Errors never look like that.
+pub fn gist(s: &str) -> std::borrow::Cow<'_, str> {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static ROUTINE: OnceLock<Regex> = OnceLock::new();
+    static FILM: OnceLock<Regex> = OnceLock::new();
+    if s.len() < 1_200 {
+        return s.into();
+    }
+    let routine = ROUTINE.get_or_init(|| Regex::new(concat!(
+        r"^(?:\s*(?:Compiling|Checking|Downloading|Downloaded|Fresh|Adding|Locking|Documenting) \S+ v?\d", // cargo
+        r"|Requirement already satisfied|\s*Collecting |\s*Using cached |\s*Downloading \S+|\s*Preparing metadata", // pip
+        r"|(?:Get|Hit|Ign):\d+ |Selecting previously |Preparing to unpack |Unpacking |Setting up |Processing triggers |\(Reading database", // apt
+        r"|\(\s*\d+/\d+\) |\s?\S+ downloading\.\.\.|\s+(?:Installing|Verifying|Upgrading|Cleanup)\s+: ", // pacman, dnf
+        r"|npm (?:warn|WARN) deprecated |\[\s*\d+%\] (?:Building|Linking|Built|Generating)|\s+(?:CC|CXX|LD|AR|GEN|AS|HOSTCC)\s+\S+$", // npm, cmake, make
+        r"|\s*(?:inflating|creating|extracting): |\s*\d+K[ .]+\d+% ", // unzip, wget
+        r"|test \S+ \.\.\. ok$|\S+::\S+ PASSED|=== (?:RUN|PAUSE|CONT) |\s*--- PASS: |ok \d+ |\s+(?:✓|✔|√) )")).unwrap()); // tests that pass
+    let film = FILM.get_or_init(|| Regex::new(concat!(r"^(?:  (?:built with|configuration:|lib(?:av|sw|post)\w+ )|\s+Metadata:$|\s+Side data:$|\s+cpb: |Press \[q\] to stop",
+        r"|\s+(?:major_brand|minor_version|compatible_brands|handler_name|vendor_id|encoder|creation_time) *: |\[(?:libx26[45]|aac|libopus|libmp3lame|libvpx\S*|libsvtav1) @ 0x)")).unwrap());
+    let ffmpeg = s.contains("ffmpeg version ") || s.contains("ffprobe version ") || s.contains(" libavutil ");
+    let trouble = |l: &str| { let l = l.to_lowercase(); ["error", "fail", "invalid", "warning", "unable", "unknown", "not "].iter().any(|w| l.contains(w)) };
+    let lines: Vec<&str> = s.lines().filter(|l| !(ffmpeg && film.is_match(l) && !trouble(l))).collect();
+    let mut o = String::with_capacity(s.len());
+    let mut k = 0;
+    while k < lines.len() {
+        let run = lines[k..].iter().take_while(|l| routine.is_match(l)).count();
+        if run >= 6 {
+            o.push_str(&format!("{}\n… ({} more such lines) …\n{}\n", lines[k], run - 2, lines[k + run - 1]));
+        } else {
+            for l in &lines[k..k + run.max(1)] {
+                o.push_str(l);
+                o.push('\n');
+            }
+        }
+        k += run.max(1);
+    }
+    if !s.ends_with('\n') {
+        o.pop();
+    }
+    o.into()
+}
+
+/// Output for reading in at most `n` characters, without what is routine in
+/// it (see [`gist`]): when it is still more, first its
 /// overlong lines (a command line of thousands of characters, minified code)
 /// lose their middle, and only then the text does.
 pub fn fit(s: &str, n: usize) -> String {
     const LINE: usize = 400;
+    let s = &*gist(s);
     if s.chars().count() <= n {
         return s.to_string();
     }
@@ -156,6 +202,24 @@ mod tests {
         let c = clip_ends(&log, 6000);
         assert!(c.chars().count() < 6100 && c.ends_with("src/main.rs:12") && c.contains("characters left out"));
         assert_eq!(clip_ends("short", 6000), "short");
+    }
+
+    #[test]
+    fn what_programs_say_by_routine_is_cut_short() {
+        let many = |f: &dyn Fn(usize) -> String| (0..90).map(|i| f(i) + "\n").collect::<String>();
+        let log = format!("{}error[E0308]: mismatched types\n --> src/main.rs:12\n", many(&|i| format!("   Compiling crate-{i} v1.{i}.0")));
+        let g = gist(&log);
+        assert_eq!(g, "   Compiling crate-0 v1.0.0\n… (88 more such lines) …\n   Compiling crate-89 v1.89.0\nerror[E0308]: mismatched types\n --> src/main.rs:12\n");
+        // a failing test among the passing ones stays, and so does everything that isn't routine
+        let log = many(&|i| if i == 30 { "test a::b30 ... FAILED".into() } else { format!("test a::b{i} ... ok") });
+        let g = gist(&log);
+        assert!(g.contains("test a::b30 ... FAILED") && g.lines().count() == 7, "{g}");
+        let plain = many(&|i| format!("{i:3} some file.txt that was found in the folder"));
+        assert_eq!(gist(&plain), plain);
+        assert_eq!(gist("   Compiling a v1.0.0\n   Compiling b v1.0.0"), "   Compiling a v1.0.0\n   Compiling b v1.0.0");
+        let film = format!("ffmpeg version 6.1.1 Copyright\n  built with gcc 13\n  configuration: --prefix=/usr {}\n  libavutil      58. 29.100 / 58. 29.100\nInput #0, mov, from 'a.mp4':\n  Metadata:\n    major_brand     : isom\n  \
+            Duration: 00:00:25.00\n[libx264 @ 0x5577a67de800] kb/s:393.22\n[libx264 @ 0x5577a67de800] height not divisible by 2\nConversion failed!", "--enable-x ".repeat(120));
+        assert_eq!(gist(&film), "ffmpeg version 6.1.1 Copyright\nInput #0, mov, from 'a.mp4':\n  Duration: 00:00:25.00\n[libx264 @ 0x5577a67de800] height not divisible by 2\nConversion failed!");
     }
 
     #[test]

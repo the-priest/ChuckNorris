@@ -59,10 +59,34 @@ SETTINGS (the window has the same ones)
   chuck remind 'friday at 9: call the bank'                    a reminder; needs no AI
   chuck job 'every sunday at 19: tidy my Downloads' [-C DIR]    a job done by itself then
   chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
-  chuck ledger [N] · chuck update · chuck version
+  chuck ledger [N]             the last jobs, what became of them and what they cost
+  chuck update                 get the newest version · chuck version
 
 EXIT STATUS
   0 done or answered (check: nothing broken) · 2 not finished, with what is missing · 1 failed (check: something is broken)";
+
+/// What HELP says about one command: its lines, and those that go on about it.
+fn help_for(verb: &str) -> Option<String> {
+    let verb = match verb { "model" => "models", "device" | "disconnect" => "devices", "version" => return None, v => v };
+    let about = |l: &str| l.split("chuck ").skip(1).any(|r| r.split(|c: char| !c.is_ascii_lowercase()).next() == Some(verb));
+    let mut o = String::new();
+    let mut on = false;
+    for l in HELP.lines().skip(1) {
+        let deeper = l.starts_with("    ");
+        on = if deeper { on } else { l.starts_with("  chuck ") && about(l) };
+        if on {
+            o.push_str(l);
+            o.push('\n');
+        }
+    }
+    (!o.is_empty()).then(|| format!("{o}\nchuck help says what else there is."))
+}
+
+/// `chuck update --help` asks about it; it doesn't update.
+fn asks_for_help(args: &[String]) -> Option<String> {
+    let verb = args.first().filter(|v| !v.contains(' '))?;
+    args[1..].iter().take_while(|a| *a != "--").any(|a| a == "--help" || a == "-h").then(|| help_for(verb).unwrap_or_else(|| HELP.into()))
+}
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
@@ -285,6 +309,10 @@ fn main() {
     let verb = args.first().filter(|a| a.len() < 12 && a.chars().all(|c| c.is_ascii_lowercase()));
     chuck_tools::call_myself(&verb.map_or("chuck".into(), |v| format!("chuck\0{v}")));
     let word = |i: usize| args.get(i).map(String::as_str);
+    if let Some(h) = asks_for_help(&args) {
+        println!("{h}");
+        std::process::exit(0);
+    }
     #[cfg(feature = "window")]
     let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
     let code = match word(0) {
@@ -392,4 +420,21 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_says_what_it_is_for() {
+        let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
+        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "doctor", "update",
+                  "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
+            let h = ask(&format!("{v} --help")).unwrap();
+            assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");
+        }
+        assert!(ask("run -h").unwrap().contains("--max-usd N") && ask("access --help").unwrap().contains("look       nothing is changed"));
+        assert!(ask("run what does -- --help do").is_none() && ask("--help").is_none() && ask("fix my wifi").is_none());
+    }
 }

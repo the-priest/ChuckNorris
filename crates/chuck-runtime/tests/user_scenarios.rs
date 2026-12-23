@@ -175,6 +175,50 @@ fn talking_to_it_while_it_researches() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What is said while the last answer is being written isn't lost: the job
+/// goes on with it. What comes when it is stopped waits with the paused job.
+#[test]
+fn a_word_during_the_last_answer_is_taken_up() {
+    let dir = tmp("last-word");
+    let (stx, srx) = channel();
+    let stx2 = stx.clone();
+    let model = Arc::new(Scripted::new().respond(move |req| {
+        let last = last_user(req);
+        if last.contains("greet everybody") {
+            "```write a.md\n# Hi, all\n```\n```read a.md```".into()
+        } else if req.messages.len() == 2 {
+            "```write a.md\n# Hi\n```\n```read a.md```".into()
+        } else if req.messages.len() == 4 {
+            stx2.send("greet everybody".to_string()).unwrap();
+            "The page is there.".into()
+        } else {
+            "The page greets everybody.".into()
+        }
+    }));
+    let cfg = || RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() };
+    let mut job = Job::new("a page that says hi", &dir);
+    job.steer = Some(srx);
+    let r = Runtime::new(model.clone(), cfg(), Events::none()).run(job);
+    assert!(matches!(&r.outcome, Outcome::Done { summary } | Outcome::Answered { text: summary } if summary.contains("greets everybody")), "{:?}", r.outcome);
+    assert!(std::fs::read_to_string(dir.join("a.md")).unwrap().contains("all") && r.unheard.is_none());
+    assert!(stx.send("too late".into()).is_err(), "what is said to a job that is over comes back");
+
+    // stopped before it read it
+    let (stx, srx) = channel();
+    let mut job = Job::new("a page that says hi", &dir);
+    (job.steer, job.stop) = (Some(srx), Default::default());
+    let stop = job.stop.clone();
+    let model = Arc::new(Scripted::new().respond(move |_| {
+        stx.send("use blue".to_string()).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        "```write b.html\n<h1>Hi</h1>\n```".into()
+    }));
+    let r = Runtime::new(model, cfg(), Events::none()).run(job);
+    let kept = r.resume.as_ref().and_then(|r| r.convo.last()).map(|m| m.to_string());
+    assert!(r.unheard.as_deref() == Some("use blue") || kept.as_deref().is_some_and(|k| k.contains("use blue")), "{:?} {kept:?}", r.outcome);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Switching from Chat to Fleet mid-conversation: the Lead sees the chat as
 /// the turns they were, and the request as the newest one.
 #[test]

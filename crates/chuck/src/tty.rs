@@ -302,10 +302,11 @@ impl Line {
                 let _ = tx.send(Some(t));
                 self.print("  (that comes when this is done; /stop stops it)");
             }
-            (To::Steer, _, Some(s)) if !t.is_empty() => {
-                let _ = s.send(t);
-                self.print("  (told Chuck: it reads this before its next step)");
-            }
+            (To::Steer, _, Some(s)) if !t.is_empty() => match s.send(t) {
+                Ok(()) => self.print("  (told Chuck: it reads this before its next step)"),
+                // (the job was over in that moment: it is the next thing to do)
+                Err(e) => { let _ = tx.send(Some(e.0)); }
+            },
             (To::Steer, _, Some(_)) => {}
             _ => {
                 let _ = tx.send(Some(t));
@@ -469,6 +470,23 @@ impl Keys {
         (l.to, l.answers, l.steer) = (To::Steer, Some(answers), Some(steer));
         l.mode();
         l.draw();
+    }
+
+    /// Said too late for a job that then didn't end well: back on the line, to be sent again or not.
+    pub fn back(&self, said: &str) {
+        let mut l = self.lock();
+        if l.keys {
+            let half = l.ed.take();
+            l.ed.typed(said);
+            if !half.is_empty() {
+                let mut t = l.ed.take();
+                t.push(Bit::Char('\n'));
+                t.extend(half);
+                l.ed.put(t);
+            }
+        } else {
+            put!("  (Chuck didn't get to read this any more: {said})\n");
+        }
     }
 
     pub fn over(&self) {

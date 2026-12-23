@@ -106,7 +106,7 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
                 words.extend(args[i + 1..].iter().cloned());
                 break;
             }
-            w if w.starts_with('-') && w.len() > 1 => return Err(format!("unknown option {w}")),
+            w if w.starts_with('-') && w.len() > 1 => return Err(format!("unknown option {w} (chuck run --help says which there are; words that start with a dash go in quotes or after --)")),
             w => words.push(w.to_string()),
         }
         i += 1;
@@ -125,6 +125,8 @@ struct Session {
     verbose: bool,
     access: Option<Access>,
     history: Vec<(String, String)>,
+    /// Said to a job in the moment it ended well: what to do next.
+    unheard: Option<String>,
     keys: Option<Keys>,
     mcp: Arc<chuck_mcp::Manager>,
     mcp_started: bool,
@@ -153,7 +155,7 @@ impl Session {
         watch_signals();
         let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
-        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, history: Vec::new(), keys,
+        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
                   lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(),
                   // somebody at the terminal: a server it starts is there for them to open
@@ -294,6 +296,10 @@ impl Session {
             self.history.push(("user".into(), ask.into()));
         }
         self.history.push(("lead".into(), said));
+        self.unheard = report.unheard.clone().filter(|_| code == 0);
+        if let (Some(t), Some(k), true) = (&report.unheard, &self.keys, code != 0) {
+            k.back(t);
+        }
         // found again by the window's Recent, and by Chuck itself (```recall```)
         let turns: Vec<(bool, String)> = self.history.iter().map(|(who, t)| (who == "user", t.clone())).collect();
         chuck_store::chats::keep(&chuck_store::ledger::data_dir(), &self.folder, &self.begun, &turns, &main);
@@ -329,7 +335,11 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
     let mut se = Session::new(&a, false);
     let resume = cont.then(|| resume::load(&se.folder).unwrap_or_else(|| fail(&format!(
         "no paused job in {}: a finished job, or one never started here, has nothing to carry on", se.folder.display()))));
-    let code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
+    let mut code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
+    while let Some(more) = se.unheard.take() {
+        eprintln!("\n› {more}");
+        code = se.job(&more, Vec::new(), None).unwrap_or_else(|e| fail(&e));
+    }
     // a server it started for you is up until you've had enough of it
     let up = se.programs.running();
     if !up.is_empty() && se.keys.is_some() {
@@ -379,7 +389,11 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         if ENDING.load(Ordering::SeqCst) {
             break;
         }
-        let text = match first.take() {
+        let text = match first.take().or_else(|| {
+            let t = se.unheard.take()?;
+            eprintln!("\n{} {t}", st.accent(&st.bold("›")));
+            Some(t)
+        }) {
             Some(t) => t,
             None => match keys.request(&format!("{} ", st.accent(&st.bold("›")))) {
                 Some(t) => t,

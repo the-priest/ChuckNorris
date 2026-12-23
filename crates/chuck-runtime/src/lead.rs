@@ -213,6 +213,11 @@ pub fn picked<'a>(answer: &str, options: &'a [Choice]) -> Option<&'a Choice> {
     options.iter().find(|o| o.label.to_lowercase() == a)
 }
 
+/// What the user said, for the lead to read.
+pub(crate) fn spoken(said: &str) -> String {
+    format!("{USER_SPOKE} — this takes priority over your plan where it conflicts: {said}]")
+}
+
 /// A reply that announces work instead of doing it ("Let me check…",
 /// "I'll start with:"), which would otherwise end the job as an answer.
 pub fn promised(said: &str) -> bool {
@@ -396,10 +401,23 @@ impl<'a> LeadRun<'a> {
             }
         }
         let said: Vec<String> = said.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-        (!said.is_empty()).then(|| format!("{USER_SPOKE} — this takes priority over your plan where it \
-            conflicts: {}]", said.join(" / ")))
+        (!said.is_empty()).then(|| spoken(&said.join(" / ")))
     }
-    /// The real change to the folder since the job began, when measurable.
+    /// What they said that it never read, now that the job is over (what is
+    /// sent from here on comes back to the sender).
+    pub(crate) fn unheard(&mut self) -> Option<String> {
+        let mut said = std::mem::take(&mut *self.heard.lock().unwrap());
+        if let Some(rx) = self.steer.take() {
+            said.extend(rx.try_iter());
+        }
+        let said = said.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        (!said.is_empty()).then_some(said)
+    }
+    /// They said something while it wrote what was to be its last word: that isn't the end yet.
+    fn goes_on(&self) -> Option<String> {
+        self.spoken_to().then(|| "[not over yet: the user said something more while you wrote that (below). Take it up as well; the summary at the end \
+            then covers all of it]".into())
+    }
     /// The job's first checkpoint (of a big folder, seconds the first time):
     /// taken while the Lead thinks, waited for before anything can change.
     fn checkpoint_soon(&mut self, label: &str) {
@@ -506,6 +524,9 @@ impl<'a> LeadRun<'a> {
             self.asked_plan = true; // asked once
             return Err(format!("[your plan has steps not marked done:\n{}\nDo them (```plan done N``` as each is), or say in the summary why one \
                 isn't needed, then ```done```]", left.join("\n")));
+        }
+        if let Some(more) = self.goes_on() {
+            return Err(more);
         }
         let bare = self.gate.lock().unwrap().criteria.is_empty();
         if bare && (self.whole || !self.mutated || self.gaps_now().is_empty()) {
@@ -649,6 +670,9 @@ impl<'a> LeadRun<'a> {
             return Err("[before you finish: nothing has looked at the result since your last change. Go through the user's request \
                 part by part, check each for real (does it exist, is it installed, does it run?), do what's missing, then \
                 ```done``` with what you did and what you couldn't]".into());
+        }
+        if let Some(more) = self.goes_on() {
+            return Err(more);
         }
         if let Some(why) = self.doubtful(summary, fb) {
             return Err(why);
@@ -814,14 +838,7 @@ impl<'a> LeadRun<'a> {
                 if first.trim().is_empty() { String::new() } else { format!("\nThe user adds: {first}") },
                 if rest.is_empty() { String::new() } else { format!("Still missing then:\n- {}\n",
                     rest.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n- ")) });
-            // the saved conversation ends on a user turn: fold the note into it
-            match convo.msgs.last_mut() {
-                Some(m) if m["role"] == "user" => {
-                    let t = format!("{}\n\n{note}", m["content"].as_str().unwrap_or(""));
-                    m["content"] = serde_json::Value::String(t);
-                }
-                _ => convo.user(&note),
-            }
+            convo.user(&note);
         }
         let ask = self.gate.lock().unwrap().ask.clone();
         self.checkpoint_soon(&format!("before \"{}\"", clip(&ask, 60)));
@@ -857,14 +874,7 @@ impl<'a> LeadRun<'a> {
             }
             if let Some(s) = self.steering() {
                 self.standing = None; // (what they say now changes what the answer is to be)
-                // fold into the pending feedback turn, so the conversation keeps alternating
-                match convo.msgs.last_mut() {
-                    Some(m) if m["role"] == "user" => {
-                        let t = format!("{}\n\n{s}", m["content"].as_str().unwrap_or(""));
-                        m["content"] = serde_json::Value::String(t);
-                    }
-                    _ => convo.user(&s),
-                }
+                convo.user(&s);
             }
             let room = crate::agent::room(ctx, &model);
             if convo.crowded(room) {

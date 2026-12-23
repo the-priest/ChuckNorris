@@ -164,6 +164,27 @@ fn opened(cmd: &str) -> Option<String> {
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
     password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
 
+/// Looks at something or checks it, with a program that could do more: a page
+/// that is fetched, the tests, a table that is read. (Not a wall: it ran.)
+fn shows(cmd: &str) -> bool {
+    static R: std::sync::OnceLock<[regex::Regex; 3]> = std::sync::OnceLock::new();
+    let [looks, asks, sends] = R.get_or_init(|| [
+        concat!(r"^(?:timeout\s+\S+\s+)?(?:(?:npx|uvx|bunx|uv run|poetry run|pipenv run|python3?\s+-m|\S*/bin/python3?\s+-m)\s+)?(?:\S*/)?(?:",
+            r"pytest|unittest|py_compile|json\.tool|tsc|eslint|jest|vitest|mypy|pyright|ruff\s+check|flake8|shellcheck|bash\s+-n|sh\s+-n|node\s+(?:-c|--check|--test)|nginx\s+-[tT]|",
+            r"visudo\s+-c|desktop-file-validate|xmllint\s+--noout|make\s+(?:check|test)|(?:cargo|go|npm|pnpm|yarn|bun|deno|gradle|\./gradlew|mvn)\s+(?:run\s+)?(?:test|check|clippy|vet|lint)|",
+            r"unzip\s+-\w*[lt]|tar\s+-?\w*t\w*|openssl\s+x509|docker(?:\s+compose|-compose)?\s+(?:ps|logs|images|inspect|port|top)|fc-list|fc-match|nmcli\s+(?:\S+\s+){0,2}(?:show|status|wifi)|",
+            r"date|redis-cli\s+(?:ping|get|keys|info)|bat|batcat|xdotool\s+(?:get|search)|ffprobe|adb\s+(?:devices|shell\s+(?:dumpsys|getprop|ls|cat|pm\s+list)))(?:\s|$)"),
+        r"(?i)^(?:sudo\s+(?:-u\s+\S+\s+)?)?(?:sqlite3|psql|mysql|mariadb|duckdb)\s.*(?:select|\.tables|\.schema|show|describe|\\d)",
+        r"(?i)\s(?:-X\s*(?:POST|PUT|PATCH|DELETE)|--request|-d|--data\S*|--json|-F|--form\S*|-T|--upload-file|-o|-O|--output|--remote-name)(?:\s|=|$)|-s?o\s|\b(?:insert|update|delete|drop|alter|create|replace|truncate)\s",
+    ].map(|r| regex::Regex::new(r).expect("valid regex")));
+    let (first, gets) = (cmd.split_whitespace().find(|w| *w != "timeout" && !w.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(""), cmd.contains("O-") || cmd.contains("--spider"));
+    match first {
+        "curl" | "http" | "xh" => !sends.is_match(&cmd.replace("-o /dev/null", "")),
+        "wget" => gets,
+        _ => looks.is_match(cmd) && !cmd.contains(" --fix") || asks.is_match(cmd) && !sends.is_match(cmd),
+    }
+}
+
 /// `mv … && ls …`: it changes something and shows how that turned out.
 pub(crate) fn ends_looking(cmd: &str) -> bool {
     // a small script that reads and prints (`python3 - <<'E' … E`, `python3 -c '…'`) looks as well
@@ -177,14 +198,26 @@ pub(crate) fn ends_looking(cmd: &str) -> bool {
             return !writes.is_match(cmd);
         }
     }
-    // (`…; echo "exit $?"` says how the one before it went)
-    let last = cmd.trim_end().rsplit(['\n', ';']).flat_map(|p| p.rsplit("&&")).map(str::trim)
-        .find(|p| !p.is_empty() && !(p.starts_with("echo ") && p.contains("$?"))).unwrap_or("");
+    // (`…; echo "exit $?"` says how the one before it went, and so does `[ -f x ] && echo there`)
+    let mut parts = cmd.trim_end().rsplit(['\n', ';']).flat_map(|p| p.rsplit("&&").flat_map(|p| p.rsplit("||"))).map(str::trim)
+        .filter(|p| !p.is_empty() && !matches!(*p, "done" | "fi" | "}")).peekable();
+    let mut last = parts.next().unwrap_or("");
+    let test = |p: &str| p.starts_with("[ ") || p.starts_with("[[ ") || p.starts_with("test ");
+    while last.starts_with("echo ") && (last.contains("$?") || parts.peek().is_some_and(|p| test(p) || p.starts_with("echo "))) {
+        last = parts.next().unwrap_or("");
+    }
+    if cmd.contains("&& echo") && test(last) {
+        return true;
+    }
+    let last = ["do ", "then ", "else "].iter().find_map(|w| last.strip_prefix(w)).unwrap_or(last).trim_start();
+    if shows(last) {
+        return true;
+    }
     // a program of the user's own, asked what it has: `notes.py list`, `myapp --version`
     static ASKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let asks = ASKS.get_or_init(|| regex::Regex::new(r"(?i)\s(?:-{0,2}(?:list|status|show|info|version|check|help|print|dump|test|dry-run|state|is-active|is-enabled)|ls|-V|-l)(?:\s|$)").expect("valid regex"));
     !last.is_empty() && !proves_nothing(last)
-        && (chuck_daemon::read_only_problem(last, true).is_empty() || asks.is_match(last) && !crate::guess::alters(last))
+        && (chuck_daemon::read_only_problem(last, true).is_empty() || asks.is_match(last) && !last.contains(" --fix") && !crate::guess::alters(last))
 }
 
 /// Can it run once more with nothing changed by it? (What is inside `$(…)`
@@ -678,7 +711,13 @@ mod tests {
         for c in ["mv a b && ls -la", "python3 sort.py --go\ncd ~/Pictures && find . -type f | sort", "sudo systemctl restart nginx; systemctl is-active nginx"] {
             assert!(ends_looking(c), "{c}");
         }
-        for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x"] {
+        for c in ["rm -f g.json && curl -s localhost:3777/api/guests", "x; curl -s -o /dev/null -w '%{http_code}' https://x.org", "x && wget -qO- http://localhost:80", "x\npytest -q", "x; python3 -m pytest",
+                  "x; npx tsc --noEmit", "x; timeout 5 curl -s localhost:80", "x; [ -f x ] && echo there", "x; test -f x && echo yes || echo no", "for f in *; do head -1 \"$f\"; done", "x; tar tzf a.tgz",
+                  "x; sqlite3 a.db 'select * from t'", "x; unzip -l a.zip", "x; make check", "x; docker compose ps", "x; npm run lint", "x; .venv/bin/python -m pytest -x"] {
+            assert!(ends_looking(c), "{c}");
+        }
+        for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x", "curl -X POST localhost/x -d a=b", "curl -so f https://x.org/f", "wget http://x.org/a.zip", "sqlite3 a.db 'delete from t'", "unzip a.zip",
+                  "tar xzf a.tgz", "ruff check . --fix", "make", "docker compose up -d", "echo hi", "rm a; echo gone"] {
             assert!(!ends_looking(c), "{c}");
         }
     }

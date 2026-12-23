@@ -73,7 +73,7 @@ pub fn connect_cmd(args: &[String]) -> i32 {
                 trust = Trust::parse(&next("--trust needs same, look, ask or full")).unwrap_or_else(|| fail("--trust is same, look, ask or full"));
                 i += 1;
             }
-            w if w.starts_with('-') => fail(&format!("unknown option {w}")),
+            w if w.starts_with('-') => fail(&format!("unknown option {w} (chuck connect --help says which there are)")),
             w => target = Some(w.to_string()),
         }
         i += 1;

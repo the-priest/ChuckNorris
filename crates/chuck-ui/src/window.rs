@@ -119,6 +119,8 @@ struct Running {
     stop: Arc<AtomicBool>,
     answers: Sender<String>,
     steer: Sender<String>,
+    /// Said when it had just ended.
+    late: Vec<String>,
     events: Receiver<Event>,
     /// Its setup (asking the service which models there are) is done on the
     /// job's own thread: the window never waits for the network.
@@ -742,13 +744,26 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     let known = said.map_or_else(|| reply.clone(), |t| format!("{t}\n\n[{reply}]"));
     st.saved.history.push(("lead".into(), known));
     st.lane = None;
-    st.running = None;
+    let late: Vec<String> = report.unheard.into_iter().chain(st.running.take().map(|r| r.late).unwrap_or_default()).collect();
     st.ticks = 0; // (what it cost is shown now, not at the next look)
     st.unseen = st.behind;
     st.set_running(false);
     st.save();
     refresh_checkpoints(st, shared);
     refresh_chats(st, shared);
+    // what was said too late for it to be read: the next thing to do, or (it was stopped, or failed) back in the box
+    if !late.is_empty() {
+        let late = late.join("\n\n");
+        if matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. }) {
+            begin(st, shared, late, Vec::new());
+        } else if st.behind {
+            st.say("warn", format!("Chuck didn't get to read this any more: {late}"));
+        } else {
+            let buf = st.ui.input.buffer();
+            let half = buf.text(&buf.start_iter(), &buf.end_iter(), true);
+            buf.set_text(&if half.trim().is_empty() { late } else { format!("{late}\n{half}") });
+        }
+    }
 }
 
 /// Something was typed and sent.
@@ -774,7 +789,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         st.follow.set(true);
     }
     let shown: Vec<String> = images.iter().map(|p| p.display().to_string()).collect();
-    if let Some(r) = &st.running {
+    if st.running.is_some() {
         // mid-job: it steers Chuck (a picture as its file, which it can look at)
         let said = if shown.is_empty() { text.clone() } else {
             format!("{text}\n(picture{} pasted: {} — ```read <that file>``` shows it to you)",
@@ -787,7 +802,11 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             }
             return;
         }
-        let _ = r.steer.send(said);
+        if let Some(r) = &mut st.running {
+            if let Err(e) = r.steer.send(said) {
+                r.late.push(e.0); // (it was over in that moment: the next thing to do)
+            }
+        }
         st.add(Entry::Steer { text });
         if !shown.is_empty() {
             st.add(Entry::Pasted { paths: shown });
@@ -886,7 +905,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         let _ = dtx.send(rt.run(job));
     }).expect("start the job thread");
     st.saved.history.push(("user".into(), text));
-    st.running = Some(Running { stop, answers: atx, steer: stx, events: rx, begun: brx, kernel: None, done: drx, started: Instant::now() });
+    st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, done: drx, started: Instant::now() });
     st.set_running(true);
     st.show_panel();
     st.save();
@@ -935,7 +954,7 @@ fn pump(st: &mut State, shared: &Shared) -> bool {
     }
     if let Some(r) = report {
         finished(st, r, shared);
-        return st.running.is_some();
+        return false; // (one that starts right after it has a watch of its own)
     }
     true
 }

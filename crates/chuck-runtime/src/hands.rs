@@ -5,7 +5,7 @@
 use crate::events::Event;
 use crate::exec::{Exec, LeadCall, Need, StepResult};
 use crate::lead::LeadRun;
-use chuck_core::evidence::{clip, clip_ends};
+use chuck_core::evidence::{clip, fit};
 use chuck_device::reach::{Hands, Root};
 use crate::programs::Program;
 use chuck_device::screen::{self, Shot};
@@ -326,7 +326,7 @@ impl LeadRun<'_> {
             self.looked = answered && crate::command::ends_looking(cmd) && !r.output.trim().is_empty();
         }
         (r.ok(), format!("exit {}", r.exit), format!("ON {name} `{}` → exit {}{}\n{}\n{DATA}", clip(cmd, 200), r.exit,
-            if r.timed_out { " (timed out)" } else { "" }, clip_ends(&r.output, crate::lead::page_size(self.ctx.cfg.context_chars))))
+            if r.timed_out { " (timed out)" } else { "" }, fit(&r.output, crate::lead::page_size(self.ctx.cfg.context_chars))))
     }
 
     fn root_on(&mut self, hands: &Hands) -> Result<Root, String> {
@@ -538,7 +538,7 @@ impl LeadRun<'_> {
                         }
                     }
                 }
-                let (end, said) = (*r.ended.lock().unwrap(), clip_ends(&r.log.lock().unwrap().from(0), page / 2));
+                let (end, said) = (*r.ended.lock().unwrap(), fit(&r.log.lock().unwrap().from(0), page / 2));
                 self.programs.add(name, r);
                 self.acted += u32::from(self.whole);
                 // it says nothing here: what it wrote to its log, and what this computer knows about that
@@ -554,7 +554,7 @@ impl LeadRun<'_> {
                 let Some(r) = known else { return missing() };
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(0));
                 self.looked = true;
-                (true, st.clone(), format!("BG {name} ({st}):\n{}", clip_ends(&said, page)))
+                (true, st.clone(), format!("BG {name} ({st}):\n{}", fit(&said, page)))
             }
             ("send" | "key", _) if known.is_some() => {
                 let Some(r) = known else { return missing() };
@@ -590,7 +590,7 @@ impl LeadRun<'_> {
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
                 self.acted += 1;
                 (true, st.clone(), format!("BG {name} ({st}) after `{}`:\n{}", clip(&shown, 200), if said.trim().is_empty() {
-                    "(nothing yet: ```bg wait {name} <what it should say>``` waits for it)".replace("{name}", name) } else { clip_ends(&said, page) }))
+                    "(nothing yet: ```bg wait {name} <what it should say>``` waits for it)".replace("{name}", name) } else { fit(&said, page) }))
             }
             ("wait", _) if known.is_some() => {
                 let Some(r) = known else { return missing() };
@@ -632,7 +632,7 @@ impl LeadRun<'_> {
                     (None, true) => format!("[bg {name}: it {st} and never said `{what}`]"),
                     _ => format!("[bg {name}: still running after {secs} s{}]", if rx.is_some() { format!(", and it hasn't said `{what}`") } else { String::new() }),
                 };
-                (ok, clip(head.trim_matches(['[', ']']), 160), format!("{head}\n{}", clip_ends(&said, page / 2)))
+                (ok, clip(head.trim_matches(['[', ']']), 160), format!("{head}\n{}", fit(&said, page / 2)))
             }
             ("stop", name) if !name.is_empty() => if self.end_program(name) { (true, "stopped".into(), format!("[bg {name}: stopped]")) } else { missing() },
             ("list" | "", _) => (true, format!("{} running", self.programs.running().len()), format!("[bg]\n{}", self.programs.list())),

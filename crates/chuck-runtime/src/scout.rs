@@ -5,7 +5,7 @@
 use crate::agent::{think_as, Convo, Ctx, Halt};
 use crate::events::Event;
 use crate::exec::{research, LeadCall};
-use chuck_core::evidence::{clip, clip_ends};
+use chuck_core::evidence::{clip, fit};
 use chuck_core::{AgentId, Caps, Quota, Role, SpawnSpec};
 use chuck_sandbox::{classify_command, secret_path, Level};
 use chuck_tools::{file_blocks, prose, tool_blocks};
@@ -57,7 +57,7 @@ pub fn look(root: &Path, cmd: &str, stop: &Arc<AtomicBool>, page: usize) -> Stri
     });
     o.stop = Some(stop.clone());
     let r = chuck_tools::bash(cmd, o);
-    format!("exit {}{}\n{}", r.exit, if r.timed_out { " (timed out)" } else { "" }, clip_ends(&r.output, page))
+    format!("exit {}{}\n{}", r.exit, if r.timed_out { " (timed out)" } else { "" }, fit(&r.output, page))
 }
 
 /// Where a path it names is, if it may look there: (folder, name in it).

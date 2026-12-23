@@ -249,6 +249,8 @@ pub struct JobReport {
     pub checkpoint: Option<String>,
     /// A paused job's state: run it again with `Job::resume` to carry on.
     pub resume: Option<resume::Resume>,
+    /// What the user said to it that came too late to be read (a paused job keeps it instead).
+    pub unheard: Option<String>,
 }
 
 pub struct Runtime {
@@ -344,7 +346,7 @@ impl Runtime {
                 let outcome = Outcome::Failed { error: format!("no such folder: {}", job.folder.display()) };
                 self.events.emit(Event::Finished(outcome.clone()));
                 return JobReport { outcome, gate: DoneGate::new(job.ask, chuck_core::Scale::Small), lead: AgentId(0),
-                                   folder: job.folder, tokens: 0, usd: 0.0, checkpoint: None, resume: None };
+                                   folder: job.folder, tokens: 0, usd: 0.0, checkpoint: None, resume: None, unheard: None };
             }
         };
         sweep_stale(&self.cfg.store);
@@ -400,11 +402,15 @@ impl Runtime {
         let (tokens, usd) = self.kernel.info(lead).map(|p| (p.tokens, p.usd)).unwrap_or_default();
         let gate = run.gate.lock().unwrap().clone();
         let checkpoint = run.first_checkpoint.clone();
+        let mut unheard = run.unheard();
         // a paused job can carry on later, even after Chuck was closed; a finished one is done with
         let resume = match &outcome {
             Outcome::Paused { gaps } if run.worth_keeping() => {
                 let why = run.paused_why.clone().unwrap_or_else(|| gaps.first().cloned().unwrap_or_default());
-                let r = run.state(&why, gaps, usd);
+                let mut r = run.state(&why, gaps, usd);
+                if let Some(said) = unheard.take() {
+                    r.hears(&lead::spoken(&said));
+                }
                 if let Some(d) = &self.cfg.resume_dir {
                     resume::save_in(d, &r);
                 }
@@ -426,6 +432,6 @@ impl Runtime {
             _ => None,
         };
         self.events.emit(Event::Finished(outcome.clone()));
-        JobReport { outcome, gate, lead, folder: run.root.clone(), tokens, usd, checkpoint, resume }
+        JobReport { outcome, gate, lead, folder: run.root.clone(), tokens, usd, checkpoint, resume, unheard }
     }
 }

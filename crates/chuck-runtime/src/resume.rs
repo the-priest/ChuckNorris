@@ -53,6 +53,14 @@ impl Resume {
     pub fn out_of_budget(&self) -> bool {
         self.why.contains("budget")
     }
+
+    /// Something for it to read first when it goes on.
+    pub(crate) fn hears(&mut self, said: &str) {
+        match self.convo.last_mut().filter(|m| m["role"] == "user") {
+            Some(m) => m["content"] = format!("{}\n\n{said}", m["content"].as_str().unwrap_or("")).into(),
+            None => self.convo.push(serde_json::json!({"role": "user", "content": said})),
+        }
+    }
 }
 
 /// Where paused jobs are kept (the window's and `chuck`'s).
