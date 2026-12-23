@@ -468,10 +468,17 @@ fn partial_field(json: &str, key: &str) -> Option<String> {
                 Some('t') => out.push('\t'),
                 Some('r') => {}
                 Some('u') => {
-                    let hex: String = chars.by_ref().take(4).collect();
-                    if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                        out.push(ch);
+                    let mut four = |after: usize| {
+                        let hex = chars.as_str().get(after..after + 4);
+                        hex.inspect(|_| { chars.nth(after + 3); }).map(|h| u32::from_str_radix(h, 16).unwrap_or(0xdfff))
+                    };
+                    let Some(mut n) = four(0) else { break };
+                    // (😀 is written as two: \ud83d\ude00)
+                    if (0xd800..0xdc00).contains(&n) {
+                        let Some(low) = four(2) else { break };
+                        n = if (0xdc00..0xe000).contains(&low) { 0x10000 + ((n - 0xd800) << 10) + (low - 0xdc00) } else { low };
                     }
+                    out.extend(char::from_u32(n));
                 }
                 Some(o) => out.push(o),
                 None => break,
@@ -873,6 +880,13 @@ mod tests {
         assert_eq!(partial_field(json, "content").as_deref(), Some("<canvas>\n<script>\nconst ROWS = 20;\nconst p = \"éé"));
         assert_eq!(partial_field(r#"{"pa"#, "path"), None);
         assert_eq!(partial_field(r#"{"path": "a.js", "content": "x\"#, "content").as_deref(), Some("x"), "a cut escape");
+        // an emoji in two halves; cut anywhere, never a wrong letter
+        let json = r#"{"content": "a \ud83d\ude00 \u00fc \ud83d\u0041 z"}"#;
+        assert_eq!(partial_field(json, "content").as_deref(), Some("a 😀 ü A z"));
+        for cut in 13..json.len() {
+            let got = partial_field(&json[..cut], "content").unwrap();
+            assert!("a 😀 ü A z".starts_with(&got), "{cut}: {got:?}");
+        }
         // a fenced block still open, then closed
         let open = "Here it is.\n```write game.js\nlet a = 1;\nlet b = 2;\n";
         assert_eq!(open_write(open), Some(("game.js".into(), "let a = 1;\nlet b = 2;\n".into())));
