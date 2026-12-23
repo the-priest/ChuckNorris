@@ -727,6 +727,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     st.saved.history.push(("lead".into(), reply));
     st.lane = None;
     st.running = None;
+    st.ticks = 0; // (what it cost is shown now, not at the next look)
     st.unseen = st.behind;
     st.set_running(false);
     st.save();

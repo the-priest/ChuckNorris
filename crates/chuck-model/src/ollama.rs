@@ -91,7 +91,7 @@ impl ChatModel for Ollama {
     }
 
     fn list_models(&self) -> Result<Vec<String>, ModelError> {
-        let resp = net::once_more(|| self.agent.get(&format!("{}/api/tags", self.base)).call())?;
+        let resp = net::once_more(|| net::short(self.agent.get(&format!("{}/api/tags", self.base))).call())?;
         crate::openai::ids(resp, "models", "name")
     }
 

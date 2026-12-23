@@ -79,7 +79,7 @@ impl OpenAi {
     }
 
     fn get(&self, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
-        let r = self.agent.get(url);
+        let r = net::short(self.agent.get(url));
         if self.key.is_empty() { r } else { r.header("Authorization", &format!("Bearer {}", self.key)) }
     }
 
@@ -265,7 +265,8 @@ impl ChatModel for OpenAi {
     }
 
     fn window(&self, model: &str) -> Option<u32> {
-        let ask = |url: String| self.get(&url).call().ok().filter(|r| r.status().is_success()).and_then(|r| crate::anthropic::whole(r).ok());
+        // (a server this near says it at once, or doesn't know the question)
+        let ask = |url: String| self.get(&url).config().timeout_global(Some(Duration::from_secs(2))).build().call().ok().filter(|r| r.status().is_success()).and_then(|r| crate::anthropic::whole(r).ok());
         let list = ask(format!("{}/models", self.base))?;
         // vLLM and SGLang say it in the list
         if let Some(n) = list["data"].as_array().and_then(|a| a.iter().find(|m| m["id"] == model)).and_then(held) {

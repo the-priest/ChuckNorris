@@ -35,6 +35,13 @@
 - **Nothing you told it gets lost.** Settings, reminders, jobs, memory and conversations are written whole or not
   at all, also when a window and a terminal write at the same moment; a file that got damaged is kept beside and
   you are told, never written over.
+- **The terminal chat has a real input line.** A paste is one message, however many lines it has (each line used to
+  start a job of its own); the arrows, words and history work as in a shell, Tab finishes commands and file names,
+  Alt-Enter starts a new line. What you type stays at the bottom while Chuck's work scrolls above it, and a question
+  that comes while you are typing doesn't take your half sentence for its answer. Ctrl-C stops the job; it used to end
+  the whole chat. Commands typed during a job wait for its end, `/stop` ends it.
+- **A service that doesn't answer doesn't hold you up.** Which models it has is asked for ten seconds at most (it was
+  up to fifteen minutes with one on this computer), and the job goes on without.
 - **Nothing is too wide for the window.** A table of thirty columns moves sideways, a key or an address of a
   thousand letters no longer freezes the window (it took half a minute to draw, now it's there at once), pictures
   are shown whole, right-to-left lists read right to left, and all of it fits a window as narrow as a phone.

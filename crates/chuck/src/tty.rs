@@ -1,13 +1,16 @@
 //! The keyboard: lines typed while Chuck works, answers to its questions,
 //! and secrets, which are never shown.
 
+use crate::edit::{width, Bit, Did, Drawn, Editor};
 use std::io::{BufRead, IsTerminal, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub fn fail(msg: &str) -> ! {
     echo(true);
+    give_back();
     eprintln!("chuck: {msg}");
     std::process::exit(1);
 }
@@ -63,9 +66,93 @@ pub fn secret(prompt: &str) -> Option<String> {
     l
 }
 
+/// To the terminal. (It may be gone: that is no reason to stop.)
+macro_rules! put {
+    ($($t:tt)*) => {{
+        let _ = std::io::stderr().write_all(format!($($t)*).as_bytes());
+    }};
+}
+macro_rules! err {
+    ($($t:tt)*) => { put!("{}\n", format!($($t)*)) };
+}
+
+/// How the terminal is while Chuck has it: as it was found, or giving every
+/// key as it is pressed (with Ctrl-C ending things as ever, or as a key too).
+const FOUND: u8 = 0;
+const KEYS: u8 = 1;
+const ALL_KEYS: u8 = 2;
+static MODE: AtomicU8 = AtomicU8::new(FOUND);
+static MODES: OnceLock<[libc::termios; 3]> = OnceLock::new();
+
+/// (Called from signal handlers too: it neither locks nor allocates.)
+fn set_mode(m: u8) {
+    let Some(all) = MODES.get() else { return };
+    if MODE.swap(m, Ordering::SeqCst) == m {
+        return;
+    }
+    // SAFETY: both calls may be made in a signal handler, on descriptors that are open
+    unsafe {
+        // a terminal says where a paste begins and ends, if it is asked to
+        let ask: &[u8] = if m == FOUND { b"\x1b[?2004l" } else { b"\x1b[?2004h" };
+        libc::write(2, ask.as_ptr().cast(), ask.len());
+        libc::tcsetattr(0, libc::TCSANOW, &all[m as usize]);
+    }
+}
+
+/// The terminal as it was found: at the end, however it comes.
+pub extern "C" fn give_back() {
+    set_mode(FOUND);
+}
+
+/// Back after Ctrl-Z: the shell had the terminal meanwhile.
+extern "C" fn on_continue(_: libc::c_int) {
+    // SAFETY: as in set_mode; and not while another program has the terminal
+    unsafe {
+        if libc::tcgetpgrp(0) == libc::getpgrp() {
+            let m = MODE.swap(FOUND, Ordering::SeqCst);
+            set_mode(m);
+        }
+    }
+}
+
+/// Can keys be read one by one, and the line drawn?
+fn take_terminal() -> bool {
+    if !is_tty() || std::env::var("TERM").is_ok_and(|t| t == "dumb") {
+        return false;
+    }
+    // SAFETY: plain calls on file descriptor 0 with termios of our own
+    unsafe {
+        let mut was: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(0, &mut was) != 0 {
+            return false;
+        }
+        let mut keys = was;
+        keys.c_iflag &= !(libc::ICRNL | libc::INLCR | libc::IGNCR | libc::IXON);
+        keys.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ECHONL | libc::IEXTEN);
+        (keys.c_cc[libc::VMIN], keys.c_cc[libc::VTIME]) = (1, 0);
+        let mut all = keys;
+        all.c_lflag &= !libc::ISIG;
+        if MODES.set([was, keys, all]).is_ok() {
+            libc::atexit(give_back);
+            libc::signal(libc::SIGCONT, on_continue as *const () as libc::sighandler_t);
+        }
+    }
+    true
+}
+
+/// Columns and rows.
+fn size() -> (usize, usize) {
+    // SAFETY: fills a struct of our own
+    let w = unsafe {
+        let mut w: libc::winsize = std::mem::zeroed();
+        (libc::ioctl(2, libc::TIOCGWINSZ, &mut w) == 0).then_some(w)
+    };
+    w.filter(|w| w.ws_col > 0 && w.ws_row > 0).map_or((80, 24), |w| (w.ws_col as usize, w.ws_row as usize))
+}
+
 /// Where the next line typed goes.
 #[derive(Clone, Copy, PartialEq)]
-pub enum To {
+enum To {
     /// Nothing runs: the next request.
     Request,
     /// To Chuck while it works.
@@ -74,63 +161,398 @@ pub enum To {
     Answer,
 }
 
-type Line = Option<String>;
+const COMMANDS: [&str; 12] = ["/access", "/cd", "/check", "/continue", "/devices", "/fix", "/help", "/model", "/new", "/quit", "/stop", "/undo"];
+
+/// The line being typed, at the bottom of what is printed.
+struct Line {
+    ed: Editor,
+    to: To,
+    prompt: String,
+    /// Somebody waits for a request.
+    open: bool,
+    /// What is typed isn't shown.
+    hidden: bool,
+    /// Half typed when a question came: it goes on after the answer.
+    aside: Vec<Bit>,
+    /// The rows on the screen, by how wide each is, and the one with the cursor.
+    drawn: Option<(Vec<usize>, usize)>,
+    /// Ctrl-C was pressed with nothing to stop.
+    leaving: bool,
+    folder: PathBuf,
+    /// A conversation, with commands of its own.
+    chat: bool,
+    answers: Option<Sender<String>>,
+    steer: Option<Sender<String>>,
+    /// Keys one by one, and the line drawn; or lines as the terminal gives them.
+    keys: bool,
+    color: bool,
+}
+
+impl Line {
+    fn shown(&self) -> bool {
+        self.keys && match self.to {
+            To::Request => self.open,
+            To::Answer => true,
+            To::Steer => !self.ed.is_empty(),
+        }
+    }
+
+    /// Off the screen, so that something can be printed where it was.
+    fn wipe(&mut self) {
+        let Some((rows, at)) = self.drawn.take() else { return };
+        // (a window made narrower since has broken its rows into more)
+        let cols = size().0;
+        let up: usize = rows[..at].iter().map(|w| w.div_ceil(cols).max(1)).sum();
+        put!("\r{}\x1b[J", if up > 0 { format!("\x1b[{up}A") } else { String::new() });
+    }
+
+    fn draw(&mut self) {
+        self.wipe();
+        if !self.shown() {
+            return;
+        }
+        let steer = if self.color { "\x1b[2m›\x1b[0m " } else { "› " };
+        let prompt = if self.to == To::Steer { steer.to_string() } else { self.prompt.clone() };
+        let d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, size(), self.color) };
+        let below = d.rows.len() - 1 - d.row;
+        put!("{}\r{}{}", d.rows.join("\r\n"), if below > 0 { format!("\x1b[{below}A") } else { String::new() },
+                if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() });
+        self.drawn = Some((d.rows.iter().map(|r| width(r)).collect(), d.row));
+    }
+
+    /// Leave it on the screen as it is, and go on below it.
+    fn leave(&mut self) {
+        if !self.shown() {
+            return;
+        }
+        let whole = (size().0, usize::MAX); // (all of it, now that nothing needs to be drawn over)
+        self.wipe();
+        let steer = "› ".to_string();
+        let prompt = if self.to == To::Steer { steer } else { self.prompt.clone() };
+        err!("{}", if self.hidden { prompt } else { self.ed.draw(&prompt, whole, self.color).rows.join("\n") });
+    }
+
+    fn print(&mut self, text: &str) {
+        self.wipe();
+        let mut o = std::io::stdout().lock();
+        let _ = writeln!(o, "{text}").and_then(|()| o.flush());
+        self.draw();
+    }
+
+    fn mode(&self) {
+        if self.keys {
+            // (at a request Ctrl-C clears the line; while something runs it stops that)
+            set_mode(if self.to == To::Request && self.open { ALL_KEYS } else { KEYS });
+        }
+    }
+
+    /// Return was pressed on this.
+    fn sent(&mut self, t: String, tx: &Sender<Option<String>>) {
+        if t.is_empty() && self.to != To::Answer {
+            return;
+        }
+        // (left on the screen as it was typed)
+        self.ed.typed(&t);
+        self.leave();
+        self.ed.take();
+        if self.to != To::Answer {
+            self.ed.before.retain(|x| *x != t);
+            self.ed.before.push(t.clone());
+            remember(&t);
+        }
+        if self.to == To::Request {
+            self.open = false;
+            self.mode();
+        }
+        self.said(t, tx);
+    }
+
+    /// A whole line, to whom it is for.
+    fn said(&mut self, t: String, tx: &Sender<Option<String>>) {
+        match (self.to, &self.answers, &self.steer) {
+            (To::Answer, Some(a), _) => {
+                let _ = a.send(t);
+                self.asked();
+            }
+            // a command is for the terminal, not for the AI
+            (To::Steer, _, Some(_)) if self.chat && matches!(t.as_str(), "/stop" | "/quit" | "/exit" | "/q") => {
+                if t != "/stop" {
+                    let _ = tx.send(Some(t));
+                }
+                // SAFETY: as Ctrl-C does
+                unsafe { libc::raise(libc::SIGINT) };
+            }
+            (To::Steer, _, Some(_)) if self.chat && t.split_whitespace().next().is_some_and(|w| COMMANDS.contains(&w)) => {
+                let _ = tx.send(Some(t));
+                self.print("  (that comes when this is done; /stop stops it)");
+            }
+            (To::Steer, _, Some(s)) if !t.is_empty() => {
+                let _ = s.send(t);
+                self.print("  (told Chuck: it reads this before its next step)");
+            }
+            (To::Steer, _, Some(_)) => {}
+            _ => {
+                let _ = tx.send(Some(t));
+            }
+        }
+    }
+
+    /// The question is answered, or no longer asked.
+    fn asked(&mut self) {
+        self.to = To::Steer;
+        self.hidden = false;
+        let mut t = std::mem::take(&mut self.aside);
+        t.extend(self.ed.take());
+        self.ed.put(t);
+    }
+}
 
 /// The one reader of the keyboard, for as long as the program runs.
 #[derive(Clone)]
 pub struct Keys {
-    to: Arc<Mutex<(To, Option<Sender<String>>, Option<Sender<String>>)>>,
-    requests: Arc<Mutex<Receiver<Line>>>,
+    line: Arc<Mutex<Line>>,
+    requests: Arc<Mutex<Receiver<Option<String>>>>,
+}
+
+fn history() -> PathBuf {
+    chuck_store::ledger::data_dir().join("typed.json")
+}
+
+const KEPT: usize = 300;
+
+/// The last things asked, for the next time.
+fn remember(t: &str) {
+    if t.len() > 20_000 {
+        return;
+    }
+    let p = history();
+    let _held = chuck_store::hold(&p);
+    let mut all = remembered();
+    let t = chuck_store::ledger::redact(t);
+    all.retain(|x| *x != t);
+    all.push(t);
+    let from = all.len().saturating_sub(KEPT);
+    let _ = chuck_store::write_whole(&p, serde_json::json!(all[from..]).to_string().as_bytes());
+}
+
+fn remembered() -> Vec<String> {
+    chuck_store::read_json(&history()).and_then(|v| Some(v.as_array()?.iter().filter_map(|t| t.as_str().map(String::from)).collect())).unwrap_or_default()
 }
 
 impl Keys {
-    pub fn start() -> Keys {
+    pub fn start(folder: &Path, chat: bool) -> Keys {
         let (tx, rx) = std::sync::mpsc::channel();
-        let k = Keys { to: Arc::new(Mutex::new((To::Request, None, None))), requests: Arc::new(Mutex::new(rx)) };
-        let to = k.to.clone();
+        let keys = take_terminal();
+        let mut ed = Editor::default();
+        if keys {
+            ed.before = remembered();
+        }
+        let line = Arc::new(Mutex::new(Line {
+            ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
+            folder: folder.to_path_buf(), chat, answers: None, steer: None, keys, color: std::env::var_os("NO_COLOR").is_none(),
+        }));
+        let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
+        k.lock().mode();
+        let me = k.clone();
         std::thread::spawn(move || {
-            for l in std::io::stdin().lock().lines() {
-                let Ok(l) = l else { break };
-                echo(true);
-                let mut t = to.lock().unwrap();
-                match (t.0, &t.1, &t.2) {
-                    (To::Answer, Some(a), _) => {
-                        let _ = a.send(l);
-                        t.0 = To::Steer;
-                    }
-                    (To::Steer, _, Some(s)) if !l.trim().is_empty() => {
-                        let _ = s.send(l.trim().to_string());
-                        eprintln!("  (told Chuck: it reads this before its next step)");
-                    }
-                    (To::Steer, _, Some(_)) => {}
-                    _ => {
-                        let _ = tx.send(Some(l.trim().to_string()));
-                    }
-                }
-            }
+            if keys { me.read_keys(&tx) } else { me.read_lines(&tx) }
             let _ = tx.send(None);
         });
         k
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Line> {
+        self.line.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn read_lines(&self, tx: &Sender<Option<String>>) {
+        for l in std::io::stdin().lock().lines() {
+            let Ok(l) = l else { break };
+            echo(true);
+            self.lock().said(l.trim().to_string(), tx);
+        }
+    }
+
+    fn read_keys(&self, tx: &Sender<Option<String>>) {
+        let mut buf = [0u8; 4096];
+        loop {
+            let waits = self.lock().ed.waits();
+            let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one descriptor, and a buffer of our own with its length
+            let ready = unsafe { libc::poll(&mut p, 1, if waits { 400 } else { -1 }) };
+            let mut l = if ready == 0 {
+                let mut l = self.lock();
+                l.ed.settle();
+                l
+            } else {
+                let n = if ready < 0 { -1 } else { unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) } };
+                if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if n <= 0 {
+                    return; // the terminal is gone
+                }
+                let mut l = self.lock();
+                l.ed.more(&buf[..n as usize]);
+                l
+            };
+            while let Some(d) = l.ed.next() {
+                let left = std::mem::take(&mut l.leaving);
+                match d {
+                    Did::Sent(t) => l.sent(t, tx),
+                    Did::End if l.to == To::Request => {
+                        l.wipe();
+                        return;
+                    }
+                    // SAFETY: as if the terminal had seen to it
+                    Did::Stop if l.to != To::Request => unsafe {
+                        libc::raise(libc::SIGINT);
+                    },
+                    Did::Stop if !l.ed.is_empty() => {
+                        l.leave();
+                        l.ed.take();
+                    }
+                    Did::Stop if left => {
+                        l.wipe();
+                        return;
+                    }
+                    Did::Stop => {
+                        l.leaving = true;
+                        l.wipe();
+                        err!("(Ctrl-C again, or Ctrl-D, to leave)");
+                    }
+                    Did::Suspend => {
+                        l.wipe();
+                        set_mode(FOUND);
+                        // SAFETY: stops this program as the terminal would; it goes on here
+                        unsafe { libc::raise(libc::SIGTSTP) };
+                        l.mode();
+                    }
+                    Did::Clear => {
+                        l.wipe();
+                        put!("\x1b[H\x1b[2J");
+                    }
+                    Did::Complete if l.to == To::Request => {
+                        let folder = l.folder.clone();
+                        let some = l.ed.complete(&folder, &COMMANDS);
+                        if !some.is_empty() {
+                            l.wipe();
+                            err!("{}{}", some.iter().take(40).cloned().collect::<Vec<_>>().join("  "), if some.len() > 40 { "  …" } else { "" });
+                        }
+                    }
+                    Did::Changed | Did::End | Did::Complete => {}
+                }
+            }
+            l.draw();
+        }
+    }
+
     /// A job starts: who gets its answers, and what's said to it meanwhile.
     pub fn job(&self, answers: Sender<String>, steer: Sender<String>) {
-        *self.to.lock().unwrap() = (To::Steer, Some(answers), Some(steer));
+        let mut l = self.lock();
+        (l.to, l.answers, l.steer) = (To::Steer, Some(answers), Some(steer));
+        l.mode();
+        l.draw();
     }
 
     pub fn over(&self) {
         echo(true);
-        *self.to.lock().unwrap() = (To::Request, None, None);
+        let mut l = self.lock();
+        l.wipe();
+        if l.to == To::Answer {
+            l.ed.take();
+            l.asked();
+        }
+        (l.to, l.answers, l.steer) = (To::Request, None, None);
     }
 
-    pub fn next_is(&self, to: To) {
-        self.to.lock().unwrap().0 = to;
+    /// Chuck asks something: the next line is the answer.
+    pub fn ask(&self, prompt: &str, secret: bool) {
+        let mut l = self.lock();
+        l.wipe();
+        if l.to != To::Answer {
+            l.aside = l.ed.take();
+        }
+        (l.to, l.hidden) = (To::Answer, secret);
+        // (a long one has a line of its own)
+        let long = l.keys && width(prompt) * 2 > size().0;
+        if long || !l.keys {
+            put!("{prompt}{}", if long { "\n" } else { " " });
+        }
+        l.prompt = if long { "> ".into() } else { format!("{prompt} ") };
+        if secret && !l.keys {
+            echo(false);
+        }
+        l.draw();
+    }
+
+    /// It goes on: nothing is asked any more.
+    pub fn goes_on(&self) {
+        let mut l = self.lock();
+        if l.to == To::Answer {
+            l.wipe();
+            l.ed.take();
+            l.asked();
+            l.draw();
+        }
+    }
+
+    /// Print, above the line being typed.
+    pub fn print(&self, text: &str) {
+        self.lock().print(text);
+    }
+
+    pub fn works_in(&self, folder: &Path) {
+        self.lock().folder = folder.to_path_buf();
     }
 
     /// The next request. None: the input ended (Ctrl-D).
     pub fn request(&self, prompt: &str) -> Option<String> {
-        eprint!("{prompt}");
-        let _ = std::io::stderr().flush();
+        // (typed ahead, while something else was going on)
+        let ahead = self.requests.lock().unwrap().try_recv().ok();
+        err!("");
+        if let Some(t) = ahead {
+            if let Some(t) = &t {
+                err!("{prompt}{t}");
+            }
+            return t;
+        }
+        {
+            let mut l = self.lock();
+            (l.prompt, l.open) = (prompt.to_string(), true);
+            l.mode();
+            if !l.keys {
+                put!("{prompt}");
+            }
+            l.draw();
+        }
         self.requests.lock().unwrap().recv().ok().flatten()
+    }
+}
+
+/// Standard output, above the line being typed: whole lines at a time.
+pub struct Above {
+    keys: Keys,
+    line: Vec<u8>,
+}
+
+impl Above {
+    pub fn new(keys: Keys) -> Above {
+        Above { keys, line: vec![] }
+    }
+}
+
+impl Write for Above {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.line.extend_from_slice(b);
+        if let Some(n) = self.line.iter().rposition(|c| *c == b'\n') {
+            let whole: Vec<u8> = self.line.drain(..=n).take(n).collect();
+            self.keys.print(&String::from_utf8_lossy(&whole));
+        }
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }

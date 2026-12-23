@@ -4,6 +4,7 @@
 
 mod connect;
 mod devices;
+mod edit;
 mod job;
 mod term;
 mod tty;

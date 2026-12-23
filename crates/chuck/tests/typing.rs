@@ -1,0 +1,200 @@
+//! `chuck chat` in a terminal of its own: a paste is one message, Ctrl-C
+//! stops the job and not the chat, and the terminal is given back as it was.
+
+use serde_json::json;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+struct Chat {
+    child: Child,
+    term: File,
+    theirs: OwnedFd,
+    seen: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Drop for Chat {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Chat {
+    fn start(home: &Path, term: &str) -> Chat {
+        let (mut ours, mut theirs) = (0, 0);
+        let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: openpty fills two descriptors that are ours from here on
+        let (ours, theirs) = unsafe {
+            assert_eq!(libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size), 0);
+            libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
+            (File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+        };
+        let end = || Stdio::from(theirs.try_clone().unwrap());
+        let mut c = Command::new(env!("CARGO_BIN_EXE_chuck"));
+        c.arg("chat").arg("-C").arg(home.join("proj")).env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("TERM", term)
+            .stdin(end()).stdout(end()).stderr(end());
+        // SAFETY: only calls that may be made between fork and exec
+        unsafe {
+            c.pre_exec(|| {
+                libc::setsid();
+                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                Ok(())
+            });
+        }
+        let child = c.spawn().unwrap();
+        let seen = Arc::new(Mutex::new(vec![]));
+        let (s, mut r) = (seen.clone(), ours.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let mut b = [0; 4096];
+            while let Ok(n @ 1..) = r.read(&mut b) {
+                s.lock().unwrap().extend_from_slice(&b[..n]);
+            }
+        });
+        let chat = Chat { child, term: ours, theirs, seen };
+        chat.wait("to leave", 1);
+        chat
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.seen.lock().unwrap()).into_owned()
+    }
+
+    fn key(&mut self, k: &str) {
+        self.term.write_all(k.as_bytes()).unwrap();
+    }
+
+    fn wait(&self, what: &str, times: usize) {
+        let t = Instant::now();
+        while self.text().matches(what).count() < times {
+            assert!(t.elapsed() < Duration::from_secs(20), "waited for {what:?} ({times}):\n{}", self.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Typing shows, and Return ends a line: a terminal as a shell wants it.
+    fn as_found(&self) -> bool {
+        // SAFETY: fills a termios of our own
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            assert_eq!(libc::tcgetattr(self.theirs.as_raw_fd(), &mut t), 0);
+            t.c_lflag & (libc::ECHO | libc::ICANON | libc::ISIG) == libc::ECHO | libc::ICANON | libc::ISIG && t.c_iflag & libc::ICRNL != 0
+        }
+    }
+
+    fn ends(&mut self) -> i32 {
+        let t = Instant::now();
+        loop {
+            if let Some(s) = self.child.try_wait().unwrap() {
+                return s.code().unwrap_or(-1);
+            }
+            assert!(t.elapsed() < Duration::from_secs(20), "it goes on:\n{}", self.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// A home with an AI that never answers; which models it has, it says only
+/// the second time.
+fn home(name: &str) -> PathBuf {
+    let h = std::env::temp_dir().join(format!("chuck-typing-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&h);
+    std::fs::create_dir_all(h.join(".config/chucknorris")).unwrap();
+    std::fs::create_dir_all(h.join("proj")).unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", l.local_addr().unwrap());
+    let s = json!({"provider": "custom", "providers": {"custom": {"base": base, "key": "k", "model": "m"}}, "tts": false});
+    std::fs::write(h.join(".config/chucknorris/settings.json"), s.to_string()).unwrap();
+    std::thread::spawn(move || {
+        let mut open = vec![];
+        let mut lists = 0;
+        for mut c in l.incoming().flatten() {
+            let mut b = [0; 4096];
+            let n = c.read(&mut b).unwrap_or(0);
+            if b[..n].starts_with(b"GET /v1/models") {
+                lists += 1;
+                if lists > 1 {
+                    let list = r#"{"data":[{"id":"m"}]}"#;
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len());
+                    continue;
+                }
+            }
+            open.push(c);
+        }
+    });
+    h
+}
+
+#[test]
+fn a_paste_is_one_message_and_the_terminal_is_given_back() {
+    let h = home("paste");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.wait("›", 1);
+    assert!(!c.as_found());
+    c.key("\x1b[200~/nope one\ntwo\n/nope three\n\x1b[201~");
+    c.key("\x1b[D\x1b[Dx\r");
+    c.wait("no /nope here", 1);
+    c.wait("›", 2);
+    c.key("\x1b[A\r"); // (once more)
+    c.wait("no /nope here", 2);
+    c.key("half a line\x03\x04"); // Ctrl-C takes the line back; Ctrl-D on an empty one leaves
+    assert_eq!(c.ends(), 0);
+    assert!(c.as_found(), "the terminal is as it was");
+    assert_eq!(c.text().matches("no /nope here").count(), 2, "{}", c.text());
+    assert!(!c.text().contains("^["), "{}", c.text());
+    let kept = std::fs::read_to_string(h.join(".local/share/chucknorris/typed.json")).unwrap();
+    assert_eq!(kept, json!(["/nope one\ntwo\n/nope thrxee"]).to_string());
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn ctrl_c_stops_the_job_and_not_the_chat() {
+    let h = home("stop");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("do something\r");
+    std::thread::sleep(Duration::from_millis(300));
+    c.key("\x03"); // (before it has even begun)
+    c.wait("stopped by you", 1);
+    c.key("do something long\r");
+    c.wait("up to $", 2);
+    c.key("and then"); // (typed while it works: it is still there after)
+    std::thread::sleep(Duration::from_millis(300));
+    c.key("\x03");
+    c.wait("stopped by you", 2);
+    std::thread::sleep(Duration::from_millis(400));
+    c.key("\x15/nope\r");
+    c.wait("no /nope here", 1);
+    // a command typed meanwhile is the terminal's: it comes after, and isn't said to the AI
+    c.key("again\r");
+    c.wait("up to $", 3);
+    c.key("/nope\r"); // (not a command: said)
+    c.wait("told Chuck", 1);
+    c.key("/help\r");
+    c.wait("when this is done", 1);
+    c.key("/stop\r");
+    c.wait("stopped by you", 3);
+    c.wait("/check [device]", 1);
+    c.key("\x03");
+    c.wait("Ctrl-C again", 1);
+    c.key("\x03");
+    assert_eq!(c.ends(), 0);
+    assert!(c.as_found());
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+#[test]
+fn a_terminal_that_can_do_nothing_still_works() {
+    let h = home("dumb");
+    let mut c = Chat::start(&h, "dumb");
+    c.key("/nope\n");
+    c.wait("no /nope here", 1);
+    assert!(c.as_found() && !c.text().contains("\x1b[J"), "{:?}", c.text());
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    std::fs::remove_dir_all(&h).unwrap();
+}

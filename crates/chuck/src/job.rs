@@ -1,7 +1,7 @@
 //! Jobs from a terminal: one (`chuck run`), or a conversation (`chuck chat`).
 
 use crate::term;
-use crate::tty::{echo, fail, is_tty, Keys, To};
+use crate::tty::{echo, fail, give_back, is_tty, Above, Keys};
 use chuck_runtime::programs::Programs;
 use chuck_runtime::{resume, setup, Event, Events, Job, Outcome, Runtime};
 use chuck_sandbox::Access;
@@ -27,6 +27,7 @@ extern "C" fn on_signal(sig: libc::c_int) {
         ENDING.store(true, Ordering::SeqCst);
     }
     if INTERRUPTS.fetch_add(1, Ordering::SeqCst) >= 2 {
+        give_back();
         unsafe { libc::_exit(130) };
     }
 }
@@ -43,11 +44,14 @@ pub fn watch_signals() {
         }
         std::thread::spawn(|| loop {
             std::thread::sleep(Duration::from_millis(100));
+            // (looked at together: the Ctrl-C that stopped a job must not end the chat after it)
+            let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
             let n = INTERRUPTS.load(Ordering::SeqCst);
             if n == 0 {
                 continue;
             }
-            let stop = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let stop = running.clone();
+            drop(running);
             match stop {
                 Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
                 _ => {
@@ -126,6 +130,8 @@ struct Session {
     mcp_started: bool,
     lsp: Arc<chuck_code::Manager>,
     chat: bool,
+    /// Ctrl-C stopped the last job.
+    stopped: bool,
     /// The last job paused: "keep going" means it.
     paused: Option<resume::Resume>,
     /// What undoes the last job: the project it worked in, and its checkpoint.
@@ -145,16 +151,31 @@ impl Session {
     fn new(a: &RunArgs, chat: bool) -> Session {
         let s = Settings::load();
         watch_signals();
-        Session { folder: a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display()))), max_usd: a.max_usd,
-                  verbose: a.verbose, access: a.access, history: Vec::new(), keys: std::io::stdin().is_terminal().then(Keys::start),
+        let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
+        let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
+        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, history: Vec::new(), keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
-                  lsp: Arc::new(setup::lsp(&s)), chat, paused: None, undo: None, begun: now(),
+                  lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(),
                   // somebody at the terminal: a server it starts is there for them to open
                   programs: if chat || is_tty() && std::io::stdout().is_terminal() { Programs::kept() } else { Programs::default() } }
     }
 
     /// One job, start to end. -> the exit status it means. Err: it couldn't start.
     fn job(&mut self, ask: &str, images: Vec<PathBuf>, resume: Option<resume::Resume>) -> Result<i32, String> {
+        let running = |stop: Option<Arc<AtomicBool>>| {
+            let mut r = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+            *r = stop;
+            INTERRUPTS.swap(0, Ordering::SeqCst) > 0
+        };
+        // (Ctrl-C ends it from its first moment on, and the chat never)
+        let stop = Arc::new(AtomicBool::new(false));
+        running(Some(stop.clone()));
+        let end = self.work(ask, images, resume, stop);
+        self.stopped = running(None);
+        end
+    }
+
+    fn work(&mut self, ask: &str, images: Vec<PathBuf>, resume: Option<resume::Resume>, stop: Arc<AtomicBool>) -> Result<i32, String> {
         let s = Settings::load();
         let setup::Setup { model, mut cfg, usd, notes } = setup::from_settings(&s, &self.folder, self.max_usd)?;
         for n in notes {
@@ -183,6 +204,7 @@ impl Session {
         let (tx, rx) = channel();
         let rt = Runtime::new(model, cfg, Events(Some(tx)));
         let mut job = Job::new(ask, &self.folder);
+        job.stop = stop;
         job.images = images;
         job.programs = self.programs.clone();
         job.history = if resume.is_some() { Vec::new() } else { self.history.clone() };
@@ -198,51 +220,50 @@ impl Session {
             job.steer = Some(srx);
             k.job(atx, stx);
         }
-        INTERRUPTS.store(0, Ordering::SeqCst);
-        *RUNNING.lock().unwrap() = Some(job.stop.clone());
         let worker = std::thread::spawn(move || rt.run(job));
 
         let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-        let mut view = term::View::new(color, self.verbose, Box::new(std::io::stdout()));
+        // (what is printed goes above the line being typed)
+        let out: Box<dyn Write> = match &self.keys {
+            Some(k) => Box::new(Above::new(k.clone())),
+            None => Box::new(std::io::stdout()),
+        };
+        let mut view = term::View::new(color, self.verbose, out);
         view.header(&header);
         let mut daemons: Option<chuck_daemon::Registry> = None;
-        let prompt = |p: String| {
-            print!("{p} ");
-            let _ = std::io::stdout().flush();
+        let tell = |t: &str| match &self.keys {
+            Some(k) => k.print(t),
+            None => println!("{t}"),
         };
         for e in rx.iter() {
-            if let (Some(k), Event::Ask { .. } | Event::Confirm { .. } | Event::Secret { .. }) = (&self.keys, &e) {
-                k.next_is(To::Answer);
-                if matches!(e, Event::Secret { .. }) {
-                    echo(false);
-                }
-            } else if let (Some(k), Event::Said { .. } | Event::Action { .. }) = (&self.keys, &e) {
-                k.next_is(To::Steer);
+            if let (Some(k), Event::Said { .. } | Event::Action { .. } | Event::Finished(_)) = (&self.keys, &e) {
+                k.goes_on();
             }
             view.show(&e);
-            match &e {
-                Event::Ask { .. } | Event::Secret { .. } if self.keys.is_some() => prompt(view.st.bold(">")),
-                Event::Confirm { critical, always, .. } if self.keys.is_some() => prompt(view.st.bold(&if *critical {
+            match (&e, &self.keys) {
+                (Event::Ask { .. }, Some(k)) => k.ask(&view.st.bold(">"), false),
+                (Event::Secret { .. }, Some(k)) => k.ask(&view.st.bold(">"), true),
+                (Event::Confirm { critical, always, .. }, Some(k)) => k.ask(&view.st.bold(&if *critical {
                     "type yes to run it, anything else to refuse >".to_string()
-                } else if always.is_empty() { "y: yes · n: no >".into() } else { format!("y: yes, once · a: yes, for this job ({always}) · n: no >") })),
-                Event::Schedule { kind, when, what, waits } => {
+                } else if always.is_empty() { "y: yes · n: no >".into() } else { format!("y: yes, once · a: yes, for this job ({always}) · n: no >") }), false),
+                (Event::Schedule { kind, when, what, waits }, _) => {
                     // kept for the window or `chuck watch`, which run them
                     let reg = daemons.get_or_insert_with(|| chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()));
                     let f = if kind == "remind" { String::new() } else { self.folder.display().to_string() };
                     let d = reg.add("", when.clone(), what, &f, kind, 150_000);
                     if *waits {
                         reg.enable(d.id(), false);
-                        println!("  it would run by itself, so it waits for your yes:  chuck daemons resume {}", d.id());
+                        tell(&format!("  it would run by itself, so it waits for your yes:  chuck daemons resume {}", d.id()));
                     } else if !chuck_daemon::always::is_on() {
-                        println!("  {}", view.st.dim("runs while the Chuck window is open; `chuck watch on` runs it always"));
+                        tell(&format!("  {}", view.st.dim("runs while the Chuck window is open; `chuck watch on` runs it always")));
                     }
                 }
-                Event::Finished(_) => break,
+                (Event::Finished(_), _) => break,
                 _ => {}
             }
         }
-        let report = worker.join().map_err(|_| "the job crashed (chuck doctor shows where the log is)".to_string())?;
-        *RUNNING.lock().unwrap() = None;
+        let report = worker.join();
+        let report = report.map_err(|_| "the job crashed (chuck doctor shows where the log is)".to_string())?;
         if let Some(k) = &self.keys {
             k.over();
         }
@@ -320,11 +341,13 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
         }
     }
     se.end();
-    code
+    if se.stopped { 130 } else { code }
 }
 
 const CHAT_HELP: &str = "\
-Just say what you want. While Chuck works, type to tell it more; Ctrl-C stops the job.
+Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop ends the job.
+A paste is one message, however long. Alt-Enter starts a new line, ↑ brings back what you
+asked before, Tab finishes a command or a file's name.
   /check [device]    what is wrong with a machine, and what is fine
   /fix [device] [what]   check it, then fix it
   /devices           the machines Chuck can reach
@@ -356,7 +379,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         }
         let text = match first.take() {
             Some(t) => t,
-            None => match keys.request(&format!("\n{} ", st.accent(&st.bold("›")))) {
+            None => match keys.request(&format!("{} ", st.accent(&st.bold("›")))) {
                 Some(t) => t,
                 None => break,
             },
@@ -368,6 +391,10 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         let list = |t: &str| t.split_whitespace().map(String::from).collect::<Vec<_>>();
         let ask = match word {
             "/quit" | "/exit" | "/q" => break,
+            "/stop" => {
+                eprintln!("(nothing is running)");
+                continue;
+            }
             "/help" | "/?" => {
                 eprintln!("{CHAT_HELP}");
                 continue;
@@ -411,6 +438,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                         eprintln!("(in {})", p.display());
                         se.paused = resume::load(&p);
                         se.mcp.set_roots(vec![p.clone()]);
+                        keys.works_in(&p);
                         se.folder = p;
                     }
                     None => eprintln!("no folder {rest}"),

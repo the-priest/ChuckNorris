@@ -19,12 +19,16 @@ pub enum Part {
 /// What a line quotes: `> so`, `>so`, `>> what they quoted`. None: it is no
 /// quote (`>50%`).
 fn quoted(line: &str) -> Option<&str> {
-    let q = line.strip_prefix("&gt;")?;
-    if q.starts_with(|c: char| !c.is_whitespace() && !c.is_alphabetic() && !matches!(c, '&' | '*' | '`' | '"' | '[')) {
-        return None;
+    let mut said = None;
+    let mut rest = line;
+    while let Some(q) = rest.strip_prefix("&gt;") {
+        if q.starts_with(|c: char| !c.is_whitespace() && !c.is_alphabetic() && !matches!(c, '&' | '*' | '`' | '"' | '[')) {
+            break;
+        }
+        rest = q.trim_start();
+        said = Some(rest);
     }
-    let q = q.trim_start();
-    Some(quoted(q).unwrap_or(q))
+    said
 }
 
 pub fn escape(s: &str) -> String {

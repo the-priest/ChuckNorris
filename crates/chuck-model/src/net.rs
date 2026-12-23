@@ -52,6 +52,12 @@ pub fn net_err(e: ureq::Error) -> ModelError {
     }
 }
 
+/// A question whose answer is there at once or not at all (which models there
+/// are): it doesn't get the minutes a reply may take.
+pub fn short(q: ureq::RequestBuilder<ureq::typestate::WithoutBody>) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    q.config().timeout_global(Some(Duration::from_secs(10))).build()
+}
+
 /// A short question (a list, a picture): asked once more when the line broke,
 /// as one kept open since the last question does when the service closed it.
 pub fn once_more(ask: impl Fn() -> Result<Reply, ureq::Error>) -> Result<Reply, ModelError> {

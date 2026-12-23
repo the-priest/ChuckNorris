@@ -5,7 +5,7 @@
 use crate::account::{account, get, Account};
 use crate::RuntimeConfig;
 use chuck_core::{Models, Quota};
-use chuck_model::{fmt_usd, ChatModel, Reasoning, Tuning};
+use chuck_model::{fmt_usd, ChatModel, ModelError, Reasoning, Tuning};
 use chuck_sandbox::Access;
 use chuck_store::{Ledger, Settings, Spend};
 use std::path::Path;
@@ -46,8 +46,8 @@ pub fn shared_client(s: &Settings) -> Result<(Account, Arc<dyn ChatModel>), Stri
 
 /// The account's models (asked at most once an hour; a server on this
 /// computer every time: its list changes with every download).
-fn live_models(account: &Account, client: &Arc<dyn ChatModel>) -> Result<Vec<String>, String> {
-    let ask = || client.list_models().map_err(|e| account.explain(&e));
+fn live_models(account: &Account, client: &Arc<dyn ChatModel>) -> Result<Vec<String>, ModelError> {
+    let ask = || client.list_models();
     if account.local() && !cfg!(test) {
         return ask();
     }
@@ -71,7 +71,14 @@ fn live_models(account: &Account, client: &Arc<dyn ChatModel>) -> Result<Vec<Str
     let live = match on_disk {
         Some(l) => l,
         None => {
-            let l = ask()?;
+            let l = ask().inspect_err(|e| {
+                // (one that doesn't answer isn't asked before every job)
+                let ago = std::time::Instant::now().checked_sub(LIVE_FOR - Duration::from_secs(300));
+                let mut w = WARM.lock().unwrap_or_else(|e| e.into_inner());
+                if let (ModelError::Timeout, Some(ago), Some(warm)) = (e, ago, w.as_mut().filter(|w| w.account == *account)) {
+                    warm.live = Some((ago, Vec::new()));
+                }
+            })?;
             if let Some(d) = file.parent() {
                 let _ = std::fs::create_dir_all(d);
             }
@@ -268,15 +275,20 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     }
     let (account, model) = shared_client(s)?;
     let mut cfg = RuntimeConfig { models: models(s), ..RuntimeConfig::default() };
+    let mut silent = false;
     let live = match live_models(&account, &model) {
+        Ok(l) if l.is_empty() && account.provider.id == "ollama" =>
+            return Err("Ollama is running but has no model yet: run `ollama pull qwen3` (or any other), then try again".into()),
         Ok(l) => l,
+        // busy with something else, or slow: it does without the list
+        Err(ModelError::Timeout) => {
+            silent = true;
+            Vec::new()
+        }
         // nothing on this computer answers: said now, not after hours of waiting for it
-        Err(e) if account.local() || e.contains("rejected the key") => return Err(e),
+        Err(e) if account.local() || matches!(e, ModelError::Unauthorized) => return Err(account.explain(&e)),
         Err(_) => Vec::new(),
     };
-    if live.is_empty() && account.provider.id == "ollama" {
-        return Err("Ollama is running but has no model yet: run `ollama pull qwen3` (or any other), then try again".into());
-    }
     notes.extend(settle(&mut cfg.models, &account, &live)?);
     if let Some(v) = account.from_env.filter(|_| s.str("provider").is_none()) {
         notes.push(format!("using {} with the key in {v} (`chuck setup` to choose another)", account.provider.name));
@@ -285,7 +297,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
         // a million tokens, and what is sent again costs next to nothing: it remembers the whole job
         cfg.context_chars = 1_200_000;
     }
-    let said = if s.map.contains_key("local_context") || !chuck_model::is_near(&account.base) { None } else { model.window(&cfg.models.main) };
+    let said = if silent || s.map.contains_key("local_context") || !chuck_model::is_near(&account.base) { None } else { model.window(&cfg.models.main) };
     if let Some(n) = said {
         // (it says itself how much it holds)
         cfg.context_chars = (n as usize / 2 * 3).min(1_200_000);
