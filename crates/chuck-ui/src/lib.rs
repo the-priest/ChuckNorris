@@ -56,14 +56,21 @@ pub(crate) fn label(text: &str, classes: &[&str]) -> gtk::Label {
 }
 
 /// How narrow a label with a word of hundreds of letters (a key, a hash, an
-/// address) could get is worked out letter by letter, for up to a second,
-/// again and again: such a one gets a least width.
+/// address) or a page of words could get is worked out letter by letter, for
+/// up to a second, again and again: such a one gets a least width.
 fn steady(l: &gtk::Label) {
     // (a table's cell stands beside others)
     let least = if l.has_css_class("md-cell") { 12 } else { 24 };
-    if l.width_chars() < least && l.wraps() && l.text().split(char::is_whitespace).any(|w| w.len() > 120 && w.chars().count() > 120) {
+    if l.width_chars() < least && l.wraps() && (l.text().len() > 1000 || l.text().split(char::is_whitespace).any(|w| w.len() > 120 && w.chars().count() > 120)) {
         l.set_width_chars(least);
     }
+}
+
+/// A reply as it is on the screen after being shown each of these, one after
+/// the other (for the tests).
+#[doc(hidden)]
+pub fn drawn(grows: &[&str]) -> gtk::Widget {
+    window::drawn(grows)
 }
 
 /// Open the window; returns when it's closed — and nothing Chuck started

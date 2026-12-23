@@ -41,13 +41,32 @@ pub struct View {
     pub verbose: bool,
     names: HashMap<AgentId, (String, Role)>,
     /// The last words of the one that leads.
-    said: String,
+    pub said: String,
+    /// What is printed already of what it is saying: whole lines.
+    begun: String,
     tokens: u64,
     usd: f64,
     prompt: u64,
     cached: u64,
     last_gate: Option<(String, usize)>,
     out: Box<dyn Write>,
+}
+
+/// What comes in `text` after `begun` (spaces and line ends don't count).
+/// None: it doesn't begin so.
+fn after<'a>(text: &'a str, begun: &str) -> Option<&'a str> {
+    let mut it = text.char_indices().filter(|(_, c)| !c.is_whitespace());
+    let mut end = 0;
+    for c in begun.chars().filter(|c| !c.is_whitespace()) {
+        let (i, d) = it.next()?;
+        if c != d {
+            return None;
+        }
+        end = i + d.len_utf8();
+    }
+    let rest = &text[end..];
+    // (an empty line between paragraphs stays one)
+    Some(if end == 0 { rest } else { rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest) })
 }
 
 fn one_line(s: &str, n: usize) -> String {
@@ -57,7 +76,7 @@ fn one_line(s: &str, n: usize) -> String {
 
 impl View {
     pub fn new(color: bool, verbose: bool, out: Box<dyn Write>) -> View {
-        View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
+        View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), begun: String::new(), tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
     }
 
     pub fn header(&mut self, text: &str) {
@@ -93,12 +112,24 @@ impl View {
                 };
                 st.dim(&format!("  + {name} ({}){doing}", short_model(model)))
             }
-            // (the whole of it comes with Said)
-            Event::Typing { .. } => return,
+            // line by line, as they are finished; the rest comes with Said
+            Event::Typing { id, text } => {
+                let Some(n) = text.rfind('\n').filter(|_| self.is_lead(*id)) else { return };
+                let lines = text[..n].trim();
+                let Some(new) = after(lines, &self.begun).filter(|t| !t.trim().is_empty()) else { return };
+                let s = if self.begun.is_empty() { format!("\n{new}") } else { new.to_string() };
+                self.begun = lines.to_string();
+                s
+            }
             Event::Said { id, text } => {
                 if self.is_lead(*id) {
                     self.said = text.trim().to_string();
-                    format!("\n{}", text.trim())
+                    let begun = std::mem::take(&mut self.begun);
+                    match after(text.trim(), &begun) {
+                        Some("") if !begun.is_empty() => return,
+                        Some(rest) if !begun.is_empty() => rest.to_string(),
+                        _ => format!("\n{}", text.trim()),
+                    }
                 } else if self.verbose {
                     let who = self.who(*id);
                     st.dim(&format!("  {who} │ {}", one_line(text, 140)))
@@ -330,6 +361,34 @@ mod tests {
         assert!(s.contains("NOT FINISHED") && s.contains("this job's budget ran out"), "{s}");
         assert!(s.contains("- it opens — not shown yet"), "{s}");
         assert!(!s.contains('\x1b'));
+    }
+
+    #[test]
+    fn a_long_answer_is_read_as_it_is_written() {
+        let told = |typing: &[&str], said: &str| {
+            let buf = Buf::default();
+            let mut v = View::new(false, false, Box::new(buf.clone()));
+            let lead = AgentId(1);
+            v.show(&Event::AgentStarted { id: lead, role: Role::Lead, name: "lead".into(), model: "m".into(), task: None });
+            let before = buf.0.lock().unwrap().len();
+            typing.iter().for_each(|t| v.show(&Event::Typing { id: lead, text: t.to_string() }));
+            let live = buf.0.lock().unwrap()[before..].to_vec();
+            v.show(&Event::Said { id: lead, text: said.into() });
+            assert_eq!(v.said, said.trim());
+            let all = buf.0.lock().unwrap()[before..].to_vec();
+            (String::from_utf8(live).unwrap(), String::from_utf8(all).unwrap())
+        };
+        let whole = "One.\n\n- a\n- b\n\nTwo, the end.";
+        let once = told(&[], whole).1;
+        assert_eq!(once, format!("\n{whole}\n"));
+        // whole lines as they come, and in the end the same as if it had come at once
+        let steps: Vec<&str> = (0..=whole.len()).map(|n| &whole[..n]).collect();
+        assert_eq!(told(&steps, whole), ("\nOne.\n\n- a\n- b\n".into(), once.clone()));
+        assert_eq!(told(&["One.\n\n- a\n- b\n\nTw"], whole).1, once);
+        assert_eq!(told(&["One.\n", "One.\n"], "One.").1, "\nOne.\n");
+        // begun again (the line broke): what it says in the end is what counts
+        assert_eq!(told(&["Won.\nx", "One"], whole).1, format!("\nWon.\n\n{whole}\n"));
+        assert_eq!(told(&["One.\n\n- a\nx", "", "One.\n\n- a\n- b\nx"], whole).1, once);
     }
 
     #[test]

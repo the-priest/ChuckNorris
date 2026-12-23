@@ -551,6 +551,11 @@ impl AgentSink<'_> {
         self.live = Some((path, lines, tail));
     }
 
+    /// What it cost up to here, as far as can be told: no bill comes for a call that was broken off.
+    fn so_far(&self, req: &ChatRequest) -> Usage {
+        Usage::estimate(req.sent_chars(), self.got.len() + self.thought + self.calls.iter().map(|c| c.1.len()).sum::<usize>())
+    }
+
     /// What the call is doing, on the agent's line, about once a second: a
     /// long reply is seen growing, never a silent "thinking · 0".
     fn progress(&mut self) {
@@ -715,7 +720,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         // when there isn't, it is asked again, and nobody has to read or run what it was writing
         let r = match (r, sink.stuck.take()) {
             (Ok(_) | Err(ModelError::Stopped), Some(stuck)) if !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id) => {
-                let usage = Usage::estimate(req.sent_chars(), sink.got.len() + sink.thought + sink.calls.iter().map(|c| c.1.len()).sum::<usize>());
+                let usage = sink.so_far(&req);
                 let (kept, what) = sink.unstick(&stuck, if round == 0 { tags } else { &[] });
                 let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
                 let again = stuck.circle.shown();
@@ -743,6 +748,16 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                 o
             }
             Err(ModelError::Stopped) => {
+                // (what was already written is paid for, all the same)
+                let usage = sink.so_far(&req);
+                if usage.completion > 0 {
+                    book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
+                }
+                // (what was already said was said: it stays, for you and for what comes after)
+                let said = words_so_far(&format!("{text}{}", sink.got), tags);
+                if !tags.is_empty() && !said.trim().is_empty() {
+                    ctx.events.emit(Event::Said { id, text: said.trim().to_string() });
+                }
                 return Err(if ctx.stop.load(Ordering::Relaxed) { Halt::Stopped } else {
                     Halt::Killed("killed".into())
                 });

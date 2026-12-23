@@ -288,6 +288,8 @@ impl Session {
             Outcome::Paused { gaps } => (2, format!("(not finished; still missing: {})", gaps.join("; "))),
             Outcome::Failed { error } => (1, format!("(it failed: {error})")),
         };
+        // (stopped in the middle of its words: it knows later what it had said)
+        let said = if code == 0 || view.said.is_empty() { said } else { format!("{}\n\n{said}", view.said) };
         if !ask.is_empty() {
             self.history.push(("user".into(), ask.into()));
         }

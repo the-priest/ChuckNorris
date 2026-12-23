@@ -48,3 +48,7 @@ harness = false
 [[test]]
 name = "wide"
 harness = false
+
+[[test]]
+name = "growing"
+harness = false

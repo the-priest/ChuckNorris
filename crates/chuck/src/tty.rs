@@ -197,27 +197,37 @@ impl Line {
         }
     }
 
-    /// Off the screen, so that something can be printed where it was.
-    fn wipe(&mut self) {
-        let Some((rows, at)) = self.drawn.take() else { return };
+    /// What takes it off the screen, so that something can be printed where it was.
+    fn wiped(&mut self) -> String {
+        let Some((rows, at)) = self.drawn.take() else { return String::new() };
         // (a window made narrower since has broken its rows into more)
         let cols = size().0;
         let up: usize = rows[..at].iter().map(|w| w.div_ceil(cols).max(1)).sum();
-        put!("\r{}\x1b[J", if up > 0 { format!("\x1b[{up}A") } else { String::new() });
+        format!("\r{}\x1b[J", if up > 0 { format!("\x1b[{up}A") } else { String::new() })
     }
 
-    fn draw(&mut self) {
-        self.wipe();
+    /// What draws it, where the cursor is.
+    fn drawing(&mut self) -> String {
         if !self.shown() {
-            return;
+            return String::new();
         }
         let steer = if self.color { "\x1b[2m›\x1b[0m " } else { "› " };
         let prompt = if self.to == To::Steer { steer.to_string() } else { self.prompt.clone() };
         let d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, size(), self.color) };
-        let below = d.rows.len() - 1 - d.row;
-        put!("{}\r{}{}", d.rows.join("\r\n"), if below > 0 { format!("\x1b[{below}A") } else { String::new() },
-                if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() });
         self.drawn = Some((d.rows.iter().map(|r| width(r)).collect(), d.row));
+        let below = d.rows.len() - 1 - d.row;
+        format!("{}\r{}{}", d.rows.join("\r\n"), if below > 0 { format!("\x1b[{below}A") } else { String::new() },
+                if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() })
+    }
+
+    fn wipe(&mut self) {
+        let s = self.wiped();
+        put!("{s}");
+    }
+
+    fn draw(&mut self) {
+        let s = self.wiped() + &self.drawing();
+        put!("{s}");
     }
 
     /// Leave it on the screen as it is, and go on below it.
@@ -233,8 +243,14 @@ impl Line {
     }
 
     fn print(&mut self, text: &str) {
+        let mut o = std::io::stdout();
+        if o.is_terminal() {
+            // (all at once: nothing is seen to go and come back)
+            let s = format!("{}{text}\n{}", self.wiped(), self.drawing());
+            let _ = o.write_all(s.as_bytes()).and_then(|()| o.flush());
+            return;
+        }
         self.wipe();
-        let mut o = std::io::stdout().lock();
         let _ = writeln!(o, "{text}").and_then(|()| o.flush());
         self.draw();
     }

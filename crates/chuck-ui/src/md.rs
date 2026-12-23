@@ -209,6 +209,13 @@ fn unhtml(line: &str) -> std::borrow::Cow<'_, str> {
     }).into_owned().into()
 }
 
+/// Where a text of several pages can be parted: at the first empty line after
+/// a page of it.
+fn page(t: &str) -> Option<usize> {
+    let from = (2500..t.len()).find(|i| t.is_char_boundary(*i))?;
+    t[from..].find("\n\n").map(|i| from + i)
+}
+
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
@@ -219,9 +226,15 @@ pub fn parse(text: &str) -> Vec<Part> {
     let mut lines = text.lines().peekable();
     let flush = |prose: &mut Vec<String>, parts: &mut Vec<Part>| {
         // blank lines around go, a first bullet keeps its indent
-        let joined = prose.join("\n").trim_end().trim_start_matches('\n').to_string();
-        if !joined.trim().is_empty() {
-            parts.push(Part::Prose(joined));
+        let joined = prose.join("\n");
+        let mut rest = joined.trim_end().trim_start_matches('\n');
+        // (pages of it are several texts: the last grows, the others needn't be laid out again)
+        while let Some(i) = page(rest) {
+            parts.push(Part::Prose(rest[..i].to_string()));
+            rest = rest[i..].trim_start_matches('\n');
+        }
+        if !rest.trim().is_empty() {
+            parts.push(Part::Prose(rest.to_string()));
         }
         prose.clear();
     };

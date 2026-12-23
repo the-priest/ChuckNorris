@@ -35,6 +35,10 @@
 - **Nothing you told it gets lost.** Settings, reminders, jobs, memory and conversations are written whole or not
   at all, also when a window and a terminal write at the same moment; a file that got damaged is kept beside and
   you are told, never written over.
+- **Long answers flow.** While an answer is written, only its end is drawn anew, so the window stays smooth however
+  long it gets, and it doesn't jump when it is finished. In the terminal an answer appears line by line as it is
+  written, not all at once at the end. Stop it in the middle and what was written stays, on the screen and in what
+  Chuck knows afterwards, and what it cost is counted.
 - **The terminal chat has a real input line.** A paste is one message, however many lines it has (each line used to
   start a job of its own); the arrows, words and history work as in a shell, Tab finishes commands and file names,
   Alt-Enter starts a new line. What you type stays at the bottom while Chuck's work scrolls above it, and a question

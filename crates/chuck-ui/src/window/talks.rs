@@ -21,7 +21,7 @@ pub(super) struct Talk {
     more: Option<gtk::Button>,
     writing: Option<(AgentId, String, gtk::Label, gtk::Label)>,
     live_cards: Vec<gtk::Box>,
-    typing: Option<gtk::Box>,
+    typing: Option<Reply>,
     printed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
     waiting: Vec<Waits>,

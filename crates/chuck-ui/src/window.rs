@@ -20,6 +20,7 @@ use crate::md::{self, Part};
 use crate::panel::Panel;
 use adw::prelude::*;
 use attach::*;
+pub(crate) use cards::drawn;
 use cards::*;
 use chuck_core::{AgentId, Kernel, ProcInfo, Role};
 use chuck_model::{fmt_tokens, fmt_usd, ChatModel};
@@ -210,7 +211,9 @@ struct State {
     /// written), so the conversation keeps only what was said and done.
     live_cards: Vec<gtk::Box>,
     /// The reply being written, as it comes.
-    typing: Option<gtk::Box>,
+    typing: Option<Reply>,
+    /// The same, for the reply that is about to be added: it is on the screen, whole.
+    grown: Option<Reply>,
     /// What each running command printed so far (its end), for its line in the lane.
     printed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
@@ -433,8 +436,8 @@ fn off_screen(st: &mut State, w: &gtk::Widget) {
 /// The cards of files written this reply, and the words as they came, leave
 /// the conversation: what was said and done takes their place.
 fn clear_live(st: &mut State) {
-    for c in std::mem::take(&mut st.live_cards).into_iter().chain(st.typing.take()) {
-        off_screen(st, c.upcast_ref());
+    for c in std::mem::take(&mut st.live_cards).into_iter().map(|c| c.upcast::<gtk::Widget>()).chain(st.typing.take().map(|r| r.row.upcast())) {
+        off_screen(st, &c);
     }
     st.writing = None;
 }
@@ -450,10 +453,15 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             let who = st.who(id);
             if st.is_lead(id) {
                 let model = st.models.get(&id).cloned().unwrap_or_default();
+                st.grown = st.typing.take();
                 clear_live(st);
                 // (said again word for word, with nothing done between: once is enough)
                 if !matches!(st.saved.entries.last(), Some(Entry::Lead { text: t, .. }) if t.trim() == text.trim()) {
                     st.add(Entry::Lead { text: text.clone(), model });
+                }
+                // (what isn't the entry's now has no place here)
+                if let Some(r) = st.grown.take() {
+                    off_screen(st, r.row.upcast_ref());
                 }
                 st.save(); // a reply is never lost, even if the app is killed
             } else {
@@ -461,21 +469,13 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
         }
         Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
-            let words = render(&text);
-            words.add_css_class("typing");
-            match &st.typing {
-                Some(b) => {
-                    while let Some(c) = b.first_child() {
-                        b.remove(&c);
-                    }
-                    b.append(&words);
-                }
+            match &mut st.typing {
+                Some(r) => r.show(&text),
                 None => {
-                    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                    b.set_margin_top(18);
-                    b.append(&words);
-                    st.append(&b);
-                    st.typing = Some(b);
+                    let mut r = Reply::new();
+                    r.show(&text);
+                    st.append(&r.row);
+                    st.typing = Some(r);
                 }
             }
         }
@@ -724,7 +724,13 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     refresh_programs(st, shared);
     refresh_daemons(st, shared);
     st.saved.progress.finished = done;
-    st.saved.history.push(("lead".into(), reply));
+    // (stopped in the middle of its words: it knows later what it had said)
+    let said = st.saved.entries.iter().rev().take_while(|e| !matches!(e, Entry::User { .. })).find_map(|e| match e {
+        Entry::Lead { text, .. } if matches!(report.outcome, Outcome::Paused { .. } | Outcome::Failed { .. }) => Some(text),
+        _ => None,
+    });
+    let known = said.map_or_else(|| reply.clone(), |t| format!("{t}\n\n[{reply}]"));
+    st.saved.history.push(("lead".into(), known));
     st.lane = None;
     st.running = None;
     st.ticks = 0; // (what it cost is shown now, not at the next look)
@@ -964,6 +970,7 @@ fn tick(shared: &Shared) {
         let elapsed = run.started.elapsed().as_secs();
         let lead = ps.iter().find(|p| p.ppid.is_none());
         let doing = lead.map(|p| match p.state {
+            chuck_core::ProcState::Running if p.activity.starts_with("writing") => "writing".to_string(),
             chuck_core::ProcState::Running => "thinking".to_string(),
             _ if !p.activity.is_empty() => p.activity.clone(),
             _ => "working".to_string(),
@@ -1490,7 +1497,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, new_panel, running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
+        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, printed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),
