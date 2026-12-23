@@ -36,3 +36,11 @@ harness = false
 [[test]]
 name = "gaps"
 harness = false
+
+[[test]]
+name = "monkey"
+harness = false
+
+[[test]]
+name = "closing"
+harness = false

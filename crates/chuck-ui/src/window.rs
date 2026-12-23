@@ -409,7 +409,20 @@ impl State {
             return;
         }
         if self.opts.open.is_some() || Settings::load().map.get("side_panel").and_then(|v| v.as_bool()) != Some(false) {
-            self.ui.side_btn.set_active(true);
+            // (libadwaita slides it in by its width: before the window's first layout that is 0,
+            // and 0/0 tears the whole window for as long as the slide lasts)
+            if self.ui.split.width() == 0 {
+                let (split, b) = (self.ui.split.clone(), self.ui.side_btn.clone());
+                split.add_tick_callback(move |s, _| {
+                    if s.width() == 0 {
+                        return glib::ControlFlow::Continue;
+                    }
+                    b.set_active(true);
+                    glib::ControlFlow::Break
+                });
+            } else {
+                self.ui.side_btn.set_active(true);
+            }
         }
     }
 }

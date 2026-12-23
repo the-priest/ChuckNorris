@@ -634,6 +634,15 @@ impl Sink for AgentSink<'_> {
     }
 }
 
+/// A note for the AI, with what it is answering: two turns of the user's in
+/// a row, and a strict service refuses the whole conversation.
+fn add_to_ask(msgs: &mut Vec<Value>, note: &str) {
+    match msgs.last_mut().filter(|m| m["role"] == "user").and_then(|m| m["content"].as_str().map(String::from).map(|c| (m, c))) {
+        Some((m, said)) => m["content"] = format!("{said}\n\n{note}").into(),
+        None => msgs.push(json!({"role": "user", "content": note})),
+    }
+}
+
 /// One model call, scheduled and metered by the kernel. A reply the API cut
 /// at its length limit is continued (twice at most) so a half-written block
 /// is never executed.
@@ -660,8 +669,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
     let mut round = 0;
     // how often the conversation was found too long for this model
     let mut shorter = 0;
-    // how often it went round in circles
-    let mut circles = 0;
+    // how often it went round in circles, and how often a reply was used up before it said a word
+    let (mut circles, mut mute) = (0, 0);
     while round < 3 {
         within_limits(ctx, id).map_err(Halt::Killed)?;
         loop {
@@ -678,6 +687,9 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         let (sent, pictured) = with_pictures(&msgs, model);
         let mut req = ChatRequest::new(model, sent);
         req.reasoning = reasoning.unwrap_or(ctx.cfg.reasoning);
+        if mute > 0 {
+            req.reasoning.budget = 0; // (it was all thought away)
+        }
         // a continuation gets the full budget: the reply was cut, so it IS a long one
         req.max_tokens = if round == 0 { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
         // a continuation goes on as text (a cut function call can't be continued as one)
@@ -710,7 +722,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                     book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
                     ctx.events.emit(Event::Step { id, text: "The AI got stuck repeating itself: stopped, and asked again".into() });
                     ctx.events.emit(Event::Typing { id, text: String::new() });
-                    msgs.push(json!({"role": "user", "content": note}));
+                    add_to_ask(&mut msgs, &note);
                     continue;
                 }
                 Ok(chuck_model::Outcome { text: format!("{}\n\n{note}", kept.trim_end()), usage: Some(usage), finish: Some("stop".into()),
@@ -770,6 +782,15 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         let usage = out.usage.unwrap_or_else(|| Usage::estimate(req.sent_chars(), out.text.len()));
         let usd = usage.cost(price_for(&out.model)).unwrap_or(0.0);
         book(ctx, id, &usage, usd);
+        if out.was_cut() && out.text.trim().is_empty() && out.calls.is_empty() {
+            if mute == 2 {
+                break;
+            }
+            mute += 1;
+            add_to_ask(&mut msgs, "[your reply reached its length limit before it said anything. Answer or act right away this time, and briefly]");
+            continue;
+        }
+        let before = text.len();
         text.push_str(&out.text);
         // what it called, as the blocks they mean (one a text block already carries isn't run twice)
         let n = out.calls.len();
@@ -799,7 +820,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             }
             break;
         }
-        msgs.push(json!({"role": "assistant", "content": text.clone()}));
+        // (only what is new: the parts before it are in the conversation already)
+        msgs.push(json!({"role": "assistant", "content": &text[before..]}));
         msgs.push(json!({"role": "user", "content":
             "[your reply was cut off by the length limit — continue EXACTLY where it stopped, no repetition]"}));
         round += 1;

@@ -21,7 +21,7 @@ pub use anthropic::Anthropic;
 pub use ollama::Ollama;
 pub use openai::OpenAi;
 pub use provider::{is_local, is_near, provider, Api, Provider, PROVIDERS};
-pub use scripted::Scripted;
+pub use scripted::{shape_problem, Scripted};
 
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
