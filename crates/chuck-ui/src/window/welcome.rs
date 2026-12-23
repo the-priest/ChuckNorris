@@ -11,6 +11,8 @@ pub(super) struct Welcome {
     pub ideas: gtk::Box,
     /// Hidden once an AI is connected.
     pub connect: gtk::Box,
+    /// Where the key goes: the first thing to type.
+    pub key: gtk::PasswordEntry,
     /// What a very narrow window does without.
     pub spare: Vec<gtk::Widget>,
     /// Chuck's mark, smaller there.
@@ -57,14 +59,36 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     lede.set_max_width_chars(90);
     lede.set_margin_top(8);
     b.append(&lede);
-    let (connect, service) = connect_card(slot);
+    let (connect, service, key) = connect_card(slot);
     let mut spare: Vec<gtk::Widget> = Vec::new();
     connect.set_margin_top(24);
     // (as wide as the box below it)
     b.append(&adw::Clamp::builder().maximum_size(760).tightening_threshold(760).child(&connect).build());
+    let flow = ways(slot, IDEAS.iter(), 4, &mut spare);
+    // (before there is an AI: what needs none)
+    let free = ways(slot, IDEAS.iter().filter(|i| !matches!(i.3, Idea::Type(_))), 1, &mut spare);
+    free.set_max_children_per_line(2);
+    connect.bind_property("visible", &free, "visible").sync_create().build();
+    connect.bind_property("visible", &flow, "visible").sync_create().invert_boolean().build();
+    let ideas = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    ideas.set_valign(gtk::Align::Start);
+    ideas.set_margin_top(4);
+    ideas.set_margin_bottom(24);
+    for f in [flow, free] {
+        // as wide as the box above it
+        f.set_margin_start(24);
+        f.set_margin_end(24);
+        ideas.append(&adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&f).build());
+    }
+    Welcome { root: b, ideas, connect, key, spare, mark, service }
+}
+
+/// Ways to begin, as buttons beside each other. Into `spare` go those
+/// a very narrow window does without: all after the first `keep`.
+fn ways(slot: &Rc<RefCell<Option<Shared>>>, which: impl Iterator<Item = &'static (&'static str, &'static str, &'static str, Idea)>, keep: usize, spare: &mut Vec<gtk::Widget>) -> gtk::FlowBox {
     let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).row_spacing(8).column_spacing(8)
         .max_children_per_line(3).min_children_per_line(1).homogeneous(true).build();
-    for (at, (icon, title, what, idea)) in IDEAS.iter().enumerate() {
+    for (at, (icon, title, what, idea)) in which.enumerate() {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
         row.set_halign(gtk::Align::Center);
         let pic = gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic"));
@@ -93,24 +117,16 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
         // (the button takes the focus, not the cell around it)
         if let Some(cell) = btn.parent() {
             cell.set_focusable(false);
-            if at > 3 {
+            if at >= keep {
                 spare.push(cell);
             }
         }
     }
-    let ideas = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    ideas.set_valign(gtk::Align::Start);
-    ideas.set_margin_top(4);
-    ideas.set_margin_bottom(24);
-    // as wide as the box above it
-    flow.set_margin_start(24);
-    flow.set_margin_end(24);
-    ideas.append(&adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&flow).build());
-    Welcome { root: b, ideas, connect, spare, mark, service }
+    flow
 }
 
 /// From nothing to a first job: which service, its key, does it work.
-fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box) {
+fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk::PasswordEntry) {
     let c = gtk::Box::new(gtk::Orientation::Vertical, 10);
     c.add_css_class("connect");
     c.set_visible(false);
@@ -134,7 +150,7 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box) {
             let p = list[(i as usize).min(list.len() - 1)];
             key.set_visible(p.needs_key());
             say.set_markup(&if p.needs_key() {
-                format!("{}. <a href=\"{k}\">Make a key here</a>, then paste it. It's kept on this computer, readable only by you.",
+                format!("{}. <a href=\"{k}\">Make a key here</a>, then paste it. It stays on this computer.",
                         md::escape(&capital(p.about)), k = md::escape(p.keys))
             } else {
                 format!("{}. Start it first, then press Connect.", md::escape(&capital(p.about)))
@@ -182,7 +198,7 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box) {
     let t = tried.clone();
     go.connect_clicked(move |_| t());
     key.connect_activate(move |_| tried());
-    (c, row)
+    (c, row, key)
 }
 
 pub(super) fn capital(s: &str) -> String {

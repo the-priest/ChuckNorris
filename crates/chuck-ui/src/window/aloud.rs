@@ -98,7 +98,7 @@ fn draw(cr: &cairo::Context, (w, h): (f64, f64), c: gdk::RGBA, look: Look, level
 
 impl Bar {
     pub fn new() -> Bar {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
         root.add_css_class("composer");
         root.add_css_class("talk");
         root.set_visible(false);
@@ -449,7 +449,7 @@ fn hear(shared: &Shared) -> Option<String> {
         match e {
             Heard::Listening => st.turn(Turn::Yours),
             Heard::Speech => {
-                st.ui.talk.say("…", true);
+                st.ui.talk.say("I'm listening.", true);
                 st.turn(Turn::Heard);
             }
             Heard::Level(l) => st.ui.talk.level(l),

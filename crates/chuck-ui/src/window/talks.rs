@@ -155,10 +155,7 @@ impl State {
         self.set_running(self.running.is_some());
         self.refresh_header();
         // (what stood beside the last one may be nothing beside this one)
-        if self.ui.side_btn.is_active() && !self.ui.split.is_collapsed() && self.opts.open.is_none() && !self.panel.worth_a_look()
-            && !Settings::load().map.contains_key("side_panel") {
-            self.ui.side_btn.set_active(false);
-        }
+        self.leave_panel();
         if !self.saved.entries.is_empty() {
             self.show_panel();
         }

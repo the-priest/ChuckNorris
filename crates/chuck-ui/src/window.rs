@@ -459,6 +459,15 @@ impl State {
         }
     }
 
+    /// What the side panel came for is gone: its room goes back to the
+    /// conversation (unless you opened it yourself).
+    fn leave_panel(&self) {
+        if !self.behind && self.ui.side_btn.is_active() && !self.ui.split.is_collapsed() && self.opts.open.is_none() && !self.panel.worth_a_look()
+            && !Settings::load().map.contains_key("side_panel") {
+            self.ui.side_btn.set_active(false);
+        }
+    }
+
     /// The side panel is there while there's something in it to see, unless
     /// you closed it (and always, if you opened it).
     fn show_panel(&self) {
@@ -804,6 +813,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     st.panel.job_finished();
     st.panel.tick();
     refresh_programs(st, shared);
+    st.leave_panel();
     st.show_panel(); // (a server it left up has its buttons there)
     refresh_daemons(st, shared);
     st.saved.progress.finished = done;
@@ -1659,6 +1669,10 @@ pub fn build(app: &adw::Application, opts: Options) {
             for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), meter_box.upcast_ref()].into_iter().chain(first.spare.iter()) {
                 b.add_setter(w, "visible", Some(&false.to_value()));
             }
+            // (its name has the room its picture took)
+            if let Some(pic) = scope.prev_sibling() {
+                b.add_setter(&pic, "visible", Some(&false.to_value()));
+            }
             b.add_setter(&first.mark, "pixel-size", Some(&64i32.to_value()));
             b.add_setter(&first.service, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
         }
@@ -1966,9 +1980,10 @@ pub fn build(app: &adw::Application, opts: Options) {
         });
     }
     // (before it is there: the first words of a reopened conversation would be selected else)
-    gtk::prelude::GtkWindowExt::set_focus(&window, Some(&input));
+    let first_word: gtk::Widget = if shared.borrow().ui.connect.get_visible() { first.key.clone().upcast() } else { input.clone().upcast() };
+    gtk::prelude::GtkWindowExt::set_focus(&window, Some(&first_word));
     window.present();
-    input.grab_focus();
+    first_word.grab_focus();
     // a damaged settings file: where what was in it went, or "not connected" would be all there is to read
     if let Some(p) = Settings::load().problem {
         let d = adw::AlertDialog::new(Some("Your settings couldn't be read"), Some(&format!("{}.\n\nConnect your AI again, or put the file right and restart Chuck.",

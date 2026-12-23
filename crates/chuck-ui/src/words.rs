@@ -27,7 +27,6 @@ mod imp {
         type ParentType = gtk::Widget;
 
         fn class_init(k: &mut Self::Class) {
-            k.set_layout_manager_type::<gtk::BinLayout>();
             k.set_css_name("words");
         }
     }
@@ -41,6 +40,24 @@ mod imp {
     }
 
     impl WidgetImpl for Words {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            self.label.get().map_or(gtk::SizeRequestMode::ConstantSize, |l| l.request_mode())
+        }
+
+        fn measure(&self, way: gtk::Orientation, other: i32) -> (i32, i32, i32, i32) {
+            let Some(l) = self.label.get() else { return (0, 0, -1, -1) };
+            let (least, best, a, b) = l.measure(way, other);
+            // (Pango breaks a line with the room beside code counted, and says how wide it is without)
+            let more = if way == gtk::Orientation::Horizontal && l.label().contains(" letter_spacing=") { 6 } else { 0 };
+            (least, best + more, a, b)
+        }
+
+        fn size_allocate(&self, w: i32, h: i32, base: i32) {
+            if let Some(l) = self.label.get() {
+                l.size_allocate(&gtk::Allocation::new(0, 0, w, h), base);
+            }
+        }
+
         fn snapshot(&self, to: &gtk::Snapshot) {
             match (self.label.get(), &*self.lang.borrow()) {
                 (Some(l), None) => super::grounds(self.obj().upcast_ref(), l, to),
@@ -170,7 +187,7 @@ fn grounds(w: &gtk::Widget, l: &gtk::Label, to: &gtk::Snapshot) {
                 }
                 for x in line.x_ranges(a, b).chunks_exact(2) {
                     let (x0, x1) = (left + px(x[0].min(x[1])), left + px(x[0].max(x[1])));
-                    let r = graphene::Rect::new(at.x() + x0 - 3.5, (at.y() + base - em * 1.02).round(), x1 - x0 + 7.0, (em * 1.36).round());
+                    let r = graphene::Rect::new(at.x() + x0 - 3.0, (at.y() + base - em * 1.02).round(), x1 - x0 + 6.0, (em * 1.36).round());
                     let r = gsk::RoundedRect::from_rect(r, em * 0.34);
                     to.push_rounded_clip(&r);
                     to.append_color(&w.color(), r.bounds());
@@ -214,12 +231,27 @@ pub fn spaced(m: &str) -> std::borrow::Cow<'_, str> {
             wide[n] = true;
         }
     }
+    // (a line never ends inside `-q` or `a/b`: only between the words of code, or in one too long for it)
+    let whole = |at: usize| {
+        let word = bits[at..].iter().take_while(|b| !tag(b) && !matches!(**b, " " | "\n")).count();
+        (word > 0 && word <= 28 && bits[at..at + word].iter().any(|b| !b.starts_with(char::is_alphanumeric))).then_some(at + word)
+    };
+    let (mut code, mut until) = (false, None);
     let mut out = String::with_capacity(m.len() + 200);
-    for (b, wide) in bits.iter().zip(wide) {
+    for (at, (b, wide)) in bits.iter().zip(wide).enumerate() {
+        if until == Some(at) {
+            out.push_str("</span>");
+            until = None;
+        }
+        if code && (bits[at - 1] == "<tt>" || bits[at - 1] == " ") {
+            until = whole(at);
+            if until.is_some() { out.push_str("<span allow_breaks=\"false\">") }
+        }
+        code = *b == "<tt>" || code && *b != "</tt>";
         match *b {
             "<tt>" => out.push_str(&format!("<span font_family=\"{MONO}\" size=\"88%\" font_features=\"calt=0,liga=0\">")),
             "</tt>" => out.push_str("</span>"),
-            b if wide => out.push_str(&format!("<span letter_spacing=\"{}\">{b}</span>", if b == " " { 4500 } else { 3000 })),
+            b if wide => out.push_str(&format!("<span letter_spacing=\"{}\">{b}</span>", if b == " " { 4500 } else { 5000 })),
             b => out.push_str(b),
         }
     }
@@ -233,8 +265,11 @@ mod tests {
     #[test]
     fn room_beside_code() {
         assert_eq!(spaced("no code &amp; none"), "no code &amp; none");
-        let s = |t: &str| spaced(t).replace(&format!(" font_family=\"{MONO}\" size=\"88%\" font_features=\"calt=0,liga=0\""), "").replace(" letter_spacing=\"4500\"", "+").replace(" letter_spacing=\"3000\"", "+");
-        assert_eq!(s("a <tt>b&lt;c</tt>, d"), "a<span+> </span><span>b&lt;c</span><span+>,</span> d");
+        let s = |t: &str| spaced(t).replace(&format!(" font_family=\"{MONO}\" size=\"88%\" font_features=\"calt=0,liga=0\""), "").replace(" letter_spacing=\"4500\"", "+").replace(" letter_spacing=\"5000\"", "+");
+        assert_eq!(s("a <tt>b c</tt>, d"), "a<span+> </span><span>b c</span><span+>,</span> d");
+        let one = "<span allow_breaks=\"false\">";
+        assert_eq!(s("<tt>grep -q b&lt;c x</tt>"), format!("<span>grep {one}-q</span> {one}b&lt;c</span> x</span>"));
+        assert_eq!(s(&format!("<tt>{}/b</tt>", "a".repeat(40))), format!("<span>{}/b</span>", "a".repeat(40)));
         assert_eq!(s("<b><tt>b</tt></b>&amp;d"), "<b><span>b</span></b><span+>&amp;</span>d");
         assert_eq!(s("a\n<tt>b</tt>\nc"), "a\n<span>b</span>\nc");
     }
