@@ -191,6 +191,13 @@ place, so a full disk or a crash in the middle leaves the project as it was or a
 packed when it has grown, cut at its oldest points beyond 1 GB, and deleted after 90 days without use.
 `crates/chuck-store/tests/undo.rs` attacks all of it, with random changes too (`CHUCK_UNDO_SEEDS=1000`).
 
+What checkpoints don't reach is kept another way (`chuck_store::kept`). A job's commands find Chuck's own `rm`
+first in their PATH (`rm.sh`): it makes a second name for everything that is about to go, in `kept/`, and then calls
+the real one. On the same disk that costs neither time nor room; from another one, up to 200 MB is copied, and for
+more the user is asked. What takes files away without `rm` (`>`, `mv`, `sed -i`, `find -delete`, `git reset --hard`,
+`sudo rm`) is read from the command before it runs (`takes`). `crates/chuck-runtime/tests/kept.rs` runs every way of
+losing a file that came to mind, brings it all back and compares (`CHUCK_KEPT_SEEDS=1000` for more of it).
+
 ## Tests
 
 `cargo test --workspace` needs no key and no internet. A scripted model writes calls in odd formats,

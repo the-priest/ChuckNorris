@@ -1,5 +1,18 @@
 # Changelog
 
+## 19.5.0
+
+- **What Chuck deletes can be brought back, wherever it was.** Until now that was so for files in a project. Now everything a job
+  deletes or writes over elsewhere is kept for 30 days: with `rm`, `mv`, `cp`, `>`, `sed -i`, `find -delete`, `sudo rm`, `git reset
+  --hard`, an unpacked archive and more, a repository's `.git` included. "Go back to" on the right has a **Bring back** for each, and
+  in the terminal it is `chuck kept`. It costs no time, and no room beyond what was deleted. What is there in the meantime is kept too.
+- **It asks first when nothing could bring it back**: a file too big to copy from another disk, databases (`DROP TABLE`), containers' data
+  (`docker compose down -v`), `crontab -r`, `git push --force`, deleting on a server, disks and virtual machines. With "no limits" it
+  never asks, as before.
+- The points under "Go back to" say in plain words what they were taken before.
+- Chuck leaves nothing behind in `/tmp` any more: what the voice and the hidden browser put there for a moment is in a folder nobody else
+  can read, and gone with Chuck.
+
 ## 19.4.0
 
 - **Undo gives back exactly what was there.** It is written anew and tested on folders made to be as awkward as possible. Every byte comes back:

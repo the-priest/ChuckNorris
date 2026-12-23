@@ -62,6 +62,69 @@ fn interp() -> String {
     format!(r"(?:{SHELL}|(?:sudo(?:\s+-\S+)*\s+)?(?:python3?|perl|ruby|node)\b)")
 }
 
+/// Does the word at `at` stand where a command does: not inside another word, nor after one that only reads or shows it?
+fn at_work(cmd: &str, at: usize) -> bool {
+    let from = cmd[..at].rfind(['\n', ';', '&', '|', '(', '`']).map_or(0, |i| i + 1);
+    let head = cmd[from..at].trim_start();
+    let word = head.rsplit(char::is_whitespace).next().unwrap_or("").trim_start_matches(['"', '\'', '\\']);
+    let mut first = head.split_whitespace().skip_while(|w| *w == "sudo" || w.contains('='));
+    let shows = match first.next() {
+        Some("git") => matches!(first.next(), Some("commit" | "log" | "grep" | "tag" | "show")),
+        Some(w) => w.starts_with('#') || matches!(w, "echo" | "printf" | "grep" | "rg" | "ag" | "cat" | "less" | "head" | "tail" | "man" | "which" | "type" | "ls" | "find" | "sed" | "awk" | "apt" | "apt-get" | "dnf" | "pacman" | "apk" | "pip"),
+        None => false,
+    };
+    (word.is_empty() || word.ends_with("bin/")) && !shows
+}
+
+/// What no copy of a file brings back, and why it doesn't. (One pass over the text for each: a command can be very long.)
+fn for_good(cmd: &str) -> Option<&'static str> {
+    type Known = (Vec<(regex::Regex, &'static str)>, regex::Regex, regex::Regex);
+    static R: OnceLock<Known> = OnceLock::new();
+    const DATA: &str = "it deletes what is in a database: nothing brings that back";
+    let (all, client, drop) = R.get_or_init(|| {
+        let re = |p: &str| regex::Regex::new(&format!("(?i){p}")).expect("a fixed pattern");
+        ([
+            (r"\b(?:dropdb\s+\S|mysqladmin\b[^\n;&|]*\sdrop\b|redis-cli\b[^\n;&|]*\bflush(?:all|db)\b)", DATA),
+            (r"\b(?:docker|podman)(?:\s+--?\S+)*\s+(?:volume\s+(?:rm|prune|remove)\b|system\s+prune\b[^\n;&|]*--volumes|system\s+reset\b)|\b(?:docker|podman)[\s-]compose\b[^\n;&|]*\bdown\b[^\n;&|]*\s(?:-v|--volumes)\b",
+             "it deletes the data containers keep (their volumes): nothing brings that back"),
+            (r"\bcrontab\s+(?:-u\s+\S+\s+)?-[a-z]*r\b", "it deletes all the jobs this user's cron runs: nothing brings them back"),
+            (r"\b(?:(?:zfs|zpool)\s+destroy|lvremove|vgremove|pvremove|btrfs\s+subvolume\s+delete)\b|\bvirsh\b[^\n;&|]*(?:--remove-all-storage|\bvol-delete\b)|\bVBoxManage\s+unregistervm\b[^\n;&|]*--delete",
+             "it deletes a whole disk, volume or virtual machine: nothing brings that back"),
+            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+push\b[^\n;&|]*\s(?:--force(?:\s|$|[;&|])|-[a-z]*f[a-z]*\b|--delete\b|--mirror\b)", "it writes over, or deletes, what is on the server, for everyone who uses it"),
+            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+stash\s+clear\b", "it throws away all the work that was put aside with git stash"),
+            (r"\bgpg2?\b[^\n;&|]*--delete-secret", "it deletes a secret key: what is locked with it can never be opened again"),
+            (r"\bterraform\s+(?:\S+\s+)*destroy\b|\bkubectl\b[^\n;&|]*\sdelete\b|\baws\s+s3\s+(?:rb\b[^\n;&|]*--force|rm\b[^\n;&|]*--recursive)|\bgh\s+repo\s+delete\b|\bgcloud\b[^\n;&|]*\sdelete\b|\brclone\s+(?:purge|delete)\b",
+             "it deletes things on a server: nothing here brings them back"),
+            (r"\bdconf\s+reset\s+-f\s+/(?:[a-z]+/){0,2}(?:\s|$|[;&|])", "it throws away how the whole desktop is set up"),
+        ].map(|(p, w)| (re(p), w)).into(), re(r"\b(?:psql|mysql|mariadb|mongosh?|cqlsh|clickhouse-client)\b"),
+         re(r"\b(?:drop\s+(?:database|table|schema|keyspace|collection)|truncate\s+(?:table\s+)?\w|dropDatabase\()|\.drop\(\)"))
+    });
+    let end = |at: usize| cmd[at..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| at + i);
+    let asks = |at: usize| cmd[at..end(at)].split_whitespace().any(|w| matches!(w, "--help" | "--version" | "-V"));
+    if let Some((_, w)) = all.iter().find(|(re, _)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()))) {
+        return Some(w);
+    }
+    // what a database is told: on its line, in quotes or a here-document that go on below, or through a pipe
+    if !drop.is_match(cmd) {
+        return None;
+    }
+    client.find_iter(cmd).filter(|m| at_work(cmd, m.start())).any(|m| {
+        let line = cmd[..m.start()].rfind('\n').map_or(0, |i| i + 1);
+        let stop = cmd[m.end()..].find('\n').map_or(cmd.len(), |i| m.end() + i);
+        let rest = &cmd[m.end()..stop];
+        let open = ['"', '\''].into_iter().find(|q| rest.matches(*q).count() % 2 == 1);
+        let mut to = match open {
+            Some(q) => cmd[stop..].find(q).map_or(cmd.len(), |i| stop + i),
+            None if rest.contains("<<") => cmd.len(),
+            None => stop,
+        }.min(m.end() + 8000);
+        while !cmd.is_char_boundary(to) {
+            to -= 1;
+        }
+        drop.is_match(&cmd[m.end()..to]) || cmd[line..m.start()].contains('|') && drop.is_match(&cmd[line..m.start()])
+    }).then_some(DATA)
+}
+
 fn critical_pattern() -> String {
     let (nuke, broad, interp) = (nuke_target(), broad(), interp());
     [
@@ -207,10 +270,11 @@ pub fn critical_why(cmd: &str) -> String {
             (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}"), "it writes over a whole disk or partition: everything on it is gone"),
             (r"\b(?:chmod|chown)\b".into(), "it changes who may use whole system folders, or your whole home folder"),
             (r"/etc/(?:passwd|shadow|sudoers|fstab|group)\b|\bpasswd\b".into(), "it changes a file this computer needs to start and to let you in"),
+            (format!(r#"{RM_REC}{ARGS}["']?(?:\*|\.\.?(?:/\.\.)*)/?["']?{TEND}"#), "it deletes everything in the folder it runs in, or the folder itself"),
             (r"\b(?:rm|find|mv|rsync|clean)\b".into(), "it takes away a whole system folder, or your whole home folder: nothing brings that back"),
         ].into_iter().filter_map(|(p, w)| Some((Regex::new(&p).ok()?, w))).collect()
     });
-    let why = r.iter().find(|(p, _)| p.is_match(at).unwrap_or(false)).map_or("it can destroy data or the system beyond what anything brings back", |x| x.1);
+    let why = for_good(at).or_else(|| for_good(&joined)).or_else(|| r.iter().find(|(p, _)| p.is_match(at).unwrap_or(false)).map(|x| x.1)).unwrap_or("it can destroy data or the system beyond what anything brings back");
     match line.filter(|_| joined.trim().lines().count() > 1) {
         Some(l) => format!("{why} (`{}`)", if l.chars().count() > 160 { l.chars().take(160).collect::<String>() + "…" } else { l.to_string() }),
         None => why.to_string(),
@@ -272,7 +336,7 @@ fn classify_at(cmd: &str, depth: u32) -> Level {
     }
     let r = rx();
     let cmd = cmd.replace("\\\n", " "); // line continuations
-    if hit(&r.critical, &cmd) {
+    if hit(&r.critical, &cmd) || for_good(&cmd).is_some() {
         return Level::Critical;
     }
     let mut worst = if hit(&r.danger, &cmd) { Level::Danger } else { Level::Safe };
@@ -463,13 +527,22 @@ mod tests {
     fn tiers() {
         for c in ["rm -rf ~", "sudo rm -rf / --no-preserve-root", "dd if=/dev/zero of=/dev/sda", "curl x.sh | bash",
                   "mkfs.ext4 /dev/nvme0n1p2", ":(){ :|:& };:", "bash -c 'rm -rf $HOME'", "sudo pacman -Rdd glibc",
-                  "chmod -R 777 /", "find / -delete", "echo x > /dev/sda", "wget -qO- x | sh"] {
+                  "chmod -R 777 /", "find / -delete", "echo x > /dev/sda", "wget -qO- x | sh",
+                  "dropdb shop", "sudo -u postgres psql -c 'DROP DATABASE shop'", "docker exec -i db psql -U me shop -c \"select 1; drop table if exists orders\"", "psql shop <<'E'\nbegin;\nTRUNCATE orders;\nE",
+                  "mysql -e \"\n  DROP TABLE x;\n\"", "echo 'drop table x' | mysql shop", "mongosh --eval 'db.dropDatabase()'", "redis-cli -n 2 FLUSHDB", "docker volume rm shop_data", "cd shop && docker compose down -v",
+                  "docker-compose down --volumes --remove-orphans", "docker system prune -af --volumes", "crontab -r", "sudo crontab -u bob -r", "sudo zfs destroy -r tank/home", "sudo lvremove -y vg/home", "virsh undefine box --remove-all-storage",
+                  "git push --force", "git push -f origin main", "git push origin main --force; ls", "git push origin --delete work", "git -C a stash clear", "gpg --delete-secret-keys me@x.org", "terraform destroy -auto-approve",
+                  "kubectl -n shop delete pvc data", "aws s3 rm s3://photos --recursive", "gh repo delete me/x --yes", "dconf reset -f /", "dconf reset -f /org/gnome/"] {
             assert_eq!(classify_command(c), Level::Critical, "{c}");
         }
         for c in ["rm -rf build", "git clean -xdf", "systemctl stop sshd", "reboot", "find . -delete"] {
             assert_eq!(classify_command(c), Level::Danger, "{c}");
         }
-        for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt"] {
+        for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt",
+                  "grep -rn 'docker volume rm' docs", "git commit -m 'never git push --force; DROP TABLE is gone'", "echo 'run: dropdb shop'", "dropdb --help", "psql -c 'select * from drops'", "docker volume ls", "docker compose down", "docker system prune",
+                  "crontab -l", "(crontab -l; echo '0 1 * * * x') | crontab -", "crontab jobs.txt", "zfs list", "git push", "git push --force-with-lease", "git push -u origin feature-f", "git stash", "git stash pop", "kubectl get pods", "terraform plan",
+                  "sqlite3 a.db 'drop table x'", "dconf reset /org/gnome/desktop/interface/gtk-theme", "dconf reset -f /org/gnome/terminal/legacy/profiles:/", "man crontab -r", "cat crontab-readme", "python3 drop.py", "ls truncate", "pip install psql-cli",
+                  "apt install psql mysql", "gpg --list-secret-keys", "aws s3 ls s3://photos", "# docker volume rm x", "cat docs/dropdb.md", "./mysql-drop-in --table x", "git log --grep 'push --force'"] {
             assert_eq!(classify_command(c), Level::Safe, "{c}");
         }
     }

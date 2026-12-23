@@ -153,7 +153,7 @@ impl LeadRun<'_> {
         }
         let what = what.trim();
         let now = chuck_sandbox::now_secs() as i64;
-        let label = |p: &chuck_store::Point| p.label.trim_start_matches("chuck: ").to_string();
+        let label = |p: &chuck_store::Point| p.said().replacen("Before ", "before ", 1);
         if what.is_empty() || what == "list" {
             let l: Vec<String> = points.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({} s ago)", i + 1, label(p), (now - p.at).max(0))).collect();
             return (true, format!("{} points", points.len()), format!("POINTS OF THIS JOB, newest first (```undo <n>``` puts the folder back to one, ```undo start``` to the \

@@ -109,6 +109,16 @@ pub struct Point {
     pub label: String,
 }
 
+impl Point {
+    /// What it is, for a person: "Before \"fix the parser\"".
+    pub fn said(&self) -> String {
+        match self.label.trim_start_matches("chuck: ") {
+            "before rewind" => "Before files were put back".into(),
+            l => match l.strip_prefix("before ") { Some(what) => format!("Before {what}"), None => l.into() },
+        }
+    }
+}
+
 /// A path in the folder, as the system has it: any bytes.
 type Name = Vec<u8>;
 
@@ -1474,7 +1484,7 @@ fn over_again(f: &mut dyn FnMut() -> std::io::Result<()>) -> std::io::Result<()>
 }
 
 /// From one place to another, on another disk too (rights, dates, links and all).
-fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
     // (a folder that can't be written in can't be moved either)
     let shut = from.symlink_metadata()?.permissions().mode() & 0o7777;
     let shut = Some(shut).filter(|m| m & 0o200 == 0 && from.symlink_metadata().is_ok_and(|m| m.is_dir()));

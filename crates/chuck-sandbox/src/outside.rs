@@ -126,7 +126,7 @@ fn allowed(p: &Path, root: &Path, home: &Path) -> bool {
 /// `cat` or `tee` writes out (a file's contents name paths that are never
 /// opened). A heredoc fed to anything else (a shell, python…) is code, and
 /// stays.
-pub(crate) fn without_data_heredocs(cmd: &str) -> String {
+pub fn without_data_heredocs(cmd: &str) -> String {
     let mut out = String::new();
     let mut lines = cmd.lines();
     while let Some(line) = lines.next() {

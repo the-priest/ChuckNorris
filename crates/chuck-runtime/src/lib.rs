@@ -28,6 +28,7 @@ pub mod prompts;
 pub mod resume;
 pub mod schemas;
 pub mod scout;
+mod takes;
 mod second;
 pub mod skills;
 pub mod words;

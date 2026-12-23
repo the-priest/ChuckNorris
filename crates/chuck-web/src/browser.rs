@@ -604,6 +604,10 @@ fn launch(exe: &Path, o: &Options, startup: Duration) -> Result<(Browser, String
     args.push("about:blank".into());
     let mut c = Command::new(exe);
     chuck_tools::tag(&mut c);
+    // (what it puts aside while it runs goes when Chuck ends, even if it is stopped)
+    if let Ok(d) = chuck_tools::scratch::place() {
+        c.env("TMPDIR", d);
+    }
     c.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     unsafe {
         c.pre_exec(|| {

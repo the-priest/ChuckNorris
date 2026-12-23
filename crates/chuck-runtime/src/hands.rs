@@ -136,7 +136,10 @@ impl LeadRun<'_> {
             "mail" => self.mail(arg, &call.body),
             "calendar" => self.calendar(arg, &call.body),
             "hear" => self.hear(exec.outputs.as_deref(), exec.page, arg, &call.body),
-            "undo" => self.undo(self.id, if arg.is_empty() { call.body.trim() } else { arg }),
+            "undo" => {
+                let what = if arg.is_empty() { call.body.trim() } else { arg };
+                match what.split_whitespace().next() { Some("kept") => self.kept(what), _ => self.undo(self.id, what) }
+            }
             "skill" => {
                 let (ok, t) = crate::skills::tool(&crate::skills::dir(), arg, &call.body);
                 (ok, clip(t.lines().next().unwrap_or(""), 120), t)
@@ -162,6 +165,48 @@ impl LeadRun<'_> {
 
     /// The user's yes for something, unless this job has it. `key`: what
     /// "for this job" covers.
+    /// ```undo kept```, `kept <n>`, `kept drop <n>`: what was deleted or written over where the points don't reach.
+    fn kept(&mut self, what: &str) -> (bool, String, String) {
+        use chuck_store::kept;
+        let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
+        let all = kept::list();
+        let words: Vec<&str> = what.split_whitespace().skip(1).collect();
+        let pick = |n: Option<&&str>| n.and_then(|n| n.parse::<usize>().ok()).and_then(|n| all.get(n.wrapping_sub(1)));
+        match words.as_slice() {
+            [] | ["list"] if all.is_empty() => (true, "nothing is kept".into(), "KEPT: nothing. What a job deletes or writes over outside its project is kept for a month from now on.".into()),
+            [] | ["list"] => {
+                let l: Vec<String> = all.iter().take(30).enumerate().map(|(i, k)| format!("{}. {}, until {}, from: {}", i + 1, k.said(), k.until(), clip(&k.why.replace('\n', " "), 160))).collect();
+                (true, format!("{} kept", all.len()), format!("KEPT, newest first (```undo kept <n>``` puts it back where it was, ```undo kept drop <n>``` deletes it for good and frees its room: \
+                    the user is asked):\n{}{}", l.join("\n"), if all.len() > 30 { format!("\n(and {} older)", all.len() - 30) } else { String::new() }))
+            }
+            ["drop" | "delete", n] => {
+                let Some(k) = pick(Some(n)) else { return bad(format!("[undo kept: there is no {n}. ```undo kept``` lists them]")) };
+                if let Err(e) = self.allow(&format!("delete {} for good", k.said()), "nothing brings it back after that", Asks::Critical, "", "") {
+                    return bad(e);
+                }
+                match kept::let_go(&k.id) {
+                    Ok(b) => (true, format!("{} freed", kept::room(b)), format!("[{} is gone for good, and its {} are free again]", k.said(), kept::room(b))),
+                    Err(e) => bad(format!("[undo kept: {e}]")),
+                }
+            }
+            [n] => {
+                let Some(k) = pick(Some(n)) else { return bad(format!("[undo kept: there is no {n}. ```undo kept``` lists them]")) };
+                if matches!(self.ctx.cfg.access, Access::ReadOnly | Access::Sandbox | Access::SandboxNet) {
+                    return bad("[refused: with this access setting nothing on the computer is changed]".into());
+                }
+                match kept::back(&k.id) {
+                    Ok((done, not)) if not.is_empty() => {
+                        let l: Vec<String> = done.iter().map(|p| p.display().to_string()).collect();
+                        (true, format!("{} back", l.len()), format!("[back as it was: {}. What was there in the meantime is kept now (```undo kept```)]", clip(&l.join(", "), 1500)))
+                    }
+                    Ok((done, not)) => bad(format!("[undo kept: {} back; not these: {}]", done.len(), clip(&not.join("; "), 1500))),
+                    Err(e) => bad(format!("[undo kept: {e}]")),
+                }
+            }
+            _ => bad("[undo kept: ```undo kept``` lists what is kept, ```undo kept <n>``` brings one back, ```undo kept drop <n>``` deletes it for good]".into()),
+        }
+    }
+
     fn allow(&mut self, what: &str, why: &str, kind: Asks, key: &str, always: &str) -> Result<(), String> {
         let access = self.ctx.cfg.access;
         match access {
@@ -542,13 +587,15 @@ impl LeadRun<'_> {
                 }
                 let mut res = StepResult::default();
                 let (wrap, script, stdin) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
+                let keeper = if wrap.is_none() { match exec.keeps(cmd, &mut res) { Ok(k) => k, Err(e) => { self.refused.extend(res.refused); return bad(e) } } } else { None };
                 self.end_program(name);
                 // (a window is the user's: it is opened, and doesn't end with the job)
                 let app = !terminal && script.contains("__open '");
                 let (keys, typed) = std::sync::mpsc::channel();
                 let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), terminal, since: Default::default() };
                 let clock = std::time::SystemTime::now();
-                let (stop, log, ended, root, env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
+                let (stop, log, ended, root, mut env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
+                env.extend(keeper.as_ref().map(|k| k.env(self.ctx.cfg.access.no_limits())).unwrap_or_default());
                 let spawned = std::thread::Builder::new().name("chuck-bg".into()).spawn(move || {
                     let mut on = |c: &str| log.lock().unwrap().push(c);
                     let mut o = chuck_tools::RunOpts::new(&root);
@@ -559,6 +606,7 @@ impl LeadRun<'_> {
                     if x.exit > 125 && log.lock().unwrap().text.is_empty() {
                         log.lock().unwrap().push(&x.output); // it never ran: why
                     }
+                    drop(keeper.map(chuck_store::kept::Keeper::settle));
                     *ended.lock().unwrap() = Some(x.exit);
                 });
                 if spawned.is_err() {

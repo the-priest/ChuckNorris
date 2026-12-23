@@ -5,6 +5,7 @@ pub mod budget;
 pub mod chats;
 pub mod checkpoint;
 pub mod crashlog;
+pub mod kept;
 pub mod ledger;
 pub mod memory;
 pub mod settings;

@@ -15,6 +15,7 @@ use chuck_core::evidence::test_counts;
 use chuck_core::{CriterionId, EvidenceKind};
 use chuck_sandbox::{about_the_computer, bwrap, classify_command, git_disarm, now_secs, prepare, root_word, secrets_named, Access,
     Jail, Level};
+use chuck_store::kept::{self, Keeper};
 use chuck_tools::{bash, fingerprint, RunOpts, Wrap};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -86,7 +87,19 @@ pub struct Grants {
     pub named: HashSet<String>,
     /// What this job made itself: its own to change.
     pub made: Vec<PathBuf>,
+    /// What is younger than this, too.
+    pub began: Began,
     how: Option<Root>,
+}
+
+/// When the job began.
+#[derive(Clone, Copy)]
+pub struct Began(pub std::time::SystemTime);
+
+impl Default for Began {
+    fn default() -> Began {
+        Began(std::time::SystemTime::now())
+    }
 }
 
 /// A command's output as it comes, kept in a file once it's more than is
@@ -455,10 +468,19 @@ impl Exec<'_> {
         };
         let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
         let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), format!("set -x\n{script}")));
-        let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, real);
+        // what it takes away where Undo doesn't reach is kept (in a jail it reaches nothing of the kind)
+        let keeper = if wrap.is_none() && !looking {
+            match self.keeps(&cmd, res) {
+                Ok(k) => k,
+                Err(e) => return self.refuse(tag, &cmd, "nothing would bring it back: not approved", e, res),
+            }
+        } else {
+            None
+        };
+        let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, (real, keeper.as_ref()));
         // `test -z "$(git status --porcelain)"` fails without a word: what it compared
         if let Some((wrap, script)) = silent.filter(|_| !r.ok() && !r.timed_out && r.output.trim().is_empty()) {
-            let t = self.run_cmd(&cmd, &script, wrap, None, real).0;
+            let t = self.run_cmd(&cmd, &script, wrap, None, (real, None)).0;
             r.output = t.output.lines().filter(|l| l.starts_with('+')).collect::<Vec<_>>().join("\n");
         }
         r.output = crate::make::hide(&self.env, r.output);
@@ -485,6 +507,9 @@ impl Exec<'_> {
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
+        if let Some(k) = keeper {
+            self.settle(&cmd, k, res);
+        }
         // (`./start.sh; echo "exit $?"` failed too)
         static SAYS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let failed = !r.ok() || SAYS.get_or_init(|| regex::Regex::new(r"(?mi)^\W*(?:exit(?: ?code| ?status)?|rc|status)\W*[1-9]\d*\W*$").expect("valid regex")).is_match(&r.output);
@@ -577,7 +602,44 @@ impl Exec<'_> {
         }
     }
 
-    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, theirs: bool)
+    /// What `cmd` is about to take away where Undo doesn't reach has a copy first. What can't have one is
+    /// asked about. Err: the user said no.
+    pub(crate) fn keeps(&self, cmd: &str, res: &mut StepResult) -> Result<Option<Keeper>, String> {
+        let k = Keeper::new(cmd, (!self.whole).then_some(self.root), self.grants.lock().unwrap().began.0);
+        let not = k.as_ref().map(|k| k.take_all(&crate::takes::takes(cmd, self.root))).unwrap_or_default();
+        // (who said yes to it knows)
+        if !not.is_empty() && !self.sandbox.access.no_limits() && classify_command(cmd) != Level::Critical {
+            let named: Vec<String> = not.iter().take(3).map(|c| format!("{}{}", c.0.display(), if c.1 > 0 { format!(" ({})", kept::room(c.1)) } else { String::new() })).collect();
+            let why = format!("it takes away {}, and there is nowhere to keep a copy: nothing brings that back", named.join(", "));
+            self.may(&Need { what: cmd, why: &why, outside: &[], critical: true, always: "" }, res)?;
+        }
+        Ok(k)
+    }
+
+    /// The command is over: what was kept is told, and what `rm` left undone is asked about.
+    pub(crate) fn settle(&self, cmd: &str, k: Keeper, res: &mut StepResult) {
+        let (kept, refused) = k.settle();
+        for r in refused {
+            let what = format!("rm {}", r.args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
+            let why = "there is nowhere to keep a copy of it (too big, or on a disk where nothing can be kept): nothing brings it back";
+            let told = match self.may(&Need { what: &what, why, outside: &[], critical: true, always: "" }, res) {
+                Err(e) => e,
+                Ok(_) => match r.delete() {
+                    Ok(()) => format!("[the user agreed: {} is deleted now, for good. What that command would have done after it is still to do]", r.said()),
+                    Err(e) => format!("[the user agreed, but it couldn't be deleted: {e}]"),
+                },
+            };
+            res.feedback.push(told);
+        }
+        let Some(k) = kept else { return };
+        if classify_command(cmd) != Level::Safe {
+            self.events.emit(Event::Notice { id: self.id, text: format!("kept until {}, in case you want it back: {}", k.until(), k.said()) });
+        }
+        let room = if k.bytes > 200 << 20 { format!("; its {} stay taken on the disk until ```undo kept drop 1```, which the user is asked about", kept::room(k.bytes)) } else { String::new() };
+        res.feedback.push(format!("[kept until {} as it was before: {}. ```undo kept 1``` brings it back{room}]", k.until(), k.said()));
+    }
+
+    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, (theirs, keeper): (bool, Option<&Keeper>))
         -> (chuck_tools::RunResult, Option<PathBuf>)
     {
         let id = self.id;
@@ -601,6 +663,7 @@ impl Exec<'_> {
         o.stdin = stdin;
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
+        o.env.extend(keeper.map(|k| k.env(self.sandbox.access.no_limits())).unwrap_or_default());
         let r = bash(script, o);
         let rest = veil.rest();
         if !rest.is_empty() {

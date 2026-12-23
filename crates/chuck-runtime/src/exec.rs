@@ -494,7 +494,12 @@ impl<'a> Exec<'a> {
             self.grants.lock().unwrap().made.push(top);
             return Ok(None);
         }
-        if mine { Ok(None) } else { Ok(keep_copy(abs)) }
+        Ok(if mine { None } else { self.copied(abs, &format!("{tag} {}", abs.display())) })
+    }
+
+    /// The file as it is, kept before it is changed where Undo doesn't reach. -> where
+    fn copied(&self, abs: &Path, why: &str) -> Option<PathBuf> {
+        chuck_store::kept::copy(abs, why, (!self.whole).then_some(self.root), self.grants.lock().unwrap().began.0)?.copy_of(abs)
     }
 
     /// Run every call in `reply`. What got in the agent's way is written
@@ -767,6 +772,14 @@ impl<'a> Exec<'a> {
                 },
                 None => {}
             }
+        } else if self.whole {
+            for d in chuck_tools::patch::parse(&b.body).unwrap_or_default() {
+                for f in [d.old, d.new].into_iter().flatten().filter_map(|f| chuck_tools::safe(self.root, &f).ok()) {
+                    kept = self.copied(&f, &label).or(kept);
+                }
+            }
+        } else if let Some(abs) = &outside {
+            kept = self.copied(abs, &label);
         }
         Some((dir, rel, kept))
     }
@@ -1733,25 +1746,6 @@ fn a_pdf(web: &chuck_web::Web, url: &str) -> Result<chuck_web::Page, chuck_web::
     }
     let name = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("").to_string();
     Ok(chuck_web::Page { url: url.to_string(), title: Some(name).filter(|n| !n.is_empty()), text: chuck_tools::close_up(&text), via: None, when: None, links: Vec::new(), places: Vec::new() })
-}
-
-/// The file as it is, copied aside before it's changed (there is no
-/// checkpoint outside a project). Copies older than a month are cleared.
-fn keep_copy(abs: &Path) -> Option<PathBuf> {
-    let base = chuck_store::ledger::data_dir().join("backups");
-    if !abs.is_file() || abs.metadata().is_ok_and(|m| m.len() > 200 << 20) {
-        return None;
-    }
-    let month = Duration::from_secs(30 * 86400);
-    for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
-        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > month) {
-            let _ = std::fs::remove_dir_all(e.path());
-        }
-    }
-    let to = base.join(chuck_store::ledger::local_stamp("%Y-%m-%d_%H-%M-%S")).join(abs.strip_prefix("/").unwrap_or(abs));
-    std::fs::create_dir_all(to.parent()?).ok()?;
-    std::fs::copy(abs, &to).ok()?;
-    Some(to)
 }
 
 #[cfg(test)]

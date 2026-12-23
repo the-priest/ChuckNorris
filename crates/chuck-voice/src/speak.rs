@@ -736,10 +736,9 @@ impl Voice {
         gen
     }
 
+    /// (what is spoken is nobody else's to hear)
     fn scratch() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("chuck-voice-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        d
+        chuck_tools::scratch::place().unwrap_or_else(|_| std::env::temp_dir())
     }
 
     /// The warm Kokoro, started if it isn't. -> whether it pauses between sentences itself.

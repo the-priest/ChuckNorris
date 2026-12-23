@@ -114,6 +114,21 @@ fn main() {
     let slow = if mode == "midrun" { 6 } else { 0 };
     std::fs::write(proj.join("pytest.py"), format!("import time\ntime.sleep({slow})\nprint('3 passed in 0.02s')\n")).unwrap();
     let (web, base) = if matches!(mode.as_str(), "research" | "chat" | "badchat" | "pictures" | "news" | "newswait") { research_web() } else { (None, String::new()) };
+    if mode == "kept" {
+        // what earlier jobs deleted, as it is kept
+        let home = chuck_sandbox::jail::home();
+        for (files, why) in [(vec!["Documents/thesis/chapter 1.tex", "Documents/thesis/chapter 2.tex"], "rm -rf ~/Documents/thesis"), (vec![".bashrc"], "write ~/.bashrc"),
+                             (vec!["Pictures/2019/anna.jpg", "Pictures/2019/the long evening at the lake with everybody.jpg", "Pictures/2020/b.jpg", "Pictures/2021/c.jpg", "Music/d.ogg"], "find ~ -name '*.jpg' -delete")] {
+            let k = chuck_store::kept::Keeper::new(why, None, std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+            for f in files.iter().map(|f| home.join(f)) {
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(&f, "x".repeat(41_000)).unwrap();
+                k.take(&f, chuck_store::kept::How::Gone).unwrap();
+                std::fs::remove_file(&f).unwrap();
+            }
+            k.settle();
+        }
+    }
     if mode == "daemons" {
         // a reminder and a daemon, both due: the window's first check fires them
         let cfg = chuck_store::settings::config_dir();
@@ -335,6 +350,7 @@ fn main() {
         "midrun" => vec!["commands", "gate"],
         "research" | "chat" | "badchat" | "pictures" | "news" | "newswait" => vec!["research"],
         "daemons" => vec!["inbox", "daemons"],
+        "kept" => vec!["checkpoints"],
         "computer" => vec!["plan", "gate", "devices"],
         "health" => vec!["devices"],
         _ => vec!["gate"],

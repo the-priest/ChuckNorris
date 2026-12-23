@@ -28,7 +28,7 @@ fn main() {
         return window(&acts);
     }
     let cases: &[Case] = &[("commands", commands), ("asked", asked), ("stopped", stopped), ("killed", killed), ("twice", twice), ("gone", gone),
-                                        ("deleted", deleted), ("choices", choices)];
+                                        ("deleted", deleted), ("choices", choices), ("brought_back", brought_back)];
     let only = std::env::args().nth(1).filter(|a| !a.starts_with('-')).unwrap_or_default();
     // (each has a home of its own: side by side)
     let failed: Vec<&str> = std::thread::scope(|s| {
@@ -227,6 +227,22 @@ fn deleted(h: &Home) {
     assert_eq!(h.chats("").len(), 0, "{:#?}", h.chats(""));
 }
 
+/// What a job deleted outside its project: listed on the right, and back at a click, with what stands there now not lost either.
+fn brought_back(h: &Home) {
+    let photos = h.0.join("Photos");
+    std::fs::create_dir(&photos).unwrap();
+    std::fs::write(photos.join("anna.jpg"), "a face").unwrap();
+    let (_, screen) = h.window("300 say job rid: ~/Photos; 500 idle", 1200);
+    assert!(!photos.exists() && screen.contains("~/Photos (1 file, 6 bytes)") && screen.contains("kept until"), "{screen}");
+    std::fs::create_dir(&photos).unwrap();
+    std::fs::write(photos.join("new.jpg"), "another").unwrap();
+    let (_, screen) = h.window("600 press Bring back; 900 till Brought back; 1000 done back; 1100 press Bring back; 1500 press Bring back", 2400);
+    assert!(screen.contains("Brought back") && screen.contains("~/Photos"), "{screen}");
+    // (three times: the old one, the one that made way for it, and the old one again)
+    let there: Vec<_> = std::fs::read_dir(&photos).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(there == ["anna.jpg"] && std::fs::read_to_string(photos.join("anna.jpg")).unwrap() == "a face", "{there:?}\n{screen}");
+}
+
 /// Choices made in words, right and wrong ones.
 fn choices(h: &Home) {
     let (_, screen) = h.window("200 say /access look; 400 say /access everything; 600 say /folder /none/such; 800 say /model none; 1000 say /access ask; 1200 say job quick: go; 1400 idle; 1600 say /new; 1800 say /clear", 2400);
@@ -266,6 +282,7 @@ fn window(acts: &str) {
         match () {
             _ if last.contains("what did I say while") => if all.contains("and be brief") { "You said to be brief.".into() } else { "I don't know.".into() },
             _ if last.contains("what colour was it") => if all.contains("the blue one") { "It was blue, you said so.".into() } else { "No idea.".into() },
+            _ if last.contains("job rid") => if mine.iter().any(|m| m.contains("kept until")) { "Rid of it.".into() } else { "```bash\nrm -r ~/Photos\n```".into() },
             _ if last.contains("job quick") => "Quick is done.".into(),
             _ if last.contains("job ask") => if all.contains("the blue one") { "Painted blue.".into() } else { "```ask\nWhich colour?\n```".into() },
             _ if done => "Slow is done.".into(),

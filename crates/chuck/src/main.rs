@@ -45,6 +45,7 @@ JOBS
   chuck ask \"a question\"       an answer; nothing is changed
   chuck continue [-C DIR]      carry on a job that wasn't finished, from where it stopped
   chuck rewind [-C DIR] [--list | N]    put a folder back as it was before the last job
+  chuck kept [N | drop N]      what it deleted or wrote over elsewhere, kept for a month: bring it back
   While it works: type to tell it more, Ctrl-C to stop it (twice: at once).
 
 SETTINGS (the window has the same ones)
@@ -156,7 +157,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
         let st = look::style();
         for (n, p) in pts.iter().enumerate().take(20) {
             let differ = match sh.changed_since(&p.sha).len() { 0 if sh.is_as_it_was(&p.sha) => "as it is now".to_string(), 0 => "only what git ignores is different now".into(), 1 => "1 file is different now".into(), k => format!("{k} files are different now") };
-            println!("{}", look::row(&format!("{:>3}  {:<13}", n + 1, ago(p.at)), &format!("{}  {}", p.label.trim_start_matches("chuck: "), st.dim(&format!("{differ} · {}", &p.sha[..10]))), 20, look::wide()));
+            println!("{}", look::row(&format!("{:>3}  {:<13}", n + 1, ago(p.at)), &format!("{}  {}", p.said(), st.dim(&format!("{differ} · {}", &p.sha[..10]))), 20, look::wide()));
         }
         println!("\n{}", st.dim("chuck rewind N puts the folder back to one of them"));
         return 0;
@@ -171,7 +172,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
     let Some(p) = pick else { fail("no such checkpoint: `chuck rewind --list` shows them") };
     match sh.restore(&p.sha) {
         Ok((undo, changed)) => {
-            look::say(&format!("{} is as it was {} ({}): {} put back.", sh.work.display(), match ago(p.at) { a if a == "just now" => "a moment ago".into(), a => a }, p.label.trim_start_matches("chuck: "),
+            look::say(&format!("{} is as it was {} ({}): {} put back.", sh.work.display(), match ago(p.at) { a if a == "just now" => "a moment ago".into(), a => a }, p.said(),
                                match changed.len() { 1 => "1 file".into(), n => format!("{n} files") }));
             if let Some(l) = sh.lost_said(&p.sha) {
                 look::say(&l.replace('`', ""));
@@ -181,6 +182,42 @@ fn cmd_rewind(args: &[String]) -> i32 {
         }
         Err(e) => fail(&e.to_string()),
     }
+}
+
+/// `chuck kept [N | drop N]`: what jobs deleted or wrote over outside a project; back to where it was, or gone for good.
+fn cmd_kept(args: &[String]) -> i32 {
+    use chuck_store::kept;
+    let all = kept::list();
+    let pick = |n: Option<&String>| n.and_then(|n| n.trim_start_matches('#').parse::<usize>().ok()).and_then(|n| n.checked_sub(1)).and_then(|n| all.get(n))
+        .unwrap_or_else(|| fail(if all.is_empty() { "nothing is kept" } else { "chuck kept [N | drop N], with N as `chuck kept` numbers them" }));
+    match args.first().map(String::as_str) {
+        None | Some("--list" | "-l" | "list") => {}
+        Some("drop") => {
+            let k = pick(args.get(1));
+            let said = k.said();
+            let bytes = kept::let_go(&k.id).unwrap_or_else(|e| fail(&e));
+            look::say(&format!("Gone for good: {said}. {} of disk free again.", kept::room(bytes)));
+            return 0;
+        }
+        Some(_) => {
+            let (done, not) = kept::back(&pick(args.first()).id).unwrap_or_else(|e| fail(&e));
+            if !done.is_empty() {
+                look::say(&format!("Back where it was: {}", done.iter().map(|p| kept::short(p)).collect::<Vec<_>>().join(", ")));
+            }
+            not.iter().for_each(|n| look::say(&format!("Not brought back: {n}")));
+            return i32::from(!not.is_empty());
+        }
+    }
+    if all.is_empty() {
+        look::say("Nothing is kept. What Chuck deletes or writes over outside a project is, for a month; in a project there is `chuck rewind`.");
+        return 0;
+    }
+    let st = look::style();
+    for (n, k) in all.iter().enumerate() {
+        println!("{}", look::row(&format!("{:>3}  {:<13}", n + 1, ago(k.at)), &format!("{}  {}", k.said(), st.dim(&format!("until {}", k.until()))), 20, look::wide()));
+    }
+    println!("\n{}", st.dim("chuck kept N brings one back; chuck kept drop N deletes it for good"));
+    0
 }
 
 /// `chuck remind <when>: <what>` · `chuck job <when>: <what>`: kept as it is, no AI asked now
@@ -430,6 +467,7 @@ fn main() {
             job::run(a, false)
         }
         Some("rewind") => cmd_rewind(&args[1..]),
+        Some("kept") => cmd_kept(&args[1..]),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
             let mcp = chuck_mcp::Manager::new(chuck_mcp::config_path());
@@ -501,7 +539,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "doctor", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "doctor", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

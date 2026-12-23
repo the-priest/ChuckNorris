@@ -96,8 +96,15 @@ exactly there, even after a restart.
 own git. `/diff` shows every change, and `/undo` puts it all back, byte for byte: files, folders, links, rights, and
 git repositories inside the project with their history. What git ignores comes back too, as long as it is small. Big
 ignored files, and what can be made again (`node_modules`, `target`), aren't kept, and Chuck says so when one is missing.
-It covers the project's files: a program it installed, or a setting it changed elsewhere on the computer, is undone by
-asking for it. It is no backup: the snapshots are on the same disk, and those nobody used for 90 days are deleted.
+A program it installed, or a setting it changed elsewhere on the computer, is undone by asking for it.
+
+**What it deletes is kept.** Outside a project, whatever a job deletes or writes over stays on your disk for 30 days first:
+your files, a repository's history, settings files. **Bring back** on the right, `chuck kept`, or asking for it puts it
+back where it was. Keeping it takes no time, and no room until it is really gone. Before Chuck deletes something it can't
+keep (too big a file on another disk, a database, a container's data), it asks. Caches, `node_modules`, the Trash and what
+the job made itself aren't kept, and neither is what a program deletes by itself, without `rm` or a command Chuck can read.
+
+Neither is a backup: it all lies on the same disk. Snapshots nobody used for 90 days are deleted.
 
 ## What it may do without asking
 
@@ -246,6 +253,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck ask "what changed in GTK 4.16?"` | an answer; nothing is changed |
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--no-limits`, `-v`) |
 | `chuck continue` · `chuck rewind` | carry on a job · put a folder back |
+| `chuck kept` | what it deleted or wrote over elsewhere: bring it back |
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |
 | `chuck devices` · `connect` · `on` · `kit` | your other machines |
 | `chuck setup` · `key` · `models` · `access` | the AI, its key and model, and what Chuck may do |
@@ -340,6 +348,7 @@ rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/
 | `~/.config/chucknorris/daemons.json` · `inbox.json` | what is scheduled · what was reported |
 | `~/.local/share/chucknorris/fleet-chats/` | conversations |
 | `~/.local/share/chucknorris/checkpoints/` · `resume/` | snapshots to go back to · jobs that can carry on |
+| `~/.local/share/chucknorris/kept/` | what jobs deleted or wrote over outside a project, for 30 days |
 | `~/.local/share/chucknorris/memory/` | facts it was told to keep |
 | `~/.local/share/chucknorris/browser/` | the browser's sign-ins (Settings › Web clears them) |
 | `~/.local/state/chucknorris/chuck.log` | errors, with keys blanked |

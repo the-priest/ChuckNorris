@@ -763,29 +763,61 @@ impl Panel {
         }
     }
 
-    pub fn set_checkpoints(&self, points: &[chuck_store::Point], busy: bool, on_rewind: Rc<dyn Fn(String)>) {
+    /// `kept`: what jobs deleted or wrote over where no point reaches.
+    pub fn set_checkpoints(&self, points: &[chuck_store::Point], kept: &[chuck_store::kept::Kept], busy: bool, on_rewind: Rc<dyn Fn(String)>, on_kept: Rc<dyn Fn(String)>) {
         clear(&self.checkpoints.body);
-        self.checkpoints.root.set_visible(!points.is_empty());
-        self.checkpoints.summary.set_label(&match points.len() {
-            0 => String::new(),
-            n => plural(n, "point"),
+        self.checkpoints.root.set_visible(!points.is_empty() || !kept.is_empty());
+        self.checkpoints.summary.set_label(&match (points.len(), kept.len()) {
+            (0, 0) => String::new(),
+            (0, k) => format!("{k} kept"),
+            (n, 0) => plural(n, "point"),
+            (n, k) => format!("{}, {k} kept", plural(n, "point")),
         });
-        if points.is_empty() {
-            self.checkpoints.body.append(&label("Chuck takes one before every step that changes a project.", &["panel-dim"]));
-            return;
-        }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let ago = |at: i64| {
+            let s = (now - at).max(0);
+            if s < 60 { "Just now".into() } else if s < 3600 { format!("{} min ago", s / 60) } else if s < 172_800 { format!("{} h ago", s / 3600) } else { format!("{} days ago", s / 86_400) }
+        };
+        for k in kept.iter().take(if points.is_empty() { 15 } else { 6 }) {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.add_css_class("panel-row");
+            let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            col.set_hexpand(true);
+            let first = k.things.first().cloned().unwrap_or_default();
+            let name = crate::shown(&first.file_name().unwrap_or_default().to_string_lossy()).into_owned();
+            let one_line = |t: &str, class: &str, cut| {
+                let l = label(t, &[class]);
+                l.set_wrap(false);
+                l.set_ellipsize(cut);
+                l
+            };
+            col.append(&one_line(&match k.things.len() { 0 | 1 => name, n => format!("{name} and {} more", n - 1) }, "panel-text", pango::EllipsizeMode::Middle));
+            col.append(&one_line(&chuck_store::kept::short(first.parent().unwrap_or(&first)), "panel-meta", pango::EllipsizeMode::Middle));
+            col.append(&one_line(&format!("{} · until {}", ago(k.at), k.until()), "panel-meta", pango::EllipsizeMode::End));
+            let all: Vec<String> = k.things.iter().take(12).map(|t| chuck_store::kept::short(t)).chain((k.things.len() > 12).then(|| format!("and {} more", k.things.len() - 12))).collect();
+            col.set_tooltip_text(Some(&format!("{}\n\n{}, {}\nBefore: {}", all.join("\n"), plural(k.files as usize, "file"), chuck_store::kept::room(k.bytes), k.why.chars().take(300).collect::<String>())));
+            row.append(&col);
+            let b = gtk::Button::with_label("Bring back");
+            b.add_css_class("pill-sm");
+            b.set_valign(gtk::Align::Center);
+            b.set_sensitive(!busy);
+            b.set_tooltip_text(Some("Put it back where it was (what is there now is kept instead)"));
+            let (id, cb) = (k.id.clone(), on_kept.clone());
+            b.connect_clicked(move |_| cb(id.clone()));
+            row.append(&b);
+            self.checkpoints.body.append(&row);
+        }
         for p in points.iter().take(15) {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.add_css_class("panel-row");
             let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
             col.set_hexpand(true);
-            col.append(&label(p.label.trim_start_matches("chuck: "), &["panel-text"]));
-            let s = (now - p.at).max(0);
-            let when: String = if s < 60 { "Just now".into() } else if s < 3600 { format!("{} min ago", s / 60) } else if s < 172_800 {
-                format!("{} h ago", s / 3600)
-            } else { format!("{} days ago", s / 86_400) };
-            let w = label(&when, &["panel-meta"]);
+            let l = label(&p.said(), &["panel-text"]);
+            l.set_lines(2);
+            l.set_ellipsize(pango::EllipsizeMode::End);
+            l.set_tooltip_text(Some(&p.said()));
+            col.append(&l);
+            let w = label(&ago(p.at), &["panel-meta"]);
             w.set_tooltip_text(Some(&p.sha[..10.min(p.sha.len())]));
             col.append(&w);
             row.append(&col);

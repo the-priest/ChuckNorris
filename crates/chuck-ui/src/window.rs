@@ -2342,6 +2342,21 @@ fn act(sh: &Shared, what: &str) {
         ("delete", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
             delete(sh, l);
         },
+        // the first button with these words on it, if it can be pressed
+        ("press", words) => {
+            fn find(w: &gtk::Widget, words: &str) -> Option<gtk::Button> {
+                let mut next = w.first_child();
+                while let Some(c) = next {
+                    if let Some(b) = c.downcast_ref::<gtk::Button>().filter(|b| b.is_sensitive() && b.label().is_some_and(|l| l == words)).cloned().or_else(|| find(&c, words)) {
+                        return Some(b);
+                    }
+                    next = c.next_sibling();
+                }
+                None
+            }
+            let all = sh.borrow().ui.window.clone();
+            match find(all.upcast_ref(), words) { Some(b) => b.emit_clicked(), None => eprintln!("scripted: no button `{words}`") }
+        }
         ("menu", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
             let near = sh.borrow().ui.chats.clone();
             row_menu(sh, l, &near, 40.0, 60.0);

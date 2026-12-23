@@ -121,7 +121,8 @@ fn one(tag: &str) -> Option<Value> {
                         "the file", "optional lines: `language: japanese` (else found out), `speakers: yes` (who says what; or how many, or their names in the order they speak), \
                          `save: talk.srt` (or .vtt, .txt, .md)", &["arg"]),
         "review" => block("review", "A second pair of eyes on the work before it is done: another agent looks for what is wrong.", "", "what to look at most (optional)", &[]),
-        "undo" => block("undo", "Put the project back to an earlier point of this job.", "nothing (lists the points), `<n>`, `start`, or a file", "", &[]),
+        "undo" => block("undo", "Put the project back to an earlier point of this job; or bring back what was deleted or written over anywhere else on the computer (kept for a month).",
+                        "nothing (lists the points), `<n>`, `start`, or a file; `kept` (lists what is kept from elsewhere), `kept <n>` (brings it back), `kept drop <n>` (for good)", "", &[]),
         "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),
         _ => return None,
     })

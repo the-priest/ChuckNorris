@@ -333,12 +333,34 @@ pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
     }
 }
 
-/// The checkpoints of the project worked in (the whole computer has none).
+/// The checkpoints of the project worked in (the whole computer has none), and what jobs deleted elsewhere.
 pub(super) fn refresh_checkpoints(st: &State, shared: &Shared) {
     let points = st.project().and_then(|f| chuck_store::Shadow::new(&f, &chuck_store::checkpoint::default_store()).ok())
         .map(|sh| sh.points(15)).unwrap_or_default();
-    let sh = shared.clone();
-    st.panel.set_checkpoints(&points, st.running.is_some() || st.putting_back, Rc::new(move |sha: String| rewind(&sh, &sha)));
+    // (in a project, what has to do with it, or is from today)
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let here = st.project();
+    let kept: Vec<_> = chuck_store::kept::list().into_iter().filter(|k| here.as_ref().is_none_or(|f| now - k.at < 86_400 || k.things.iter().any(|t| t.starts_with(f)))).collect();
+    let (sh, sh2) = (shared.clone(), shared.clone());
+    st.panel.set_checkpoints(&points, &kept, st.running.is_some() || st.putting_back, Rc::new(move |sha: String| rewind(&sh, &sha)), Rc::new(move |id: String| bring_back(&sh2, &id)));
+}
+
+/// What a job deleted or wrote over, back to where it was.
+fn bring_back(shared: &Shared, id: &str) {
+    let mut st = shared.borrow_mut();
+    if st.running.is_some() || st.putting_back {
+        return;
+    }
+    let id = id.to_string();
+    files_back(&mut st, shared, move || {
+        let plain = |l: &[PathBuf]| l.iter().take(8).map(|p| format!("- `{}`", tilde(p))).chain((l.len() > 8).then(|| format!("- and {} more", l.len() - 8))).collect::<Vec<_>>().join("\n");
+        match chuck_store::kept::back(&id) {
+            Ok((done, not)) if not.is_empty() => ("Brought back", "info-card", plain(&done)),
+            Ok((done, not)) => ("Not all of it is back", "gap-card", format!("{}Couldn't be brought back:\n\n{}", if done.is_empty() { String::new() } else { format!("Back where it was:\n\n{}\n\n", plain(&done)) },
+                not.iter().map(|n| format!("- {n}")).collect::<Vec<_>>().join("\n"))),
+            Err(e) => ("Couldn't bring it back", "gap-card", e),
+        }
+    });
 }
 
 pub(super) fn rewind(shared: &Shared, sha: &str) {
@@ -356,11 +378,8 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         st.toast("Chuck is putting files back: one moment");
         return;
     }
-    st.putting_back = true;
-    refresh_checkpoints(&st, shared);
-    let (tx, rx) = channel();
     let sha = sha.to_string();
-    std::thread::Builder::new().name("put-back".into()).spawn(move || {
+    files_back(&mut st, shared, move || {
         let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| Ok((s.restore(&sha)?.1, s.lost_said(&sha))));
         let (kind, class, mut text, lost) = match r {
             Ok((changed, lost)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(&folder)), lost),
@@ -378,6 +397,17 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         if let Some(l) = lost {
             text = format!("{text}\n\n{l}");
         }
+        (kind, class, text)
+    });
+}
+
+/// Files being put back, away from the window; then the card that says what came of it (its title, kind and text).
+fn files_back(st: &mut State, shared: &Shared, f: impl FnOnce() -> (&'static str, &'static str, String) + Send + 'static) {
+    st.putting_back = true;
+    refresh_checkpoints(st, shared);
+    let (tx, rx) = channel();
+    std::thread::Builder::new().name("put-back".into()).spawn(move || {
+        let (kind, class, text) = f();
         let _ = tx.send(Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] });
     }).ok();
     // (it is said in the conversation it was asked in, whichever is open then)

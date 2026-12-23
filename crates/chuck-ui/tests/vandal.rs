@@ -296,18 +296,22 @@ fn window(seed: u64) {
     let ending = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (n4, now4, e4) = (note.clone(), now.clone(), ending.clone());
     std::thread::spawn(move || {
-        // (in time this process had: when the whole computer stands still, the window does too)
-        let (mut told, mut own, mut before, mut since) = (0, 0, Instant::now(), (0, 0));
+        // (in time this process had: when the whole computer stands still, the window does too, and when others have all
+        // of its processors, the window waits for its turn: how long, the system counts)
+        let queued = || std::fs::read_to_string(format!("/proc/self/task/{}/schedstat", std::process::id())).ok()
+            .and_then(|t| t.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1_000_000;
+        let (mut told, mut own, mut before, mut since) = (0, 0, Instant::now(), (0, 0, 0));
+        let most = std::env::var("CHUCK_VANDAL_STILL").ok().and_then(|v| v.parse().ok()).unwrap_or(2500);
         loop {
             std::thread::sleep(Duration::from_millis(50));
             own += before.elapsed().as_millis().min(80) as u64;
             before = Instant::now();
             let last = beat.load(Ordering::SeqCst);
             if last != since.0 {
-                since = (last, own);
+                since = (last, own, queued());
             }
-            let gap = own - since.1;
-            if last > 0 && gap > 2500 && told != last && !e4.load(Ordering::SeqCst) {
+            let gap = (own - since.1).saturating_sub(queued() - since.2);
+            if last > 0 && gap > most && told != last && !e4.load(Ordering::SeqCst) {
                 told = last;
                 n4("froze", &gap.to_string(), &now4.lock().unwrap());
             }

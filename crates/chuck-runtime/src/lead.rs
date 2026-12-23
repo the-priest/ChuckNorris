@@ -473,6 +473,7 @@ impl<'a> LeadRun<'a> {
         if let (Some(sh), Some(store)) = (self.shadow.clone(), self.ctx.cfg.checkpoints.clone()) {
             std::thread::Builder::new().name("chuck-tidy".into()).spawn(move || chuck_store::Shadow::tidy(&store, Some(&sh))).ok();
         }
+        std::thread::Builder::new().name("chuck-kept".into()).spawn(chuck_store::kept::tidy).ok();
     }
 
     /// The real change to the folder since the job began: against the
