@@ -8,7 +8,7 @@ use chuck_model::PROVIDERS;
 use chuck_runtime::account;
 
 fn page(title: &str, name: &str, icon: &str) -> adw::PreferencesPage {
-    adw::PreferencesPage::builder().title(title).name(name).icon_name(format!("chuck-{icon}-symbolic")).build()
+    adw::PreferencesPage::builder().title(title).name(name).icon_name(icon).build()
 }
 
 fn side_button(text: &str) -> gtk::Button {
@@ -351,7 +351,7 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                     });
                     row.add_suffix(&trust);
                     if saved.get(&d.name).is_some() {
-                        let x = gtk::Button::from_icon_name("chuck-trash-symbolic");
+                        let x = crate::icons::button("trash");
                         x.add_css_class("flat");
                         x.set_valign(gtk::Align::Center);
                         x.set_tooltip_text(Some("Forget it (nothing on it changes)"));
@@ -551,7 +551,7 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     for p in pages {
         stack.add_named(*p, p.name().as_deref());
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        row.append(&gtk::Image::from_icon_name(p.icon_name().as_deref().unwrap_or("chuck-info-symbolic")));
+        row.append(&crate::icons::image(p.icon_name().as_deref().unwrap_or("info")));
         let l = label(&p.title(), &[]);
         l.set_wrap(false);
         row.append(&l);

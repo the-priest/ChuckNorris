@@ -8,7 +8,7 @@ use crate::words::{spaced, Words};
 /// A button that reads `text` aloud, and stops it while it reads (whether
 /// replies are read aloud by themselves or not: this is asked for).
 pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name("chuck-speaker-symbolic");
+    let b = crate::icons::button("speaker");
     b.set_tooltip_text(Some("Read this aloud"));
     let mine = Rc::new(std::cell::Cell::new(0u64));
     let (voice, status, text) = (voice.clone(), status.clone(), text.to_string());
@@ -23,7 +23,7 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
             return;
         }
         mine.set(voice.speak(&text, &p));
-        b.set_icon_name("chuck-stop-symbolic");
+        crate::icons::on(b, "stop");
         b.add_css_class("reading");
         b.set_tooltip_text(Some("Stop reading"));
         super::voice::follow(&voice, &status, mine.get());
@@ -33,7 +33,7 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
             if v2.speaking(m2.get()) {
                 return glib::ControlFlow::Continue;
             }
-            b2.set_icon_name("chuck-speaker-symbolic");
+            crate::icons::on(&b2, "speaker");
             b2.remove_css_class("reading");
             b2.set_tooltip_text(Some("Read this aloud"));
             glib::ControlFlow::Break
@@ -44,14 +44,14 @@ pub(super) fn read_aloud(voice: &chuck_voice::Voice, status: &gtk::Label, text: 
 
 /// A button that copies `text`, and says that it did.
 fn copy_button(text: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name("chuck-copy-symbolic");
+    let b = crate::icons::button("copy");
     b.set_tooltip_text(Some("Copy"));
     let text = crate::shown(text).into_owned();
     b.connect_clicked(move |b| {
         b.clipboard().set_text(&text);
-        b.set_icon_name("chuck-ok-symbolic");
+        crate::icons::on(b, "ok");
         let b = b.clone();
-        glib::timeout_add_local_once(Duration::from_millis(1300), move || b.set_icon_name("chuck-copy-symbolic"));
+        glib::timeout_add_local_once(Duration::from_millis(1300), move || crate::icons::on(&b, "copy"));
     });
     b
 }
@@ -267,7 +267,7 @@ fn list_row((depth, mark, m): &(usize, String, String)) -> gtk::Grid {
         row.set_direction(gtk::TextDirection::Rtl);
     }
     if let Some(done) = match mark.as_str() { "☑" => Some(true), "☐" => Some(false), _ => None } {
-        let i = gtk::Image::from_icon_name(if done { "chuck-check-symbolic" } else { "chuck-circle-symbolic" });
+        let i = crate::icons::image(if done { "check" } else { "circle" });
         i.add_css_class(if done { "md-done" } else { "md-open" });
         i.set_valign(gtk::Align::Start);
         i.set_tooltip_text(Some(if done { "Done" } else { "Not done" }));
@@ -467,7 +467,7 @@ pub(super) fn card(kind: &str, class: &str) -> (gtk::Box, gtk::Box, gtk::Box) {
     let (title, meta) = heading(kind);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     head.add_css_class("card-head");
-    let icon = gtk::Image::from_icon_name(&format!("chuck-{}-symbolic", card_icon(&title, class)));
+    let icon = crate::icons::tile(card_icon(&title, class), 14.0 / 26.0);
     icon.add_css_class("card-icon");
     icon.set_valign(gtk::Align::Center);
     head.append(&icon);
@@ -563,7 +563,7 @@ fn came_and_went(result: &str) -> String {
 fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Box {
     let d = chuck_runtime::words::did(tool, arg, ok, summary);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let icon = gtk::Image::from_icon_name(&format!("chuck-{}-symbolic", d.icon));
+    let icon = crate::icons::image(d.icon);
     icon.set_margin_end(2);
     row.append(&icon);
     let one = |text: &str, class: &[&str]| {
@@ -593,7 +593,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         row.add_css_class("did");
         col.append(&row);
     } else {
-        let more = gtk::Image::from_icon_name("chuck-right-symbolic");
+        let more = crate::icons::image("right");
         more.set_opacity(0.7);
         row.append(&more);
         let b = gtk::Button::builder().child(&row).halign(gtk::Align::Start).build();
@@ -610,7 +610,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
                 r.set_child(Some(&printed(&tool, &of, &out)));
             }
             r.set_reveal_child(open);
-            more.set_icon_name(Some(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" }));
+            crate::icons::show(&more, if open { "down" } else { "right" });
         });
     }
     if !ok {
@@ -669,7 +669,7 @@ impl AtWork {
         col.add_css_class("did-live");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.add_css_class("did");
-        let icon = gtk::Image::from_icon_name("chuck-now-symbolic");
+        let icon = crate::icons::image("now");
         icon.set_margin_end(2);
         row.append(&icon);
         let (does, what, code) = chuck_runtime::words::doing(tool, cmd);
@@ -705,9 +705,9 @@ impl AtWork {
 
 /// The picture beside a turn the job took.
 fn turn(words: &str) -> &'static str {
-    let named = [("the answer", "chuck-book-symbolic"), ("Checking", "chuck-pulse-symbolic"), ("A look at", "chuck-pulse-symbolic"), ("Working in", "chuck-folder-symbolic"), ("Finding the cause", "chuck-search-symbolic"),
-                 ("starting again", "chuck-undo-symbolic"), ("repeating itself", "chuck-undo-symbolic"), ("notes", "chuck-list-symbolic"), ("used up", "chuck-clock-symbolic")];
-    named.iter().find(|n| words.contains(n.0)).map_or("chuck-info-symbolic", |n| n.1)
+    let named = [("the answer", "book"), ("Checking", "pulse"), ("A look at", "pulse"), ("Working in", "folder"), ("Finding the cause", "search"),
+                 ("starting again", "undo"), ("repeating itself", "undo"), ("notes", "list"), ("used up", "clock")];
+    named.iter().find(|n| words.contains(n.0)).map_or("info", |n| n.1)
 }
 
 /// A line among the steps that isn't one: a warning, a turn the job took.
@@ -715,7 +715,7 @@ fn note_row(kind: &str, words: &gtk::Label) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("did");
     row.add_css_class(match kind { "warn" => "did-warn", "step" => "did-step", _ => "did-dim" });
-    let icon = gtk::Image::from_icon_name(match kind { "warn" => "chuck-warn-symbolic", "step" => turn(&words.text()), _ => "chuck-info-symbolic" });
+    let icon = crate::icons::image(match kind { "warn" => "warn", "step" => turn(&words.text()), _ => "info" });
     icon.set_valign(gtk::Align::Start);
     icon.set_margin_top(2);
     row.append(&icon);
@@ -1360,7 +1360,7 @@ impl State {
         tools.set_valign(gtk::Align::End);
         tools.append(&copy_button(text));
         if let Some(go) = self.go.clone() {
-            let b = gtk::Button::from_icon_name("chuck-pencil-symbolic");
+            let b = crate::icons::button("pencil");
             b.set_tooltip_text(Some("Change it and send it again"));
             let text = text.to_string();
             b.connect_clicked(move |_| go(Do::Again(text.clone())));

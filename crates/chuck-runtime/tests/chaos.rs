@@ -3,7 +3,8 @@
 //! claim that it is done when it isn't. And a user who types into it, stops
 //! it, and carries it on later. Whatever comes, the job ends by itself, says
 //! something about how, never sends the service a conversation it would
-//! refuse, calls nothing done that isn't, and leaves nothing running.
+//! refuse, calls nothing done that isn't, and leaves nothing running. Every
+//! word said into it is answered, kept for when it goes on, or given back.
 //!
 //! CHUCK_CHAOS=<how many jobs> (default 24), CHUCK_CHAOS_FROM=<first seed>.
 
@@ -134,6 +135,8 @@ fn one(seed: u64) -> Result<String, String> {
         std::thread::Builder::new().name(format!("job-{seed}")).spawn(move || {
             let _ = tx.send(rt.run(job));
         }).unwrap();
+        // (each with a mark, to find it again)
+        let (before, mut words) = (model.seen.lock().unwrap().len(), Vec::new());
         let (t0, stops) = (Instant::now(), (d.roll(5) == 0).then(|| Duration::from_millis(d.roll(2500) as u64)));
         let mut asked = 0;
         let report = loop {
@@ -149,7 +152,10 @@ fn one(seed: u64) -> Result<String, String> {
                 }
             }
             if d.roll(60) == 0 {
-                let _ = steer.send(["use b.txt instead", "stop that", "and quickly", "😀"][d.roll(4)].to_string());
+                let mark = format!("w{go}n{}w", words.len());
+                if steer.send(format!("{} {mark}", ["use b.txt instead", "stop that", "and quickly", "😀"][d.roll(4)])).is_ok() {
+                    words.push(mark);
+                }
             }
             if stops.is_some_and(|s| t0.elapsed() > s) {
                 stop.store(true, Ordering::SeqCst);
@@ -177,6 +183,16 @@ fn one(seed: u64) -> Result<String, String> {
             Outcome::Failed { error } => return Err(format!("failed: {error}")),
         };
         told.push(format!("{how} in {:.1} s", t0.elapsed().as_secs_f64()));
+        {
+            let seen = model.seen.lock().unwrap();
+            // (the last request of a job that was stopped was perhaps never answered)
+            let answered: String = seen[before..seen.len().saturating_sub(usize::from(how == "paused")).max(before)].iter().flat_map(|r| &r.messages).map(|m| m["content"].to_string()).collect();
+            let kept = report.unheard.clone().unwrap_or_default() + &report.resume.iter().flat_map(|r| &r.convo).map(|m| m.to_string()).collect::<String>();
+            let lost: Vec<&String> = words.iter().filter(|w| !answered.contains(w.as_str()) && !kept.contains(w.as_str())).collect();
+            if !lost.is_empty() {
+                return Err(format!("{how}, and what was said to it is lost: {lost:?} of {words:?} (round {go})"));
+            }
+        }
         if how != "paused" {
             break;
         }

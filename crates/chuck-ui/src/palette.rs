@@ -118,7 +118,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
                     Some(it) => (icon(it), it.title.clone(), it.shortcut, it.group),
                     None => ("send", format!("Ask Chuck: {}", crate::shown(q.trim())), "", ""),
                 };
-                row.append(&gtk::Image::from_icon_name(&format!("chuck-{pic}-symbolic")));
+                row.append(&crate::icons::image(pic));
                 let t = words(&title, "palette-title");
                 t.set_hexpand(true);
                 row.append(&t);

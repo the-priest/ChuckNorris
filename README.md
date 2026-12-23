@@ -183,7 +183,7 @@ Ctrl+K finds any command by what it does, and `/help` shows them all.
 **As many conversations as you like, at the same time.** Chuck opens with a new one; the earlier ones are in the list on
 the left. While one works, press Ctrl+N and give another task: each has its own job, its own stop button and its own
 undo, and none waits for the others. What Chuck remembers about you is shared by all of them. A conversation in which
-you asked nothing isn't kept.
+you asked nothing isn't kept, but what you had typed and not sent yet is still in its box the next time.
 
 | Key | Does |
 |---|---|
@@ -204,10 +204,11 @@ you asked nothing isn't kept.
 |---|---|
 | `/check [device]` · `/fix [device] [what]` | what's wrong and what's fine · repair it |
 | `/devices` | connect a phone or another PC |
-| `/access` · `/model` · `/connect` | what it may do · which AI thinks · your key |
+| `/access [full, ask or look]` · `/model [name]` · `/connect` | what it may do · which AI thinks · your key |
+| `/folder [path]` | the folder it works in |
 | `/continue [what to add]` | carry on a job that stopped early |
 | `/diff` · `/undo` | every change of the last job · put it all back |
-| `/remind <when>: <what>` | a reminder |
+| `/remind <when>: <what>` | a reminder; `/remind me to call Mum tomorrow at 9` does it too |
 | `/job <when>: <what>` | a job that is done by itself then |
 | `/daemon <when>: <what>` | something to look at then; it reports to the Inbox |
 | `/doctor` | does everything Chuck needs work? |

@@ -44,7 +44,7 @@ fn clear(b: &gtk::Box) {
 }
 
 fn icon(name: &str, classes: &[&str]) -> gtk::Image {
-    let i = gtk::Image::from_icon_name(&format!("chuck-{name}-symbolic"));
+    let i = crate::icons::image(name);
     i.set_valign(gtk::Align::Start);
     for c in classes {
         i.add_css_class(c);
@@ -85,7 +85,7 @@ impl Section {
         head.add_css_class("sec-head");
         head.add_css_class("flat");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let chevron = gtk::Image::from_icon_name(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" });
+        let chevron = crate::icons::image(if open { "down" } else { "right" });
         chevron.add_css_class("sec-chevron");
         let t = label(title, &["sec-title"]);
         t.set_wrap(false);
@@ -108,7 +108,7 @@ impl Section {
         head.connect_clicked(move |_| {
             let open = !r.reveals_child();
             r.set_reveal_child(open);
-            chevron.set_icon_name(Some(if open { "chuck-down-symbolic" } else { "chuck-right-symbolic" }));
+            crate::icons::show(&chevron, if open { "down" } else { "right" });
             on_toggle(name, open);
         });
         Section { root, summary, body, revealer }
@@ -604,8 +604,21 @@ impl Panel {
             let h = label(&head_line, &[if new { "inbox-new" } else { "panel-text" }]);
             h.set_ellipsize(pango::EllipsizeMode::End);
             h.set_wrap(false);
-            head.append(&h);
-            head.append(&label(&format!("{} · {} · {}", s("daemon"), whole(&s("why")), whole(&when)), &["panel-meta"]));
+            h.set_hexpand(true);
+            let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            top.append(&h);
+            let at = label(&when, &["panel-meta"]);
+            at.set_wrap(false);
+            at.set_valign(gtk::Align::Center);
+            top.append(&at);
+            head.append(&top);
+            // (when a reminder was for says no more than when it came)
+            let (who, why) = (s("daemon"), s("why"));
+            let from = label(&if why.is_empty() || why.starts_with("at ") { who } else { format!("{who} · {why}") }, &["panel-meta"]);
+            from.set_wrap(false);
+            from.set_ellipsize(pango::EllipsizeMode::End);
+            from.set_tooltip_text(Some(&from.text()));
+            head.append(&from);
             let body = label(&report, &["panel-text"]);
             body.set_selectable(true);
             body.set_margin_start(6);
@@ -693,14 +706,14 @@ impl Panel {
                 else if d.runs() > 0 { format!(" · ran {}×", d.runs()) } else { String::new() };
             col.append(&label(&format!("{} · {}{}", d.sort(), whole(&chuck_daemon::describe(d.when())), state.replace("ran ", "ran\u{a0}")), &["panel-meta"]));
             row.append(&col);
-            let t = gtk::Button::from_icon_name(if d.enabled() { "chuck-pause-symbolic" } else { "chuck-play-symbolic" });
+            let t = crate::icons::button(if d.enabled() { "pause" } else { "play" });
             t.add_css_class("flat");
             t.set_valign(gtk::Align::Center);
             t.set_tooltip_text(Some(if d.enabled() { "Pause it" } else { "Resume it" }));
             let (id, cb) = (d.id(), on_toggle.clone());
             t.connect_clicked(move |_| cb(id));
             row.append(&t);
-            let x = gtk::Button::from_icon_name("chuck-trash-symbolic");
+            let x = crate::icons::button("trash");
             x.add_css_class("flat");
             x.set_valign(gtk::Align::Center);
             x.set_tooltip_text(Some("Remove it"));
@@ -739,7 +752,7 @@ impl Panel {
             };
             col.append(&label(&format!("{}{scope}", if f.kind() == "core" { "always · " } else { "" }), &["panel-meta"]));
             row.append(&col);
-            let x = gtk::Button::from_icon_name("chuck-trash-symbolic");
+            let x = crate::icons::button("trash");
             x.add_css_class("flat");
             x.set_valign(gtk::Align::Center);
             x.set_tooltip_text(Some("Forget this"));

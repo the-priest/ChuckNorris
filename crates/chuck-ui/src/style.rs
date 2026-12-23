@@ -277,12 +277,17 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 
 .app-name { font-weight: 700; color: @ink; font-size: 15px; }
 .sub      { color: @mute; font-size: 12.5px; }
-.headerbtn { background: transparent; border-radius: 9px; min-width: 34px; min-height: 34px; padding: 0; color: @mute;
-             box-shadow: none; border: none; }
-.headerbtn:hover { background-color: alpha(@ink, 0.07); color: @ink; }
-.headerbtn:checked { background-color: alpha(@ink, 0.07); color: @ink; }
-.speaking-on:checked { color: @accent_hi; background-color: transparent; }
-.speaking-on:checked:hover { background-color: alpha(@ink, 0.07); }
+/* an icon on its squircle, which it draws itself, in the colour called "success" here */
+button.tile, button.tile:hover, button.tile:active, button.tile:checked { background: none; box-shadow: none; border: none; padding: 0; min-width: 0; min-height: 0; border-radius: 12px; }
+.tile image, image.tile { transition: -gtk-icon-palette 160ms ease, color 160ms ease; }
+.headerbtn { color: @mute; }
+.headerbtn image { -gtk-icon-size: 34px; -gtk-icon-palette: success alpha(@ink, 0); }
+.headerbtn:hover, .headerbtn:checked { color: @ink; }
+.headerbtn:hover image, .headerbtn:checked image { -gtk-icon-palette: success alpha(@ink, 0.08); }
+.headerbtn:active image { -gtk-icon-palette: success alpha(@ink, 0.14); }
+.speaking-on:checked { color: @accent_hi; }
+.speaking-on:checked:not(:hover) image { -gtk-icon-palette: success alpha(@ink, 0); }
+windowcontrols > button > image { border-radius: 8px; }
 .meter { color: @mute; font-size: 12.5px; padding: 0 8px; font-feature-settings: "tnum"; }
 
 /* the left side */
@@ -444,19 +449,19 @@ expander-widget > box > title:hover > expander { color: @ink; }
 
 .card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; box-shadow: 0 1px 2px @shade; }
 .card-head { padding: 14px 18px 0 18px; }
-.card-icon { border-radius: 99px; min-width: 24px; min-height: 24px; color: @mute; background-color: @surface2; -gtk-icon-size: 14px; }
+.card-icon { color: @mute; -gtk-icon-size: 26px; -gtk-icon-palette: success @surface2; }
 .card-kind { color: @ink; font-size: 14.5px; font-weight: 700; }
 .card-meta { color: @faint; font-size: 12.5px; font-feature-settings: "tnum"; }
 .card-body { padding: 8px 18px 16px 18px; }
 .card-foot { padding: 0 18px; }
 .card-foot > * { margin-bottom: 16px; }
-.done-card .card-icon { color: @bg; background-color: @good; }
+.done-card .card-icon { color: @bg; -gtk-icon-palette: success @good; }
 .ask-card { border-color: alpha(@accent, 0.42); }
-.ask-card .card-icon { color: @on_accent; background-color: @accent; }
-.info-card .card-icon { color: @accent_hi; background-color: @accent_bg; }
+.ask-card .card-icon { color: @on_accent; -gtk-icon-palette: success @accent; }
+.info-card .card-icon { color: @accent_hi; -gtk-icon-palette: success @accent_bg; }
 .crit-card { border-color: alpha(@bad, 0.5); }
-.crit-card .card-icon { color: @bg; background-color: @bad; }
-.gap-card .card-icon { color: @warn; background-color: alpha(@warn, 0.16); }
+.crit-card .card-icon { color: @bg; -gtk-icon-palette: success @bad; }
+.gap-card .card-icon { color: @warn; -gtk-icon-palette: success alpha(@warn, 0.16); }
 .card-btn { border-radius: 10px; padding: 6px 16px; min-height: 22px; font-size: 13.5px; font-weight: 600; box-shadow: none; }
 .card-btn:not(.suggested-action):not(.destructive-action) { background-color: @surface2; color: @ink; }
 .card-btn:not(.suggested-action):not(.destructive-action):hover { background-color: @surface3; }
@@ -509,9 +514,15 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .composer textview, .composer text { background: transparent; color: @ink; font-size: 15.5px; }
 .composer text selection { background-color: alpha(@accent, 0.35); }
 .composer-hint { color: @faint; font-size: 15.5px; }
-.sendbtn  { border-radius: 11px; min-width: 36px; min-height: 36px; padding: 0; margin-left: 4px; border: none; box-shadow: none; }
-.stopbtn { background-color: @ink; color: @bg; }
-.stopbtn:hover { background-color: @bad; color: @bg; }
+.sendbtn { margin-left: 4px; color: @on_accent; }
+.sendbtn image { -gtk-icon-size: 36px; -gtk-icon-palette: success @accent; }
+.sendbtn:hover image { -gtk-icon-palette: success @accent_hi; }
+.sendbtn:active image { -gtk-icon-palette: success shade(@accent, 0.88); }
+.sendbtn:disabled { color: @mute; opacity: 1; filter: none; }
+.sendbtn:disabled image { -gtk-icon-palette: success @surface3; }
+.stopbtn { color: @bg; }
+.stopbtn image { -gtk-icon-palette: success @ink; }
+.stopbtn:hover image, .stopbtn:active image { -gtk-icon-palette: success @bad; }
 .statusbar { color: @mute; font-size: 13px; font-feature-settings: "tnum"; }
 .at-work { min-height: 2px; border-radius: 99px; background-color: alpha(@accent, 0.18);
            background-image: linear-gradient(90deg, transparent, @accent, transparent); background-size: 34% 100%; background-repeat: no-repeat;
@@ -521,18 +532,22 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .talk { padding: 14px 12px 10px 16px; }
 .talk-words { font-size: 16px; color: @ink; }
 .talk-words.talk-hint { color: @mute; }
-.talk-face { border-radius: 99px; min-width: 40px; min-height: 40px; padding: 0; border: none; box-shadow: none;
-             background-color: @surface2; color: @mute; -gtk-icon-size: 18px; transition: background-color 200ms ease, color 200ms ease; }
-.talk-face:hover { background-color: @surface3; }
+.talk-face { color: @mute; }
+.talk-face image { -gtk-icon-size: 40px; -gtk-icon-palette: success @surface2; }
+.talk-face:hover image { -gtk-icon-palette: success @surface3; }
 .talk-state { font-size: 13.5px; font-weight: 600; color: @mute; }
 .talk-wave { color: alpha(@ink, 0.3); }
 .talk.talk-yours { border-color: alpha(@accent, 0.65); }
-.talk.talk-yours .talk-face { background-color: @accent; color: @on_accent; }
+.talk.talk-yours .talk-face { color: @on_accent; }
+.talk.talk-yours .talk-face image { -gtk-icon-palette: success @accent; }
 .talk.talk-yours .talk-state, .talk.talk-speaks .talk-state { color: @accent_hi; }
 .talk.talk-yours .talk-wave, .talk.talk-speaks .talk-wave { color: @accent; }
-.talk.talk-speaks .talk-face { background-color: @accent_bg; color: @accent_hi; }
-.micbtn.mic-on { color: @accent_hi; background-color: @accent_bg; }
-.micbtn.mic-speech { color: @ink; background-color: alpha(@accent, 0.45); }
+.talk.talk-speaks .talk-face { color: @accent_hi; }
+.talk.talk-speaks .talk-face image { -gtk-icon-palette: success @accent_bg; }
+.micbtn.mic-on { color: @accent_hi; }
+.micbtn.mic-on image { -gtk-icon-palette: success @accent_bg; }
+.micbtn.mic-speech { color: @ink; }
+.micbtn.mic-speech image { -gtk-icon-palette: success alpha(@accent, 0.45); }
 .chip-btn > button { background: transparent; border-radius: 9px; padding: 4px 9px; min-height: 26px; color: @mute; box-shadow: none;
             border: none; font-weight: 500; }
 .chip-btn > button:hover, .chip-btn > button:checked { background-color: alpha(@ink, 0.07); color: @ink; }
@@ -561,9 +576,9 @@ popover.menu > arrow { background: none; border: none; }
 .menu-head { color: @faint; font-size: 12px; font-weight: 600; margin: 10px 12px 4px 12px; }
 .attach-row { padding: 2px 4px 6px 4px; }
 .attach-shot, .pasted-shot { border-radius: 10px; border: 1px solid @line2; }
-.attach-x { min-width: 20px; min-height: 20px; padding: 0; margin: 3px; border-radius: 999px;
-            background-color: rgba(0,0,0,0.65); color: white; box-shadow: none; }
-.attach-x:hover { background-color: @bad; }
+.attach-x { margin: 3px; color: white; }
+.attach-x image { -gtk-icon-size: 20px; -gtk-icon-palette: success rgba(0,0,0,0.65); }
+.attach-x:hover image { -gtk-icon-palette: success @bad; }
 .pasted-btn { padding: 0; border-radius: 10px; }
 
 /* the right side */
@@ -576,7 +591,7 @@ popover.menu > arrow { background: none; border: none; }
 .sec-title { color: @ink; font-size: 13.5px; font-weight: 600; }
 .sec-summary { color: @mute; font-size: 12.5px; font-weight: 400; font-feature-settings: "tnum"; }
 .sec-body { padding: 2px 10px 12px 12px; }
-.step-icon { -gtk-icon-size: 14px; min-width: 18px; min-height: 18px; margin-top: 1px; color: @faint; }
+.step-icon { -gtk-icon-size: 14px; padding: 2px; margin-top: 1px; color: @faint; }
 .step-icon.ok { color: @good; }
 .step-icon.now { color: @accent_hi; }
 .step-icon.no { color: @warn; }

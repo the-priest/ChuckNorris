@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
-    b.set_icon_name(if on { "chuck-speaker-symbolic" } else { "chuck-speaker-off-symbolic" });
+    crate::icons::on(b, if on { "speaker" } else { "speaker-off" });
     b.set_tooltip_text(Some(if on { "Replies are read aloud. Click to stop that; Esc silences one" } else {
         "Read replies aloud" }));
 }

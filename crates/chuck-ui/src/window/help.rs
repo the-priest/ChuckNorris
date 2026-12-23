@@ -18,7 +18,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
         ("Put it back", "The project as it was before the last job", "/undo", "/undo"),
     ]),
     ("Later, by itself", &[
-        ("Remind me", "“in 20m: the oven”, “friday at 15:00: call Mum”, “on the 1st of every month: rent”", "/remind", "/remind in 20m: "),
+        ("Remind me", "“in 20m: the oven”, “to call Mum friday at 15:00”, “on the 1st of every month: rent”", "/remind", "/remind in 20m: "),
         ("Do a job", "“every day at 8: sort my Downloads”", "/job", "/job every day at 8: "),
         ("Keep an eye on something", "“every 2h: is the site up?”, “when a service fails: why?”, “when disk / is above 90%: what grew?” It only looks, and tells you", "/daemon", "/daemon every 2h: "),
     ]),
@@ -29,9 +29,10 @@ const COMMANDS: &[(&str, &[Row])] = &[
         ("What it cost", "This window, today and this month", "/cost", "/cost"),
     ]),
     ("Chuck", &[
-        ("Which AI thinks", "", "/model", "/model"),
+        ("Which AI thinks", "Or say its name at once: /model deepseek-v4.1", "/model", "/model"),
         ("Your key", "The service Chuck thinks with", "/connect", "/connect"),
-        ("What it may do without asking", "", "/access", "/access"),
+        ("What it may do without asking", "Or say it at once: /access full, /access ask, /access look", "/access", "/access"),
+        ("Where it works", "Or say it at once: /folder ~/code/shop", "/folder", "/folder"),
         ("Does everything it needs work?", "", "/doctor", "/doctor"),
         ("What keeps getting in its way", "", "/snags", "/snags"),
         ("Get the newest version", "A row on the left says when there is one", "/update", "/update"),

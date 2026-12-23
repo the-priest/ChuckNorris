@@ -322,9 +322,9 @@ struct State {
     aloud: Option<aloud::Aloud>,
     /// The voice is being fetched.
     setting_up: Rc<Cell<bool>>,
-    /// The conversation that was just deleted, while it can come back, and
-    /// whether it was the open one.
-    deleted: Option<(chat::Deleted, bool)>,
+    /// The conversations that were just deleted, each for as long as its
+    /// message stands, and whether it was the open one.
+    deleted: Vec<(u64, chat::Deleted, bool)>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
     /// Cards still being worked out off the main thread (/doctor, /update).
@@ -337,6 +337,8 @@ struct State {
     prompt: u64,
     cached: u64,
     unsaved: bool,
+    kept: chat::Kept,
+    unsent: chat::Unsent,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -375,7 +377,7 @@ impl State {
         }
         if self.unsaved {
             self.saved.folder = self.folder.display().to_string();
-            self.unsaved = !chat::save_to(&self.file, &self.saved);
+            self.unsaved = !chat::save(&self.file, &self.saved, &mut self.kept);
         }
     }
 
@@ -396,9 +398,69 @@ impl State {
     fn save_all(&mut self) -> bool {
         self.save();
         for t in self.away.iter_mut().filter(|t| t.unsaved && !t.saved.empty()) {
-            t.unsaved = !chat::save_to(&t.file, &t.saved);
+            t.unsaved = !chat::save(&t.file, &t.saved, &mut t.kept);
         }
         !self.unsaved && !self.away.iter().any(|t| t.unsaved && !t.saved.empty())
+    }
+
+    /// What is in the box is kept: with its conversation, or by itself while nothing was said yet.
+    fn keep_box(&mut self) {
+        self.keep_draft();
+        let new = if self.saved.empty() { self.saved.draft().to_string() } else { String::new() };
+        self.unsent.keep(&new);
+    }
+
+    /// One entry leaves the conversation, and its file.
+    fn take_out(&mut self, i: usize) {
+        let e = self.saved.entries.remove(i);
+        self.kept.without(i, e);
+        self.unsaved = true;
+    }
+
+    /// What was said while the job worked and never read by it leaves the
+    /// conversation: it is said again. -> its words and pictures.
+    fn take_back(&mut self, late: &str) -> (String, Vec<PathBuf>) {
+        let (mut said, mut pics) = (Vec::new(), Vec::new());
+        let from = self.saved.entries.iter().rposition(|e| matches!(e, Entry::User { .. })).map_or(0, |i| i + 1);
+        for i in (from..self.saved.entries.len()).rev() {
+            let Entry::Steer { text } = &self.saved.entries[i] else { continue };
+            if slash::known(text) || slash::mistyped(text) {
+                continue; // (never meant for it)
+            }
+            if !late.contains(text.trim()) {
+                break;
+            }
+            said.insert(0, text.clone());
+            let with = matches!(self.saved.entries.get(i + 1), Some(Entry::Pasted { .. }));
+            if let Some(Entry::Pasted { paths }) = self.saved.entries.get(i + 1) {
+                pics.splice(0..0, paths.iter().map(PathBuf::from));
+            }
+            let gone = i..i + 1 + usize::from(with);
+            for w in self.drawn.iter().filter(|d| gone.contains(&d.1)).map(|d| d.0.clone()).collect::<Vec<_>>() {
+                off_screen(self, &w);
+            }
+            for d in self.drawn.iter_mut().filter(|d| d.1 >= gone.end) {
+                d.1 -= gone.len();
+            }
+            for at in gone.rev() {
+                self.take_out(at);
+            }
+        }
+        (if said.is_empty() { late.to_string() } else { said.join("\n\n") }, pics)
+    }
+
+    /// The next job knows what was said while this one worked, and what was
+    /// answered: "no, the blue one" belongs to what was asked.
+    fn tell_history(&mut self) {
+        let from = self.saved.entries.iter().rposition(|e| matches!(e, Entry::User { .. })).map_or(0, |i| i + 1);
+        let said: Vec<String> = self.saved.entries[from..].iter().filter_map(|e| match e {
+            Entry::Steer { text } if !slash::known(text) && !slash::mistyped(text) => Some(format!("(while you worked I said:) {}", text.trim())),
+            Entry::Card { text, .. } => text.split_once("\n\n**You:** ").map(|(q, a)| format!("(you asked: {}) {}", one_line(q, 300), a.trim())),
+            _ => None,
+        }).collect();
+        if let Some((_, asked)) = self.saved.history.last_mut().filter(|(who, _)| who == "user" && !said.is_empty()) {
+            *asked = format!("{asked}\n\n{}", said.join("\n"));
+        }
     }
 
     fn who(&self, id: AgentId) -> String {
@@ -729,7 +791,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
     }
 }
 
-fn finished(st: &mut State, report: JobReport, shared: &Shared) {
+fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     // what the job used is over: what it leaves unused goes back to the system
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     glib::timeout_add_seconds_local_once(3, || {
@@ -741,6 +803,12 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     for (_, l) in st.at_work.drain() {
         l.gone();
     }
+    // what was said too late for it to be read: the next thing to do, or (it was stopped, or failed) back in the box
+    let over = matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. });
+    let late: Vec<String> = report.unheard.take().into_iter().chain(st.running.as_mut().map(|r| std::mem::take(&mut r.late)).unwrap_or_default()).collect();
+    let late = (!late.is_empty()).then(|| late.join("\n\n"));
+    let back = late.as_ref().filter(|_| over || !st.behind).map(|l| st.take_back(l));
+    st.tell_history();
     // the job's final state, read before it is let go
     if let Some(k) = st.running.as_ref().and_then(|r| r.kernel.as_ref()) {
         st.last_ps = k.ps(true);
@@ -772,7 +840,7 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         let head = format!("{kind} · {} · {}", fold::time(took), fmt_usd(report.usd));
         // the summary is on the card: the same words right above it would be there twice
         if matches!(st.saved.entries.last(), Some(Entry::Lead { text, .. }) if text.trim() == reply.trim()) {
-            st.saved.entries.pop();
+            st.take_out(st.saved.entries.len() - 1);
             if let Some(w) = st.ui.transcript.last_child() {
                 off_screen(st, &w);
             }
@@ -857,25 +925,28 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
     let known = said.map_or_else(|| reply.clone(), |t| format!("{t}\n\n[{reply}]"));
     st.saved.history.push(("lead".into(), known));
     st.lane = None;
-    let late: Vec<String> = report.unheard.into_iter().chain(st.running.take().map(|r| r.late).unwrap_or_default()).collect();
+    st.running = None;
     st.ticks = 0; // (what it cost is shown now, not at the next look)
     st.unseen = st.behind;
     st.set_running(false);
     st.save();
     refresh_checkpoints(st, shared);
     refresh_chats(st, shared);
-    // what was said too late for it to be read: the next thing to do, or (it was stopped, or failed) back in the box
-    if !late.is_empty() {
-        let late = late.join("\n\n");
-        if matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. }) {
-            begin(st, shared, late, Vec::new());
-        } else if st.behind {
-            st.say("warn", format!("Chuck didn't get to read this any more: {late}"));
-        } else {
+    if !st.behind {
+        st.catch_up();
+    }
+    match back {
+        Some((text, images)) if over => begin(st, shared, text, images),
+        Some((text, images)) => {
             let buf = st.ui.input.buffer();
             let half = buf.text(&buf.start_iter(), &buf.end_iter(), true);
-            buf.set_text(&if half.trim().is_empty() { late } else { format!("{late}\n{half}") });
+            buf.set_text(&if half.trim().is_empty() { text } else { format!("{text}\n{half}") });
+            let sh = shared.clone();
+            crate::next(move || images.into_iter().for_each(|p| attach_file(&sh, p)));
         }
+        None => if let Some(late) = late {
+            st.say("warn", format!("Chuck didn't get to read this any more: {late}"));
+        },
     }
 }
 
@@ -902,14 +973,35 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         crate::next(move || open(&sh));
         return;
     }
+    if !st.behind {
+        st.keep_draft();
+        st.catch_up();
+    }
     // what you send is seen, also when you were reading further up (going on by itself doesn't take you away)
     if !st.behind && text != "/continue" {
         st.follow.set(true);
     }
     let shown: Vec<String> = images.iter().map(|p| p.display().to_string()).collect();
     if st.running.is_some() {
+        // a command is one while a job runs, too
+        let (mut words, mut there) = (text.clone(), false);
+        if images.is_empty() && !st.behind && (slash::known(&text) || slash::mistyped(&text)) {
+            if let Some(more) = text.strip_prefix("/continue") {
+                if more.trim().is_empty() {
+                    return st.toast("Chuck is at work on it already");
+                }
+                (text, words) = (more.trim().into(), more.trim().into());
+            } else {
+                st.add(Entry::Steer { text: text.clone() });
+                there = true;
+                match slash(st, shared, &text) {
+                    Slash::Job(ask) => words = ask,
+                    _ => return st.save(),
+                }
+            }
+        }
         // mid-job: it steers Chuck (a picture as its file, which it can look at)
-        let said = if shown.is_empty() { text.clone() } else {
+        let said = if shown.is_empty() { words } else {
             format!("{text}\n(picture{} pasted: {} — ```read <that file>``` shows it to you)",
                     if shown.len() == 1 { "" } else { "s" }, shown.join(", "))
         };
@@ -918,18 +1010,27 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             if !shown.is_empty() {
                 st.add(Entry::Pasted { paths: shown });
             }
-            return;
+            return st.save();
         }
         if let Some(r) = &mut st.running {
             if let Err(e) = r.steer.send(said) {
                 r.late.push(e.0); // (it was over in that moment: the next thing to do)
             }
         }
-        st.add(Entry::Steer { text });
+        if !there {
+            st.add(Entry::Steer { text });
+        }
         if !shown.is_empty() {
             st.add(Entry::Pasted { paths: shown });
         }
-        return;
+        return st.save();
+    }
+    // a project that isn't there any more can't be worked in
+    if !st.folder.is_dir() && !slash::known(&text) {
+        st.add(Entry::User { text });
+        st.add(Entry::Card { kind: "Its folder is gone".into(), class: "gap-card".into(), text: format!("`{}` isn't there any more. Put it back and say it again, \
+            or choose another place at the top.", tilde(&st.folder)), opens: vec![] });
+        return st.save();
     }
     // "/continue" in a new conversation: the one that was paused last opens, and goes on
     if text.split_whitespace().next() == Some("/continue") && !st.behind {
@@ -956,8 +1057,11 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         Some(rest) => match st.paused_here(true) {
             Some(r) => Some((r, rest.trim().to_string())),
             None => {
-                st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(),
-                                     text: "No job is paused here. Say what you'd like done.".into(), opens: vec![] });
+                let other = chuck_runtime::resume::load(&st.folder).and_then(|r| chat::known_by(&r.thread)).filter(|l| l.id != st.saved.id);
+                st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(), text: match other {
+                    Some(l) => format!("No job is paused in this conversation. One is in **{}**: open it in the list on the left.", md::escape(&l.title)),
+                    None => "No job is paused here. Say what you'd like done.".into(),
+                }, opens: vec![] });
                 st.save();
                 return;
             }
@@ -1130,9 +1234,12 @@ fn tick(shared: &Shared) {
     if *st.marked.borrow() != st.marks() {
         refresh_chats(&st, shared);
     }
-    // (a full disk: what couldn't be kept is tried again, and it is said until it is)
-    if st.ui.trouble.is_revealed() && st.ticks.is_multiple_of(10) {
+    // (a long job is on the disk as it goes on; and what a full disk didn't take is tried again)
+    if st.ticks.is_multiple_of(if st.ui.trouble.is_revealed() { 10 } else { 20 }) {
         st.save_all();
+    }
+    if st.ticks.is_multiple_of(4) {
+        st.keep_box();
     }
     match chuck_store::whole::trouble() {
         Some(why) => {
@@ -1210,6 +1317,7 @@ fn shut_down(shared: &Shared) {
             st.save();
         });
     }
+    st.keep_box();
     st.save();
     for l in st.daemon_live.values() {
         l.stop.store(true, Ordering::SeqCst);
@@ -1344,7 +1452,7 @@ fn chip(icon: &str, up: bool) -> (gtk::MenuButton, gtk::Label) {
     l.set_ellipsize(pango::EllipsizeMode::End);
     l.set_max_width_chars(26);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 7);
-    row.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+    row.append(&crate::icons::image(icon));
     row.append(&l);
     let b = gtk::MenuButton::builder().child(&row).always_show_arrow(true)
         .direction(if up { gtk::ArrowType::Up } else { gtk::ArrowType::Down }).build();
@@ -1357,7 +1465,7 @@ fn chip(icon: &str, up: bool) -> (gtk::MenuButton, gtk::Label) {
 }
 
 fn head_button(icon: &str, tip: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name(&format!("chuck-{icon}-symbolic"));
+    let b = crate::icons::tile_button(icon, 16.0 / 34.0);
     b.add_css_class("headerbtn");
     b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(tip));
@@ -1367,7 +1475,7 @@ fn head_button(icon: &str, tip: &str) -> gtk::Button {
 /// The way into a hands-free talk: with its word on it, or nobody would look for it.
 fn talk_button() -> gtk::Button {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 7);
-    line.append(&gtk::Image::from_icon_name("chuck-talk-symbolic"));
+    line.append(&crate::icons::image("talk"));
     let l = label("Talk", &["chip-text"]);
     l.set_wrap(false);
     line.append(&l);
@@ -1378,7 +1486,9 @@ fn talk_button() -> gtk::Button {
 }
 
 fn head_toggle(icon: &str, tip: &str) -> gtk::ToggleButton {
-    let b = gtk::ToggleButton::builder().icon_name(format!("chuck-{icon}-symbolic")).build();
+    let b = gtk::ToggleButton::builder().child(&crate::icons::tile(icon, 16.0 / 34.0)).build();
+    b.add_css_class("image-button");
+    b.add_css_class("tile");
     b.add_css_class("headerbtn");
     b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(tip));
@@ -1388,7 +1498,7 @@ fn head_toggle(icon: &str, tip: &str) -> gtk::ToggleButton {
 /// A line of the left side you can press.
 fn side_row(icon: &str, text: &str, key: &str, tip: &str) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    row.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+    row.append(&crate::icons::image(icon));
     let l = label(text, &[]);
     l.set_wrap(false);
     l.set_hexpand(true);
@@ -1406,11 +1516,11 @@ fn side_row(icon: &str, text: &str, key: &str, tip: &str) -> gtk::Button {
     b
 }
 
-/// Chuck's mark: the white gi, its black belt.
+/// Chuck's mark: the white gi with its black belt, on its squircle.
 fn gi(size: i32) -> gtk::Image {
-    thread_local!(static MARK: Option<gdk::Texture> =
-        gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!("../../../assets/gi-224.png"))).ok());
-    let im = gtk::Image::from_paintable(MARK.with(|m| m.clone()).as_ref());
+    thread_local!(static MARK: [Option<gdk::Texture>; 2] = [&include_bytes!("../../../assets/chucknorris-icon-64.png")[..],
+        &include_bytes!("../../../assets/chucknorris-icon-256.png")[..]].map(|b| gdk::Texture::from_bytes(&glib::Bytes::from_static(b)).ok()));
+    let im = gtk::Image::from_paintable(MARK.with(|m| m[usize::from(size > 32)].clone()).as_ref());
     im.set_pixel_size(size);
     im
 }
@@ -1568,16 +1678,15 @@ pub fn build(app: &adw::Application, opts: Options) {
     row.append(&mic);
     let talk_btn = talk_button();
     row.append(&talk_btn);
-    let stop = gtk::Button::from_icon_name("chuck-stop-symbolic");
+    let stop = crate::icons::tile_button("stop", 16.0 / 36.0);
     stop.add_css_class("sendbtn");
     stop.add_css_class("stopbtn");
     stop.set_visible(false);
     stop.set_valign(gtk::Align::Center);
     stop.set_tooltip_text(Some("Stop Chuck and every command it runs (Esc)"));
     row.append(&stop);
-    let send = gtk::Button::from_icon_name("chuck-send-symbolic");
+    let send = crate::icons::tile_button("send", 17.0 / 36.0);
     send.add_css_class("sendbtn");
-    send.add_css_class("suggested-action");
     send.set_valign(gtk::Align::Center);
     row.append(&send);
     comp.append(&row);
@@ -1683,8 +1792,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     let brand = adw::HeaderBar::new();
     brand.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     let who = gtk::Box::new(gtk::Orientation::Horizontal, 9);
-    who.set_margin_start(8);
-    who.append(&gi(24));
+    who.set_margin_start(4);
+    who.append(&gi(28));
     let name = label("Chuck", &["app-name"]);
     name.set_wrap(false);
     who.append(&name);
@@ -1786,9 +1895,9 @@ pub fn build(app: &adw::Application, opts: Options) {
         inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(), turn: None,
         daemon_check: None, devices: vec![chuck_device::Device::this()], device_notes: Vec::new(), device_news: None,
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
-        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: None,
+        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        later: Vec::new(), ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false,
+        later: Vec::new(), ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)
@@ -1818,10 +1927,13 @@ pub fn build(app: &adw::Application, opts: Options) {
         let mut st = shared.borrow_mut();
         load_models(&mut st);
         // always a fresh one: the others are in the list (after an update, the one you were in)
-        let back = opts.back.as_ref().and_then(|f| Some((PathBuf::from(chat::load(f)?.folder), f.clone()))).filter(|(at, _)| at.is_dir());
-        match back {
-            Some((at, file)) => st.open_talk(at, file, &shared),
-            None => st.begin_in(folder, &shared),
+        let back = opts.back.as_ref().and_then(|f| Some((PathBuf::from(chat::load(f)?.0.folder), f.clone())));
+        if !back.is_some_and(|(at, file)| st.open_talk(if at.is_dir() { at } else { folder.clone() }, file, &shared)) {
+            st.begin_in(folder, &shared);
+            // (typed the last time, and the window closed before it was sent)
+            if let Some(text) = chat::Unsent::left() {
+                st.ui.input.buffer().set_text(&text);
+            }
         }
         std::thread::spawn(chat::tidy);
         st.device_news = Some(watch_devices());
@@ -2017,6 +2129,16 @@ pub fn build(app: &adw::Application, opts: Options) {
     let sh = shared.clone();
     shared.borrow().ui.fresh.root.connect_clicked(move |_| fresh::clicked(&sh));
 
+    // back at it: what another window did meanwhile is here too
+    let sh = shared.clone();
+    window.connect_is_active_notify(move |w| if w.is_active() {
+        let sh = sh.clone();
+        crate::next(move || if let Ok(mut st) = sh.try_borrow_mut() {
+            st.keep_draft();
+            st.catch_up();
+            refresh_chats(&st, &sh);
+        });
+    });
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
     window.connect_close_request(move |w| {
@@ -2103,6 +2225,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         glib::timeout_add_local_once(Duration::from_millis(ms), move || match what.split_once(' ').unwrap_or((&what, "")) {
             ("new", _) => sh.borrow_mut().new_chat(&sh),
             ("say", text) => start(&sh, text.into()),
+            ("type", text) => sh.borrow().ui.input.buffer().set_text(text),
             ("talk", _) => aloud::talk_clicked(&sh),
             ("mic", _) => mic_clicked(&sh),
             ("rename", to) => if let Some((l, name)) = to.split_once(" as ").and_then(|(t, n)| Some((chat::list(400).into_iter().find(|l| l.title.contains(t))?, n))) {
@@ -2115,7 +2238,12 @@ pub fn build(app: &adw::Application, opts: Options) {
                 let near = sh.borrow().ui.chats.clone();
                 row_menu(&sh, l, &near, 40.0, 60.0);
             },
-            ("back", _) => put_back(&sh),
+            ("back", _) => {
+                let last = sh.borrow().deleted.last().map(|d| d.0);
+                if let Some(n) = last {
+                    put_back(&sh, n);
+                }
+            }
             ("unfold", _) => {
                 fn all(w: &gtk::Widget) {
                     if let Some(e) = w.downcast_ref::<gtk::Expander>() {

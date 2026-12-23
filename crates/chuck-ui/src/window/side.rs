@@ -68,7 +68,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         }
         // (where it was only says something when it was a project)
         if place != "This computer" && !matches!(mark, Some(Mark::Asks | Mark::Paused)) {
-            let m = gtk::Image::from_icon_name("chuck-folder-symbolic");
+            let m = crate::icons::image("folder");
             m.add_css_class("chat-meta");
             m.set_tooltip_text(Some(&crate::shown(&place)));
             col.append(&m);
@@ -80,7 +80,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         open.connect_clicked(move |_| open_chat(&sh, &item));
         row.set_child(Some(&open));
         let works = matches!(mark, Some(Mark::Works | Mark::Asks));
-        let del = gtk::Button::from_icon_name(if works { "chuck-stop-symbolic" } else { "chuck-trash-symbolic" });
+        let del = crate::icons::button(if works { "stop" } else { "trash" });
         del.add_css_class("flat");
         del.add_css_class("chat-del");
         del.set_valign(gtk::Align::Center);
@@ -132,7 +132,7 @@ pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::W
     let (pop, col) = menu();
     let add = |icon: &str, text: &str, class: Option<&str>, run: Box<dyn Fn()>| {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 11);
-        line.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+        line.append(&crate::icons::image(icon));
         line.append(&label(text, &["menu-plain"]));
         let b = gtk::Button::builder().child(&line).build();
         for c in ["flat", "menu-row"].into_iter().chain(class) {
@@ -201,7 +201,7 @@ pub(super) fn rename(shared: &Shared, l: &chat::Listed, name: &str) {
         st.saved.name = name.clone();
     } else if let Some(t) = st.away.iter_mut().find(|t| t.file == l.path) {
         if t.unsaved {
-            t.unsaved = !chat::save_to(&t.file, &t.saved);
+            t.unsaved = !chat::save(&t.file, &t.saved, &mut t.kept);
         }
         t.saved.name = name.clone();
     }
@@ -214,6 +214,11 @@ pub(super) fn rename(shared: &Shared, l: &chat::Listed, name: &str) {
 /// Delete it: gone from the disk at once, and back with a click for as long as the message stands.
 pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
     let Ok(mut st) = shared.try_borrow_mut() else { return };
+    // (a job may have begun in it while the menu was open)
+    if st.marks().iter().any(|(f, m)| *f == l.path && matches!(m, Mark::Works | Mark::Asks)) {
+        st.toast("Chuck is at work in it. Stop the job first");
+        return;
+    }
     let open = st.file == l.path;
     if open {
         st.save();
@@ -223,22 +228,25 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
             st.programs.remove(&l.path); // (what it left running ends with it)
             st.away.retain(|t| t.file != l.path || t.running.is_some());
             if open {
-                st.saved = Saved::fresh();
+                (st.saved, st.kept) = (Saved::fresh(), chat::Kept::default());
                 st.file = chat::file_for(&st.folder, &st.saved);
                 st.unsaved = false;
                 st.redraw();
                 st.panel.reset();
             }
-            st.deleted = Some((d, open));
+            // (each time has a number of its own: the same one may be deleted again a moment later)
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            st.deleted.push((n, d, open));
             let sh = shared.clone();
-            let t = st.toast_with("Conversation deleted", "Undo", 10, move || put_back(&sh));
+            let t = st.toast_with(&format!("Deleted “{}”", chuck_core::evidence::clip(&crate::shown(&l.title), 40)), "Undo", 10, move || put_back(&sh, n));
+            // (nothing keeps it once its message is gone)
             let sh = shared.clone();
-            // (nothing keeps it once the message is gone; a later one has its own)
             t.connect_dismissed(move |_| {
                 let sh = sh.clone();
                 glib::timeout_add_local_once(Duration::from_millis(400), move || {
                     if let Ok(mut st) = sh.try_borrow_mut() {
-                        st.deleted = None;
+                        st.deleted.retain(|x| x.0 != n);
                     }
                 });
             });
@@ -248,10 +256,11 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
     refresh_chats(&st, shared);
 }
 
-/// The one that was just deleted, back where it was.
-pub(super) fn put_back(shared: &Shared) {
+/// What was deleted the `n`th time, back where it was.
+pub(super) fn put_back(shared: &Shared, n: u64) {
     let Ok(mut st) = shared.try_borrow_mut() else { return };
-    let Some((d, open)) = st.deleted.take() else { return };
+    let Some(i) = st.deleted.iter().position(|x| x.0 == n) else { return };
+    let (_, d, open) = st.deleted.remove(i);
     match d.back() {
         // it was the open one, and nothing has been said since: open it is again
         Ok(p) if open && st.running.is_none() && st.saved.entries.is_empty() => {
@@ -290,12 +299,15 @@ pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
         return; // it's the one that's open
     }
     st.save();
-    if !l.folder.is_empty() && !Path::new(&l.folder).is_dir() {
-        st.ui.status.set_label(&format!("{} no longer exists", l.folder));
-        return;
-    }
     match chat::reopen(l) {
-        Ok((folder, file)) => st.open_talk(folder, file, shared),
+        Ok((folder, file)) => {
+            // (what was said can be read all the same, and gone on with elsewhere)
+            let gone = !folder.is_dir();
+            if gone {
+                st.toast(&format!("{} isn't there any more. Here Chuck works on the whole computer now", tilde(&folder)));
+            }
+            st.open_talk(if gone { chuck_sandbox::jail::home() } else { folder }, file, shared);
+        }
         Err(e) => st.ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't open that conversation: {e}"))),
     }
 }

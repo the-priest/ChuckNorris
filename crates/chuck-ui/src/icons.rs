@@ -1,20 +1,179 @@
 //! Chuck's own icons. Every button's icon ships with the app, so the window
 //! looks the same whatever icon theme the desktop uses (a theme without a
-//! symbolic icon draws an empty square). They're symbolic: GTK recolours
-//! them with the text colour. Each is one filled outline: what a newer GTK
-//! draws of an icon made of lines is every shape filled in.
+//! symbolic icon draws an empty square). Each is one filled outline, drawn
+//! by the window itself in the colour of the text around it: no file, no
+//! icon theme. GTK's theme loads icons on another thread and keeps the last
+//! hundred it was asked for; when one is let go of there while the window
+//! asks for it again, the program ends (up to 4.24 at least).
+//!
+//! An icon may stand on a tile: a squircle, whose edge bends all the way
+//! round, where a style sheet only knows squares with quarter circles for
+//! corners. The style sheet gives the tile its colour under the name
+//! "success" (`-gtk-icon-palette`).
 
 use crate::outlines::ICONS;
-use gtk::{gdk, gio, glib};
+use gtk::subclass::prelude::*;
+use gtk::{gdk, gio, glib, graphene, gsk, prelude::*};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 
-/// Where they are, in the program itself.
+mod drawn {
+    use super::*;
+
+    /// One outline, filled, and how much of its tile it takes (0: no tile).
+    #[derive(Default)]
+    pub struct Outline(pub OnceCell<gsk::Path>, pub Cell<f32>);
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Outline {
+        const NAME: &'static str = "ChuckOutline";
+        type Type = super::Outline;
+        type Interfaces = (gdk::Paintable, gtk::SymbolicPaintable);
+    }
+
+    impl ObjectImpl for Outline {}
+
+    impl PaintableImpl for Outline {
+        fn flags(&self) -> gdk::PaintableFlags {
+            gdk::PaintableFlags::SIZE | gdk::PaintableFlags::CONTENTS
+        }
+
+        fn intrinsic_width(&self) -> i32 {
+            16
+        }
+
+        fn intrinsic_height(&self) -> i32 {
+            16
+        }
+
+        fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
+            self.snapshot_symbolic(snapshot, width, height, &[gdk::RGBA::new(0.5, 0.5, 0.5, 1.0)]);
+        }
+    }
+
+    impl SymbolicPaintableImpl for Outline {
+        fn snapshot_symbolic(&self, snapshot: &gdk::Snapshot, width: f64, height: f64, colors: &[gdk::RGBA]) {
+            let (Some(path), Some(color), Some(s)) = (self.0.get(), colors.first(), snapshot.downcast_ref::<gtk::Snapshot>()) else { return };
+            let (side, part) = (width.min(height) as f32, self.1.get());
+            if let Some(tile) = colors.get(3).filter(|c| part > 0.0 && c.alpha() > 0.0) {
+                s.save();
+                s.translate(&graphene::Point::new(width as f32 / 2.0, height as f32 / 2.0));
+                s.scale(side / 2.0, side / 2.0);
+                s.push_fill(&super::squircle(), gsk::FillRule::Winding);
+                // (a touch of light from above)
+                let lit = |by: f32| gdk::RGBA::new((tile.red() + by).clamp(0.0, 1.0), (tile.green() + by).clamp(0.0, 1.0), (tile.blue() + by).clamp(0.0, 1.0), tile.alpha());
+                let by = if tile.alpha() < 1.0 { 0.0 } else { 0.045 };
+                s.append_linear_gradient(&graphene::Rect::new(-1.0, -1.0, 2.0, 2.0), &graphene::Point::new(0.0, -1.0), &graphene::Point::new(0.0, 1.0),
+                                         &[gsk::ColorStop::new(0.0, lit(by)), gsk::ColorStop::new(1.0, lit(-by))]);
+                s.pop();
+                s.restore();
+            }
+            s.save();
+            // (as large as fits, in the middle)
+            let by = side * if part > 0.0 { part } else { 1.0 } / 16.0;
+            s.translate(&graphene::Point::new((width as f32 - 16.0 * by) / 2.0, (height as f32 - 16.0 * by) / 2.0));
+            s.scale(by, by);
+            s.append_fill(path, gsk::FillRule::Winding, color);
+            s.restore();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct Outline(ObjectSubclass<drawn::Outline>) @implements gdk::Paintable, gtk::SymbolicPaintable;
+}
+
+/// The icon of that name ("trash"), one for every place it is in.
+/// `part`: how much of its tile it takes, 0 when it has none.
+fn outline(name: &str, part: f32) -> Outline {
+    thread_local!(static MADE: RefCell<HashMap<(&'static str, u32), Outline>> = RefCell::default());
+    let (name, d) = ICONS.iter().find(|i| i.0 == name).unwrap_or(&ICONS[0]);
+    MADE.with_borrow_mut(|m| m.entry((name, part.to_bits())).or_insert_with(|| {
+        let o: Outline = glib::Object::new();
+        let _ = o.imp().0.set(gsk::Path::parse(d).expect("an outline that can be read"));
+        o.imp().1.set(part);
+        o
+    }).clone())
+}
+
+/// A squircle about the middle, from -1 to 1: x⁴ + y⁴ = 1.
+fn squircle() -> gsk::Path {
+    thread_local!(static MADE: gsk::Path = {
+        let b = gsk::PathBuilder::new();
+        for i in 0..160 {
+            let (sin, cos) = (i as f32 / 160.0 * std::f32::consts::TAU).sin_cos();
+            let on = |v: f32| v.signum() * v.abs().sqrt();
+            if i == 0 { b.move_to(on(cos), on(sin)) } else { b.line_to(on(cos), on(sin)) }
+        }
+        b.close();
+        b.to_path()
+    });
+    MADE.with(Clone::clone)
+}
+
+/// A picture of the icon of that name.
+pub fn image(name: &str) -> gtk::Image {
+    // (GTK 4.14 draws it as large as the room it is given)
+    let i = gtk::Image::builder().halign(gtk::Align::Center).valign(gtk::Align::Center).build();
+    show(&i, name);
+    i
+}
+
+/// The same on a tile, of which it takes that `part`: 16 of 36 pixels, say.
+pub fn tile(name: &str, part: f32) -> gtk::Image {
+    let i = image(name);
+    i.set_paintable(Some(&outline(name, part)));
+    i
+}
+
+/// This picture shows that icon from now on.
+pub fn show(i: &gtk::Image, name: &str) {
+    // (its name is for whoever has to find it: a test)
+    let named = format!("chuck-{name}");
+    if i.widget_name() != named {
+        // (on its tile, if it is on one)
+        let part = i.paintable().and_downcast::<Outline>().map_or(0.0, |o| o.imp().1.get());
+        i.set_paintable(Some(&outline(name, part)));
+        i.set_widget_name(&named);
+    }
+}
+
+/// A button with nothing but an icon on it.
+pub fn button(name: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    on(&b, name);
+    b
+}
+
+/// The same on a tile.
+pub fn tile_button(name: &str, part: f32) -> gtk::Button {
+    let b = gtk::Button::builder().child(&tile(name, part)).build();
+    b.add_css_class("image-button");
+    b.add_css_class("tile");
+    b
+}
+
+/// The button has this icon on it from now on.
+pub fn on(b: &(impl IsA<gtk::Button> + IsA<gtk::Widget>), name: &str) {
+    match b.child().and_downcast::<gtk::Image>() {
+        Some(i) => show(&i, name),
+        None => {
+            b.set_child(Some(&image(name)));
+            b.add_css_class("image-button");
+        }
+    }
+}
+
+/// Where those are that the style sheet names, in the program itself.
 const PLACE: &str = "/chucknorris/icons/";
+const IN_STYLE: &[&str] = &["right", "down"];
 
-/// Add the icons to the display's icon theme. Call once, after GTK is up.
+/// Give the style sheet its icons (the arrows of what folds and of what opens
+/// a menu are GTK's own widgets). Call once, after GTK is up.
 /// They come from memory: a full disk has nothing to say about them.
 pub fn install() {
     let folder = format!("{PLACE}scalable/actions/");
-    let files: Vec<(String, String)> = ICONS.iter().map(|(name, outline)| (format!("{folder}chuck-{name}-symbolic.svg"),
+    let files: Vec<(String, String)> = ICONS.iter().filter(|i| IN_STYLE.contains(&i.0)).map(|(name, outline)| (format!("{folder}chuck-{name}-symbolic.svg"),
         format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="{outline}" fill="#bebebe"/></svg>"##))).collect();
     match gio::Resource::from_data(&glib::Bytes::from_owned(bundle(&files))) {
         Ok(r) => gio::resources_register(&r),
@@ -126,7 +285,7 @@ mod tests {
         }
     }
 
-    /// An icon that isn't there is an empty square.
+    /// An icon that isn't there would be another one.
     #[test]
     fn every_icon_the_window_asks_for_is_there() {
         fn files(d: &std::path::Path, all: &mut String) {
@@ -139,8 +298,14 @@ mod tests {
         }
         let mut all = String::new();
         files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
-        let named = regex::Regex::new(r"chuck-([a-z][a-z-]*)-symbolic").unwrap();
-        let gone: Vec<&str> = named.captures_iter(&all).map(|c| c.get(1).unwrap().as_str()).filter(|n| !super::ICONS.iter().any(|i| i.0 == *n)).collect();
-        assert!(gone.is_empty(), "{gone:?}");
+        let named = regex::Regex::new(r#"icons::(?:image|button|tile|tile_button)\("([a-z-]+)"|icons::(?:show|on)\([^;\n"]*"([a-z-]+)"(?: \} else \{ "([a-z-]+)")?|icons::(?:image|button)\(if [^;\n"]*"([a-z-]+)" \} else \{ "([a-z-]+)""#).unwrap();
+        let asked: Vec<&str> = named.captures_iter(&all).flat_map(|c| c.iter().skip(1).flatten().map(|m| m.as_str()).collect::<Vec<_>>()).collect();
+        let gone: Vec<&&str> = asked.iter().filter(|n| !super::ICONS.iter().any(|i| i.0 == **n)).collect();
+        assert!(asked.len() > 35 && gone.is_empty(), "{} {gone:?}", asked.len());
+        let style = regex::Regex::new(r#"icontheme\("([a-z-]+)"\)"#).unwrap();
+        for c in style.captures_iter(&all) {
+            assert!(super::IN_STYLE.iter().any(|n| c[1] == format!("chuck-{n}-symbolic")), "{}", &c[1]);
+        }
+        assert!(!all.replace("from_icon_name\\", "").contains(concat!("from_icon", "_name")), "GTK's icon theme isn't asked for icons");
     }
 }

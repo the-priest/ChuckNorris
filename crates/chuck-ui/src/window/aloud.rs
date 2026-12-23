@@ -108,7 +108,7 @@ impl Bar {
         words.set_margin_end(6);
         root.append(&words);
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let face = gtk::Button::from_icon_name("chuck-mic-symbolic");
+        let face = crate::icons::tile_button("mic", 18.0 / 40.0);
         face.add_css_class("talk-face");
         face.set_valign(gtk::Align::Center);
         row.append(&face);
@@ -220,7 +220,7 @@ impl State {
             Turn::Paused(_) => ("Paused", "mic", "", Look::Flat),
         };
         b.state.set_label(state);
-        b.face.set_icon_name(&format!("chuck-{icon}-symbolic"));
+        crate::icons::on(&b.face, icon);
         for c in ["talk-yours", "talk-works", "talk-speaks"] {
             if c == class { b.root.add_css_class(c) } else { b.root.remove_css_class(c) }
         }
@@ -234,7 +234,7 @@ impl State {
             _ => "",
         }).filter(|t| !t.is_empty()));
         let paused = matches!(a.turn, Turn::Paused(_));
-        b.pause.set_icon_name(if paused { "chuck-play-symbolic" } else { "chuck-pause-symbolic" });
+        crate::icons::on(&b.pause, if paused { "play" } else { "pause" });
         b.pause.set_tooltip_text(Some(if paused { "Go on" } else { "Stop listening for now" }));
         match &a.turn {
             Turn::Yours => b.say(if self.waiting.iter().any(Waits::open) { "Say your answer." } else { "Go ahead, I'm listening." }, true),

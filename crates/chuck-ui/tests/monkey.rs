@@ -7,9 +7,11 @@
 //! longer walk, or another one; the same seed presses the same things as far
 //! as the jobs' timing allows. CHUCK_MONKEY_TELL prints each step.
 
+mod hands;
+
 use adw::prelude::*;
-use gtk::glib::translate::IntoGlib;
 use gtk::{gdk, glib};
+use hands::{all, complaints, left_running, press, root, words, Dice};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -20,68 +22,6 @@ use std::time::Duration;
 const NOT: &[&str] = &["open", "download", "connect", "install", "set up", "update", "restart", "repair", "test", "reload", "sign out", "usb", "put the checker",
     "background", "pictures or files", "talk to chuck", "listen", "close", "minimi", "maximi", "check for a new", "folder…", "another folder", "choose", "read replies", "voice", "browse", "keep working",
     "everything work", "does everything", "quit", "save this conversation", "find the update"];
-
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % n.max(1) as u64) as usize
-    }
-
-    fn of<'a, T>(&mut self, all: &'a [T]) -> &'a T {
-        &all[self.roll(all.len())]
-    }
-}
-
-/// Every widget on the screen, depth first (dialogs and open menus too).
-fn all(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
-    if !w.is_mapped() || !w.is_sensitive() {
-        return;
-    }
-    out.push(w.clone());
-    let mut c = w.first_child();
-    while let Some(x) = c {
-        all(&x, out);
-        c = x.next_sibling();
-    }
-}
-
-/// The words on and about a widget.
-fn words(w: &gtk::Widget) -> String {
-    // (a switch in a row does what the row says)
-    if let Some(row) = w.downcast_ref::<gtk::Switch>().and_then(|s| s.ancestor(gtk::ListBoxRow::static_type())) {
-        return words(&row);
-    }
-    let mut out = w.tooltip_text().map(|t| t.to_string()).unwrap_or_default();
-    let mut inside = Vec::new();
-    all(w, &mut inside);
-    for x in inside {
-        if let Some(l) = x.downcast_ref::<gtk::Label>() {
-            out += " ";
-            out += &l.text();
-        }
-        if let Some(i) = x.downcast_ref::<gtk::Image>().and_then(|i| i.icon_name()) {
-            out += &format!(" ({i})");
-        }
-    }
-    out.trim().chars().take(90).collect()
-}
-
-fn root() -> Option<gtk::Window> {
-    gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible() && w.has_css_class("main-window"))
-}
-
-fn press(w: &gtk::Widget, key: gdk::Key, mods: gdk::ModifierType) {
-    let all = w.observe_controllers();
-    for i in 0..all.n_items() {
-        if let Some(k) = all.item(i).and_downcast::<gtk::EventControllerKey>() {
-            let _: bool = k.emit_by_name("key-pressed", &[&key.into_glib(), &0u32, &mods]);
-        }
-    }
-}
 
 const SAID: &[&str] = &["fix it", "what's <b>new</b> & odd?", "", "   \n\n ", "make a thing with 'quotes' \"and\" `ticks`", "😀 日本語 مرحبا \u{202e}abc", "/help", "/cost", "/snags", "/diff", "/undo", "/access",
     "/model", "/folder", "/clear", "/nonsense", "/remind", "/remind in 3h: stretch", "/daemon every 2h: look at the disk", "/job every day at 8: tidy", "/settings", "/continue", "/continue and hurry", "/export",
@@ -129,41 +69,7 @@ fn main() {
     }
     // what the toolkit complains about, and the step it did
     let now = Arc::new(Mutex::new(String::from("the start")));
-    let wrong: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (n2, w2) = (now.clone(), wrong.clone());
-    glib::log_set_writer_func(move |level, fields| {
-        if matches!(level, glib::LogLevel::Critical | glib::LogLevel::Warning | glib::LogLevel::Error) {
-            let said = fields.iter().find(|f| f.key() == "MESSAGE").and_then(|f| f.value_str()).unwrap_or("").to_string();
-            // (about the machine the test runs on, not about the window)
-            if std::env::var_os("CHUCK_MONKEY_TRAP").is_some_and(|t| said.contains(&*t.to_string_lossy())) {
-                std::process::abort(); // (for a debugger to look from here)
-            }
-            // whose size went wrong, for the one who has to find out why
-            if let Some(at) = said.split(" 0x").nth(1).and_then(|t| t.split(' ').next()).filter(|_| said.contains("attempt to allocate")) {
-                let mut on = Vec::new();
-                for w in gtk::Window::list_toplevels() {
-                    all(&w, &mut on);
-                }
-                let mut w = on.into_iter().find(|w| format!("{:p}", w.as_ptr()) == format!("0x{at}"));
-                while let Some(x) = w {
-                    eprint!(" < {}{:?}", x.type_().name(), x.css_classes());
-                    w = x.parent();
-                }
-                eprintln!();
-            }
-            let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema"];
-            // GTK's own, with menus opened by code and no window manager; and the one frame in which
-            // libadwaita has the new width of a window and still the old arrangement of its sides
-            let gtks = ["GDK_IS_SURFACE (surface)' failed", "gdk_monitor_get_geometry", "'for_size >= -1' failed", "without a current allocation", "unexpected blinking"].iter().any(|m| said.contains(m))
-                || said.contains("attempt to allocate") && said.split(['-', ' ']).filter_map(|n| n.parse::<i64>().ok()).all(|n| n < 5000);
-            if !gtks && !machine.iter().any(|m| said.contains(m)) {
-                let at = n2.lock().unwrap().clone();
-                eprintln!("{level:?} after {at}: {said}");
-                w2.lock().unwrap().push(format!("{level:?} after {at}: {said}"));
-            }
-        }
-        glib::LogWriterOutput::Handled
-    });
+    let wrong = complaints(&now);
 
     let model_dice = Mutex::new(Dice(seed * 7919 + 3));
     let count = std::sync::atomic::AtomicUsize::new(0);
@@ -287,11 +193,7 @@ fn main() {
     assert!(over.get(), "the window went away at {}", now.lock().unwrap());
     assert!(wrong.is_empty(), "seed {seed}, {} complaints:\n{}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
     // nothing that was started in there is still running
-    let ours = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| String::from_utf8_lossy(&e).split('\0').any(|v| v == format!("HOME={}", home.display())));
-    let left = || std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")
-            // (setting the voice up ends with the program, and this one goes on after its window)
-            && !["/voices/", "bzip2 -d", "/voice/bin/python -c import ", "/voice/bin/pip ", " -m venv ", " -m ensurepip"].iter().any(|h| c.contains(h))).collect::<Vec<_>>();
+    let left = || left_running(&home);
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while !left().is_empty() && std::time::Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));

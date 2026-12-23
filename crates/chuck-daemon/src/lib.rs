@@ -262,6 +262,33 @@ impl Registry {
     }
 }
 
+/// "me in 20 minutes to look at the oven", "call mum tomorrow at 9": the time
+/// and the thing, as people say it, without a colon. None: no time in it.
+fn said_plainly(arg: &str, now: f64) -> Option<(String, String)> {
+    const BEGINS: &[&str] = &["in", "at", "on", "every", "each", "tomorrow", "today", "tonight", "next", "daily", "hourly", "weekly", "monthly", "when", "weekdays"];
+    let words: Vec<&str> = arg.split(' ').filter(|w| !w.is_empty()).collect();
+    let words = if words.first().is_some_and(|w| w.eq_ignore_ascii_case("me")) { &words[1..] } else { &words[..] };
+    let n = words.len();
+    let begins = |w: &str| BEGINS.contains(&w.to_lowercase().as_str()) || when::a_day(&w.to_lowercase());
+    let time = |w: &[&str]| w.first().is_some_and(|w| begins(w)) && !w.join(" ").contains('\n') && parse_when(&w.join(" "), now).is_ok();
+    // (a number after the time may belong to what is to be done: "on monday 5 people come")
+    let its_own = |i: usize| words[i - 1].parse::<u32>().is_err() || i < 2 || matches!(words[i - 2].to_lowercase().as_str(), "at" | "in") || when::a_month(&words[i - 2].to_lowercase());
+    if time(words) {
+        return None; // (nothing to do at that time)
+    }
+    let what = |w: &[&str]| {
+        let w = match w.first() { Some(f) if ["to", "that", "about"].contains(&f.to_lowercase().as_str()) && w.len() > 1 => &w[1..], _ => w };
+        w.join(" ").trim().trim_end_matches(',').to_string()
+    };
+    let when_first = n > 1 && words[0].eq_ignore_ascii_case("when");
+    let first = (1..n).filter(|i| its_own(*i) && time(&words[..*i]));
+    if let Some(i) = if when_first { first.min() } else { first.max() } {
+        return Some((words[..i].join(" "), what(&words[i..])));
+    }
+    let i = (1..n).find(|i| time(&words[*i..]))?;
+    Some((words[i..].join(" "), what(&words[..i])))
+}
+
 /// "<when>: <what>" -> (trigger, what). Err: how to write it.
 pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
     let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
@@ -272,10 +299,14 @@ pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
         *c == ':' && !quoted && *i > 0 && !(arg[..*i].ends_with(|c: char| c.is_ascii_digit()) && digits(&arg[i + 1..]) == 2)
     }).map(|(i, _)| i);
     let (first, rest) = arg.split_once('\n').unwrap_or((arg, ""));
+    let plain;
     let (when, what) = match colon {
         // the time on a line of its own needs no colon
         _ if !rest.trim().is_empty() && parse_when(first, now).is_ok() => (first, rest),
+        Some(i) if parse_when(&arg[..i], now).is_ok() => (&arg[..i], &arg[i + 1..]),
+        _ if { plain = said_plainly(arg.trim(), now); plain.is_some() } => plain.as_ref().map(|(a, b)| (a.as_str(), b.as_str())).expect("it is"),
         Some(i) => (&arg[..i], &arg[i + 1..]),
+        None if parse_when(arg, now).is_ok() => return Err("say what, too, e.g. `every day at 9: check the disk`".into()),
         None => return Err("write it as <when>: <what>, e.g. `every day at 9: check the disk`".into()),
     };
     let what = what.trim();
@@ -419,6 +450,17 @@ mod tests {
         assert_eq!(split_spec("in 20m: take the pizza out", now).unwrap(), (json!({"at": now + 1200.0}), "take the pizza out".into()));
         assert_eq!(split_spec("every sunday at 19:00: tidy up: Downloads", now).unwrap(), (json!({"daily": "19:00", "on": ["sun"]}), "tidy up: Downloads".into()));
         assert_eq!(split_spec("every sunday at 19:00\ntidy up:\n- Downloads", now).unwrap(), (json!({"daily": "19:00", "on": ["sun"]}), "tidy up:\n- Downloads".into()));
+        // as people say it
+        for (said, when, what) in [("in 3 hours to water the plants", "in 3 hours", "water the plants"), ("me in 20 minutes to look at the oven", "in 20 minutes", "look at the oven"),
+                                   ("me to call mum tomorrow at 9", "tomorrow at 9", "call mum"), ("every day at 9 check the disk", "every day at 9", "check the disk"),
+                                   ("tomorrow at 9:30 call the bank: it is open then", "tomorrow at 9:30", "call the bank: it is open then"), ("at 5 pm that the shop closes", "at 5 pm", "the shop closes"),
+                                   ("on monday 5 people come", "on monday", "5 people come"), ("when /etc/hosts changes say what changes in it", "when /etc/hosts changes", "say what changes in it"),
+                                   ("water the plants in 3 hours", "in 3 hours", "water the plants"), ("on 5 march call mum", "on 5 march", "call mum")] {
+            assert_eq!(split_spec(said, now), parse_when(when, now).map(|t| (t, what.to_string())), "{said}");
+        }
+        for no in ["read chapter 5", "water the plants", "look at the oven", "", "me", "tomorrow at 9"] {
+            assert!(split_spec(no, now).is_err(), "{no}: {:?}", split_spec(no, now));
+        }
         assert!(split_spec("whenever: x", now).unwrap_err().contains("say when"));
         assert!(split_spec("when `rm -rf ~/x` changes: y", now).unwrap_err().contains("must only look"));
         assert!(split_spec("every 1h", now).is_err());

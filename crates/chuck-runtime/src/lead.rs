@@ -895,6 +895,9 @@ impl<'a> LeadRun<'a> {
             if let Some(s) = self.steering() {
                 self.standing = None; // (what they say now changes what the answer is to be)
                 convo.user(&s);
+                // (stopped, or cut off, before there is an answer to it: it is in what is carried on with)
+                (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
+                self.autosave();
             }
             let room = crate::agent::room(ctx, &model);
             if convo.crowded(room) {

@@ -1,6 +1,8 @@
 //! What a message that starts with a slash does.
 
 use super::*;
+use chuck_runtime::account;
+use chuck_sandbox::Access;
 
 /// A command that only opens something here: nothing is said by it, so nothing of it stays in the conversation.
 pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
@@ -12,8 +14,25 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
         "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
         "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
+        "/clear" | "/new" => |sh| sh.borrow_mut().new_chat(sh),
         _ => return None,
     })
+}
+
+/// Those that say or do something in the conversation.
+const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/export", "/undo", "/diff", "/doctor", "/update", "/restart"];
+
+/// Does it begin with one of Chuck's commands?
+pub(super) fn known(text: &str) -> bool {
+    let cmd = text.split_whitespace().next().unwrap_or("");
+    opener(cmd).is_some() || REST.contains(&cmd)
+}
+
+/// `/halp`: meant as a command, and there is none of that name (`/etc` and
+/// `/home/me/x.txt` are there, and something is asked about them).
+pub(super) fn mistyped(text: &str) -> bool {
+    let cmd = text.split_whitespace().next().unwrap_or("");
+    cmd.len() > 1 && cmd.starts_with('/') && cmd[1..].chars().all(|c| c.is_ascii_alphabetic() || c == '-') && !Path::new(cmd).exists()
 }
 
 pub(super) enum Slash {
@@ -25,10 +44,6 @@ pub(super) enum Slash {
     Job(String),
 }
 
-fn yes(b: bool) -> Slash {
-    if b { Slash::Done } else { Slash::No }
-}
-
 pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
     let (cmd, arg) = text.split_once(char::is_whitespace).map_or((text, ""), |(c, a)| (c, a.trim()));
     let later = |f: fn(&Shared)| {
@@ -36,6 +51,57 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
         crate::next(move || f(&sh));
         Slash::Done
     };
+    let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
+    match cmd {
+        "/folder" | "/open" if !arg.is_empty() => {
+            let Some(to) = chuck_sandbox::resolve(arg, &st.folder).filter(|p| p.is_dir()).and_then(|p| p.canonicalize().ok()) else {
+                st.add(card("No such folder", "gap-card", format!("There is no folder `{}`.", md::escape(arg))));
+                return Slash::Done;
+            };
+            let sh = shared.clone();
+            crate::next(move || sh.borrow_mut().work_in(to, &sh));
+            return Slash::Done;
+        }
+        "/access" if !arg.is_empty() => {
+            let to = match arg.to_lowercase().replace([' ', '-', '_'], "").as_str() {
+                "full" | "fullaccess" => Access::Full,
+                "nolimits" => Access::NoLimits,
+                "ask" | "asks" | "asksfirst" | "askfirst" => Access::Guarded,
+                "look" | "lookonly" | "readonly" => Access::ReadOnly,
+                _ => {
+                    st.add(card("There is no such access", "gap-card", "Say `/access` and one of these: `full`, `ask`, `look`, `no-limits`. `/access` alone shows what each means.".into()));
+                    return Slash::Done;
+                }
+            };
+            let mut s = Settings::load();
+            setup::set_access(&mut s, (!st.whole()).then_some(st.folder.as_path()), to);
+            let _ = s.save();
+            st.refresh_header();
+            let (_, name, what) = menus::ACCESS.iter().find(|a| a.0 == to).expect("each has a name");
+            st.add(card(name, "info-card", format!("{what}.{}", if st.running.is_some() { " This counts from the next job on." } else { "" })));
+            return Slash::Done;
+        }
+        "/model" | "/models" if !arg.is_empty() => {
+            let mut s = Settings::load();
+            let have = st.ai.as_ref().and_then(|a| a.as_ref().ok()).map(|a| a.models.clone()).unwrap_or_default();
+            let fits: Vec<&String> = have.iter().filter(|m| m.to_lowercase().contains(&arg.to_lowercase())).collect();
+            let exact = have.iter().find(|m| m.eq_ignore_ascii_case(arg));
+            let e = match (exact.or((fits.len() == 1).then(|| fits[0])), account::chosen(&s)) {
+                (Some(m), Some(p)) => {
+                    account::put(&mut s, p.id, "model", m);
+                    let _ = s.save();
+                    load_models(st);
+                    card("Another AI", "info-card", format!("`{}` thinks from the next message on.", md::escape(short(m))))
+                }
+                _ if have.is_empty() => card("Not connected", "gap-card", "Which models there are is known once Chuck is connected: `/connect`.".into()),
+                _ if fits.is_empty() => card("No such model", "gap-card", format!("Your account has no model called `{}`. `/model` alone lists them.", md::escape(arg))),
+                _ => card("Which one?", "gap-card", format!("{}\n\nSay `/model` and enough of its name.", fits.iter().take(12).map(|m| format!("- `{}`", md::escape(m))).collect::<Vec<_>>().join("\n"))),
+            };
+            st.add(e);
+            return Slash::Done;
+        }
+        _ => {}
+    }
     if let Some(f) = opener(cmd) {
         return later(f);
     }
@@ -60,7 +126,12 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
             remind(st, shared, cmd, arg);
             Slash::Done
         }
-        _ => yes(command(st, shared, cmd, arg)),
+        _ if command(st, shared, cmd, arg) => Slash::Done,
+        _ if mistyped(text) => {
+            st.add(card("There is no such command", "gap-card", format!("`{cmd}` isn't one. `/help` shows them all, and Ctrl+K finds one by what it does.")));
+            Slash::Done
+        }
+        _ => Slash::No,
     }
 }
 
@@ -99,15 +170,6 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
 fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
     let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
     match cmd {
-        "/clear" | "/new" => {
-            let sh = shared.clone();
-            crate::next(move || {
-                // (the message that asked for it isn't part of what was said)
-                let mut st = sh.borrow_mut();
-                st.saved.entries.pop();
-                st.new_chat(&sh);
-            });
-        }
         "/snags" => {
             // what keeps getting in Chuck's way, across every job: to be fixed
             let p = chuck_store::snags::default_path();
@@ -211,4 +273,26 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_known() {
+        let src = include_str!("slash.rs");
+        let src = &src[..src.find("mod tests").unwrap()];
+        // what the code answers to is on the list, and the other way round
+        for line in src.lines().filter(|l| l.contains("=>") || l.trim_start().starts_with("\"/")) {
+            for cmd in line.split("=>").next().unwrap().split('"').skip(1).step_by(2).filter(|w| w.starts_with('/')) {
+                assert!(known(cmd) && known(&format!("{cmd} with more")), "{cmd}");
+            }
+        }
+        for cmd in REST {
+            assert!(src.matches(&format!("\"{cmd}\"")).count() > 1 || *cmd == "/continue", "{cmd}");
+        }
+        assert!(!known("/etc/fstab is broken") && !known("") && !known("check") && !known("/checks"));
+        assert!(mistyped("/halp") && mistyped("/halp me") && !mistyped("/etc") && !mistyped("/home/me/x.txt") && !mistyped("/") && !mistyped("/usr2/3 is wrong"));
+    }
 }

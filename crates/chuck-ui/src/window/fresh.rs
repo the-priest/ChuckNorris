@@ -29,7 +29,7 @@ pub(super) struct Fresh {
 impl Fresh {
     pub fn new() -> Fresh {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let icon = gtk::Image::from_icon_name("chuck-fresh-symbolic");
+        let icon = crate::icons::image("fresh");
         icon.add_css_class("fresh-icon");
         let spin = gtk::Spinner::new();
         spin.set_visible(false);
@@ -68,7 +68,7 @@ impl Fresh {
         });
         self.spin.set_visible(s == Stage::Coming);
         self.spin.set_spinning(s == Stage::Coming);
-        self.icon.set_icon_name(Some(if s == Stage::In { "chuck-ok-symbolic" } else { "chuck-fresh-symbolic" }));
+        crate::icons::show(&self.icon, if s == Stage::In { "ok" } else { "fresh" });
         self.icon.set_visible(s != Stage::Coming);
     }
 }

@@ -23,7 +23,7 @@ pub(super) fn access_name(a: Access) -> &'static str {
 /// One choice in a menu: a tick, its name, what it means.
 fn row(title: &str, sub: &str, on: bool, pop: &gtk::Popover, run: impl Fn() + 'static) -> gtk::Button {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    let tick = gtk::Image::from_icon_name("chuck-ok-symbolic");
+    let tick = crate::icons::image("ok");
     tick.add_css_class("menu-tick");
     tick.set_opacity(if on { 1.0 } else { 0.0 });
     line.append(&tick);

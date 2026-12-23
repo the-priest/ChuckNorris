@@ -1,5 +1,27 @@
 # Changelog
 
+## 19.3.0
+
+- **New icons.** Chuck's own is drawn anew: the white gi, cut out cleanly, on a dark squircle with a gold rim, sharp in every size. The buttons
+  and marks in the window sit on squircles too.
+- **A crash is gone that could end the window at any moment.** GTK's own store of icons can hand out one it has just thrown away. Chuck
+  draws its icons itself now and doesn't ask that store any more, which also makes them sharper.
+- **Nothing you wrote gets lost.** What stands in the box unsent is kept with its conversation, over a restart and over a crash. What you say
+  to a job in the very moment it is stopped is kept too: it is back in the box, or it is heard when the job goes on.
+- **Two windows with the same conversation** add to it together. Each sees what the other wrote as soon as you look at it, and a
+  conversation deleted in one and written on in the other is put together again with Undo.
+- **Undo brings back every conversation you deleted**, not only the last one, and never writes over newer words. One in which a job works, or
+  waits for your answer, isn't deleted.
+- A conversation's file that got damaged is set aside and written anew from what the window still holds.
+- `/continue` goes on with this conversation's job. If another one has an unfinished job, it says which.
+- Commands work while a job runs. A mistyped one is pointed out, with the nearest that exists, and isn't told to the AI.
+- `/folder <path>`, `/model <name>` and `/access full`, `ask` or `look` do it without a menu.
+- Reminders are understood without a colon and in either order: "in 3 hours to water the plants", "me to call Mum tomorrow at 9".
+- The Inbox says when something came on the right, and no line of it ends in a lone dot.
+- After an update the new icon shows in the menu without logging out.
+- New tests that are made to be hard to pass: one presses, types, kills, damages, deletes and opens at random, over many starts and in several
+  windows at once, and then asks whether a single word was lost or shown twice. They found most of the above.
+
 ## 19.2.0
 
 - **The icons are all there again.** On a computer with a newer GTK (4.18 and later) the waves on the Talk button were missing, arrows were

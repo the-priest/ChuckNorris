@@ -31,9 +31,8 @@ pub(super) struct Talk {
     last_ps: Vec<ProcInfo>,
     pub later: Vec<Receiver<Entry>>,
     pub(super) unsaved: bool,
+    pub(super) kept: chat::Kept,
     unseen: bool,
-    /// What was typed and not sent when you left it.
-    draft: String,
 }
 
 /// How a conversation in the list stands.
@@ -95,26 +94,26 @@ impl State {
         swap(&mut self.last_ps, &mut t.last_ps);
         swap(&mut self.later, &mut t.later);
         swap(&mut self.unsaved, &mut t.unsaved);
+        swap(&mut self.kept, &mut t.kept);
         swap(&mut self.unseen, &mut t.unseen);
     }
 
     /// The conversation that is open steps aside, as it is; an empty one is
     /// in its place.
     fn step_aside(&mut self) {
+        self.keep_draft();
         self.save();
         let mut t = Talk {
             transcript: transcript(), panel: (self.new_panel)(), folder: self.folder.clone(), file: PathBuf::new(), saved: Saved::fresh(),
             running: None, names: HashMap::new(), models: HashMap::new(), lane: None, drawn: VecDeque::new(), more: None, writing: None, live_cards: Vec::new(), typing: None, held: Vec::new(),
             printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(), auto_cancel: Rc::new(Cell::new(false)), last_ps: Vec::new(),
-            later: Vec::new(), unsaved: false, unseen: false, draft: String::new(),
+            later: Vec::new(), unsaved: false, kept: chat::Kept::default(), unseen: false,
         };
         self.swap(&mut t);
         if t.running.is_none() && t.later.is_empty() && t.saved.empty() {
             return; // nothing was said in it: what is typed comes along
         }
-        let buf = self.ui.input.buffer();
-        t.draft = buf.text(&buf.start_iter(), &buf.end_iter(), false).to_string();
-        buf.set_text("");
+        self.ui.input.buffer().set_text("");
         self.away.push(t);
         let idle: Vec<usize> = (0..self.away.len()).filter(|i| self.away[*i].running.is_none() && self.away[*i].later.is_empty() && !self.away[*i].unsaved).collect();
         if idle.len() > IDLE {
@@ -122,26 +121,34 @@ impl State {
         }
     }
 
-    /// Open the conversation kept in `file`, which works in `folder`.
-    pub(super) fn open_talk(&mut self, folder: PathBuf, file: PathBuf, shared: &Shared) {
+    /// Open the conversation kept in `file`, which works in `folder`. -> it is open.
+    pub(super) fn open_talk(&mut self, folder: PathBuf, file: PathBuf, shared: &Shared) -> bool {
         if file == self.file {
-            return;
+            return true;
+        }
+        // (another window may have deleted it since the list was made)
+        let here = self.away.iter().any(|t| t.file == file);
+        let read = if here { None } else { chat::load(&file) };
+        if !here && read.is_none() {
+            self.toast(if file.exists() { "That conversation is damaged and can't be read. A copy of it is kept" } else { "That conversation is gone: it was deleted" });
+            refresh_chats(self, shared);
+            return false;
         }
         self.step_aside();
         if let Some(i) = self.away.iter().position(|t| t.file == file) {
             let mut t = self.away.remove(i);
             self.swap(&mut t);
-            if !t.draft.is_empty() {
-                self.ui.input.buffer().set_text(&t.draft);
-            }
+            self.catch_up();
         } else {
             self.folder = folder;
-            self.saved = chat::load(&file).unwrap_or_default().known();
-            self.file = file;
+            let (saved, kept) = read.unwrap_or_default();
+            (self.saved, self.kept, self.file) = (saved.known(), kept, file);
             self.redraw();
             self.panel.restore(&self.saved.progress);
         }
+        self.fill_box();
         self.show(shared);
+        true
     }
 
     /// A new conversation in `folder`; the one that was open is kept in the
@@ -149,11 +156,49 @@ impl State {
     pub(super) fn begin_in(&mut self, folder: PathBuf, shared: &Shared) {
         self.step_aside();
         self.folder = folder;
-        self.saved = Saved::fresh();
+        (self.saved, self.kept) = (Saved::fresh(), chat::Kept::default());
         self.file = chat::file_for(&self.folder, &self.saved);
         self.redraw();
         self.panel.restore(&self.saved.progress);
         self.show(shared);
+    }
+
+    /// What is in the box, as part of what is kept.
+    pub(super) fn keep_draft(&mut self) {
+        let buf = self.ui.input.buffer();
+        let typed = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+        if !self.behind && self.saved.draft().trim_end() != typed.trim_end() {
+            self.saved.set_draft(&typed);
+            self.unsaved |= !self.saved.empty();
+        }
+    }
+
+    /// What is kept as unsent stands in the box.
+    fn fill_box(&self) {
+        let (buf, draft) = (self.ui.input.buffer(), self.saved.draft());
+        if !draft.is_empty() && buf.text(&buf.start_iter(), &buf.end_iter(), false).trim_end() != draft.trim_end() {
+            buf.set_text(draft);
+        }
+    }
+
+    /// Another window went on in this conversation: what was said there is
+    /// here too (not while a job of this window writes in it).
+    pub(super) fn catch_up(&mut self) {
+        if self.running.is_some() || !self.kept.more_in(&self.file) {
+            return;
+        }
+        self.save();
+        let Some((saved, kept)) = chat::load(&self.file) else { return };
+        let news = saved.entries != self.saved.entries;
+        (self.saved, self.kept) = (saved.known(), kept);
+        if !self.behind {
+            self.fill_box();
+        }
+        if news {
+            self.redraw();
+            self.panel.restore(&self.saved.progress);
+            self.follow.set(true);
+        }
     }
 
     /// Put the conversation that was swapped in on the screen.
@@ -199,14 +244,14 @@ impl State {
     }
 
     /// The job that was paused in this conversation. `any`: else the one
-    /// paused last in this folder (in a terminal, or a conversation that is
-    /// gone), as long as nobody works on it.
+    /// paused last in this folder, if it is no other conversation's (in a
+    /// terminal, or one that is gone).
     pub(super) fn paused_here(&self, any: bool) -> Option<chuck_runtime::resume::Resume> {
         use chuck_runtime::resume;
         resume::load_of(&self.folder, &self.saved.id)
             // (as an older Chuck kept it)
             .or_else(|| resume::load_of(&self.folder, "").filter(|_| any || matches!(self.saved.entries.last(), Some(Entry::Paused { .. }))))
-            .or_else(|| resume::load(&self.folder).filter(|r| any && !self.away.iter().any(|t| t.running.is_some() && t.saved.id == r.thread)))
+            .or_else(|| resume::load(&self.folder).filter(|r| any && !self.away.iter().any(|t| t.saved.id == r.thread) && chat::known_by(&r.thread).is_none()))
     }
 
     /// The conversation the job that was paused last in this folder belongs

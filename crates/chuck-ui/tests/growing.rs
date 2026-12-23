@@ -151,7 +151,10 @@ impl Walk {
                 assert!(said("Show 120 earlier") && said("Sentence 60 of"), "the answer is still there");
                 // what is sent while reading further up brings the end back in sight
                 input().set_text("shorter, please");
-                button("suggested-action").expect("a way to send").emit_clicked();
+                {
+                    let send = |w: &gtk::Widget| w.has_css_class("sendbtn") && !w.has_css_class("stopbtn");
+                    find(win.upcast_ref(), &send).and_downcast::<gtk::Button>()
+                }.expect("a way to send").emit_clicked();
                 true
             },
             6 => said("shorter, please") && below < 2.0 && {

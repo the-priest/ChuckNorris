@@ -386,7 +386,10 @@ if [ -f "${ASSET_DIR}/chucknorris-icon.png" ]; then
     fi
     [ -f "$SRC" ] && cp "$SRC" "${IDIR}/org.thepriest.chucknorris.png"
   done
-  gtk-update-icon-cache -f "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+  # so that a new icon shows without logging out: GNOME looks at the folder's date, KDE waits for a word
+  touch "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+  gtk-update-icon-cache -q -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+  command -v dbus-send >/dev/null && dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 >/dev/null 2>&1 || true
 fi
 
 case ":$PATH:" in *":${HOME}/.local/bin:"*) : ;; *)

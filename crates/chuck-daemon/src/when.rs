@@ -495,6 +495,15 @@ fn starts(t: &str) -> bool {
     re(r"^(?:when|every time|each time)\s+(?:i\s+(?:turn on|start|boot|switch on)\s+(?:the|my|this)\s+(?:computer|pc|laptop|machine)|i\s+log\s*in|(?:the|my|this)\s+(?:computer|pc|laptop|machine)\s+(?:starts|boots|is turned on|turns on)(?:\s+up)?)$").is_match(t)
 }
 
+/// monday, tue
+pub(crate) fn a_day(w: &str) -> bool {
+    DAYS.iter().any(|(s, l)| w == *s || w.trim_end_matches('s').eq_ignore_ascii_case(l))
+}
+
+pub(crate) fn a_month(w: &str) -> bool {
+    w.len() >= 3 && MONTHS.iter().any(|m| m.starts_with(w))
+}
+
 /// What people write -> a trigger. Err: what to write instead.
 pub fn parse_when(text: &str, now: f64) -> Result<Value, String> {
     let raw = text.trim().trim_end_matches([':', ',']).trim();

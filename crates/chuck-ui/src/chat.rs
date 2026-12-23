@@ -1,7 +1,8 @@
-//! Conversations kept on disk, one per project folder, so nothing you and
+//! Conversations kept on disk, each in a file of its own, so nothing you and
 //! Chuck said disappears when the window closes. Everything shown in the
 //! conversation is an entry here, and is drawn from the entry both live and
-//! when it's opened again.
+//! when it's opened again. Two windows may have the same one open: what each
+//! of them adds is kept.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -111,6 +112,23 @@ pub struct Saved {
     pub entries: Vec<Entry>,
     #[serde(default)]
     pub progress: Progress,
+    /// What was typed and not sent yet, each with the window in whose box
+    /// it is: two may have the same conversation open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drafts: Vec<(String, String)>,
+}
+
+/// A window, by the process it is: its number, and when it began (the number
+/// is another's some day). None: there is no such process.
+fn window_of(pid: u32) -> Option<String> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let stat = String::from_utf8_lossy(&stat);
+    Some(format!("{pid}-{}", stat.rsplit_once(") ")?.1.split(' ').nth(19)?))
+}
+
+fn me() -> &'static str {
+    static ME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ME.get_or_init(|| window_of(std::process::id()).unwrap_or_else(|| std::process::id().to_string()))
 }
 
 /// The conversation as Markdown (/export): what was said, what Chuck
@@ -213,6 +231,28 @@ impl Saved {
         self
     }
 
+    /// What stands in this window's box, unsent.
+    pub fn draft(&self) -> &str {
+        self.drafts.iter().find(|d| d.0 == me()).map_or("", |d| &d.1)
+    }
+
+    pub fn set_draft(&mut self, text: &str) {
+        self.drafts.retain(|d| d.0 != me());
+        if !text.trim().is_empty() {
+            self.drafts.push((me().into(), text.into()));
+        }
+    }
+
+    /// What a window that is gone left unsent is in this one's box from now
+    /// on. -> the windows it was in.
+    fn adopt(&mut self) -> Vec<String> {
+        let gone = |w: &str| w != me() && w.split('-').next().and_then(|p| p.parse().ok()).and_then(window_of).as_deref() != Some(w);
+        let (ours, theirs): (Vec<_>, Vec<_>) = std::mem::take(&mut self.drafts).into_iter().partition(|d| d.0 == me() || gone(&d.0));
+        self.drafts = theirs;
+        self.set_draft(&ours.iter().map(|d| d.1.trim_end()).collect::<Vec<_>>().join("\n\n"));
+        ours.into_iter().map(|d| d.0).filter(|w| w != me()).collect()
+    }
+
     /// Nothing was asked in it and nothing done (a reminder that came up, a
     /// command about Chuck itself): not worth keeping.
     pub fn empty(&self) -> bool {
@@ -235,14 +275,199 @@ pub fn file_for(folder: &Path, s: &Saved) -> PathBuf {
     dir().join(format!("{}.{}.json", &key[..16], s.id))
 }
 
-/// One that can't be read is set aside, not written over.
-pub fn load(p: &Path) -> Option<Saved> {
-    let raw = std::fs::read(p).ok()?;
-    let s = serde_json::from_str(&String::from_utf8_lossy(&raw)).ok();
-    if s.is_none() {
+/// A conversation's file as this window last read or wrote it, and how much
+/// of the conversation is in it: another window may go on in the same one.
+#[derive(Clone, Default)]
+pub struct Kept {
+    stamp: Option<(std::time::SystemTime, u64, u64)>,
+    entries: usize,
+    history: usize,
+    name: String,
+    /// The file has more in it than this window knows of.
+    apart: bool,
+    /// What is in the file, and was taken out of the conversation since.
+    gone: Vec<Entry>,
+    /// The windows whose unsent text is in this one's box now.
+    adopted: Vec<String>,
+}
+
+fn stamp(p: &Path) -> Option<(std::time::SystemTime, u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len(), m.ino()))
+}
+
+impl Kept {
+    fn now(p: &Path, s: &Saved) -> Kept {
+        Kept { stamp: stamp(p), entries: s.entries.len(), history: s.history.len(), name: s.name.clone(), apart: false, gone: Vec::new(), adopted: Vec::new() }
+    }
+
+    /// The entry that was at `i` is taken out.
+    pub fn without(&mut self, i: usize, e: Entry) {
+        if i < self.entries {
+            self.entries -= 1;
+            self.gone.push(e);
+        }
+    }
+
+    /// Something is in the file that this window didn't write and hasn't read.
+    pub fn more_in(&self, p: &Path) -> bool {
+        let now = stamp(p);
+        now.is_some() && (self.apart || now != self.stamp)
+    }
+}
+
+/// What a conversation's file holds. One that is damaged (cut off, written
+/// by a newer Chuck): all of it that can be read.
+fn read(raw: &[u8]) -> (Option<Saved>, bool) {
+    let text = String::from_utf8_lossy(raw);
+    match serde_json::from_str(&text) {
+        Ok(s) => (Some(s), true),
+        Err(_) => (salvage(&text), false),
+    }
+}
+
+/// The whole pieces of a conversation of which not all can be read.
+fn salvage(text: &str) -> Option<Saved> {
+    fn items<T: serde::de::DeserializeOwned>(text: &str, key: &str) -> Vec<T> {
+        let mut out = Vec::new();
+        // (inside a string its quotes would be written \")
+        let Some(mut rest) = text.find(&format!("\"{key}\":[")).map(|i| &text[i + key.len() + 4..]) else { return out };
+        loop {
+            let mut one = serde_json::Deserializer::from_str(rest).into_iter::<serde_json::Value>();
+            let Some(Ok(v)) = one.next() else { return out };
+            rest = rest[one.byte_offset()..].trim_start();
+            out.extend(serde_json::from_value(v).ok());
+            let Some(more) = rest.strip_prefix(',') else { return out };
+            rest = more;
+        }
+    }
+    let one = |key: &str| {
+        let i = text.find(&format!("\"{key}\":\""))? + key.len() + 3;
+        serde_json::Deserializer::from_str(&text[i..]).into_iter::<String>().next()?.ok()
+    };
+    let s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), ..Saved::default() };
+    (!s.entries.is_empty()).then_some(s)
+}
+
+/// One that can't be read is set aside, not written over; what can be read of
+/// it is there.
+fn get(p: &Path) -> Option<Saved> {
+    let (s, whole) = read(&std::fs::read(p).ok()?);
+    if !whole {
         chuck_store::whole::set_aside(p);
     }
     s
+}
+
+/// The same, to go on in it in this window.
+pub fn load(p: &Path) -> Option<(Saved, Kept)> {
+    let mut s = get(p)?;
+    let kept = Kept { adopted: s.adopt(), ..Kept::now(p, &s) };
+    Some((s, kept))
+}
+
+/// Written whole and renamed into place, readable only by you. What another
+/// window put in it meanwhile stays, and what is new here comes after it.
+/// -> it is.
+pub fn save(p: &Path, s: &Saved, kept: &mut Kept) -> bool {
+    let _alone = chuck_store::whole::hold(&dir().join("chats"));
+    // (one that was damaged meanwhile: what this window has is more than what is left of it)
+    let theirs = kept.more_in(p).then(|| std::fs::read(p).ok()).flatten().and_then(|raw| match read(&raw) {
+        (Some(t), true) => Some(t),
+        _ => {
+            chuck_store::whole::set_aside(p);
+            None
+        }
+    });
+    let apart = theirs.is_some();
+    let done = match theirs {
+        Some(mut t) => {
+            let ours = |n: usize, len: usize| n.min(len)..;
+            let more = s.entries.len() > kept.entries;
+            for g in &kept.gone {
+                if let Some(i) = t.entries.iter().rposition(|e| e == g) {
+                    t.entries.remove(i);
+                }
+            }
+            t.entries.extend_from_slice(&s.entries[ours(kept.entries, s.entries.len())]);
+            t.history.extend_from_slice(&s.history[ours(kept.history, s.history.len())]);
+            if s.name != kept.name {
+                t.name = s.name.clone();
+            }
+            if more {
+                t.progress = s.progress.clone();
+            }
+            t.folder = s.folder.clone();
+            t.drafts.retain(|d| !kept.adopted.contains(&d.0));
+            t.set_draft(s.draft());
+            if t.id.is_empty() {
+                t.id = s.id.clone();
+            }
+            save_to(p, &t)
+        }
+        None => save_to(p, s),
+    };
+    if done {
+        *kept = Kept { apart, ..Kept::now(p, s) };
+    }
+    done
+}
+
+/// What was typed into a new conversation and never sent: it is in no
+/// conversation's file, and in the box again the next time.
+#[derive(Default)]
+pub struct Unsent {
+    /// (held for as long as this window lives: the text is nobody's then)
+    file: Option<(PathBuf, std::fs::File)>,
+    text: String,
+}
+
+impl Unsent {
+    fn dir() -> PathBuf {
+        chuck_store::ledger::data_dir().join("fleet-drafts")
+    }
+
+    /// What the last window that is gone left in its box.
+    pub fn left() -> Option<String> {
+        let mut all: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(Self::dir()).ok()?.flatten()
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+        all.sort();
+        let mut text = None;
+        for (_, p) in all {
+            let Ok(f) = std::fs::File::open(&p) else { continue };
+            if chuck_store::wait_lock(&f, std::time::Duration::ZERO) {
+                text = std::fs::read(&p).ok().map(|t| String::from_utf8_lossy(&t).into_owned()).filter(|t| !t.trim().is_empty()).or(text);
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+        text
+    }
+
+    /// This is in the box now ("": nothing that has to be kept).
+    pub fn keep(&mut self, text: &str) {
+        use std::io::{Seek, Write};
+        if text == self.text {
+            return;
+        }
+        if text.trim().is_empty() {
+            if let Some((p, _)) = self.file.take() {
+                let _ = std::fs::remove_file(p);
+            }
+            self.text.clear();
+            return;
+        }
+        if self.file.is_none() {
+            let p = Self::dir().join(format!("{}-{:x}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+            let made = std::fs::create_dir_all(Self::dir()).and_then(|()| chuck_store::write_private(&p, b"")).and_then(|()| std::fs::File::options().write(true).open(&p));
+            self.file = made.ok().filter(|f| chuck_store::wait_lock(f, std::time::Duration::ZERO)).map(|f| (p, f));
+        }
+        if let Some((_, f)) = &mut self.file {
+            if f.rewind().and_then(|()| f.set_len(0)).and_then(|()| f.write_all(text.as_bytes())).is_ok() {
+                self.text = text.into();
+            }
+        }
+    }
 }
 
 /// Written whole and renamed into place, readable only by you. -> it is.
@@ -379,16 +604,16 @@ fn read_listed(path: &Path, kind: Kind, modified: std::time::SystemTime) -> Opti
             }
         }
         let l = (|| {
-            let text = std::fs::read_to_string(path).ok()?;
+            let raw = std::fs::read(path).ok()?;
             let (id, title, folder, hay) = if kind == Kind::Python {
-                let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+                let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
                 let s = from_python(&v);
                 let (t, hay) = summary(&s);
                 let t = v.get("title").and_then(|t| t.as_str()).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
                     .filter(|t| !t.is_empty()).unwrap_or(t);
                 (String::new(), t, s.folder, hay)
             } else {
-                let s: Saved = serde_json::from_str(&text).ok()?;
+                let s = read(&raw).0?;
                 if s.empty() {
                     return None;
                 }
@@ -485,11 +710,36 @@ pub fn delete(l: &Listed) -> std::io::Result<Deleted> {
     Ok(Deleted { path: l.path.clone(), modified: l.modified, text, job })
 }
 
+/// `a`, and after it what is in `b` and not in `a` (as often as it is).
+fn both(mut a: Saved, b: &Saved) -> Saved {
+    fn add<T: Clone + PartialEq>(a: &mut Vec<T>, b: &[T]) {
+        let mut there: Vec<&T> = a.iter().collect();
+        let more: Vec<T> = b.iter().filter(|x| match there.iter().position(|t| t == x) {
+            Some(i) => { there.remove(i); false }
+            None => true,
+        }).cloned().collect();
+        a.extend(more);
+    }
+    add(&mut a.entries, &b.entries);
+    add(&mut a.history, &b.history);
+    add(&mut a.drafts, &b.drafts);
+    a
+}
+
 impl Deleted {
     /// Put it back where it was. -> where.
     pub fn back(&self) -> std::io::Result<&Path> {
-        chuck_store::write_whole(&self.path, &self.text)?;
-        dated(&self.path, self.modified);
+        let _alone = chuck_store::whole::hold(&dir().join("chats"));
+        // (another window that had it open may have gone on in it, and written what it had: all of both)
+        match (read(&self.text).0, std::fs::read(&self.path).ok().and_then(|raw| read(&raw).0)) {
+            (Some(mine), Some(theirs)) => {
+                save_to(&self.path, &both(mine, &theirs));
+            }
+            _ => {
+                chuck_store::write_whole(&self.path, &self.text)?;
+                dated(&self.path, self.modified);
+            }
+        }
         if let Some((p, text)) = &self.job {
             chuck_store::write_whole(p, text)?;
         }
@@ -508,7 +758,8 @@ fn dated(p: &Path, at: std::time::SystemTime) {
 
 /// Call a kept conversation `name` ("": its first words again). -> it is called that.
 pub fn rename(l: &Listed, name: &str) -> bool {
-    let Some(mut s) = std::fs::read_to_string(&l.path).ok().and_then(|t| serde_json::from_str::<Saved>(&t).ok()) else { return false };
+    let _alone = chuck_store::whole::hold(&dir().join("chats"));
+    let Some(mut s) = get(&l.path) else { return false };
     s.name = name_of(name);
     let done = save_to(&l.path, &s);
     dated(&l.path, l.modified);
@@ -522,8 +773,8 @@ pub fn name_of(typed: &str) -> String {
 
 /// A kept conversation as Markdown.
 pub fn markdown_of(l: &Listed) -> Option<String> {
-    let text = std::fs::read_to_string(&l.path).ok()?;
-    let s = if l.kind == Kind::Python { from_python(&serde_json::from_str(&text).ok()?) } else { serde_json::from_str(&text).ok()? };
+    let raw = std::fs::read(&l.path).ok()?;
+    let s = if l.kind == Kind::Python { from_python(&serde_json::from_slice(&raw).ok()?) } else { read(&raw).0? };
     Some(markdown(&s))
 }
 
@@ -570,21 +821,22 @@ mod tests {
                                       Entry::Did { tool: "bash".into(), arg: "ls".into(), ok: true, summary: "exit 0".into(), out: "a".into() },
                                       Entry::Note { kind: "warn".into(), text: "slow".into() },
                                       Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into(), opens: vec![] }],
-                        progress: Progress { finished: true, ..Default::default() } };
+                        progress: Progress { finished: true, ..Default::default() }, drafts: vec![(me().into(), "and a wor".into())] };
         // each in a file of its own
         let (one, two) = (file_for(&folder, &s), file_for(&folder, &Saved { id: "two".into(), ..s.clone() }));
         assert!(one != two && save_to(&one, &s) && !two.exists());
-        assert_eq!(load(&one), Some(s.clone()));
+        let had = |p: &Path| load(p).map(|(s, _)| s);
+        assert_eq!(had(&one), Some(s.clone()));
         let md = markdown(&s);
         assert!(md.contains("**You:** hi") && md.contains("**Chuck** · m\n\n**hello**") && md.contains("    x")
                 && md.contains("> **DONE**") && md.contains("> **TO DO ON YOUR MACHINE**"), "{md}");
-        assert_eq!(load(&two), None);
+        assert_eq!(had(&two), None);
         // one an older Chuck wrote still opens, in the file it is in, and one it kept without a folder opens at home
         let old = r#"{"folder":"","history":[],"entries":[{"k":"user","text":"q"},{"k":"lead","text":"t","model":"m","chat":true}]}"#;
         std::fs::write(dir().join("0123456789abcdef.json"), old).unwrap();
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         assert_eq!((l.kind, reopen(&l).unwrap()), (Kind::Own, (home.clone(), l.path.clone())));
-        assert_eq!(load(&l.path).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
+        assert_eq!(had(&l.path).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
         // a name of its own: listed and found by it, in the same place in the list; and its first words again
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         assert!(rename(&l, "  The   printer \n"));
@@ -611,6 +863,81 @@ mod tests {
         assert_eq!(d.back().unwrap(), l.path);
         assert_eq!(list(10).into_iter().find(|n| n.title == "q").unwrap().modified, l.modified);
         assert_eq!((file_name("a/b: what?").as_str(), file_name("...").as_str()), ("a b what.md", "conversation.md"));
+        // two windows go on in the same one, one after the other and again: all of it is kept, once
+        let said = |n: &str| Entry::User { text: n.into() };
+        let ((mut a, mut ka), (mut b, mut kb)) = (load(&one).unwrap(), load(&one).unwrap());
+        let was = a.entries.len();
+        for (n, who) in ["a1", "b1", "b2", "a2", "a3", "b3"].iter().enumerate() {
+            let (s, k) = if who.starts_with('a') { (&mut a, &mut ka) } else { (&mut b, &mut kb) };
+            assert_eq!(k.more_in(&one), n > 0 && *who != "x", "{who}");
+            s.entries.push(said(who));
+            s.history.push(("user".into(), who.to_string()));
+            assert!(save(&one, s, k));
+        }
+        let all = had(&one).unwrap();
+        assert_eq!(all.entries[was..], ["a1", "b1", "b2", "a2", "a3", "b3"].map(said));
+        assert_eq!(all.history.iter().skip(1).map(|h| h.1.as_str()).collect::<Vec<_>>(), ["a1", "b1", "b2", "a2", "a3", "b3"]);
+        // each window has a box of its own: neither's text takes the place of the other's, and what one that is gone left is taken over once
+        let init = window_of(1).unwrap();
+        let mut t = had(&one).unwrap();
+        t.drafts = vec![(init.clone(), "theirs".into()), ("4194999-7".into(), "left behind".into())];
+        assert!(save_to(&one, &t));
+        a.set_draft("mine");
+        assert!(save(&one, &a, &mut ka));
+        assert_eq!(get(&one).unwrap().drafts, [(init.clone(), "theirs".into()), ("4194999-7".into(), "left behind".into()), (me().to_string(), "mine".into())]);
+        (a, ka) = load(&one).unwrap();
+        assert_eq!((a.draft(), a.drafts.len()), ("left behind\n\nmine", 2));
+        assert!(rename(&known_by("one").unwrap(), "") && get(&one).unwrap().drafts.len() == 3 && ka.more_in(&one) && save(&one, &a, &mut ka));
+        assert_eq!(get(&one).unwrap().drafts, [(init, "theirs".into()), (me().to_string(), "left behind\n\nmine".into())]);
+        a.set_draft(" ");
+        assert!(save(&one, &a, &mut ka) && get(&one).unwrap().drafts.len() == 1);
+        // touched by something else, or named elsewhere: nothing doubles, and the name stays
+        let (mut c, mut kc) = load(&one).unwrap();
+        assert!(!kc.more_in(&one) && rename(&known_by("one").unwrap(), "Mine") && kc.more_in(&one));
+        c.entries.push(said("c1"));
+        assert!(save(&one, &c, &mut kc) && had(&one).unwrap().name == "Mine" && had(&one).unwrap().entries.len() == was + 7);
+        // and one that is taken out again (it was said too late, and is said anew) is there once
+        assert!(kc.more_in(&one) || rename(&known_by("one").unwrap(), "Mine too"));
+        let out = c.entries.pop().unwrap();
+        kc.without(c.entries.len(), out);
+        c.entries.push(said("c1"));
+        c.entries.push(said("c2"));
+        assert!(save(&one, &c, &mut kc));
+        assert_eq!(had(&one).unwrap().entries[was + 5..], ["b3", "c1", "c2"].map(said));
+        assert!(rename(&known_by("one").unwrap(), "Mine"));
+        c.entries.pop();
+        save_to(&one, &Saved { name: "Mine".into(), entries: had(&one).unwrap().entries[..was + 7].to_vec(), ..had(&one).unwrap() });
+        // cut off in the middle, or with something in it nobody knows: what can be read is there, and the rest set aside
+        let whole = std::fs::read_to_string(&one).unwrap();
+        let cut = whole.find("\"b2\"}").unwrap();
+        std::fs::write(&one, &whole[..cut]).unwrap();
+        let some = had(&one).unwrap();
+        assert_eq!((some.id.as_str(), some.entries.len(), &some.entries[was]), ("one", was + 2, &said("a1")));
+        assert!(std::fs::read_dir(dir()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".bad-")));
+        assert!(list(10).iter().any(|l| l.path == one));
+        std::fs::write(&one, whole.replace(r#"{"k":"user","text":"b1"}"#, r#"{"k":"hologram","of":[1,2,{"x":"\\"}]}"#)).unwrap();
+        assert_eq!(had(&one).unwrap().entries.len(), was + 6);
+        // deleted here, gone on with in another window, and brought back here: what was said there stays
+        std::fs::write(&one, &whole).unwrap();
+        let (mut o, mut ko) = load(&one).unwrap();
+        let d = delete(&known_by("one").unwrap()).unwrap();
+        o.entries.push(said("o1"));
+        assert!(save(&one, &o, &mut ko) && d.back().is_ok() && had(&one).unwrap().entries == o.entries);
+        // (and what only this one had read)
+        let d = delete(&known_by("one").unwrap()).unwrap();
+        save_to(&one, &Saved { entries: vec![said("a1"), said("o9"), said("a1")], ..o.clone() });
+        assert!(d.back().is_ok());
+        assert_eq!(had(&one).unwrap().entries[was..], [said("a1"), said("b1"), said("b2"), said("a2"), said("a3"), said("b3"), said("c1"), said("o1"), said("o9"), said("a1")][..]);
+        std::fs::write(&one, &whole).unwrap();
+        (o, ko) = load(&one).unwrap();
+        // damaged under an open window: it has all of it, and writes all of it
+        std::fs::write(&one, &whole[..cut]).unwrap();
+        o.entries.push(said("o2"));
+        assert!(save(&one, &o, &mut ko) && had(&one).unwrap().entries == o.entries);
+        for junk in ["", "{", "[]", "null", "\"entries\":[", r#"{"entries":[{"k":"user"#, r#"{"entries":[{"k":"user","text":"x"},"#, "\0\0\0"] {
+            std::fs::write(&one, junk).unwrap();
+            assert_eq!(had(&one).map_or(0, |s| s.entries.len()), usize::from(junk.ends_with("},")), "{junk:?}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 }
