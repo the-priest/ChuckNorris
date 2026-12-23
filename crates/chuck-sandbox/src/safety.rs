@@ -104,6 +104,12 @@ fn for_good(cmd: &str) -> Option<&'static str> {
     if let Some((_, w)) = all.iter().find(|(re, _)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()))) {
         return Some(w);
     }
+    // (looking at what is there is free)
+    static SKILL: OnceLock<regex::Regex> = OnceLock::new();
+    let skill = SKILL.get_or_init(|| regex::Regex::new(r"(?i)\b(?:chuck\s+skills?|skills(?:@\S+)?)\s+(?:add|install|i|update|upgrade)\s").expect("a fixed pattern"));
+    if skill.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()) && !cmd[m.start()..end(m.start())].split_whitespace().any(|w| matches!(w, "--look" | "--list" | "-l"))) {
+        return Some("it lets in a skill from somewhere else: what it says is followed in every job it fits, from now on");
+    }
     // what a database is told: on its line, in quotes or a here-document that go on below, or through a pipe
     if !drop.is_match(cmd) {
         return None;
@@ -532,6 +538,7 @@ mod tests {
                   "mysql -e \"\n  DROP TABLE x;\n\"", "echo 'drop table x' | mysql shop", "mongosh --eval 'db.dropDatabase()'", "redis-cli -n 2 FLUSHDB", "docker volume rm shop_data", "cd shop && docker compose down -v",
                   "docker-compose down --volumes --remove-orphans", "docker system prune -af --volumes", "crontab -r", "sudo crontab -u bob -r", "sudo zfs destroy -r tank/home", "sudo lvremove -y vg/home", "virsh undefine box --remove-all-storage",
                   "git push --force", "git push -f origin main", "git push origin main --force; ls", "git push origin --delete work", "git -C a stash clear", "gpg --delete-secret-keys me@x.org", "terraform destroy -auto-approve",
+                  "chuck skills add someone/skills", "chuck skills install https://x.example/SKILL.md --yes", "npx skills add a/b -g -y", "npx -y skills@latest add a/b --skill c", "cd x && chuck skill add ./y", "chuck skills update ",
                   "kubectl -n shop delete pvc data", "aws s3 rm s3://photos --recursive", "gh repo delete me/x --yes", "dconf reset -f /", "dconf reset -f /org/gnome/"] {
             assert_eq!(classify_command(c), Level::Critical, "{c}");
         }
@@ -540,6 +547,7 @@ mod tests {
         }
         for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt",
                   "grep -rn 'docker volume rm' docs", "git commit -m 'never git push --force; DROP TABLE is gone'", "echo 'run: dropdb shop'", "dropdb --help", "psql -c 'select * from drops'", "docker volume ls", "docker compose down", "docker system prune",
+                  "chuck skills", "chuck skills add a/b --look", "chuck skills find pdf", "chuck skills show debugging", "npx skills add a/b --list", "grep 'npx skills add' README.md", "echo 'npx skills add a/b'", "chuck skills off tdd", "chuck skills add --help",
                   "crontab -l", "(crontab -l; echo '0 1 * * * x') | crontab -", "crontab jobs.txt", "zfs list", "git push", "git push --force-with-lease", "git push -u origin feature-f", "git stash", "git stash pop", "kubectl get pods", "terraform plan",
                   "sqlite3 a.db 'drop table x'", "dconf reset /org/gnome/desktop/interface/gtk-theme", "dconf reset -f /org/gnome/terminal/legacy/profiles:/", "man crontab -r", "cat crontab-readme", "python3 drop.py", "ls truncate", "pip install psql-cli",
                   "apt install psql mysql", "gpg --list-secret-keys", "aws s3 ls s3://photos", "# docker volume rm x", "cat docs/dropdb.md", "./mysql-drop-in --table x", "git log --grep 'push --force'"] {

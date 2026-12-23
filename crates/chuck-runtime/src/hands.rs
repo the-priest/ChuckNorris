@@ -140,10 +140,7 @@ impl LeadRun<'_> {
                 let what = if arg.is_empty() { call.body.trim() } else { arg };
                 match what.split_whitespace().next() { Some("kept") => self.kept(what), _ => self.undo(self.id, what) }
             }
-            "skill" => {
-                let (ok, t) = crate::skills::tool(&crate::skills::dir(), arg, &call.body);
-                (ok, clip(t.lines().next().unwrap_or(""), 120), t)
-            }
+            "skill" => self.skill(arg, &call.body),
             other => (false, "unknown".into(), format!("[{other}: not a tool here]")),
         };
         let what = if arg.is_empty() { call.body.lines().next().unwrap_or("").trim() } else { arg };
@@ -157,14 +154,46 @@ impl LeadRun<'_> {
         text
     }
 
+    /// A how-to, read or kept. One it has read already, and can still see, isn't handed over twice.
+    fn skill(&mut self, arg: &str, body: &str) -> (bool, String, String) {
+        let most = crate::agent::room(self.ctx, &self.ctx.cfg.models.main) / 3;
+        let (ok, t) = crate::skills::Shelf::open(Some(&self.root)).tool(&crate::skills::dir(), arg, body, most);
+        if ok && t.starts_with("SKILL ") {
+            if self.sees(&t) {
+                return (true, "it has it already".into(), format!("[you have {arg} already: it is further up, whole]"));
+            }
+            self.skills.retain(|(a, _)| a != arg);
+            self.skills.push((arg.to_string(), t.clone()));
+        }
+        (ok, clip(t.lines().next().unwrap_or("").trim_end_matches(':'), 120), t)
+    }
+
+    /// Is all of `t` still in the conversation?
+    fn sees(&self, t: &str) -> bool {
+        let t = chuck_tools::defang(t);
+        self.last_msgs.iter().any(|m| m["content"].as_str().is_some_and(|c| c.contains(&t)))
+    }
+
+    /// The how-tos it works by that the conversation has lost as it was shortened (or begun anew).
+    pub(crate) fn skills_again(&self, convo: &crate::agent::Convo, room: usize) -> Option<String> {
+        let mut left = room / 4;
+        let lost: Vec<&str> = self.skills.iter().rev().filter_map(|(_, t)| {
+            let safe = chuck_tools::defang(t);
+            if convo.msgs.iter().any(|m| m["content"].as_str().is_some_and(|c| c.contains(&safe))) || t.len() > left {
+                return None;
+            }
+            left -= t.len();
+            Some(t.as_str())
+        }).collect();
+        (!lost.is_empty()).then(|| format!("[what you read earlier and work by, again, as older messages were shortened]\n{}", lost.join("\n\n")))
+    }
+
     /// It made a file itself, and saw to it that it's what it should be.
     pub(crate) fn made_file(&mut self) {
         self.acted += 1;
         self.looked = true;
     }
 
-    /// The user's yes for something, unless this job has it. `key`: what
-    /// "for this job" covers.
     /// ```undo kept```, `kept <n>`, `kept drop <n>`: what was deleted or written over where the points don't reach.
     fn kept(&mut self, what: &str) -> (bool, String, String) {
         use chuck_store::kept;
@@ -207,6 +236,8 @@ impl LeadRun<'_> {
         }
     }
 
+    /// The user's yes for something, unless this job has it. `key`: what
+    /// "for this job" covers.
     fn allow(&mut self, what: &str, why: &str, kind: Asks, key: &str, always: &str) -> Result<(), String> {
         let access = self.ctx.cfg.access;
         match access {

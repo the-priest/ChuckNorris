@@ -12,6 +12,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/help" | "/?" => help::help,
         "/devices" | "/device" => |sh| settings_dialog(sh, "devices"),
         "/connect" | "/key" | "/setup" | "/settings" => |sh| settings_dialog(sh, "ai"),
+        "/skills" | "/skill" => |sh| settings_dialog(sh, "skills"),
         "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
         "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
         "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
@@ -29,11 +30,11 @@ pub(super) fn known(text: &str) -> bool {
     opener(cmd).is_some() || REST.contains(&cmd)
 }
 
-/// `/halp`: meant as a command, and there is none of that name (`/etc` and
+/// `/halp`: meant as a command, and there is none of that name, nor a skill (`/etc` and
 /// `/home/me/x.txt` are there, and something is asked about them).
 pub(super) fn mistyped(text: &str) -> bool {
     let cmd = text.split_whitespace().next().unwrap_or("");
-    cmd.len() > 1 && cmd.starts_with('/') && cmd[1..].chars().all(|c| c.is_ascii_alphabetic() || c == '-') && !Path::new(cmd).exists()
+    cmd.len() > 1 && cmd.starts_with('/') && cmd[1..].chars().all(|c| c.is_ascii_alphabetic() || c == '-') && !Path::new(cmd).exists() && !skills::is_one(cmd)
 }
 
 pub(super) enum Slash {
@@ -300,6 +301,7 @@ mod tests {
             assert!(src.matches(&format!("\"{cmd}\"")).count() > 1 || *cmd == "/continue", "{cmd}");
         }
         assert!(!known("/etc/fstab is broken") && !known("") && !known("check") && !known("/checks"));
+        assert!(!mistyped("/debugging the login test fails") && !known("/debugging x"), "a skill is said to Chuck");
         assert!(mistyped("/halp") && mistyped("/halp me") && !mistyped("/etc") && !mistyped("/home/me/x.txt") && !mistyped("/") && !mistyped("/usr2/3 is wrong"));
     }
 }

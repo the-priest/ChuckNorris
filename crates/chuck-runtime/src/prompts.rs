@@ -69,7 +69,8 @@ every month on the 1st at 9, every second friday, the last friday of every month
 ```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)
 ```think``` + what about + ```   the next turn is thought through: a hard design, a cause that isn't clear
 ```recall <words>```   earlier conversations with the user (what was done about something before); ```recall #id``` opens one, ```recall``` lists the latest
-```skill <name>``` read a saved how-to; ```skill save <name>``` + steps + ``` keep one you worked out, for next time";
+```skill <name>``` read a how-to (```skill <name> <file>``` a file of it, ```skill find <words>``` looks for one); \
+```skill save <name>``` + steps + ``` keep one you worked out, for next time";
 
 /// The tools that only make sense in a project.
 pub const PROJECT_TOOLS: &str = "\

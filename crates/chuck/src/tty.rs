@@ -163,7 +163,7 @@ enum To {
     Answer,
 }
 
-const COMMANDS: [&str; 12] = ["/access", "/cd", "/check", "/continue", "/devices", "/fix", "/help", "/model", "/new", "/quit", "/stop", "/undo"];
+const COMMANDS: [&str; 13] = ["/access", "/cd", "/check", "/continue", "/devices", "/fix", "/help", "/model", "/new", "/quit", "/skills", "/stop", "/undo"];
 
 /// What goes on while Chuck works, above the line being typed.
 struct Live {
@@ -533,7 +533,12 @@ impl Keys {
                     }
                     Did::Complete if l.to == To::Request => {
                         let folder = l.folder.clone();
-                        let some = l.ed.complete(&folder, &COMMANDS);
+                        let shelf = chuck_runtime::skills::Shelf::open(Some(&folder));
+                        let skills: Vec<String> = shelf.commands().map(|k| format!("/{}", k.name)).collect();
+                        let mut all: Vec<&str> = COMMANDS.iter().copied().chain(skills.iter().map(String::as_str)).collect();
+                        all.sort_unstable();
+                        all.dedup();
+                        let some = l.ed.complete(&folder, &all);
                         if !some.is_empty() {
                             l.wipe();
                             err!("{}{}", some.iter().take(40).cloned().collect::<Vec<_>>().join("  "), if some.len() > 40 { "  …" } else { "" });

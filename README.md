@@ -162,7 +162,8 @@ and browser profiles are hidden.
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |
 | **Several at once** | helpers look into different questions at the same time and report back |
-| **Memory** | facts you want kept, earlier conversations it can look things up in, and how-tos it worked out |
+| **Skills** | 55 how-tos built in, and as many more as you like: see below |
+| **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
 | **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. All on your machine |
 | **MCP servers** | from `~/.config/chucknorris/mcp.json`, in the format Claude Desktop uses |
@@ -182,6 +183,49 @@ Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a pr
   [SearXNG](https://github.com/searxng/searxng) of your own (Settings › Web).
 - Its documents are checked with LibreOffice. They are made to open in Word, Excel and PowerPoint, but not tested there.
 - The voice is best in English. Several languages sound a little foreign, and Japanese and Korean sound robotic.
+
+## Skills
+
+A skill is a how-to written by somebody who knows the matter: what to look at first, what usually goes wrong, when it is
+done. Chuck reads the one that fits a job by itself. You can start one, too: type `/` and its name, then what it's about.
+
+```
+/debugging the login test fails every third time
+/wont-boot black screen after the update
+/grill-me I want to open a bike shop
+```
+
+**55 are built in:**
+
+- **The computer:** disk space, slow, won't start, Wi-Fi and network, sound, graphics, printers, battery, games, backups,
+  a new computer, Android phones, is it safe?, a home server
+- **Code:** debugging, test first, code review, security review, web and app design, interface check, React, architecture,
+  simpler code, performance, APIs, pull requests, CI, documentation, upgrades, going live, accessibility, web app tests,
+  MCP servers
+- **Thinking it through:** grill me, a plan, a spec, a prototype, a handoff, research, teach me, a questionnaire, write a
+  skill, find skills
+- **Words and pictures:** sounding like a person, copywriting, SEO, cold emails, social media, a launch, updates and
+  reports, posters, art from code
+- **Everyday things:** applying for a job, data and spreadsheets, planning a trip
+
+Many rest on skills that others gave away, among them the most used ones there are. They were rewritten for Chuck, and
+[skills/NOTICE.md](skills/NOTICE.md) says whose work each builds on.
+
+**It is the [open format](https://agentskills.io) that Claude Code, Codex, Cursor and others use**, so theirs work here and
+yours work there. Chuck finds those in `~/.claude/skills`, `~/.agents/skills` and in a project's `.claude/skills` or
+`.agents/skills` by itself. More come from GitHub, in Settings › Skills or in a terminal:
+
+```bash
+chuck skills add obra/superpowers --look
+```
+
+```bash
+chuck skills add obra/superpowers brainstorming
+```
+
+What a skill says is followed, so a stranger's is looked at first: Chuck shows what is in it, and warns of hidden
+characters, scripts run straight off the web, keys sent away and "don't tell the user". With such a warning it takes a
+person who types yes, and a job can never let one in by itself. A project's own skills advise. They allow nothing.
 
 ## The window
 
@@ -343,7 +387,7 @@ rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/
 | Path | What |
 |---|---|
 | `~/.config/chucknorris/settings.json` | settings and API keys, readable only by you |
-| `~/.config/chucknorris/CHUCK.md` · `skills/` | your rules · how-tos |
+| `~/.config/chucknorris/CHUCK.md` · `skills/` | your rules · your skills |
 | `~/.config/chucknorris/devices.json` · `mcp.json` | machines you connected · MCP servers |
 | `~/.config/chucknorris/daemons.json` · `inbox.json` | what is scheduled · what was reported |
 | `~/.local/share/chucknorris/fleet-chats/` | conversations |

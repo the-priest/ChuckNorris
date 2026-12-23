@@ -31,6 +31,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ("Chuck", &[
         ("Which AI thinks", "Or say its name at once: /model deepseek-v4.1", "/model", "/model"),
         ("Your key", "The service Chuck thinks with", "/connect", "/connect"),
+        ("Skills: how-tos it reads", "Start one yourself: / and its name, then what it's about, like /debugging the login test fails", "/skills", "/skills"),
         ("What it may do without asking", "Or say it at once: /access full, /access ask, /access look", "/access", "/access"),
         ("Where it works", "Or say it at once: /folder ~/code/shop", "/folder", "/folder"),
         ("Does everything it needs work?", "", "/doctor", "/doctor"),
@@ -50,6 +51,11 @@ const KEYS: &[(&str, &[&str])] = &[
     ("Bigger text, smaller, as it was", &["Ctrl +", "Ctrl −", "Ctrl 0"]),
     ("Stop everything", &["Esc"]),
 ];
+
+/// (command, what it does), for the list that comes up while one is typed.
+pub(super) fn commands() -> impl Iterator<Item = (String, String)> {
+    COMMANDS.iter().flat_map(|g| g.1).map(|(name, what, cmd, _)| (cmd.to_string(), format!("{name}. {what}").trim_end_matches(". ").to_string()))
+}
 
 fn cap(text: &str, class: &str) -> gtk::Label {
     let l = label(text, &[class]);

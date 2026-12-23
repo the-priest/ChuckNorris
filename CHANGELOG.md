@@ -1,5 +1,18 @@
 # Changelog
 
+## 19.6.0
+
+- **Skills: 55 built in, and thousands more a command away.** A skill is a how-to by somebody who knows the matter. Chuck reads the one
+  that fits by itself. You start one with `/` and its name: `/debugging the login test fails`, `/wont-boot`, `/grill-me`. They are about the
+  computer (no sound, no Wi-Fi, a full disk, won't start …), code, thinking something through, writing, and everyday things. Many
+  rest on the most used skills there are, rewritten for Chuck; `skills/NOTICE.md` says whose work.
+  - It is the open format of Claude Code, Codex, Cursor and others. Skills you have there work here at once.
+  - Settings › Skills shows them all, switches them, and lets in more from GitHub, an address or a folder. In a terminal: `chuck skills`.
+  - A stranger's skill is looked at first. Hidden characters, keys sent away or "don't tell the user" get a warning, and then only a person
+    can let it in. A job always asks before it adds one. What a project brings along advises and allows nothing.
+- **Type `/` and a list comes up**, with every command and skill. Arrows and Tab pick one.
+- **Menus look right on desktops without transparency** (i3, plain Openbox and other light ones): their shadow was a black box.
+
 ## 19.5.2
 
 - **Your spending limits hold for every model.** One that Chuck has no price for was counted as free, so no limit ever stopped it. It is

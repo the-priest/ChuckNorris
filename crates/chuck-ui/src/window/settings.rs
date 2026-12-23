@@ -607,6 +607,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let (ai, save_ai) = ai_page(shared, &s);
     let (jobs, save_jobs) = jobs_page(shared, &s);
     let devices = devices_page(shared);
+    let skills = skills::page(shared);
 
     let web = page("Web", "web", "search");
     let research = adw::PreferencesGroup::builder().title("Research")
@@ -872,23 +873,6 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     mcp_box.append(&buttons);
     mcp_group.add(&mcp_box);
     tools.add(&mcp_group);
-    let skills = adw::PreferencesGroup::builder().title("Skills")
-        .description("How-tos Chuck reads when a job needs one, and writes when it worked something out. Plain text: change them as you like.").build();
-    let have = chuck_runtime::skills::list(&chuck_runtime::skills::dir());
-    for (n, what) in have.iter().take(40) {
-        skills.add(&adw::ActionRow::builder().title(md::escape(n)).subtitle(md::escape(what)).build());
-    }
-    let where_ = adw::ActionRow::builder().title(if have.is_empty() { "None yet" } else { "Where they are" })
-        .subtitle(md::escape(&tilde(&chuck_runtime::skills::dir()))).build();
-    let open_dir = side_button("Open");
-    open_dir.connect_clicked(|_| {
-        let d = chuck_runtime::skills::dir();
-        let _ = std::fs::create_dir_all(&d);
-        launch(d);
-    });
-    where_.add_suffix(&open_dir);
-    skills.add(&where_);
-    tools.add(&skills);
 
     let look = look_page(&s);
 
@@ -930,7 +914,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     about.add(&newest);
     about_page.add(&about);
 
-    let dialog = paged(&[&ai, &jobs, &devices, &web, &talk, &tools, &look, &about_page], at);
+    let dialog = paged(&[&ai, &jobs, &skills, &devices, &web, &talk, &tools, &look, &about_page], at);
     for (b, cmd) in [(&run, "/doctor"), (&look_now, "/update")] {
         let (d2, sh2) = (dialog.clone(), shared.clone());
         b.connect_clicked(move |_| {

@@ -48,7 +48,8 @@ Three ideas hold it together:
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
 | `make` | pictures (`draw`), keys it uses and never sees (`secret`), time to think (`think`) |
-| `extras`, `skills`, `daemon` | pictures and videos shown, reminders, scheduled jobs, how-tos |
+| `extras`, `daemon` | pictures and videos shown, reminders, scheduled jobs |
+| `skills` | how-tos in the open SKILL.md format: found (project, user, other tools, built in from `skills/`), pointed at, read; let in from GitHub or a folder after a look for what shouldn't be in them (`get`, `risk`, `front`) |
 | `resume` | a paused job on disk: conversation, criteria, evidence, checkpoint |
 | `words` | every action in words a person reads, the same in the window and a terminal |
 | `account`, `setup` | which AI answers; settings into a ready job, the same for window and terminal |

@@ -412,6 +412,8 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /access full|no-limits|ask|look    what Chuck may do in this chat without asking
   /model [name]            the models on your account, or choose one
   /undo                    put every file back as it was before the last job that changed one
+  /skills [name]           the how-tos Chuck has, or what one says
+  /NAME [what]             start one of them: /debugging the login test fails
   /new                     forget this conversation
   /quit                    leave (or Ctrl-D)
 
@@ -524,6 +526,12 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                 Some(t) => t,
                 None => continue,
             },
+            "/skills" => {
+                crate::skills::cmd(&list(rest));
+                continue;
+            }
+            // (a skill's own name starts it: the job knows what it means)
+            w if chuck_runtime::skills::Shelf::open(Some(&se.folder)).called(w).is_some() => text.clone(),
             w if w.starts_with('/') && !w[1..].contains('/') && w.len() > 1 => {
                 eprintln!("There is no {w}: /help lists what there is.");
                 continue;

@@ -13,6 +13,7 @@ mod help;
 mod menus;
 mod settings;
 mod side;
+mod skills;
 mod slash;
 mod talks;
 mod voice;
@@ -495,6 +496,7 @@ impl State {
         if self.behind {
             return;
         }
+        skills::here(&self.folder);
         let s = Settings::load();
         let scope = if self.whole() { "This computer".to_string() } else {
             self.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.folder.display().to_string()) };
@@ -1421,8 +1423,8 @@ fn open_palette(shared: &Shared, query: &str) {
     let with = |f: fn(&Shared)| -> Run { let sh = sh.clone(); Box::new(move || f(&sh)) };
     let type_in = |text: &'static str| -> Run { let sh = sh.clone(); Box::new(move || help::type_in(&sh, text)) };
     let it = |title: &str, group: &'static str, keywords: &'static str, shortcut: &'static str, run: Run| Item {
-        title: title.into(), group, keywords, shortcut, run };
-    let items = vec![
+        title: title.into(), group, keywords: keywords.into(), shortcut, run };
+    let mut items = vec![
         it("New conversation", "Chat", "clear fresh reset", "Ctrl+N", with(|sh| sh.borrow_mut().new_chat(sh))),
         it("Stop everything", "Chat", "cancel halt kill agents commands", "Esc", with(|sh| { let b = sh.borrow().ui.stop.clone(); b.emit_clicked(); })),
         it("Keep going: carry on the paused job", "Chat", "continue resume unfinished", "", run("/continue")),
@@ -1450,12 +1452,17 @@ fn open_palette(shared: &Shared, query: &str) {
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),
         it("Voice", "Settings", "kokoro speech microphone", "", with(|sh| settings_dialog(sh, "voice"))),
-        it("More tools (MCP) and skills", "Settings", "servers mail calendar", "", with(|sh| settings_dialog(sh, "tools"))),
+        it("Skills: which there are, and more of them", "Settings", "how-to add github", "", with(|sh| settings_dialog(sh, "skills"))),
+        it("More tools (MCP)", "Settings", "servers mail calendar", "", with(|sh| settings_dialog(sh, "tools"))),
         it("What was spent", "Settings", "cost money budget tokens", "", run("/cost")),
         it("Does everything Chuck needs work?", "Settings", "doctor diagnose", "", run("/doctor")),
         it("Update Chuck", "Settings", "upgrade version newest", "", run("/update")),
         it("Every command and key", "Settings", "help keys slash", "", run("/help")),
     ];
+    for k in skills::commands().iter() {
+        let (sh, typed) = (sh.clone(), format!("/{} ", k.name));
+        items.push(Item { title: k.title.clone(), group: "Skills", keywords: format!("skill {} {}", k.name, k.about), shortcut: "", run: Box::new(move || help::type_in(&sh, &typed)) });
+    }
     let win = sh.borrow().ui.window.clone();
     let sh = sh.clone();
     crate::palette::show(&win, items, query, move |said| start(&sh, said.into()));
@@ -2014,7 +2021,11 @@ pub fn build(app: &adw::Application, opts: Options) {
     let keys = gtk::EventControllerKey::new();
     let s2 = submit.clone();
     let sh = shared.clone();
+    let suggest = skills::Suggest::on(&input, &comp);
     keys.connect_key_pressed(move |_, key, _, mods| {
+        if !mods.intersects(gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) && suggest.key(key) {
+            return glib::Propagation::Stop;
+        }
         if (key == gdk::Key::Return || key == gdk::Key::KP_Enter) && !mods.contains(gdk::ModifierType::SHIFT_MASK) {
             s2();
             return glib::Propagation::Stop;

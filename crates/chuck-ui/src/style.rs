@@ -6,7 +6,7 @@
 //! accent.
 
 use chuck_store::Settings;
-use gtk::gdk;
+use gtk::{gdk, prelude::*};
 use std::cell::{Cell, RefCell};
 
 /// The colours a widget can ask for by name.
@@ -136,6 +136,12 @@ pub fn ripple() -> [(f64, f64, f64); 3] {
     [rgb(p.ink), rgb(p.accent), rgb(p.faint)]
 }
 
+/// What stands over the window where nothing can be seen through.
+const SOLID: &str = "
+popover > contents, popover.menu > contents, popover.suggest-pop > contents { margin: 0; border-radius: 0; box-shadow: none; }
+tooltip, tooltip.background { border-radius: 0; box-shadow: none; margin: 0; }
+";
+
 /// Put the look the settings ask for on the window; follows the desktop when
 /// asked to. Call again when a setting changed.
 pub fn apply() {
@@ -151,6 +157,7 @@ pub fn apply() {
         let provider = gtk::CssProvider::new();
         if let Some(d) = gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            d.connect_composited_notify(|_| paint());
         }
         PROVIDER.with(|p| *p.borrow_mut() = Some(provider));
         m.connect_dark_notify(|_| paint());
@@ -168,9 +175,13 @@ fn paint() {
     // the desktop's own text size counts too: 96 dots an inch is the usual one
     let dots = gtk::Settings::default().map_or(-1, |s| s.gtk_xft_dpi());
     let desktop = if dots > 0 { (dots as f64 / (96.0 * 1024.0)).clamp(0.75, 3.0) } else { 1.0 };
-    let css = sized(&p.css(), text_size(&s) as f64 / 100.0 * desktop);
+    let mut css = sized(&p.css(), text_size(&s) as f64 / 100.0 * desktop);
     PROVIDER.with(|x| {
         if let Some(x) = x.borrow().as_ref() {
+            // (on a desktop that can't show anything see-through, a shadow and round corners are black)
+            if gdk::Display::default().is_some_and(|d| !d.is_composited()) {
+                css.push_str(SOLID);
+            }
             x.load_from_string(&css);
         }
     });
@@ -317,6 +328,18 @@ windowcontrols > button > image { border-radius: 8px; }
 .palette-entry > image { color: @mute; margin-right: 6px; }
 .palette-list { background: transparent; padding: 8px; }
 .palette-list > row { border-radius: 10px; padding: 0; min-height: 0; background: transparent; }
+.suggest-pop > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; background-color: @surface; box-shadow: 0 14px 40px @shade; }
+.suggest, .suggest > row { background: none; }
+.suggest > row { padding: 0; border-radius: 9px; }
+.suggest > row:hover { background-color: alpha(@ink, 0.04); }
+.suggest > row:selected { background-color: alpha(@ink, 0.085); }
+.suggest-row { padding: 6px 10px 6px 6px; }
+.suggest-what { color: @mute; font-size: 13px; }
+.suggest > row:selected .suggest-what { color: @body; }
+.skill-sheet { padding: 6px 28px 32px; }
+.skill-about { color: @ink; font-size: 15px; }
+.skill-from { color: @mute; font-size: 12.5px; }
+.risk-grave { color: @bad; }
 .palette-row { padding: 9px 12px; border-radius: 10px; }
 .palette-row image { color: @mute; -gtk-icon-size: 16px; }
 .palette-list > row:hover .palette-row { background-color: alpha(@ink, 0.04); }
@@ -506,6 +529,9 @@ expander-widget > box > title:hover > expander { color: @ink; }
            min-height: 0; color: @ink; font-size: 13px; font-weight: 500; box-shadow: none; }
 .pill-sm:hover { background-color: @surface3; }
 .pill-sm:disabled { opacity: 0.55; }
+.pill-sm.suggested-action { background-color: @accent; color: @on_accent; }
+.pill-sm.suggested-action:hover { background-color: @accent_hi; }
+.pill-sm.destructive-action, .pill-sm.destructive-action:hover { background-color: @bad; color: @bg; }
 
 /* what you type */
 .composer { background-color: @surface; border: 1px solid @line2; border-radius: 18px; padding: 10px 10px 9px 14px;

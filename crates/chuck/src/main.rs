@@ -12,6 +12,7 @@ mod look;
 mod md;
 #[cfg(feature = "window")]
 mod settle;
+mod skills;
 mod term;
 mod tty;
 mod watch;
@@ -52,6 +53,11 @@ JOBS
   chuck kept [N | drop N]      what it deleted or wrote over elsewhere, kept for a month: bring it back
   While it works: type to tell it more, Ctrl-C to stop it (twice: at once).
 
+SKILLS (how-tos Chuck reads when a job needs one; many are built in)
+  chuck skills [NAME]          those there are, or what one says; /NAME in a chat starts one
+  chuck skills add owner/project [NAME]    let some in from GitHub (or an address, or a folder); --look only lists them
+  chuck skills [remove | on | off] NAME    chuck skills update looks for newer ones
+
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
   chuck key [SERVICE]          save an API key
@@ -89,7 +95,7 @@ fn kind() -> &'static str {
 
 /// What HELP says about one command: its lines, and those that go on about it.
 fn help_for(verb: &str) -> Option<String> {
-    let verb = match verb { "model" => "models", "device" | "disconnect" => "devices", "version" => return None, v => v };
+    let verb = match verb { "model" => "models", "device" | "disconnect" => "devices", "skill" => "skills", "version" => return None, v => v };
     let about = |l: &str| l.split("chuck ").skip(1).any(|r| r.split(|c: char| !c.is_ascii_lowercase()).next() == Some(verb));
     let mut o = String::new();
     let mut on = false;
@@ -482,6 +488,7 @@ fn main() {
         }
         Some("rewind") => cmd_rewind(&args[1..]),
         Some("kept") => cmd_kept(&args[1..]),
+        Some("skills" | "skill") => skills::cmd(&args[1..]),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
             let mcp = chuck_mcp::Manager::new(chuck_mcp::config_path());
@@ -556,7 +563,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "doctor", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "skills", "doctor", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

@@ -123,7 +123,7 @@ fn one(tag: &str) -> Option<Value> {
         "review" => block("review", "A second pair of eyes on the work before it is done: another agent looks for what is wrong.", "", "what to look at most (optional)", &[]),
         "undo" => block("undo", "Put the project back to an earlier point of this job; or bring back what was deleted or written over anywhere else on the computer (kept for a month).",
                         "nothing (lists the points), `<n>`, `start`, or a file; `kept` (lists what is kept from elsewhere), `kept <n>` (brings it back), `kept drop <n>` (for good)", "", &[]),
-        "skill" => block("skill", "Read a saved how-to, or save one.", "`<name>` or `save <name>`", "the steps, for save", &["arg"]),
+        "skill" => block("skill", "Read a how-to, look for one, or save one.", "`<name>`, `<name> <file of it>`, `find <words>` or `save <name>`", "the steps, for save", &["arg"]),
         _ => return None,
     })
 }

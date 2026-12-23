@@ -11,12 +11,12 @@ use gtk::{gdk, glib};
 pub struct Item {
     pub title: String,
     pub group: &'static str,
-    pub keywords: &'static str,
+    pub keywords: String,
     pub shortcut: &'static str,
     pub run: Box<dyn Fn()>,
 }
 
-pub const GROUPS: &[&str] = &["Chat", "Computer", "Project", "Voice", "View", "Settings"];
+pub const GROUPS: &[&str] = &["Chat", "Computer", "Project", "Voice", "View", "Settings", "Skills"];
 
 /// How well `query` matches: 0 (not at all) to about 1000.
 pub fn score(query: &str, title: &str, group: &str, keywords: &str) -> i64 {
@@ -57,14 +57,14 @@ pub fn score(query: &str, title: &str, group: &str, keywords: &str) -> i64 {
 }
 
 /// Indexes of the matching items, best first; with no query, all in group order.
-pub fn rank(items: &[(String, &str, &str)], query: &str) -> Vec<usize> {
+pub fn rank<K: AsRef<str>>(items: &[(String, &str, K)], query: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         let mut all: Vec<usize> = (0..items.len()).collect();
         all.sort_by_key(|&i| (GROUPS.iter().position(|g| *g == items[i].1).unwrap_or(GROUPS.len()), i));
         return all;
     }
     let mut hits: Vec<(i64, usize)> = items.iter().enumerate()
-        .map(|(i, (t, g, k))| (score(query, t, g, k), i)).filter(|(s, _)| *s > 0).collect();
+        .map(|(i, (t, g, k))| (score(query, t, g, k.as_ref()), i)).filter(|(s, _)| *s > 0).collect();
     hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     hits.into_iter().map(|(_, i)| i).collect()
 }
@@ -75,6 +75,9 @@ fn icon(i: &Item) -> &'static str {
                  ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
                  ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
                  ("What was spent", "list"), ("Does everything", "check"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
+    if i.group == "Skills" {
+        return "book";
+    }
     named.iter().find(|n| i.title.starts_with(n.0)).map_or("right", |n| n.1)
 }
 
@@ -93,7 +96,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
     dialog.set_child(Some(&col));
     let items = std::rc::Rc::new(items);
     let ask = std::rc::Rc::new(ask);
-    let keys: Vec<(String, &str, &str)> = items.iter().map(|i| (i.title.clone(), i.group, i.keywords)).collect();
+    let keys: Vec<(String, &str, String)> = items.iter().map(|i| (i.title.clone(), i.group, i.keywords.clone())).collect();
     // (None: ask Chuck what was typed)
     let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Option<usize>>::new()));
     let fill = {
