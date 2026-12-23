@@ -85,6 +85,8 @@ fn reply_parsers_take_anything() {
             let _ = chuck_tools::unclosed(s, LEAD_TAGS);
             let _ = chuck_tools::prose(s, LEAD_TAGS);
             let _ = chuck_tools::native_tool_markup(s);
+            let shown = chuck_tools::for_the_user(&format!("If you want to undo it:\n{s}"), LEAD_TAGS);
+            assert!(shown.len() + 1 >= s.len());
             let _ = chuck_tools::edit_pairs(s);
             let _ = chuck_tools::clean_head(s);
         });

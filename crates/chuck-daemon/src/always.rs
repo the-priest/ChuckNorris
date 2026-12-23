@@ -104,7 +104,7 @@ pub fn on() -> Result<&'static str, String> {
     if running().is_none() {
         use std::os::unix::process::CommandExt;
         let mut c = Command::new(&exe);
-        c.arg("watch").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        c.arg("watch").env_remove("CHUCK_SESSION").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         unsafe {
             c.pre_exec(|| { libc::setsid(); Ok(()) });
         }

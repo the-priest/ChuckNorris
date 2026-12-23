@@ -204,7 +204,9 @@ fn cmd_later(kind: &str, args: &[String]) -> i32 {
 /// `chuck daemons [rm N | pause N | resume N]`
 fn cmd_daemons(args: &[String]) -> i32 {
     let mut reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
-    if let (Some(verb), Some(id)) = (args.first(), args.get(1).and_then(|n| n.parse::<i64>().ok())) {
+    if let Some(verb) = args.first() {
+        let id = args.get(1).and_then(|n| n.trim_start_matches('#').parse::<i64>().ok())
+            .unwrap_or_else(|| fail("chuck daemons [rm N | pause N | resume N], with N as `chuck daemons` numbers them"));
         let ok = match verb.as_str() {
             "rm" | "remove" => reg.remove(id),
             "pause" | "resume" => reg.enable(id, verb == "resume"),
@@ -322,6 +324,7 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
             let p = chuck_voice::Prefs::from(&s);
             let voice = chuck_voice::Voice::new();
             let text = if rest.is_empty() { std::io::read_to_string(std::io::stdin()).unwrap_or_default() } else { rest.join(" ") };
+            if text.trim().is_empty() { fail("say what, in quotes: chuck voice say \"good morning\"") }
             let n = voice.speak(&text, &p);
             let mut said = String::new();
             while voice.speaking(n) {
@@ -377,7 +380,8 @@ fn main() {
         Some("continue") => job::run_cmd(&args[1..], true),
         Some("chat") => job::chat_cmd(&args[1..]),
         Some("ask") => {
-            let mut a = job::parse_run(&args[1..], false).unwrap_or_else(|e| fail(&e));
+            let mut a = job::parse_run(&args[1..], true).unwrap_or_else(|e| fail(&e));
+            if a.task.is_empty() { fail("say what to ask, in quotes: chuck ask \"which of my folders are the biggest?\"") }
             a.access = Some(chuck_sandbox::Access::ReadOnly);
             job::run(a, false)
         }

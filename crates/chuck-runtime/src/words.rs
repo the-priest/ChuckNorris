@@ -82,7 +82,8 @@ fn opened(s: &str) -> std::borrow::Cow<'_, str> {
     R.get_or_init(|| regex::Regex::new(r"(?:/[^/\n]+)+/output/opened/").expect("a fixed pattern")).replace_all(s, "")
 }
 
-fn unnumbered(s: &str) -> String {
+/// What went wrong, without the system's number for it.
+pub fn unnumbered(s: &str) -> String {
     let s = s.replace("the disk is full: No space left on device", "the disk is full");
     match s.split_once(" (os error ") {
         Some((a, b)) => format!("{a}{}", b.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(')').unwrap_or(b)),

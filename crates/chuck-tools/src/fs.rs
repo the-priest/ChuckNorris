@@ -1,7 +1,7 @@
 //! Files inside a working folder, the way a careful engineer edits them.
 
 use crate::letters::{letters_of, read_text, Letters};
-use crate::blocks::edit_pairs;
+use crate::blocks::{edit_pairs, edits, halves};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -394,23 +394,32 @@ fn nearest(text: &str, search: &str) -> Option<String> {
 /// that doesn't exist creates it.
 pub fn edit_file(root: &Path, rel: &str, body: &str) -> Result<Change, FsError> {
     let p = writable(root, rel)?;
-    let blocks = edit_pairs(body);
+    let blocks = edits(body);
     if blocks.is_empty() {
         return Err(FsError::Refused("no SEARCH/REPLACE block found — use <<<<<<< SEARCH / ======= / >>>>>>> REPLACE".into()));
     }
     if !p.exists() {
-        if blocks.len() == 1 && blocks[0].0.trim().is_empty() {
-            return write_file(root, rel, &format!("{}\n", blocks[0].1));
+        if let ([(old, new)], true) = (&edit_pairs(body)[..], blocks.len() == 1) {
+            if old.trim().is_empty() {
+                return write_file(root, rel, &format!("{new}\n"));
+            }
         }
         return Err(FsError::Refused(format!("no such file: {rel} (read it first, or write it)")));
     }
     let (raw, letters) = crate::letters::read_exact(&p).map_err(|e| FsError::Failed(format!("couldn't read {rel}: {e}")))?;
     let eol = eol_of(&raw);
     let mut text = if eol == "\r\n" { raw.replace("\r\n", "\n") } else { raw.clone() };
-    for (n, (search, repl)) in blocks.iter().enumerate() {
+    for (n, block) in blocks.iter().enumerate() {
         let n = n + 1;
+        let (search, repl) = &halves(block, &|old| {
+            let old = without_line_numbers(old).unwrap_or_else(|| old.to_string());
+            !old.trim().is_empty() && (text.contains(&old) || loose_find(&text, &old).is_some())
+        });
         if search.trim().is_empty() {
             return Err(FsError::Refused(format!("block {n}: empty SEARCH on an existing file")));
+        }
+        if search.lines().any(|l| l.trim_start_matches('>').trim() == "REPLACE" && l.starts_with(">>>>>")) {
+            return Err(FsError::Refused(format!("block {n} has no ======= line between the old text and the new")));
         }
         // quoted from a read page with its line numbers: the lines without them
         let unnumbered = if text.contains(search.as_str()) { None } else { without_line_numbers(search) };
@@ -857,6 +866,34 @@ mod tests {
         let bad = "<<<<<<< SEARCH\nreturn 2\n=======\nreturn 3\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nnope\n=======\nx\n>>>>>>> REPLACE";
         assert!(edit_file(&r, "a.py", bad).is_err());
         assert_eq!(fs::read_to_string(r.join("a.py")).unwrap(), "def f():\n    return 2\n");
+    }
+
+    #[test]
+    fn a_merge_conflict_is_put_right_with_an_edit() {
+        let r = tmp();
+        let (top, bottom) = ("import json\n\n", "\nprint(1)\n");
+        let fight = "<<<<<<< HEAD\ndef total(rows, tax=0.0):\n    return tax\n=======\ndef total(rows):\n    return 1\n>>>>>>> feature/qty";
+        let put = |body: &str| {
+            fs::write(r.join("shop.py"), format!("{top}{fight}\n{bottom}")).unwrap();
+            edit_file(&r, "shop.py", body).map(|c| c.after.unwrap()).map_err(|e| e.to_string())
+        };
+        // all of it quoted, with and without the numbers of the page it was read from
+        let new = "def total(rows, tax=0.0):\n    return 1 + tax";
+        assert_eq!(put(&format!("<<<<<<< SEARCH\n{fight}\n=======\n{new}\n>>>>>>> REPLACE")).unwrap(), format!("{top}{new}\n{bottom}"));
+        let numbered: Vec<String> = fight.lines().enumerate().map(|(i, l)| format!("{:>5}  {l}", i + 3)).collect();
+        assert_eq!(put(&format!("<<<<<<< SEARCH\n{}\n=======\n{new}\n>>>>>>> REPLACE", numbered.join("\n"))).unwrap(), format!("{top}{new}\n{bottom}"));
+        // a part of it, with nothing in its place; and one mark after the other
+        assert_eq!(put("<<<<<<< SEARCH\n=======\ndef total(rows):\n    return 1\n>>>>>>> feature/qty\n=======\n>>>>>>> REPLACE\n<<<<<<< SEARCH\n<<<<<<< HEAD\ndef\n=======\ndef\n>>>>>>> REPLACE")
+            .unwrap(), format!("{top}def total(rows, tax=0.0):\n    return tax\n\n{bottom}"));
+        // old text that isn't there is said, never guessed at
+        assert!(put(&format!("<<<<<<< SEARCH\n{}\n=======\n{new}\n>>>>>>> REPLACE", fight.replace("tax=0.0", "tax=1"))).unwrap_err().contains("not found"));
+        assert!(put("<<<<<<< SEARCH\nimport json\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nprint(1)\n=======\nprint(2)\n>>>>>>> REPLACE").unwrap_err().contains("no ======= line"));
+        // a heading underlined with seven of them
+        fs::write(r.join("a.rst"), "Chapter\n=======\n\nText\n").unwrap();
+        let ch = edit_file(&r, "a.rst", "<<<<<<< SEARCH\nChapter\n=======\n=======\nSection\n=======\n>>>>>>> REPLACE").unwrap();
+        assert_eq!(ch.after.as_deref(), Some("Section\n=======\n\nText\n"));
+        let ch = edit_file(&r, "a.rst", "<<<<<<< SEARCH\nText\n=======\nMore\n=======\n\nText\n>>>>>>> REPLACE").unwrap();
+        assert_eq!(ch.after.as_deref(), Some("Section\n=======\n\nMore\n=======\n\nText\n"));
     }
 
     #[test]

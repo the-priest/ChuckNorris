@@ -34,3 +34,34 @@ fn nothing_survives_the_quit() {
     let _ = outside.kill();
     let _ = outside.wait();
 }
+
+#[test]
+fn what_a_chuck_that_was_killed_left_running_is_ended_by_the_next() {
+    use chuck_tools::{end_leftovers, SESSION_VAR};
+    let start = |owner: u32, n: u32| {
+        let mut c = std::process::Command::new("sleep");
+        c.arg(format!("{}", 80_000 + n)).env(SESSION_VAR, format!("{owner}-1f")).spawn().unwrap()
+    };
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let dead = gone.id();
+    gone.wait().unwrap();
+    // (one that is told whose it is once that number is taken by a younger program)
+    let mut reused = std::process::Command::new("sh").args(["-c", "read o; CHUCK_SESSION=$o-1f exec sleep 80002"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    let mut other = std::process::Command::new("sleep").arg("80009").env_remove(SESSION_VAR).spawn().unwrap();
+    std::io::Write::write_all(&mut reused.stdin.take().unwrap(), format!("{}\n", other.id()).as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    // (one whose Chuck runs under another name)
+    let (mut left, mut mine, mut named) = (start(dead, 1), start(std::process::id(), 3), start(other.id(), 4));
+    assert!(end_leftovers() >= 2);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(left.try_wait().unwrap().is_some(), "its Chuck is gone");
+    assert!(reused.try_wait().unwrap().is_some(), "its Chuck's number is another program's now");
+    assert!(mine.try_wait().unwrap().is_none(), "its Chuck runs");
+    assert!(named.try_wait().unwrap().is_none(), "whoever started it runs, whatever it is called");
+    assert!(other.try_wait().unwrap().is_none(), "not Chuck's");
+    for c in [&mut mine, &mut other, &mut named] {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}

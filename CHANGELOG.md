@@ -1,5 +1,22 @@
 # Changelog
 
+## 19.1.1
+
+- **Merge conflicts are put right with an edit.** A conflict has a line of seven `=` of its own, and an edit took it for the
+  line between old and new, which left the file worse than before. The right one is now found by looking at what the file really holds.
+- **A command that is meant for you is shown to you, not run.** "If you ever want to undo it:" with a command under it used to be carried
+  out at once, by which Chuck could undo its own work. Such a command now stands in the answer, ready to copy.
+  A closing message can hold blocks of its own, and an example shown whole is never taken for a call.
+- A search with a typographic dash (`–n`) no longer stops Chuck.
+- Numbers that a web service answered (`"price":2.5`) count as read, so the AI is no longer sent back to check what it had right.
+- What a command takes away is said in a short line ("deletes: rm -r Pictures"), not with the start of a whole script, and not
+  at all for what any build makes again.
+- What a killed Chuck left running (a server, a build) is ended when Chuck starts again.
+- The health check no longer names its own search for updates as the busiest program.
+- Clearer words when something is missing from a command (`chuck ask`, `chuck voice say`, `chuck daemons rm`), and no more
+  "(os error 2)".
+- Tested against several hundred thousand mangled dates, mails, calendars, sheets, documents, pages, commands and answers.
+
 ## 19.1.0 — honest and easy to find
 
 - **A tool by the wrong name still works.** When the AI calls a tool by the name it has elsewhere ("read_file", "web_search", "health"), it

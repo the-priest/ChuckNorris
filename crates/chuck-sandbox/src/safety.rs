@@ -217,6 +217,50 @@ pub fn critical_why(cmd: &str) -> String {
     }
 }
 
+/// Folders any build, test run or install makes again.
+const REMADE: &[&str] = &["__pycache__", "node_modules", "target", "build", "dist", "out", "coverage", "htmlcov", "venv", "env", "tmp", "temp", "cache"];
+
+/// What a dangerous command takes away or stops, for whoever watches: the part
+/// of it that does, with what that means. None: only what is made again anyway.
+pub fn careful(cmd: &str) -> Option<String> {
+    static R: OnceLock<Vec<(Regex, &str)>> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        [
+            (r"\bgit\s+clean\b", "deletes what git doesn't keep"),
+            (r"\brm\b|\s-delete\b", "deletes"),
+            (r"\btruncate\b", "empties a file"),
+            (r"\b(?:reboot|poweroff|shutdown|halt)\b", "turns the computer off, or starts it again"),
+            (r"\bsystemctl\b", "stops a service"),
+            (r"\bkillall\b|\bpkill\b", "stops programs"),
+            (r"\b(?:iptables|nft|ufw)\b", "takes the firewall's rules away"),
+            (r"\b(?:pacman|paru|yay)\b", "takes programs off this computer"),
+            (r"\b(?:chmod|chown)\b", "changes who may use a whole folder"),
+            (r"\b(?:dd|mkswap)\b", "writes straight over a disk or a file"),
+        ].into_iter().filter_map(|(p, w)| Some((Regex::new(&format!("(?i){p}")).ok()?, w))).collect()
+    });
+    let cmd = cmd.replace("\\\n", " ");
+    let ends = |c: char| matches!(c, '\n' | ';' | '&' | '|');
+    for m in rx().danger.find_iter(&cmd).filter_map(Result::ok) {
+        let from = cmd[..m.start()].rfind(ends).map_or(0, |i| i + 1);
+        let to = cmd[m.end()..].find(ends).map_or(cmd.len(), |i| m.end() + i);
+        let part = cmd[from..to].split_whitespace().collect::<Vec<_>>().join(" ");
+        let why = r.iter().find(|(p, _)| p.is_match(&part).unwrap_or(false)).map_or("can take something away", |x| x.1);
+        if why == "deletes" {
+            let mut gone = part.split(' ').skip_while(|w| *w != "rm").skip(1).filter(|w| !w.starts_with(['-', '>']) && !w.starts_with("2>")).peekable();
+            let again = |w: &str| {
+                let name = w.trim_matches(['"', '\'', '/', '*', ')', '}']).rsplit('/').next().unwrap_or("");
+                REMADE.contains(&name) || name.len() > 2 && name.starts_with('.') && name.ends_with("cache")
+            };
+            if gone.peek().is_some() && gone.all(again) {
+                continue;
+            }
+        }
+        let shown = if part.chars().count() > 120 { part.chars().take(119).collect::<String>() + "…" } else { part };
+        return Some(format!("{why}: {shown}"));
+    }
+    None
+}
+
 /// Critical, danger or safe, for a shell command.
 pub fn classify_command(cmd: &str) -> Level {
     classify_at(cmd, 0)
@@ -427,6 +471,20 @@ mod tests {
         }
         for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt"] {
             assert_eq!(classify_command(c), Level::Safe, "{c}");
+        }
+    }
+
+    #[test]
+    fn what_a_command_takes_away_is_said_in_a_line() {
+        for (cmd, said) in [("python3 - <<'PY'\nprint(1)\nPY\ncd /tmp && rm -rf \"old photos\" 2>/dev/null; ls", "deletes: rm -rf \"old photos\" 2>/dev/null"),
+                            ("rm -rf __pycache__ && rm -r Pictures", "deletes: rm -r Pictures"), ("cd a; git clean -xdf", "deletes what git doesn't keep: git clean -xdf"),
+                            ("find . -name '*.log' -delete", "deletes: find . -name '*.log' -delete"), ("sudo systemctl stop sshd", "stops a service: sudo systemctl stop sshd"),
+                            ("echo a; reboot", "turns the computer off, or starts it again: reboot")] {
+            assert_eq!(classify_command(cmd), Level::Danger, "{cmd}");
+            assert_eq!(careful(cmd).as_deref(), Some(said));
+        }
+        for quiet in ["python3 a.py; rm -rf __pycache__", "rm -rf ./node_modules dist/ .pytest_cache", "rm -rf crates/a/target 2>/dev/null", "ls"] {
+            assert_eq!(careful(quiet), None, "{quiet}");
         }
     }
 

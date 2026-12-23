@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub fn fail(msg: &str) -> ! {
     echo(true);
     give_back();
-    eprintln!("chuck: {msg}");
+    eprintln!("chuck: {}", chuck_runtime::words::unnumbered(msg));
     std::process::exit(1);
 }
 

@@ -522,7 +522,7 @@ impl AgentSink<'_> {
             return;
         }
         self.typed_at = Some(std::time::Instant::now());
-        let words = words_so_far(&self.got, self.tags);
+        let words = words_so_far(&chuck_tools::for_the_user(&self.got, self.tags), self.tags);
         if words.len() > self.typed {
             self.typed = words.len();
             self.ctx.events.emit(Event::Typing { id: self.id, text: words });
@@ -813,7 +813,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             continue;
         }
         let before = text.len();
-        text.push_str(&out.text);
+        // (a command it only shows the user isn't one it runs; what it calls the other way always is)
+        text.push_str(&if out.was_cut() || round > 0 { out.text.clone() } else { chuck_tools::for_the_user(&out.text, tags) });
         // what it called, as the blocks they mean (one a text block already carries isn't run twice)
         let n = out.calls.len();
         for (i, (name, args)) in out.calls.iter().enumerate() {

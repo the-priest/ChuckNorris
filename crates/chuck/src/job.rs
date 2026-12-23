@@ -56,6 +56,7 @@ pub fn watch_signals() {
                 libc::signal(sig, on_signal as *const () as libc::sighandler_t);
             }
         }
+        std::thread::spawn(chuck_tools::end_leftovers);
         std::thread::spawn(|| loop {
             std::thread::sleep(Duration::from_millis(100));
             // (looked at together: the Ctrl-C that stopped a job must not end the chat after it)
@@ -131,7 +132,7 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
     }
     a.task = words.join(" ").trim().to_string();
     if a.task.is_empty() && !allow_empty {
-        return Err("say what to do: chuck run \"find out why my wifi keeps dropping\"".into());
+        return Err("say what to do, in quotes: chuck \"find out why my wifi keeps dropping\"".into());
     }
     Ok(a)
 }
@@ -533,7 +534,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         let ask = if resume.is_some() { String::new() } else { ask };
         if let Err(e) = se.job(&ask, std::mem::take(&mut images), resume) {
             keys.over();
-            eprintln!("chuck: {e}");
+            eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&e.to_string()));
         }
     }
     se.end();
@@ -542,8 +543,8 @@ pub fn chat_cmd(args: &[String]) -> i32 {
 
 fn rewind(folder: &Path, sha: &str) {
     match chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|sh| sh.restore(sha)) {
-        Ok((undo, changed)) => eprintln!("{} file(s) put back. To undo that:  chuck rewind -C {} {}", changed.len(), folder.display(), &undo[..10]),
-        Err(e) => eprintln!("chuck: {e}"),
+        Ok((undo, changed)) => eprintln!("{} put back. To undo that:  chuck rewind -C {} {}", match changed.len() { 1 => "1 file".to_string(), n => format!("{n} files") }, look::typed(folder), &undo[..10]),
+        Err(e) => eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&e.to_string())),
     }
 }
 

@@ -182,7 +182,7 @@ pub fn grep_ask(arg: &str, there: impl Fn(&str) -> bool) -> GrepAsk {
             ("--fixed-strings", _) => plain = true,
             ("--word-regexp", _) => word = true,
             _ if f.starts_with("--exclude") || f.starts_with("--color") || matches!(f, "--recursive" | "--line-number" | "--extended-regexp" | "--perl-regexp" | "--hidden") => {}
-            _ if f.len() > 2 && matches!(&f[..2], "-A" | "-B" | "-C" | "-m") && f[2..].bytes().all(|b| b.is_ascii_digit()) => {}
+            _ if f.len() > 2 && matches!(f.get(..2), Some("-A" | "-B" | "-C" | "-m")) && f[2..].bytes().all(|b| b.is_ascii_digit()) => {}
             _ if f.len() > 1 && f.starts_with('-') && f[1..].chars().all(|c| "rRnHiEFPwsIol".contains(c)) => {
                 fold |= f.contains('i');
                 word |= f.contains('w');

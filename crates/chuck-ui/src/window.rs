@@ -1872,7 +1872,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         cb.read_texture_async(None::<&gtk::gio::Cancellable>, move |r| match r {
             Ok(Some(tex)) => attach_texture(&sh, &tex),
             Ok(None) => {}
-            Err(e) => sh.borrow().ui.status.set_label(&format!("Couldn't paste that picture: {e}")),
+            Err(e) => sh.borrow().ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't paste that picture: {e}"))),
         });
     });
     // files dropped on the box you type in: the same
@@ -2002,6 +2002,8 @@ pub fn build(app: &adw::Application, opts: Options) {
         }
         glib::Propagation::Proceed
     });
+    // (one that was killed couldn't)
+    std::thread::spawn(chuck_tools::end_leftovers);
     for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         let (w, sh) = (window.clone(), shared.clone());
         glib::unix_signal_add_local(sig, move || {

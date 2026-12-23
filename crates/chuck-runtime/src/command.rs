@@ -522,6 +522,13 @@ impl Exec<'_> {
     }
 
     /// The jail for a command in its place, after whatever has to be asked.
+    /// What it is about to take away or stop is told before it does.
+    fn careful(&self, cmd: &str) {
+        if let Some(text) = chuck_sandbox::careful(cmd) {
+            self.events.emit(Event::Notice { id: self.id, text });
+        }
+    }
+
     /// (wrap, does it only look). Err: (in a word, what the agent hears).
     fn wrap_for(&self, tag: &str, cmd: &str, place: &Place, res: &mut StepResult) -> Result<(Option<Wrap>, bool), (String, String)> {
         let access = self.sandbox.access;
@@ -549,7 +556,7 @@ impl Exec<'_> {
                     Access::Guarded | Access::Full | Access::NoLimits => {}
                 }
                 if classify_command(cmd) == Level::Danger {
-                    self.events.emit(Event::Notice { id: self.id, text: format!("destructive: {}", clip(cmd, 160)) });
+                    self.careful(cmd);
                 }
                 self.ask_computer(cmd, why, res).map_err(|e| (if classify_command(cmd) == Level::Critical { "critical: not approved" }
                     else { "not approved" }.to_string(), e))?;
@@ -561,7 +568,7 @@ impl Exec<'_> {
                     self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res)
                         .map_err(|e| ("critical: not approved".to_string(), e))?;
                 } else if classify_command(cmd) == Level::Danger {
-                    self.events.emit(Event::Notice { id: self.id, text: format!("destructive: {}", clip(cmd, 160)) });
+                    self.careful(cmd);
                 }
                 let reach = self.reach(cmd, outside(), res).map_err(|e| ("outside the folder: not allowed".to_string(), e))?;
                 let _ = tag;

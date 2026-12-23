@@ -415,7 +415,7 @@ fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
     if wanted.is_empty() {
         return Vec::new();
     }
-    let known: Vec<f64> = seen.iter().flat_map(|s| numbers(s)).map(|(_, v, ..)| v).filter(|v| *v > 0.0).collect();
+    let known: Vec<f64> = seen.iter().flat_map(|s| every_number(s)).filter(|v| *v > 0.0).collect();
     let mut out: Vec<String> = Vec::new();
     let digits = std::cell::LazyCell::new(|| run_together(seen));
     for (said, v, _, place) in wanted {
@@ -432,6 +432,22 @@ fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
         }
     }
     out.truncate(6);
+    out
+}
+
+/// Every number something read has, whatever stands before it (`"price":2.5`,
+/// `v4.16`), and each of several with only a comma between (a line of a table).
+fn every_number(text: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    for m in NUMBER.find_iter(text) {
+        let s = m.as_str();
+        out.extend(value(&s.split(['\u{a0}', '\u{202f}', ' ', '\'', '’']).collect::<String>()));
+        for sep in [',', ' '] {
+            if s.contains(sep) {
+                out.extend(s.split(sep).filter_map(value));
+            }
+        }
+    }
     out
 }
 
@@ -646,6 +662,9 @@ mod tests {
         assert_eq!(unseen_numbers("+74,127 € and +1234 lines", &[s]), ["74,127", "1234"]);
         assert_eq!(unseen_phones("Tel. 030 5550199, +49 341 9988777, (0341) 99 88 776", &[s]), ["030 5550199", "+49 341 9988777"]);
         assert!(unseen_numbers("`74127` in the file", &[s]).is_empty(), "what is quoted is its own");
+        // what a web service answers has no space before a number, and a table only a comma
+        let s = "{\"price\":2.5,\"total\":48213,\"id\":\"a-7731\"}\nBread,1249,387,12.95\nv4.165";
+        assert_eq!(unseen_numbers("3 at 2.50 make 48,213 €; 1249 sold, 387 left, 12.95 each, number 7731, 4.165; 555 more", &[s]), ["555"]);
     }
 
     #[test]

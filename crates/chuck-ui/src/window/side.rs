@@ -236,7 +236,7 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
                 });
             });
         }
-        Err(e) => st.toast(&format!("Couldn't delete it: {e}")),
+        Err(e) => st.toast(&chuck_runtime::words::unnumbered(&format!("Couldn't delete it: {e}"))),
     }
     refresh_chats(&st, shared);
 }
@@ -249,7 +249,7 @@ pub(super) fn put_back(shared: &Shared) {
         // it was the open one, and nothing has been said since: open it is again
         Ok(p) if p == st.file && st.saved.entries.is_empty() => st.read_again(shared),
         Ok(_) => refresh_chats(&st, shared),
-        Err(e) => st.toast(&format!("Couldn't bring it back: {e}")),
+        Err(e) => st.toast(&chuck_runtime::words::unnumbered(&format!("Couldn't bring it back: {e}"))),
     }
 }
 
@@ -268,7 +268,7 @@ fn save_as(shared: &Shared, l: &chat::Listed) {
                 let (dir, win) = (p.parent().map(Path::to_path_buf).unwrap_or_default(), st.ui.window.clone());
                 st.toast_with(&format!("Saved in {}", tilde(&dir)), "Show", 6, move || crate::media::open_uri(&gtk::gio::File::for_path(&dir).uri(), &win));
             }
-            Err(e) => st.toast(&format!("Couldn't save it: {e}")),
+            Err(e) => st.toast(&chuck_runtime::words::unnumbered(&format!("Couldn't save it: {e}"))),
         }
     });
 }
@@ -293,7 +293,7 @@ pub(super) fn open_chat(shared: &Shared, l: &chat::Listed) {
             }
             st.open_folder(folder, shared);
         }
-        Err(e) => st.ui.status.set_label(&format!("Couldn't open that conversation: {e}")),
+        Err(e) => st.ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't open that conversation: {e}"))),
     }
 }
 

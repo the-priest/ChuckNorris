@@ -963,7 +963,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         let saved = s.save();
         let mut st = sh.borrow_mut();
         if let Err(e) = saved {
-            st.ui.status.set_label(&format!("Settings weren't saved: {e}"));
+            st.ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Settings weren't saved: {e}")));
         }
         let changed = account::account(&s).ok() != before;
         if changed || !matches!(&st.ai, Some(Ok(ai)) if setup::models(&s).main.is_empty() || ai.model == setup::models(&s).main) {

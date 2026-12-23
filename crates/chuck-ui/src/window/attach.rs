@@ -40,7 +40,7 @@ pub(super) fn attach_texture(shared: &Shared, tex: &gdk::Texture) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let path = dir.join(format!("paste-{}-{}.png", chuck_sandbox::now_secs() as u64, N.fetch_add(1, Ordering::SeqCst)));
     if let Err(e) = tex.save_to_png(&path) {
-        shared.borrow().ui.status.set_label(&format!("Couldn't keep that picture: {e}"));
+        shared.borrow().ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't keep that picture: {e}")));
         return;
     }
     attach_file(shared, path);
@@ -88,7 +88,7 @@ pub(super) fn add_files(shared: &Shared, paths: &[PathBuf]) -> bool {
             // kept as PNG (what the model is sent), whatever it was
             match gdk::Texture::from_filename(p) {
                 Ok(tex) => attach_texture(shared, &tex),
-                Err(e) => shared.borrow().ui.status.set_label(&format!("Couldn't open {}: {e}", p.display())),
+                Err(e) => shared.borrow().ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't open {}: {e}", p.display()))),
             }
         } else {
             let t = p.display().to_string();

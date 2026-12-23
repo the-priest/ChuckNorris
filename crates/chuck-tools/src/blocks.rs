@@ -281,10 +281,77 @@ pub fn file_blocks(text: &str) -> Vec<FileBlock> {
 /// SEARCH/REPLACE pairs in an edit body. Every marker is a whole line and the
 /// divider is exactly seven '='.
 pub fn edit_pairs(text: &str) -> Vec<(String, String)> {
+    edits(text).iter().map(|e| halves(e, &|_| false)).collect()
+}
+
+/// What stands between SEARCH and REPLACE in each block of an edit body.
+pub(crate) fn edits(text: &str) -> Vec<String> {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    let r = R.get_or_init(|| re(r"(?ms)^<{5,9} ?SEARCH[ \t]*\n(.*?)\n?^={7}[ \t]*\n(.*?)\n?^>{5,9} ?REPLACE[ \t]*$"));
-    let t = text.replace("\r\n", "\n");
-    r.captures_iter(&t).map(|c| (c[1].to_string(), c[2].to_string())).collect()
+    let r = R.get_or_init(|| re(r"(?ms)^<{5,9} ?SEARCH[ \t]*\n(.*?^={7}[ \t]*\n.*?)\n?^>{5,9} ?REPLACE[ \t]*$"));
+    r.captures_iter(&text.replace("\r\n", "\n")).map(|c| c[1].to_string()).collect()
+}
+
+/// One block, old and new. The text itself can have lines of seven '=': a merge
+/// conflict being put right has, and so has a heading underlined. The divider is
+/// the last one with a text before it that is `there` in the file; else the
+/// first that cuts no conflict in two.
+pub(crate) fn halves(block: &str, there: &dyn Fn(&str) -> bool) -> (String, String) {
+    let mut cuts = vec![];
+    let mut at = 0;
+    for l in block.split_inclusive('\n') {
+        if l.trim_end() == "=======" {
+            cuts.push((block[..at].strip_suffix('\n').unwrap_or(&block[..at]), &block[at + l.len()..]));
+        }
+        at += l.len();
+    }
+    let whole = |s: &str| {
+        let marks = |m: &str| s.lines().filter(|l| l.starts_with(m)).count();
+        marks("<<<<<<< ") == marks(">>>>>>> ")
+    };
+    let hit = if cuts.len() < 2 { None } else {
+        cuts.iter().rev().find(|c| there(c.0)).or_else(|| cuts.iter().find(|c| whole(c.0) && whole(c.1)))
+    };
+    let (old, new) = hit.or(cuts.first()).copied().unwrap_or((block, ""));
+    (old.to_string(), new.to_string())
+}
+
+/// Is what stands before a command said to the user, for them to run: "If you
+/// ever want to undo it:", "Run this on it and paste what it prints:"? What it
+/// says of itself ("I'll start it, so you can look") is no such thing.
+fn to_the_user(before: &str) -> bool {
+    static R: OnceLock<[regex::Regex; 3]> = OnceLock::new();
+    let [me, cue, undo] = R.get_or_init(|| [
+        re(r"\b(?:I|(?i:my|we|let me|let['’]s|let us|ich|yo))\b"),
+        re(concat!(r"(?i)\b(?:if|when|whenever|once|in case|should|unless) (?:you|you['’](?:d|re|ll|ve))\b",
+            r"|\byou (?:can|could|may|might)(?: \w+)? (?:run|undo|revert|remove|uninstall|delete|start|restart|stop|update|open|try|use|install|change|check|go|put|bring|get|do|repeat|always)\b",
+            r"|\byou(?:['’]ll)? (?:need|have|only need|just need|only have) to\b|\b(?:yourself|by hand|next time|any ?time you|for you to run)\b",
+            r"|\b(?:run|type|paste|enter|execute|use|copy) (?:this|these|it|the following|that)\b[^.]{0,80}\b(?:in (?:a|your|the) terminal|on (?:it|that|the other|your)|there|and (?:paste|send|tell|show|copy|let me know)|later)\b",
+            r"|\b(?:wenn|falls|sobald) (?:du|sie)\b|\b(?:du kannst|kannst du|sie können|können sie)\b|\b(?:ako|kad) (?:želiš|zelis|hoćeš|hoces|želite|zelite|hoćete|budeš|budes)\b|\b(?:možeš|mozes|možete|mozete) (?:\w+ )?\w+ti\b",
+            r"|\bsi (?:tu|vous) \w+|\b(?:tu peux|vous pouvez)\b|\bsi (?:quieres|deseas|necesitas|quiere|desea)\b|\b(?:puedes|puede)\b|\bse vuoi\b|\b(?:puoi|può)\b|\bse (?:quiser|quiseres)\b")),
+        re(r"(?i)^\W*(?:how )?to (?:undo|revert|roll back|go back|uninstall|put (?:it|them|everything|that) back|bring (?:it|them) back)\b"),
+    ]);
+    let line = before.trim_end().lines().last().unwrap_or("").trim();
+    // (its last sentence: what comes before it may be about anything)
+    let from = line.char_indices().filter(|(i, c)| matches!(c, '.' | '!' | '?') && line[i + c.len_utf8()..].starts_with(' ')).map(|(i, c)| i + c.len_utf8()).next_back().unwrap_or(0);
+    let said = line[from..].replace("let me know", "say").replace("tell me", "say").replace("send me", "send");
+    !me.is_match(&said) && (cue.is_match(&said) || undo.is_match(&said))
+}
+
+/// Commands an answer shows the user, to run themselves some day, are no calls:
+/// their blocks become ones to read (```shell).
+pub fn for_the_user(text: &str, tags: &[&str]) -> String {
+    let mut out = text.to_string();
+    if !text.contains("```") {
+        return out;
+    }
+    for b in tool_blocks(text, tags).iter().rev().filter(|b| matches!(b.tag.as_str(), "bash" | "sh" | "pc") && b.arg.trim().is_empty() && !b.body.trim().is_empty()) {
+        let blank = !b.body.contains("<<") && ["<your", "YOUR_", "/path/to/"].iter().any(|p| b.body.contains(p));
+        let Some(at) = text[b.start..b.end].find(&b.tag).map(|i| b.start + i) else { continue };
+        if blank || to_the_user(&text[..b.start]) {
+            out.replace_range(at..at + b.tag.len(), "shell");
+        }
+    }
+    out
 }
 
 /// Tools whose whole call is the opening line (a query, a URL, a name).
@@ -356,19 +423,22 @@ fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
     while i < lines.len() {
         let line = lines[i].trim_start();
         let inside = skip.iter().any(|(a, b)| offs[i] >= *a && offs[i] < *b);
-        let Some(rest) = line.strip_prefix("```").filter(|r| !r.starts_with('`')) else {
-            i += 1;
-            continue;
-        };
-        if inside {
+        let ticks = line.len() - line.trim_start_matches('`').len();
+        if ticks < 3 || inside {
             i += 1;
             continue;
         }
+        let rest = &line[ticks..];
         let tag_end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).unwrap_or(rest.len());
         let tag = &rest[..tag_end];
         if !tags.contains(&tag) {
             // some other fenced block (an example for the user): skip past it
             let after = rest[tag_end..].trim();
+            if ticks > 3 {
+                // (made with more of them so that it can hold others: nothing in it is a call)
+                i = (i + 1..lines.len()).find(|k| closes(lines[*k], ticks)).map_or(i + 1, |k| k + 1);
+                continue;
+            }
             if let Some(one) = after.strip_suffix("```") {
                 others.push(ToolBlock { tag: tag.into(), arg: one.trim().into(), body: String::new(), start: offs[i], end: offs[i] + lines[i].len() });
                 i += 1;
@@ -385,16 +455,13 @@ fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
             continue;
         }
         let (after, xml) = strip_xml(rest[tag_end..].trim());
-        if let Some(one) = after.strip_suffix("```") {
+        if let Some(one) = after.strip_suffix(&line[..ticks]) {
             out.push(ToolBlock { tag: tag.into(), arg: strip_xml(one).0.trim().into(), body: String::new(),
                                  start: offs[i], end: offs[i] + lines[i].len() });
             i += 1;
             continue;
         }
-        let mut k = i + 1;
-        while k < lines.len() && lines[k].trim() != "```" {
-            k += 1;
-        }
+        let k = end_of(&lines, i, ticks, WORDS.contains(&tag));
         // a one-line call written without its closing fence: ended by a
         // tool-call tag (```search q</parameter>) or followed straight by
         // the next call. The line is the whole call; nothing after it is.
@@ -417,6 +484,34 @@ fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
         i = k + 1;
     }
     (out, others)
+}
+
+/// Tools that are handed text for a person, which can hold blocks of its own.
+const WORDS: &[&str] = &["done", "submit", "ask", "team", "assign", "review"];
+
+/// Is this line the end of a block that began with so many backticks?
+fn closes(line: &str, ticks: usize) -> bool {
+    let t = line.trim();
+    t.len() >= ticks && t.bytes().all(|b| b == b'`') && (ticks > 3 || t.len() == 3)
+}
+
+/// The line that ends the block begun in line `i` (the number of lines: none
+/// does). In `words`, a block that is opened is closed before.
+fn end_of(lines: &[&str], i: usize, ticks: usize, words: bool) -> usize {
+    let first = (i + 1..lines.len()).find(|k| closes(lines[*k], ticks)).unwrap_or(lines.len());
+    if words && ticks == 3 {
+        let mut open = false;
+        for (k, l) in lines.iter().enumerate().skip(i + 1) {
+            let t = l.trim();
+            if closes(l, 3) {
+                if !open { return k }
+                open = false;
+            } else if t.starts_with("```") && !(t.len() > 6 && t.ends_with("```")) {
+                open = true;
+            }
+        }
+    }
+    first
 }
 
 /// A fenced block named after what a tool is called elsewhere (```read_file x```,
@@ -453,7 +548,7 @@ fn unclosed_at(text: &str, tags: &[&str]) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let lines: Vec<&str> = text.split('\n').collect();
     let mut pos = 0;
-    let mut in_other = false;
+    let mut other = None;
     for l in &lines {
         let off = pos;
         pos += l.len() + 1;
@@ -461,20 +556,23 @@ fn unclosed_at(text: &str, tags: &[&str]) -> Vec<(usize, String)> {
             continue;
         }
         let t = l.trim_start();
-        let Some(rest) = t.strip_prefix("```") else { continue };
-        let rest = rest.trim_start_matches('`');
+        let rest = t.trim_start_matches('`');
+        let ticks = t.len() - rest.len();
+        if ticks < 3 {
+            continue;
+        }
         let tag_end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).unwrap_or(rest.len());
         let tag = &rest[..tag_end];
-        if in_other {
-            if t.trim() == "```" {
-                in_other = false;
+        if let Some(n) = other {
+            if closes(t, n) {
+                other = None;
             }
             continue;
         }
         if file_fence(l).is_some() || tags.contains(&tag) {
             out.push((off, l.trim().chars().take(80).collect()));
-        } else if !tag.is_empty() || t.trim() == "```" {
-            in_other = !(t.trim().len() > 3 && t.trim().ends_with("```"));
+        } else if !tag.is_empty() || rest.trim().is_empty() {
+            other = (!(rest.len() > 3 && rest.trim_end().ends_with("```"))).then_some(ticks);
         }
     }
     out
@@ -641,6 +739,11 @@ pub fn close_up(text: &str) -> String {
         out.push('\n');
     }
     out.truncate(out.trim_end().len());
+    // (a fence with nothing after it is what was left of a block taken out)
+    if fence.is_some() && out.lines().last().is_some_and(|l| closes(l, 3)) {
+        out.truncate(out.rfind('\n').unwrap_or(0));
+        out.truncate(out.trim_end().len());
+    }
     out
 }
 
@@ -749,6 +852,50 @@ mod tests {
         // a well-formed search with a body is as before
         let b = tool_blocks("```search rust gtk4\n```\nthen", &["search"]);
         assert_eq!((b.len(), b[0].arg.as_str(), b[0].body.as_str()), (1, "rust gtk4", ""));
+    }
+
+    #[test]
+    fn a_command_for_the_user_is_shown_and_one_of_its_own_runs() {
+        let tags = &["bash", "sh", "pc", "done", "write"][..];
+        let runs = |before: &str| tool_blocks(&for_the_user(&format!("{before}\n\n```bash\nmv a.bak a\n```\n"), tags), tags).len();
+        for shown in ["Done. If you ever want to undo it:", "It's in `a`. You can always go back with:", "Or run this on it and paste what it prints:", "To undo it:", "### How to uninstall",
+                      "- When you're ready to publish, run:", "Next time, this does it:", "I changed the config. To put it back:", "Type this in a terminal, and tell me what it says:", "You’ll need to run this yourself:",
+                      "Falls du es rückgängig machen willst:", "Ako želiš vratiti staro:", "Možeš to vratiti ovako:", "Si quieres deshacerlo:", "You only need to log in once:"] {
+            assert_eq!(runs(shown), 0, "{shown}");
+            assert!(prose(&for_the_user(&format!("{shown}\n```bash\nmv a.bak a\n```"), tags), tags).contains("```shell\nmv a.bak a"), "{shown}");
+        }
+        for own in ["", "Let me look at the log first:", "I'll put it back, so you can use it:", "To undo my change:", "Now the service:", "If this works, the cause is the driver:", "Cause: the port is taken (ss shows it). Free it, then start it again:",
+                    "You were right. The other file:", "If you're right, I see it here:", "To find what is slow:", "Ich schaue nach, ob du es brauchst:"] {
+            assert_eq!(runs(own), 1, "{own}");
+        }
+        // what a file it writes says to whoever reads it stays as it is
+        let readme = "````write README.md\n# App\n\nIf you want to run it:\n\n```bash\nnpm start\n```\n````\n";
+        assert_eq!(for_the_user(readme, tags), readme);
+        // one to be filled in is nothing to run
+        assert!(tool_blocks(&for_the_user("The upload:\n```bash\nscp a.zip <your-name>@host:/path/to/www\n```", tags), tags).is_empty());
+        assert_eq!(for_the_user("You can run:\n```bash", tags), "You can run:\n```bash");
+    }
+
+    #[test]
+    fn a_closing_message_can_hold_blocks_of_its_own() {
+        let tags = &["bash", "done", "read"][..];
+        let said = "It listens on 9090. If you ever want to go back:\n\n```bash\nmv a.bak a\n```\n\nThat's all.";
+        for whole in [format!("Ready.\n```done\n{said}\n```"), format!("Ready.\n````done\n{said}\n````"), format!("Ready.\n```done\n{said}\n```\n")] {
+            let b = tool_blocks(&whole, tags);
+            assert_eq!((b.len(), b[0].tag.as_str(), b[0].body.as_str()), (1, "done", said), "{whole}");
+            assert_eq!(prose(&whole, tags), "Ready.");
+            assert!(unclosed(&whole, tags).is_empty());
+        }
+        // one that ends before the next call, and one that was never closed
+        let b = tool_blocks("```done\nIt works.\n```\n```bash\nls\n```", tags);
+        assert_eq!(b.iter().map(|b| b.tag.as_str()).collect::<Vec<_>>(), ["done", "bash"]);
+        assert_eq!(tool_blocks("```done\nIt works.\n```bash\nls\n```", tags).len(), 1);
+        // an example shown whole is no call, whatever stands in it
+        let shown = "Put this in the README:\n````markdown\n# App\n```bash\nrm -r build\n```\n````\nThen:\n```read a.txt```";
+        assert_eq!(tool_blocks(shown, tags).iter().map(|b| b.tag.as_str()).collect::<Vec<_>>(), ["read"]);
+        assert!(prose(shown, tags).contains("rm -r build\n```\n````") && unclosed(shown, tags).is_empty());
+        assert_eq!(close_up("Hello.\n\n```\n"), "Hello.");
+        assert_eq!(close_up("Hello.\n\n```\na\n```\n"), "Hello.\n\n```\na\n```");
     }
 
     #[test]

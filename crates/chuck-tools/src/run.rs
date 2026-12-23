@@ -528,6 +528,40 @@ pub fn kill_session() {
     }
 }
 
+/// End what a Chuck that couldn't end it left running: one that was killed, or
+/// whose screen went away under it. Looked at when Chuck starts; how many there were.
+pub fn end_leftovers() -> usize {
+    let at = |pid: &str, what: &str| std::fs::read_link(format!("/proc/{pid}/{what}")).ok();
+    // (when a process began, in ticks since the computer did)
+    let began = |pid: &str| std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(19)?.parse::<u64>().ok();
+    // who started a process began before it; one that has the number and is younger is another program
+    let there = |owner: &str, pid: &str| match (began(owner), began(pid)) {
+        (Some(o), Some(p)) => o <= p,
+        _ => std::path::Path::new(&format!("/proc/{owner}")).exists(),
+    };
+    let prefix = format!("{SESSION_VAR}=");
+    let left = || -> Vec<i32> { std::fs::read_dir("/proc").into_iter().flatten().flatten()
+        .filter_map(|e| e.file_name().to_str().map(String::from)).filter(|pid| pid.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|pid| {
+            let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else { return false };
+            let Some(owner) = env.split(|b| *b == 0).filter_map(|v| std::str::from_utf8(v).ok()).find_map(|v| v.strip_prefix(&prefix)?.split_once('-').map(|x| x.0.to_string())) else { return false };
+            // (in a container of its own, a number means another process)
+            owner.parse::<i32>().is_ok() && at(pid, "ns/pid") == at("self", "ns/pid") && !there(&owner, pid)
+        })
+        .filter_map(|pid| pid.parse().ok()).filter(|pid| *pid != std::process::id() as i32).collect() };
+    let first = left();
+    for sig in [libc::SIGTERM, libc::SIGKILL] {
+        let now = if sig == libc::SIGTERM { first.clone() } else { left() };
+        for p in &now {
+            // SAFETY: signals to processes this program's tag names as its own
+            unsafe { libc::kill(*p, sig) };
+        }
+        if now.is_empty() { break }
+        std::thread::sleep(Duration::from_millis(if sig == libc::SIGTERM { 1500 } else { 0 }));
+    }
+    first.len()
+}
+
 /// End every command still running — the whole process group of each,
 /// TERM then KILL — and everything they left behind. Called when the app quits.
 pub fn kill_all() {
