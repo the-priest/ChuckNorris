@@ -79,6 +79,13 @@ pub fn latest() -> Result<Build, String> {
     Ok(Build { sha, ..Build::default() })
 }
 
+/// Is one newer than the newest that is ready being built and tested now?
+pub fn coming() -> bool {
+    let runs = get(&format!("https://api.github.com/repos/{REPO}/actions/runs?branch={BRANCH}&event=push&per_page=1"), "application/vnd.github+json");
+    let Ok((200, t)) = runs else { return false };
+    serde_json::from_str::<serde_json::Value>(&t).is_ok_and(|v| v["workflow_runs"][0]["status"].as_str().is_some_and(|s| s != "completed"))
+}
+
 /// What an update check found.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {

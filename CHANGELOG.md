@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.0.1
+
+- **Updates arrive.** Several pushes in a row used to stop each other's builds, so none was ever ready and the installer kept
+  handing out the old one. Every build is finished now, tests and builds run side by side, and the installer, `chuck update`
+  and `/update` say when you have the newest already and when a newer one is still being tested.
+- The installer says which version it gets, and leaves a voice that is set up alone.
+
 ## 19.0.0 — an agent for the whole computer
 
 - **A new window.** Drawn around the gi, the black belt and the gold line of its icon. One box in the

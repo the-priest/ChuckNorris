@@ -78,6 +78,9 @@ ARCH="$(uname -m)"
 case "$ARCH" in amd64) ARCH=x86_64 ;; arm64) ARCH=aarch64 ;; esac
 BUILDS="${CHUCK_BUILDS:-https://github.com/${REPO}/releases/download/builds}"
 COMMIT=""
+NUMBER=""
+HAD="$(cat "${DATA_DIR}/rust-commit" 2>/dev/null || true)"
+WAS_HERE=0; [ -x "${HOME}/.local/bin/chuck" ] && WAS_HERE=1
 # A local tree only when THIS script was run from a clone (./install.sh):
 # piped from curl, BASH_SOURCE is empty, and a Cargo.toml that merely
 # happens to be in the current folder must not be built over the latest release.
@@ -89,6 +92,7 @@ fi
 if [ -z "$SELF_DIR" ] && [ "${CHUCK_SOURCE:-0}" != "1" ] && [ "$BRANCH" = "main" ] \
    && curl -fsSL --retry 2 --max-time 30 "${BUILDS}/latest" -o "${TMP}/latest" 2>/dev/null; then
   COMMIT="$(sed -n 's/^commit \([0-9a-f]\{40\}\)$/\1/p' "${TMP}/latest" | head -n 1)"
+  NUMBER="$(sed -n 's/^version \([0-9][0-9A-Za-z.-]*\)$/\1/p' "${TMP}/latest" | head -n 1)"
 fi
 
 # get_ready window|terminal: downloaded, its checksum right, unpacked in $TMP/<kind>
@@ -109,7 +113,7 @@ get_ready() {
 HAVE_READY=0
 if [ "$WINDOW" = "1" ]; then K=window; else K=terminal; fi
 if [ -n "$COMMIT" ]; then
-  step "getting Chuck (${COMMIT:0:12})"
+  step "getting Chuck ${NUMBER:-(${COMMIT:0:12})}"
   if get_ready "$K"; then HAVE_READY=1; ok "downloaded, and its checksum is right"; else info "no ready-made build for this computer (${ARCH})"; fi
 fi
 
@@ -216,7 +220,23 @@ place() { # replace, never swap under a running copy: a new file, then a rename
   # which commit this is, so Chuck can tell when a newer one is out
   if [ -n "$COMMIT" ]; then printf '%s\n' "$COMMIT" > "${DATA_DIR}/rust-commit"; else rm -f "${DATA_DIR}/rust-commit"; fi
   OK=1
-  ok "$("${HOME}/.local/bin/chuck" version) installed"
+  if [ -n "$COMMIT" ] && [ "$COMMIT" = "$HAD" ]; then
+    ok "$("${HOME}/.local/bin/chuck" version) is the newest that is ready, and you had it already"
+  else
+    ok "$("${HOME}/.local/bin/chuck" version) installed"
+  fi
+  being_tested
+}
+# Every version is built and tested before it is handed out, which takes a while:
+# someone who comes for the newest hears that it is on its way.
+being_tested() {
+  local run sha
+  [ "$HAVE_READY" = "1" ] && [ "${CHUCK_DEPS:-1}" != "0" ] || return 0
+  run="$(curl -fsSL --max-time 8 "https://api.github.com/repos/${REPO}/actions/runs?branch=${BRANCH}&event=push&per_page=1" 2>/dev/null)" || return 0
+  sha="$(printf '%s' "$run" | grep -o '"head_sha": *"[0-9a-f]*"' | head -n 1 | grep -o '[0-9a-f]\{40\}')" || return 0
+  if [ "$sha" != "$COMMIT" ] && printf '%s' "$run" | grep -o '"status": *"[a-z_]*"' | head -n 1 | grep -qE 'in_progress|queued|pending|waiting'; then
+    info "a newer one is being tested right now. In about 15 minutes, run this again, or: chuck update"
+  fi
 }
 if [ "$HAVE_READY" = "1" ]; then
   if "${TMP}/${K}/chuck" version >/dev/null 2>"${TMP}/why"; then
@@ -486,25 +506,31 @@ for b in brave brave-browser chromium chromium-browser google-chrome google-chro
   if command -v "$b" >/dev/null 2>&1; then BROWSER_FOUND="$b"; break; fi
 done
 if [ -n "$BROWSER_FOUND" ]; then
-  info "browser: $BROWSER_FOUND — the Lead's page checks and script-only pages will use it"
+  info "browser: $BROWSER_FOUND (Chuck checks pages with it, and reads those that need JavaScript)"
 else
-  info "no Brave/Chromium/Chrome found — page checks and pages that need JavaScript stay off until one is installed (e.g. pacman -Syu chromium)"
+  info "no Brave, Chromium or Chrome here: Chuck can't check pages or read those that need JavaScript until there is one"
 fi
 
 # The natural voice (Kokoro) and voice input (Moonshine): both run on this
 # machine, in a private venv, set up by Chuck itself (`chuck voice install`,
 # also Settings › Voice › Set up). Safe to re-run: nothing whole is fetched twice.
 if [ "${CHUCK_VOICE:-1}" = "1" ]; then
-  step "setting up the natural voice + voice input (Kokoro + Moonshine, about 600 MB, all local)"
-  info "this is the big download; CHUCK_VOICE=0 skips it (then: chuck voice install)"
-  "${HOME}/.local/bin/chuck" voice install \
-    || info "voice setup didn't finish — Settings › Voice › Set up, or: chuck voice install"
+  if "${HOME}/.local/bin/chuck" voice ready >/dev/null 2>&1; then
+    info "voice: already set up"
+  else
+    step "setting up the natural voice and voice input (about 600 MB once; both run on this computer)"
+    info "CHUCK_VOICE=0 skips it; chuck voice install does it later"
+    "${HOME}/.local/bin/chuck" voice install \
+      || info "the voice isn't set up yet: Settings › Voice › Set up, or: chuck voice install"
+  fi
 else
-  info "voice setup skipped (CHUCK_VOICE=0) — chuck voice install sets it up"
+  info "voice: skipped (CHUCK_VOICE=0). chuck voice install sets it up"
 fi
 
 printf '\n%s%s is installed.%s\n' "$c1" "$("${HOME}/.local/bin/chuck" version)" "$c0"
-if [ "$WINDOW" = "1" ]; then
+if [ "$WAS_HERE" = "1" ]; then
+  info "open Chuck again: your conversations and settings are as they were"
+elif [ "$WINDOW" = "1" ]; then
   info "open Chuck from your app menu, or run: chuck"
   info "the first screen asks for an AI key; in a terminal: chuck setup"
 else

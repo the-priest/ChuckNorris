@@ -290,6 +290,11 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
             status(&s);
             0
         }
+        // (for the installer: is there anything left to set up?)
+        Some("ready") => {
+            let (voice, ear) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(&s));
+            i32::from(!ear.ready() || !matches!(voice.engine_for(&chuck_voice::Prefs::from(&s)), Some("kokoro" | "piper")))
+        }
         Some("install") => {
             let tty = std::io::stdout().is_terminal();
             let say = |m: &str| {
@@ -433,7 +438,7 @@ fn main() {
         Some("update") => match chuck_runtime::update::check() {
             Err(e) => fail(&format!("couldn't ask GitHub: {e}")),
             Ok(chuck_runtime::update::Found::UpToDate(_)) => {
-                println!("This is the newest Chuck ({VERSION}).");
+                println!("This is the newest Chuck that is ready ({VERSION}).{}", if chuck_runtime::update::coming() { "\nA newer one is being tested right now: try again in about 15 minutes." } else { "" });
                 0
             }
             Ok(chuck_runtime::update::Found::Newer { latest, .. } | chuck_runtime::update::Found::Unknown { latest }) => {

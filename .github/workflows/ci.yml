@@ -10,7 +10,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # (a push doesn't stop the one before it: with many in a row, none would ever be ready)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -31,12 +32,16 @@ jobs:
           # (Ubuntu keeps sandboxes from starting unless it knows the program)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      # (a new version of Chuck alone changes nothing that has to be built again)
+      - id: deps
+        run: echo "hash=$(sed '/^name = "chuck/{n;d}' Cargo.lock | sha256sum | cut -c1-24)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: test-${{ hashFiles('Cargo.lock') }}
+          key: test-${{ steps.deps.outputs.hash }}
+          restore-keys: test-
       - name: Tests
         run: |
           cargo test --workspace --locked --no-run
@@ -44,8 +49,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
 
+  # (at the same time as the tests; only what passes them is published)
   build:
-    needs: test
     if: github.event_name == 'push'
     strategy:
       matrix:
@@ -59,12 +64,16 @@ jobs:
           sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev musl-tools >/dev/null
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add "$(uname -m)-unknown-linux-musl"
+      # (a new version of Chuck alone changes nothing that has to be built again)
+      - id: deps
+        run: echo "hash=$(sed '/^name = "chuck/{n;d}' Cargo.lock | sha256sum | cut -c1-24)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: build-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          key: build-${{ matrix.os }}-${{ steps.deps.outputs.hash }}
+          restore-keys: build-${{ matrix.os }}-
       - name: The window
         run: |
           cargo build --release --locked -p chuck
@@ -81,7 +90,7 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: build
+    needs: [test, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

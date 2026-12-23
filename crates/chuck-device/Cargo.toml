@@ -6,11 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-daemon = { version = "19.0.0", path = "../chuck-daemon" }
-chuck-office = { version = "19.0.0", path = "../chuck-office" }
-chuck-sandbox = { version = "19.0.0", path = "../chuck-sandbox" }
-chuck-store = { version = "19.0.0", path = "../chuck-store" }
-chuck-tools = { version = "19.0.0", path = "../chuck-tools" }
+chuck-daemon = { version = "19.0.1", path = "../chuck-daemon" }
+chuck-office = { version = "19.0.1", path = "../chuck-office" }
+chuck-sandbox = { version = "19.0.1", path = "../chuck-sandbox" }
+chuck-store = { version = "19.0.1", path = "../chuck-store" }
+chuck-tools = { version = "19.0.1", path = "../chuck-tools" }
 libc = "0.2.191"
 png = "0.18.1"
 regex = "1.13.1"
