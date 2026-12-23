@@ -637,13 +637,16 @@ impl<'a> LeadRun<'a> {
             to.push('\n');
             to.push_str(said);
         }
-        let own = own.split("```").skip(1).step_by(2).collect::<Vec<_>>().join("\n");
+        let blocks: Vec<&str> = own.split("```").skip(1).step_by(2).collect();
+        let new: Vec<String> = names_in(&self.started_in).difference(&self.there).cloned().collect();
+        let tried = crate::facts::tried(&self.started_in, &new, &blocks, &[answer, self.first.as_str()]);
+        let own = blocks.join("\n");
         let mut places = vec![self.root.clone(), self.started_in.clone()];
         places.extend(std::env::var_os("HOME").map(PathBuf::from).into_iter().flat_map(|h| ["", "Documents", "Downloads", "Desktop", "Pictures"].map(|d| h.join(d))));
         let seen = crate::facts::Seen { text: &text, own: &own, used_tools: used, used_web: self.used.1, opened: self.opened,
                                         answer: self.acted == 0 && !self.mutated,
                                         has_web: self.ctx.cfg.web.is_some(), failed: self.failed.as_deref(), ask: self.first.as_str(), places,
-                                        left: crate::facts::on_the_way(names_in(&self.started_in).difference(&self.there).cloned().collect(), &[answer, self.first.as_str()]) };
+                                        left: crate::facts::on_the_way(new, &[answer, self.first.as_str()]), tried };
         let web = self.ctx.cfg.web.clone();
         let found = crate::facts::doubts(answer, &seen, &|l| web.as_ref().map(|w| w.dead(l)).unwrap_or_default());
         // researched: held against its pages once more by the one who read them, which costs a word when it all holds

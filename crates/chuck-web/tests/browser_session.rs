@@ -138,9 +138,9 @@ fn a_form_is_filled_sent_and_answered() {
     assert_eq!(r.downloaded, [dir.join("down/data.csv")], "{said}");
     assert_eq!(std::fs::read_to_string(&r.downloaded[0]).unwrap(), "a,b\n1,2\n");
     assert!(std::fs::read(dir.join("out.pdf")).unwrap().starts_with(b"%PDF"));
-    // the form opens a new tab: here it's the same page
+    // the form opens a new tab: that's where it goes on, and what was filled in is still there on the way back
     let r = s.turn(None, &lines(&["click Place order", "wait Got"]), &o, &mut asked).unwrap();
-    assert!(r.final_url.contains("/thanks?who=Ada+Lovelace"), "{} {:?}", r.final_url, r.steps);
+    assert!(r.final_url.contains("/thanks?who=Ada+Lovelace") && r.tabs.len() == 2 && r.steps[0].contains("opened tab 2"), "{} {:?}", r.final_url, r.steps);
     let r = s.turn(None, &lines(&["back"]), &o, &mut asked).unwrap();
     assert_eq!(r.final_url, url);
     drop(s);

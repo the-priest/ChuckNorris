@@ -200,10 +200,11 @@ impl View {
                 }
                 s
             }
-            Event::Browsed { url, errors, failed, shot, look, .. } => {
+            Event::Browsed { url, errors, failed, steps, shot, look, .. } => {
                 // (that it was opened is said by its step: here is what went wrong, and the picture)
                 let _ = (url, look);
                 let mut lines: Vec<String> = errors.iter().take(5).map(|e| st.bad(&one_line(e, 140))).collect();
+                lines.extend(steps.iter().filter(|s| s.contains(": FAILED")).take(3).map(|s| st.bad(&one_line(&s.replacen(": FAILED", "", 1), 140))));
                 lines.extend(failed.iter().take(3).map(|e| st.bad(&format!("didn't load: {}", one_line(e, 120)))));
                 lines.extend(shot.iter().map(|p| st.dim(&format!("picture: {}", p.display()))));
                 if lines.is_empty() {

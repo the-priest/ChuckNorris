@@ -137,6 +137,22 @@ pub struct Open {
     own: Option<Session>,
     /// Which of the two was used last.
     on_own: bool,
+    /// What its page is called.
+    title: String,
+}
+
+/// What these lines do on a page, for the user: "filled in 5 fields, clicked 3 times".
+fn gist(lines: &[String]) -> String {
+    let count = |verbs: &[&str]| lines.iter().filter(|l| l.split_whitespace().next().is_some_and(|v| verbs.iter().any(|x| v.eq_ignore_ascii_case(x)))).count();
+    let (filled, clicked) = (count(&["fill", "select", "choose", "check", "tick", "uncheck", "untick", "upload", "type"]), count(&["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click"]));
+    let times = |n: usize| match n { 1 => "once".to_string(), 2 => "twice".into(), n => format!("{n} times") };
+    let mut out = Vec::new();
+    match filled { 0 => {} 1 => out.push("filled in a field".to_string()), n => out.push(format!("filled in {n} fields")) }
+    if clicked > 0 { out.push(format!("clicked {}", times(clicked))) }
+    for (verbs, what) in [(&["drag"][..], "dragged something"), (&["press", "key"], "pressed keys"), (&["scroll"], "scrolled"), (&["back"], "went back"), (&["tab", "goto", "open"], "went to another page"), (&["pdf"], "saved it as a PDF")] {
+        if count(verbs) > 0 && out.len() < 3 { out.push(what.into()) }
+    }
+    if out.is_empty() { "had a look".into() } else { out.join(", ") }
 }
 
 impl Open {
@@ -168,8 +184,8 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     }
     if target.is_empty() && lines.is_empty() && !show {
         return "[browse: ```browse <url|file> [WxH]``` opens a page; action lines under it work it, and ```browse``` with only action lines \
-            goes on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text>, select <number> <option>, type <text>, \
-            press <keys>, wait <ms|words>, scroll <px|bottom>, back, upload <number> <file>, pdf <file>, eval <js>, goto <url>]".into();
+            goes on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text>, check/uncheck <number>, select <number> <option>, type <text>, \
+            press <keys>, drag <what> to <where>, wait <ms|words>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, tab <n|url>, close, goto <url>]".into();
     }
     let more = lines.len().saturating_sub(MAX_ACTIONS);
     lines.truncate(MAX_ACTIONS);
@@ -177,8 +193,11 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
         return "[browse: the browser is turned off in Settings › Web]".into();
     };
     let named = if target.is_empty() { "the open page".to_string() } else { target.clone() };
+    // (for the user: which page that is, and what is done there)
+    let told = |title: &str| if target.is_empty() { format!("on: {} ({})", if title.is_empty() { "the page" } else { title }, gist(&lines)) } else { target.clone() };
+    let title = open.title.clone();
     let failed = |e: String| {
-        ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: named.clone(), ok: false, summary: e.clone() });
+        ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: told(&title), ok: false, summary: e.clone() });
         e
     };
     let engine = match browser::pick(pref, browser::Purpose::Check) {
@@ -207,8 +226,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
                           hidden: chuck_sandbox::jail::HIDE_DIRS.iter().chain(chuck_sandbox::jail::HIDE_FILES)
                               .map(|r| std::fs::canonicalize(home.join(r)).unwrap_or_else(|_| home.join(r))).collect() };
     }
-    ctx.events.emit(Event::Running { id, tool: "browse".into(), cmd: format!("{named}{}", if lines.is_empty() {
-        String::new() } else { format!(" ({} actions)", lines.len()) }) });
+    ctx.events.emit(Event::Running { id, tool: "browse".into(), cmd: if target.is_empty() || lines.is_empty() { told(&title) } else { format!("{target} ({})", gist(&lines)) } });
     k.note(id, "browsing");
     let t0 = std::time::Instant::now();
     let r = if matches!(o.engine, Engine::Camoufox(_)) {
@@ -226,6 +244,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
         Ok(r) => r,
         Err(e) => return format!("[browse {named}: {}]", failed(e)),
     };
+    open.title = if r.title.is_empty() { r.final_url.split("://").last().unwrap_or("").to_string() } else { clip(r.title.trim(), 60) };
     let mut out = browser::report(&r, (crate::lead::page_size(ctx.cfg.context_chars) / 5).clamp(1500, 8000));
     if o.keep.is_some() && !r.kept && matches!(o.engine, Engine::Chromium(_)) {
         out.push_str("\n[another job has the browser with the user's sign-ins open: this one is signed in nowhere]");
@@ -286,9 +305,16 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     if !linked.is_empty() && !clean {
         out.push_str("\n[not counted for those criteria: the page has errors, failed requests or failed actions]");
     }
-    let summary = if r.errors.is_empty() { format!("no JS errors · {} ms", r.ms) } else {
-        format!("{} JS error{}", r.errors.len(), if r.errors.len() == 1 { "" } else { "s" }) };
-    ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: named, ok: clean, summary });
+    let s = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let missed = r.steps.iter().filter(|s| s.contains(": FAILED")).count();
+    let took = if r.ms < 10_000 { format!("{} ms", r.ms) } else { format!("{} s", r.ms.div_ceil(1000)) };
+    let summary = match (r.errors.len(), missed) {
+        (0, 0) => format!("no JS errors · {took}"),
+        (0, n) => format!("{} didn't work", s(n, "step")),
+        (e, 0) => s(e, "JS error"),
+        (e, n) => format!("{}, {} didn't work", s(e, "JS error"), s(n, "step")),
+    };
+    ctx.events.emit(Event::Action { id, tool: "browse".into(), arg: told(if title.is_empty() { &open.title } else { &title }), ok: clean, summary });
     ctx.events.emit(Event::Browsed { id, url: r.url.clone(), title: r.title.clone(), size: r.size, ms: r.ms,
                                      engine: r.engine.clone(), errors: r.errors.clone(), failed: r.failed.clone(),
                                      warnings: r.warnings.clone(), steps: r.steps.clone(), refused: r.refused.clone(),

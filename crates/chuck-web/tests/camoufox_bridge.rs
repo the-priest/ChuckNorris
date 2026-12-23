@@ -113,7 +113,7 @@ fn a_restricted_folder_is_served_with_nothing_beside_it() {
     let mut o = f.options();
     o.base = Some(site.clone());
     o.files = Files { root: Some(site.clone()), hidden: Vec::new() };
-    let actions: Vec<String> = ["click #add", "type Buy milk", "press Enter", "size 800x600", "goto ../outside.js", "wait soon"]
+    let actions: Vec<String> = ["click #add", "type Buy milk", "press Enter", "size 800x600", "goto ../outside.js", "wait soon", "wait Todo", "wait 20"]
         .iter().map(|s| s.to_string()).collect();
     let r = browser::browse(".", &actions, &o).unwrap();
     let real = std::fs::canonicalize(&site).unwrap();
@@ -126,7 +126,7 @@ fn a_restricted_folder_is_served_with_nothing_beside_it() {
     assert!(r.failed.iter().any(|x| x.ends_with("outside.js: HTTP 404")), "{:?}", r.failed);
     assert!(r.failed.iter().any(|x| x.starts_with("file:///etc/passwd")), "{:?}", r.failed);
     assert!(r.steps[4].contains("FAILED") && r.steps[4].contains("outside this folder"), "{:?}", r.steps);
-    assert!(r.steps[5].contains("FAILED: `soon` isn't a number"), "{:?}", r.steps);
+    assert!(r.steps[5].contains("FAILED") && r.steps[6].ends_with("it's there") && r.steps[7].ends_with(": ok"), "{:?}", r.steps);
     assert_eq!(r.size, (800, 600));
     assert!(r.shot.as_deref().is_some_and(|p| p.starts_with(b"\x89PNG")));
     let did = f.log().into_iter().find_map(|l| l.get("did").cloned()).unwrap();

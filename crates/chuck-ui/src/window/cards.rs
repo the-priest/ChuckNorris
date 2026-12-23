@@ -400,10 +400,12 @@ pub(super) fn card(kind: &str, class: &str) -> (gtk::Box, gtk::Box, gtk::Box) {
 /// what a vision model made of it, and the rest one click away.
 pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let n = b.errors.len();
-    let (c, body, _foot) = card(&format!("Looked at the page · {}×{}, {:.1} s", b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() { "gap-card" } else { "info-card" });
+    let missed: Vec<&String> = b.steps.iter().filter(|s| s.contains(": FAILED")).collect();
+    let (c, body, _foot) = card(&format!("Looked at the page · {}×{}, {:.1} s", b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() || !missed.is_empty() { "gap-card" } else { "info-card" });
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let chip = label(&if n > 0 { format!("{n} JS error{}", if n == 1 { "" } else { "s" }) } else { "no errors".into() },
-                     &["chip", if n > 0 { "chip-bad" } else { "chip-ok" }]);
+    let of = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let chip = label(&if n > 0 { of(n, "JS error") } else if !missed.is_empty() { format!("{} didn't work", of(missed.len(), "step")) } else { "no errors".into() },
+                     &["chip", if n > 0 || !missed.is_empty() { "chip-bad" } else { "chip-ok" }]);
     chip.set_wrap(false);
     chip.set_valign(gtk::Align::Center);
     top.append(&chip);
@@ -413,7 +415,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     what.set_tooltip_text(Some(&crate::shown(&format!("{}{}", b.url, if b.engine.is_empty() { String::new() } else { format!("\nin {}", b.engine) }))));
     top.append(&what);
     body.append(&top);
-    for e in b.errors.iter().take(5) {
+    for e in b.errors.iter().take(5).chain(missed.into_iter().take(3)) {
         body.append(&label(e, &["cmd-text", "err-text"]));
     }
     if let Some(p) = b.shot.as_deref().filter(|p| Path::new(p).is_file()) {

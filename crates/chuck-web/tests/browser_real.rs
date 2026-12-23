@@ -34,6 +34,15 @@ fn serve() -> u16 {
                         <script>console.error("boom", 42); console.warn("careful"); console.log("hello log");
                         document.getElementById('i').addEventListener('keydown', e => { if (e.key === 'Enter') document.title = 'entered ' + e.target.value; });
                         setTimeout(() => { null.x }, 10);</script></body>"#.to_string()),
+                    "/shop" => ("200 OK", "text/html", r#"<!doctype html><title>Shop</title><style>.card { cursor: pointer }</style>
+                        <main><div class="card" id="c"><b>Acacia</b> 500 g</div><p id="late"></p><p style="display:none">Hidden words</p>
+                        <button id="buy">Buy</button><dialog id="d"><h2>Thank <i>you</i>!</h2><p>Order <b>#1001</b> is in.</p></dialog><my-box></my-box></main>
+                        <div style="height:3000px"></div><h3 id="end">Reviews</h3>
+                        <script>const $ = i => document.getElementById(i);
+                        $('c').addEventListener('click', () => { document.title = 'card'; });
+                        $('late').addEventListener('click', () => { document.title = 'late'; });
+                        $('buy').addEventListener('click', () => setTimeout(() => { $('d').showModal(); $('late').textContent = 'Paid by card'; }, 700));
+                        document.querySelector('my-box').attachShadow({ mode: 'open' }).innerHTML = '<p>From the shadow</p>';</script>"#.to_string()),
                     "/spa" => ("200 OK", "text/html", r##"<!doctype html><title>App</title><div id="root"></div>
                         <script>document.getElementById('root').innerHTML = '<main><p>Rendered by script: the answer is forty-two. <a href="/how?a=1#x">How the answer was found</a> <a href="#top">up</a></p></main>';</script><meta property="article:published_time" content="2026-12-01T08:00:00Z">"##.to_string()),
                     "/wall" => ("200 OK", "text/html", r#"<!doctype html><title>Just a moment...</title><body>Checking your browser before accessing.
@@ -90,6 +99,29 @@ fn a_broken_page_reports_its_errors_and_acts() {
 }
 
 #[test]
+fn words_on_the_page_are_waited_for_and_what_looks_clickable_is() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(exe) = exe() else { return };
+    let port = serve();
+    let mut o = Options::new(browser::Engine::Chromium(exe));
+    o.size = (900, 600);
+    o.elements = 20;
+    let go = |acts: &[&str]| {
+        let t0 = std::time::Instant::now();
+        let r = browser::browse(&format!("localhost:{port}/shop"), &acts.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &o).unwrap();
+        (browser::report(&r, 1500), r, t0.elapsed().as_secs())
+    };
+    // words that are no button's, in a dialog, over two elements, with a # in them, in a component's own part
+    let (rep, r, took) = go(&["wait From the shadow", "click Buy", "wait Thank you", "wait #1001", "wait #d", "wait \"is in.\""]);
+    assert!(r.steps.iter().all(|s| !s.contains("FAILED")) && took < 15, "{rep}");
+    // a card with no more than a hand over it, and plain words when nothing clickable has them
+    let (rep, r, _) = go(&["click Acacia"]);
+    assert!(rep.contains("clickable \"Acacia 500 g\"") && r.title == "card", "{rep}");
+    let (rep, r, _) = go(&["eval document.getElementById('late').textContent = 'Paid by card'", "click Paid by", "scroll Reviews", "eval window.scrollY > 1000", "scroll Nowhere", "click Hidden words"]);
+    assert!(r.title == "late" && r.steps[3].ends_with("→ true") && r.steps[4].contains("nothing here shows") && r.steps[5].contains("nothing here matches"), "{rep}");
+}
+
+#[test]
 fn script_pages_and_bot_walls_are_read() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(exe) = exe() else { return };
@@ -135,6 +167,48 @@ fn what_the_page_may_reach() {
     let r = browser::browse(".", &["goto /etc/passwd".into()], &o).unwrap();
     assert!(r.steps[0].contains("FAILED") && r.steps[0].contains("outside"), "{:?}", r.steps);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A page read on the public web, with a frame of another site, a worker and
+/// sockets that all try for something on this computer: nothing gets there.
+#[test]
+fn nothing_inside_a_public_page_reaches_this_computer() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(exe) = exe() else { return };
+    let here = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = here.local_addr().unwrap().port();
+    let hits = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let h2 = hits.clone();
+    std::thread::spawn(move || for s in here.incoming().flatten() {
+        let mut line = String::new();
+        let _ = BufReader::new(s).read_line(&mut line);
+        h2.lock().unwrap().push(line.trim().to_string());
+    });
+    // the "web": a proxy that answers for two sites itself
+    let web = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy = format!("http://127.0.0.1:{}", web.local_addr().unwrap().port());
+    std::thread::spawn(move || for mut s in web.incoming().flatten() {
+        let mut line = String::new();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let _ = r.read_line(&mut line);
+        while { let mut h = String::new(); r.read_line(&mut h).is_ok() && !h.trim().is_empty() } {}
+        let who = if line.contains("chuck-one.example") { "page" } else { "frame" };
+        let (kind, body) = if line.contains("/w.js") {
+            ("text/javascript", format!("fetch('http://127.0.0.1:{port}/{who}-worker', {{mode: 'no-cors'}}); new WebSocket('ws://127.0.0.1:{port}/{who}-worker-ws')"))
+        } else {
+            ("text/html", format!("<title>{who}</title><p>The {who} is here.</p>{}<script>fetch('http://127.0.0.1:{port}/{who}', {{mode: 'no-cors'}}); new Image().src = 'http://127.0.0.1:{port}/{who}.png'; \
+                new WebSocket('ws://127.0.0.1:{port}/{who}-ws'); new Worker('/w.js'); if ('{who}' === 'frame') parent.postMessage('hello', '*'); \
+                onmessage = e => {{ document.title += ' ' + e.data }}</script>", if who == "page" { "<iframe src='http://chuck-two.example/' width=300 height=99></iframe>" } else { "" }))
+        };
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let mut o = Options::new(browser::Engine::Chromium(exe));
+    o.net = Net::Public(chuck_web::Proxy::Url(proxy.clone()));
+    o.proxy = Some(chuck_web::Proxy::Url(proxy));
+    let r = browser::browse("http://chuck-one.example/", &["wait 2500".into()], &o).unwrap();
+    assert_eq!(r.title, "page hello", "{r:?}");
+    let got = hits.lock().unwrap().clone();
+    assert!(got.is_empty(), "reached: {got:?}\nrefused: {:?}", r.refused);
 }
 
 #[test]

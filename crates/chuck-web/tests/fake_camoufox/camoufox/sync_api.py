@@ -200,6 +200,10 @@ class Page:
     def wait_for_timeout(self, ms):
         pass
 
+    def wait_for_function(self, js, arg=None, timeout=0):
+        if arg.lower() not in self.text().lower():
+            raise TimeoutError(f"Page.wait_for_function: Timeout {timeout}ms exceeded.")
+
     def title(self):
         m = re.search(r"<title>(.*?)</title>", self.html)
         return m.group(1) if m else ""

@@ -15,6 +15,11 @@
   losing how it looks. Nothing has to be installed for it. The few numbers that matter can stand large at
   the top of a slide or a page. Over a hundred spreadsheet functions are worked out at once (dates, look-ups,
   loans, "overdue" by today's date), and newer ones like XLOOKUP are written the way Excel wants them.
+- **It works through a website the way you would.** It fills in whole forms in one go, waits for a menu or a list that
+  is still on its way, opens tabs and comes back, drags things, hands over files, finds what is in a menu that is closed,
+  and works in the parts of a page that belong to another site (a payment box, a map). When a form isn't sent, it hears
+  which field the page isn't happy with. A page it only reads can't reach anything on your computer or home network,
+  not even through a socket.
 - **PDFs are changed, not only read.** Send it a form and it fills it in: it knows what every box is for from what
   is printed beside it, fits the letters into their boxes, ticks and chooses, and tells you which needed ones are
   still empty. It puts your signature, a date or a few words where they belong on a page. It takes pages out (and

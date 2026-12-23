@@ -71,8 +71,8 @@ fn one(tag: &str) -> Option<Value> {
                         "what, in one line", "", &["arg"]),
         "browse" => block("browse", "A real browser that stays open and keeps its sign-ins: what broke, what can be clicked (numbered), text, a look.",
                           "url or file (empty: the page that's open), optional WxH, optional `for c1`; `<url> show` puts it on the user's screen",
-                          "optional action lines: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, select <number> <option>, \
-                           press <keys>, wait <ms|words>, scroll <px|bottom>, back, upload <number> <file>, pdf <file>, eval <js>, goto <url>", &[]),
+                          "optional action lines: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, check/uncheck <number>, select <number> <option>, \
+                           press <keys>, drag <what> to <where>, wait <ms|words|gone words>, scroll <px|bottom|words>, back, hover, upload <number> <file>, pdf <file>, eval <js>, goto <url>, tab <n|url>, close, look", &[]),
         "mcp" => block("mcp", "Call an MCP server's tool.", "server.tool", "the arguments as JSON", &["arg"]),
         "criteria" => block("criteria", "Set the acceptance criteria.", "",
                             "one per line: `- <criterion> :: verify: <command>`", &["body"]),

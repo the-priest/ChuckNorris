@@ -44,6 +44,29 @@ KEYS = {"enter": "Enter", "return": "Enter", "tab": "Tab", "escape": "Escape", "
         "arrowleft": "ArrowLeft", "arrowup": "ArrowUp", "arrowright": "ArrowRight",
         "arrowdown": "ArrowDown", "left": "ArrowLeft", "up": "ArrowUp", "right": "ArrowRight",
         "down": "ArrowDown", "home": "Home", "end": "End", "pageup": "PageUp", "pagedown": "PageDown"}
+def named(page, t):
+    """What a selector, or the words on it, name: a button or link first, then a field, then any words."""
+    e = None
+    try:
+        e = page.query_selector(t)
+    except Exception:             # words, not a selector
+        pass
+    if e is not None:
+        return page.locator(t).first if hasattr(page, "locator") else e
+    if hasattr(page, "get_by_role"):
+        w = re.sub(r"""^text=|^["']|["']$""", "", t).strip()
+        for l in (page.get_by_role("button", name=w), page.get_by_role("link", name=w), page.get_by_label(w), page.get_by_placeholder(w), page.get_by_text(w)):
+            if l.count():
+                return l.first
+    raise ValueError(f"nothing here matches `{t}`")
+
+
+HAS = """t => {
+  let e = null;
+  try { e = document.querySelector(t); } catch (_) { /* words, not a selector */ }
+  const w = t.replace(/^text=/, '').replace(/^["']|["']$/g, '').toLowerCase();
+  return !!e || (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').toLowerCase().includes(w);
+}"""
 STACK_LOC = re.compile(r"((?:file|https?)://[^\s)]+?):(\d+):(\d+)")
 
 
@@ -212,9 +235,38 @@ def main():
                     if m:
                         page.mouse.click(int(m.group(1)), int(m.group(2)))
                     else:
-                        if page.query_selector(arg) is None:
-                            raise ValueError(f"no element matches `{arg}`")
-                        page.click(arg, timeout=5000)
+                        try:
+                            css = page.query_selector(arg) is not None
+                        except Exception:     # words, not a selector
+                            css = False
+                        if css:
+                            page.click(arg, timeout=5000)
+                        else:
+                            named(page, arg).click(timeout=5000)
+                    res = "ok"
+                elif verb in ("fill", "select", "choose"):
+                    which, _, what = arg.partition(" = ") if " = " in arg else arg.partition(" ")
+                    e = named(page, which.strip())
+                    if verb == "fill":
+                        e.fill(what.strip(), timeout=5000)
+                    else:
+                        e.select_option(label=what.strip(), timeout=5000)
+                    res = "ok"
+                elif verb in ("check", "tick", "uncheck", "untick"):
+                    named(page, arg).set_checked(not verb.startswith("un"), timeout=5000)
+                    res = "ok"
+                elif verb in ("doubleclick", "double-click", "dblclick"):
+                    named(page, arg).dblclick(timeout=5000)
+                    res = "ok"
+                elif verb == "hover":
+                    named(page, arg).hover(timeout=5000)
+                    res = "ok"
+                elif verb == "drag":
+                    a1, _, b1 = arg.partition(" -> ") if " -> " in arg else arg.partition(" to ")
+                    named(page, a1.strip()).drag_to(named(page, b1.strip()), timeout=8000)
+                    res = "ok"
+                elif verb in ("back", "forward", "reload"):
+                    {"back": page.go_back, "forward": page.go_forward, "reload": page.reload}[verb](timeout=20000)
                     res = "ok"
                 elif verb == "type":
                     page.keyboard.type(arg)
@@ -224,8 +276,12 @@ def main():
                         page.keyboard.press(KEYS.get(k.lower(), k))
                     res = "ok"
                 elif verb == "wait":
-                    page.wait_for_timeout(max(0, min(10000, int(float(arg or 500)))))
-                    res = "ok"
+                    try:
+                        page.wait_for_timeout(max(0, min(30000, int(float(arg or 500)))))
+                        res = "ok"
+                    except ValueError:        # for words, or a selector, to be there
+                        page.wait_for_function(HAS, arg=arg, timeout=20000)
+                        res = "it's there"
                 elif verb == "unblock":       # wait out a bot check
                     end = time.time() + max(0.0, min(20.0, float(arg or 10000) / 1000.0))
                     while time.time() < min(end, deadline) and challenge.search(probe()):
@@ -244,7 +300,7 @@ def main():
                     page.set_viewport_size({"width": a["width"], "height": a["height"]})
                     res = "ok"
                 else:
-                    raise ValueError(f"unknown action `{verb}` (click, type, press, wait, scroll, eval, goto, size)")
+                    raise ValueError(f"unknown action `{verb}` (click, fill, check, uncheck, select, type, press, drag, hover, wait, scroll, back, reload, eval, goto, size; the rest needs Chrome, Chromium or Brave)")
                 page.wait_for_timeout(150)
             except Exception as ex:   # an action failing is part of the report
                 res = f"FAILED: {first_line(ex)}"

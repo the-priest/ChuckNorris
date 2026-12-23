@@ -468,7 +468,7 @@ pub fn browse(target: &str, actions: &[String], o: &Options, install: &Install) 
                 }
                 None => a["error"] = json!("size wants WIDTHxHEIGHT"),
             },
-            "wait" | "scroll" | "unblock" if !arg.is_empty() && arg.parse::<f64>().is_err() => {
+            "scroll" | "unblock" if !arg.is_empty() && arg.parse::<f64>().is_err() => {
                 a["error"] = json!(format!("`{arg}` isn't a number"));
             }
             _ => {}

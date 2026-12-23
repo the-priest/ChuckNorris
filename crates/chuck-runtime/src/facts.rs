@@ -65,6 +65,8 @@ pub struct Seen<'a> {
     pub places: Vec<PathBuf>,
     /// What it made on the way and left lying in the user's folder.
     pub left: Vec<String>,
+    /// Data the program it wrote put there while it was tried out ([`tried`]).
+    pub tried: Vec<String>,
 }
 
 /// It was asked for something, and the answer holds nothing: "Found it and fixed it."
@@ -85,6 +87,37 @@ pub fn on_the_way(new: Vec<String>, spoken_of: &[&str]) -> Vec<String> {
     new.into_iter().filter(|n| R.is_match(n.trim_end_matches('/')) && !said.contains(&n.trim_end_matches('/').to_lowercase())).take(8).collect()
 }
 
+/// Of these new names in `dir`, the data a program written in this job made
+/// when it was tried: named in what was written (`blocks`: its fenced blocks,
+/// head first), never by a command, and not written itself. The order a web
+/// shop was tested with would be the user's first one.
+pub fn tried(dir: &Path, new: &[String], blocks: &[&str], spoken_of: &[&str]) -> Vec<String> {
+    const DATA: [&str; 9] = ["db", "sqlite", "sqlite3", "json", "jsonl", "ndjson", "csv", "log", "txt"];
+    const NOT: [&str; 14] = ["node_modules", "target", "dist", "build", "vendor", "venv", "__pycache__", "out", "bin", "obj", "coverage", "public", "static", "assets"];
+    let is_file = |b: &&&str| ["write", "append", "edit", "patch"].contains(&b.split_whitespace().next().unwrap_or(""));
+    let (files, runs): (Vec<&str>, Vec<&str>) = blocks.iter().partition(|b| is_file(b));
+    let head = |b: &str| b.lines().next().unwrap_or("").to_string();
+    let mut all = Vec::new();
+    for n in new {
+        let d = n.trim_end_matches('/');
+        if n.ends_with('/') && !d.starts_with('.') && !NOT.contains(&d) {
+            all.extend(std::fs::read_dir(dir.join(d)).into_iter().flatten().flatten().take(50).filter(|e| e.path().is_file())
+                .map(|e| format!("{d}/{}", e.file_name().to_string_lossy())));
+        } else if !n.ends_with('/') {
+            all.push(n.clone());
+        }
+    }
+    all.retain(|n| {
+        let (p, name) = (Path::new(n), n.rsplit('/').next().unwrap_or(n));
+        p.extension().is_some_and(|e| DATA.iter().any(|d| e.eq_ignore_ascii_case(d)))
+            && dir.join(n).metadata().is_ok_and(|m| m.len() > 4)
+            && files.iter().any(|b| b.contains(name)) && !files.iter().any(|b| head(b).contains(name))
+            && !runs.iter().any(|b| b.contains(name)) && !spoken_of.iter().any(|t| t.contains(name))
+    });
+    all.truncate(6);
+    all
+}
+
 /// What in `answer` nothing seen bears out, each as a line for the one who
 /// wrote it. `dead`: which of these links lead nowhere (asked of the web).
 pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>) -> Vec<String> {
@@ -95,6 +128,10 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
     }
     if let Some((theirs, this)) = chuck_voice::tongue::another(seen.ask, answer) {
         out.push(format!("the user wrote to you in {theirs}, and this answer is in {this}: they may not read it. Say it in {theirs} (what you made for them stays as it is)"));
+    }
+    if !seen.tried.is_empty() {
+        out.push(format!("trying out what you built made {} here, with what you entered in it: the user would start with your made-up data. Take that out (stop the program \
+            first, if it keeps it in memory), or say in the answer that it is there and what for", seen.tried.join(", ")));
     }
     let blanks = blanks(answer, seen);
     if !blanks.is_empty() {
@@ -454,7 +491,7 @@ mod tests {
     use super::*;
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
-        Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()], left: Vec::new() }
+        Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()], left: Vec::new(), tried: Vec::new() }
     }
 
     #[test]
@@ -467,6 +504,23 @@ mod tests {
         for said in ["The list was changed while it was being gone through.", "On 14 July.", "`purge` erased while iterating.", "Because the disk was full.", "Yes, it is.", "Es lag am Speicher: die Liste wurde beim Durchgehen verändert."] {
             assert!(!says_nothing(said, ask), "{said}");
         }
+    }
+
+    #[test]
+    fn data_from_trying_it_out_is_named() {
+        let d = std::env::temp_dir().join(format!("chuck-tried-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("data")).unwrap();
+        std::fs::create_dir_all(d.join("node_modules")).unwrap();
+        for (f, t) in [("orders.json", "[{\"name\": \"Ana\"}]"), ("empty.json", "[]"), ("products.json", "[1, 2, 3]"), ("package-lock.json", "{\"a\": 1}"), ("got.csv", "a,b\n1,2\n"),
+            ("data/shop.db", "SQLite format 3"), ("node_modules/x.json", "{\"a\": 1}")] {
+            std::fs::write(d.join(f), t).unwrap();
+        }
+        let new: Vec<String> = ["orders.json", "empty.json", "products.json", "package-lock.json", "got.csv", "data/", "node_modules/"].iter().map(|s| s.to_string()).collect();
+        let blocks = ["write products.json\n[1, 2, 3]", "write server.js\nopen('orders.json'); open('empty.json'); open('products.json'); db('data/shop.db'); x = 'got.csv'", "bash\nnpm install; curl -o got.csv x"];
+        assert_eq!(tried(&d, &new, &blocks, &["done"]), ["orders.json", "data/shop.db"]);
+        assert_eq!(tried(&d, &new, &blocks, &["your orders are in orders.json"]), ["data/shop.db"]);
+        assert!(tried(&d, &new, &["bash\npython3 make.py"], &[]).is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -599,7 +653,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("chuck-blanks-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         chuck_office::write(&d.join("Brief.docx"), "[Dein Name]\n[PLZ und Ort]\n\nseit Montag ist die Heizung kaputt [siehe](https://a.b). [x] TBD\n").unwrap();
-        let seen = |ask| Seen { text: "", own: "write Brief.docx\n[Dein Name]", used_tools: true, used_web: false, opened: false, answer: false, has_web: true, failed: None, ask, places: vec![d.clone()], left: Vec::new() };
+        let seen = |ask| Seen { text: "", own: "write Brief.docx\n[Dein Name]", used_tools: true, used_web: false, opened: false, answer: false, has_web: true, failed: None, ask, places: vec![d.clone()], left: Vec::new(), tried: Vec::new() };
         let ask = "write a letter to my landlord, the heating is broken and he doesnt answer. im in germany";
         let got = doubts("Der Brief ist fertig. Schick ihn am besten mit der Post, damit du auch zeigen kannst, dass er da ist.", &seen(ask), &|_| Vec::new());
         assert!(got.iter().any(|g| g.contains("in English") && g.contains("is in German")) && got.iter().any(|g| g.contains(": [Dein Name], [PLZ und Ort], TBD.")), "{got:?}");

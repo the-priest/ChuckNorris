@@ -1,0 +1,169 @@
+//! What real pages put in the way of whoever fills them in: tick boxes the
+//! page draws itself, menus that open late or only under the mouse, a payment
+//! form of another site in a frame, links to new tabs, a sign-in window that
+//! closes itself, things to drag, a file button without a field, a form that
+//! isn't sent and doesn't say why. Skipped without a Chromium-family browser.
+
+use chuck_web::browser::{self, Options, Report, Session, Want};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+
+const CLUB: &str = r##"<!doctype html><title>Club</title>
+<style>.hid { position: absolute; opacity: 0; width: 0; height: 0 } .fake { display: inline-block; width: 18px; height: 18px; border: 2px solid }
+.menu ul { display: none } .menu:hover ul { display: block } .dd { width: 200px; border: 1px solid; cursor: pointer } #opts { display: none } #opts.open { display: block }
+.box { display: inline-block; width: 120px; height: 50px; border: 2px dashed } .chip { display: inline-block; padding: 8px; background: #8cf }</style>
+<span class=menu>More<ul><li><a href="/rules">House rules</a></ul></span> <a href="/help" target=_blank>Help in a new tab</a>
+<button id=pop onclick="window.open('/signin', 'in', 'width=300,height=200')">Sign in with a friend</button>
+<form id=f action="/sent"><table><tr><td>Full name<td><input name=who required></table>
+<label><input type=checkbox class=hid name=news><span class=fake></span> Send me news</label>
+<div class=dd id=dd><span id=ddv>Choose</span></div><div id=opts></div>
+<textarea name=about aria-label="About you"></textarea> <input name=age aria-label=Age maxlength=3>
+<button id=send>Send it</button></form><button id=later disabled>Later</button>
+<details><summary>Details</summary>Inside</details>
+<span class=chip id=blue draggable=true>Blue</span> <span class=box id=box>here</span>
+<div id=track style="position:relative;width:300px;height:30px;background:#eee"><div id=knob class=chip style="position:absolute;left:0">knob</div></div>
+<button id=pick>Choose a picture</button> <p id=twice>Twice</p><p id=ctx>Menu here</p>
+<iframe src="http://OTHER/pay" width=420 height=110></iframe><iframe src="http://SAME/note" width=420 height=60></iframe>
+<iframe src="http://ads.doubleclick.net.localhost:1/x" width=300 height=60></iframe>
+<script>const $ = i => document.getElementById(i); window.log = [];
+$('dd').onclick = () => setTimeout(() => { $('opts').innerHTML = ['Junior', 'Adult', 'Senior'].map(x => `<div>${x}</div>`).join(''); $('opts').classList.add('open') }, 400);
+$('opts').addEventListener('mousedown', e => { $('ddv').textContent = e.target.textContent; $('opts').classList.remove('open') });
+$('blue').ondragstart = e => e.dataTransfer.setData('text', 'blue'); $('box').ondragover = e => e.preventDefault();
+$('box').ondrop = e => { e.preventDefault(); $('box').textContent = 'got ' + e.dataTransfer.getData('text') };
+let held = null; $('knob').onpointerdown = e => { held = e.clientX }; onpointermove = e => { if (held !== null) $('knob').style.left = Math.max(0, e.clientX - held) + 'px' }; onpointerup = () => { held = null };
+$('pick').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => { $('pick').textContent = [...i.files].map(f => f.name).join('+') }; i.click() };
+$('twice').ondblclick = () => log.push('double'); $('ctx').oncontextmenu = e => { e.preventDefault(); log.push('right') };
+setTimeout(() => { $('later').disabled = false }, 1200); $('later').onclick = () => log.push('later');
+document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'k') log.push('ctrl-k') });
+$('f').age.oninput = e => { e.target.value = e.target.value.replace(/\D/g, '') };</script>"##;
+
+const PAY: &str = "<!doctype html><title>Pay</title><label>IBAN <input name=iban></label> <button onclick=\"document.body.innerHTML = '<b>Saved ' + document.querySelector('input').value + '</b>'\">Save IBAN</button>";
+
+fn serve() -> u16 {
+    let l = TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                if r.read_line(&mut line).is_err() {
+                    return;
+                }
+                let mut same = String::new();
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).is_err() || h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(host) = h.strip_prefix("Host: ") {
+                        same = host.trim().to_string();
+                    }
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = match path.split('?').next().unwrap_or("") {
+                    // (the same site at another name is a stranger to the page's scripts too)
+                    "/" => CLUB.replace("OTHER", &format!("127.0.0.1:{port}")).replace("SAME", &same.replacen("club.", "notes.club.", 1)),
+                    "/pay" => PAY.into(),
+                    "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
+                    "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
+                    "/help" => "<title>Help</title><p>Call us.</p>".into(),
+                    "/signin" => "<title>Sign in</title><button onclick=\"opener.document.title = 'Signed in'; window.close()\">Yes, it's me</button>".into(),
+                    _ => format!("<title>Sent</title><p>Got: {path}</p>"),
+                };
+                let mut s = s;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    port
+}
+
+fn open(dir: &Path) -> Option<(Session, Options, String)> {
+    let exe = browser::find("auto").map_err(|e| eprintln!("skipped: {e}")).ok()?;
+    let mut o = Options::new(browser::Engine::Chromium(exe));
+    (o.elements, o.screenshot, o.base) = (60, false, Some(dir.to_path_buf()));
+    Some((Session::start(&o).unwrap(), o, format!("http://club.localhost:{}/", serve())))
+}
+
+fn folder(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("chuck-hands-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn go(s: &mut Session, o: &Options, url: Option<&str>, acts: &[&str]) -> (Report, String) {
+    let base = o.base.clone().unwrap();
+    let r = s.turn(url, &acts.iter().map(|a| a.to_string()).collect::<Vec<_>>(), o, &mut |w| Ok(match w {
+        Want::Give(f, _) | Want::Write(f) => Some(base.join(f).display().to_string()),
+        Want::Key("BANK_IBAN", at) => { assert!(at.starts_with("http://127.0.0.1:"), "the frame's address: {at}"); Some("DE00secret".into()) }
+        Want::Key(..) => None,
+    })).unwrap();
+    let all = browser::report(&r, 3000);
+    (r, all)
+}
+
+#[test]
+fn a_page_full_of_its_own_ideas_is_filled_in() {
+    let d = folder("fill");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    let (_, all) = go(&mut s, &o, Some(&url), &[]);
+    for t in [r#"field "Full name" (required)"#, r#"checkbox "Send me news""#, r#"clickable "Choose""#, "In menus that are closed now", r#""House rules" → /rules"#,
+              "(in a frame of 127.0.0.1", r#"field "IBAN""#, "(in a frame of notes.club.localhost", r#"button "Note it""#, "Open from nine to twelve.", r#"button "Later" (disabled)"#] {
+        assert!(all.contains(t), "{t}\n{all}");
+    }
+    assert!(!all.contains("doubleclick.net.localhost:1:)"), "{all}");
+    // sent too early: it says what the page wants
+    let (r, all) = go(&mut s, &o, None, &["click Send it", "check Send me news", "check Send me news", "click #dd", "click Adult", "select Choose Senior", "fill Age a12b", "fill About you = one\\ntwo",
+        "click Later", "eval [f.news.checked, ddv.textContent, f.about.value, f.age.value, log.join(' ')].join('|')"]);
+    assert!(r.steps[0].contains("FAILED") && r.steps[0].contains(r#"the form isn't sent, the page wants: "Full name": "#), "{all}");
+    assert!(r.steps[2].contains("it was on already") && r.steps[4].ends_with(": ok"), "{all}");
+    assert!(r.steps[5].contains("nothing here matches"), "its words are \"Adult\" by now: {all}");
+    assert!(r.steps[6].contains("the field made it \"12\""), "{all}");
+    assert!(r.steps[9].contains(r"true|Adult|one\ntwo|12|later"), "{all}");
+    let (r, all) = go(&mut s, &o, None, &["select #dd Senior", "eval ddv.textContent", "uncheck Send me news", "fill Send me news = yes", "eval f.news.checked", "click Details", "eval document.querySelector('details').open",
+        "doubleclick Twice", "right-click Menu here", "press Ctrl+k", "eval log.join(' ')", "fill Full name = Ada", "press Ctrl+a Delete", "type Eva", "eval f.who.value"]);
+    assert!(r.steps[1].contains("Senior") && r.steps[4].contains("true") && r.steps[6].contains("true") && r.steps[10].contains("later double right ctrl-k") && r.steps[14].contains("\"Eva\""), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn frames_of_other_sites_and_new_tabs_are_worked_in() {
+    let d = folder("frames");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    let (r, _) = go(&mut s, &o, Some(&url), &[]);
+    let n = r.elements.iter().find(|l| l.contains("Save IBAN")).unwrap();
+    let n = &n[1..n.find(']').unwrap()];
+    let (r, all) = go(&mut s, &o, None, &["fill Full name = Ada", "fill IBAN = DE02 1203", &format!("click {n}"), "wait Saved DE02 1203", "click Note it", "wait Noted"]);
+    assert!(r.steps.iter().all(|s| !s.contains("FAILED")), "{all}");
+    assert!(all.contains("Saved DE02 1203") && all.contains("Noted"), "{all}");
+    // a new tab is a new tab: what was filled in stays
+    let (r, all) = go(&mut s, &o, None, &["click Help in a new tab"]);
+    assert!(r.title == "Help" && r.steps[0].contains("opened tab 2") && r.tabs.len() == 2 && r.tabs[1].contains("you are here"), "{all}");
+    let (r, all) = go(&mut s, &o, None, &["close", "eval f.who.value", "click Sign in with a friend", "click Yes, it's me", "eval document.title", "tab /nope", "tab 7", "click House rules"]);
+    assert!(r.steps[1].contains("\"Ada\"") && r.steps[2].contains("opened tab 2") && r.steps[3].contains("that closed the tab: back on tab 1") && r.steps[4].contains("Signed in"), "{all}");
+    assert!(r.steps[5].contains("no such file") && r.steps[6].contains("there is no tab 7: one is open"), "{all}");
+    assert!(r.title == "Rules" && r.steps[7].contains("in a menu that is closed now"), "{all}");
+    // a key goes to the frame that has the field, asked for by that frame's address
+    let (r, all) = go(&mut s, &o, Some(&url), &["fill IBAN = $BANK_IBAN", "click Save IBAN", "wait Saved DE00secret"]);
+    assert!(r.steps.iter().all(|s| !s.contains("FAILED")), "{all}");
+    let (r, all) = go(&mut s, &o, None, &[&format!("tab {url}rules"), "tab 1", "wait gone Nothing like it"]);
+    assert!(r.title == "Club" && r.tabs.len() == 2 && r.steps[2].ends_with("it's gone"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn things_are_dragged_and_files_given() {
+    let d = folder("drag");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    for f in ["a.png", "b c.png"] {
+        std::fs::write(d.join(f), "x").unwrap();
+    }
+    let (r, all) = go(&mut s, &o, Some(&url), &["drag Blue to #box", "eval box.textContent", "drag knob to #track", "eval parseInt(knob.style.left) > 60", "upload Choose a picture = a.png", "eval pick.textContent",
+        "upload #pick b c.png", "eval pick.textContent", "upload #pick a.png, a.png", "eval pick.textContent", "upload #pick nope.png", "drag 1"]);
+    assert!(r.steps[1].contains("got blue") && r.steps[3].contains("true"), "{all}");
+    assert!(r.steps[5].contains("\"a.png\"") && r.steps[7].contains("\"b c.png\"") && r.steps[9].contains("\"a.png+a.png\"") && r.steps[10].contains("no such file"), "{all}");
+    assert!(r.steps[11].contains("say what to drag and where"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}

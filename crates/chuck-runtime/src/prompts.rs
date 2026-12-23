@@ -15,8 +15,9 @@ counts, not the line in a result
 things to research or a big codebase to explore, at once
 THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)
 ```browse <url|file> [WxH]``` + optional action lines + ```   open a page and work it: what broke, what can be clicked (numbered), text, a look
-```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, \
-select <number> <option>, press <keys>, wait <ms|words to appear>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, goto <url>, look (a picture at that moment; you always get one of the end)
+```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, check/uncheck <number>, \
+select <number> <option>, press <keys, Ctrl+a too>, drag <what> to <where>, wait <ms|words to appear|gone words>, scroll <px|bottom|words>, back, hover, doubleclick, rightclick, upload <number> <file>, pdf <file>, eval <js>, goto <url>, \
+tab <n|url>, close (a tab), look (a picture at that moment; you always get one of the end). A menu or list that is on its way is waited for: no need to look between
 ```browse <url> show```   on the user's screen, for them to sign in or do what only they can; then you go on
 Before what costs money or speaks for the user to others (buy, send, post) that they didn't plainly ask for: show them what it will be and ask.
 CHANGE FILES

@@ -35,7 +35,10 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
     match tool {
         "test" => ("Checking", command(what).into(), true),
         "hear" => ("Listening to", last(what), false),
-        "browse" => ("In the browser:", what.into(), false),
+        "browse" => match what.strip_prefix("on: ") {
+            Some(page) => ("Working on the page", page.into(), false),
+            None => ("In the browser:", what.into(), false),
+        },
         "write" => ("Making", what.into(), false),
         "edit" => ("Changing", what.into(), false),
         "mcp" => ("Using", what.into(), false),
@@ -133,6 +136,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "fetch" => d("globe", "Couldn't open", arg, summary),
         "images" => d("image", "Looked for pictures of", arg, summary),
         "videos" => d("video", "Looked for videos of", arg, summary),
+        "browse" if arg.starts_with("on: ") => d("globe", "On the page", &arg[4..], summary),
         "browse" => d("globe", "Opened in the browser:", if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
         "bg" => {
             let (verb, name) = (first, rest.split_whitespace().next().unwrap_or(""));
@@ -338,6 +342,9 @@ mod tests {
     fn an_error_is_said_without_its_number() {
         let d = did("write", "a.txt", false, "couldn't write a.txt: the disk is full: No space left on device (os error 28)");
         assert_eq!((d.verb.as_str(), d.what.as_str(), d.result.as_str()), ("Couldn't write", "a.txt", "the disk is full"));
+        let p = did("browse", "on: Club (filled in 3 fields, clicked once)", true, "no JS errors · 90 ms");
+        assert_eq!((p.verb.as_str(), p.what.as_str()), ("On the page", "Club (filled in 3 fields, clicked once)"));
+        assert_eq!(doing("browse", "on: Club (had a look)").1, "Club (had a look)");
         assert_eq!(did("read", "b", false, "Permission denied (os error 13), it is root's").result, "Permission denied, it is root's");
     }
 
