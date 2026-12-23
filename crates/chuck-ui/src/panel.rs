@@ -135,6 +135,11 @@ impl Cmd {
     }
 }
 
+/// A date or a time: a line is broken before or after it, not inside.
+fn whole(s: &str) -> String {
+    if s.chars().count() < 28 { s.replace(' ', "\u{a0}") } else { s.to_string() }
+}
+
 /// One row of a list that expands to show more.
 fn expander(head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
     let e = gtk::Expander::new(None);
@@ -600,7 +605,7 @@ impl Panel {
             h.set_ellipsize(pango::EllipsizeMode::End);
             h.set_wrap(false);
             head.append(&h);
-            head.append(&label(&format!("{} · {} · {when}", s("daemon"), s("why")), &["panel-meta"]));
+            head.append(&label(&format!("{} · {} · {}", s("daemon"), whole(&s("why")), whole(&when)), &["panel-meta"]));
             let body = label(&report, &["panel-text"]);
             body.set_selectable(true);
             body.set_margin_start(6);
@@ -686,7 +691,7 @@ impl Panel {
             col.append(&name);
             let state = if live.contains(&d.id()) { " · at it now".to_string() } else if !d.enabled() { " · paused".into() }
                 else if d.runs() > 0 { format!(" · ran {}×", d.runs()) } else { String::new() };
-            col.append(&label(&format!("{} · {}{state}", d.sort(), chuck_daemon::describe(d.when())), &["panel-meta"]));
+            col.append(&label(&format!("{} · {}{}", d.sort(), whole(&chuck_daemon::describe(d.when())), state.replace("ran ", "ran\u{a0}")), &["panel-meta"]));
             row.append(&col);
             let t = gtk::Button::from_icon_name(if d.enabled() { "chuck-pause-symbolic" } else { "chuck-play-symbolic" });
             t.add_css_class("flat");

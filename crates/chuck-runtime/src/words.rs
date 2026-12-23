@@ -102,7 +102,14 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     let near = |s: &str| home.as_ref().map_or_else(|| opened(s).into_owned(), |h| opened(s).replace(h.as_str(), "~/"));
     let d = |icon, verb: &str, what: &str, result: &str| Did { icon, verb: verb.into(), what: line(&near(what), 160), result: line(&near(result), 70) };
     // a plain success says nothing more
-    let exit = |s: &str| if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") { String::new() } else { s.to_string() };
+    let exit = |s: &str| match s {
+        // (numbers a shell gives for what has a name)
+        "exit 130" | "exit 143" => "stopped".to_string(),
+        "exit 137" => "killed".into(),
+        "exit 127" => "there is no such command".into(),
+        s if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") => String::new(),
+        s => s.to_string(),
+    };
     let either = |a: &'static str, b: &'static str| if ok { a } else { b };
     if !ok && summary == "first the cause" {
         return d("pause", "Held back until the cause is known:", arg, "");
@@ -298,6 +305,16 @@ mod tests {
             assert_eq!(command(c), what, "{c}");
         }
         assert_eq!(did("look", "a.mp4", true, "a film of 0:25, twelve moments of it in order").result, "a film of 0:25");
+    }
+
+    #[test]
+    fn a_shells_numbers_have_names() {
+        let r = |ok, s: &str| did("bash", "make", ok, s).result;
+        assert_eq!((r(false, "exit 143"), r(false, "exit 127"), r(false, "exit 2"), r(true, "exit 0")), ("stopped".into(), "there is no such command".into(), "exit 2".into(), String::new()));
+        // (what is said while it lasts)
+        assert_eq!(doing("search", "news: storms, week").0, "Searching the news for");
+        assert_eq!(doing("fetch", "https://www.example.org/a/b 2").1, "example.org");
+        assert_eq!(doing("on laptop", "cd x && df -h"), ("Running", "df -h".to_string(), true));
     }
 
     #[test]
