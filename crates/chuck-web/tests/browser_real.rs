@@ -34,8 +34,8 @@ fn serve() -> u16 {
                         <script>console.error("boom", 42); console.warn("careful"); console.log("hello log");
                         document.getElementById('i').addEventListener('keydown', e => { if (e.key === 'Enter') document.title = 'entered ' + e.target.value; });
                         setTimeout(() => { null.x }, 10);</script></body>"#.to_string()),
-                    "/spa" => ("200 OK", "text/html", r#"<!doctype html><title>App</title><div id="root"></div>
-                        <script>document.getElementById('root').innerHTML = '<main><p>Rendered by script: the answer is forty-two.</p></main>';</script>"#.to_string()),
+                    "/spa" => ("200 OK", "text/html", r##"<!doctype html><title>App</title><div id="root"></div>
+                        <script>document.getElementById('root').innerHTML = '<main><p>Rendered by script: the answer is forty-two. <a href="/how?a=1#x">How the answer was found</a> <a href="#top">up</a></p></main>';</script><meta property="article:published_time" content="2026-12-01T08:00:00Z">"##.to_string()),
                     "/wall" => ("200 OK", "text/html", r#"<!doctype html><title>Just a moment...</title><body>Checking your browser before accessing.
                         <script>setTimeout(() => { document.title = 'Real page'; document.body.innerHTML = '<article>The wall cleared: forty-two.</article>'; }, 1500);</script></body>"#.to_string()),
                     _ => ("404 Not Found", "text/plain", "nope".to_string()),
@@ -95,11 +95,14 @@ fn script_pages_and_bot_walls_are_read() {
     let Some(exe) = exe() else { return };
     let port = serve();
     let o = Options::new(browser::Engine::Chromium(exe));
-    let (r, blocked) = browser::read_page(&format!("http://127.0.0.1:{port}/spa"), &o).unwrap();
-    assert!(!blocked && r.text.contains("forty-two"), "{}", r.text);
+    let got = browser::read_page(&format!("http://127.0.0.1:{port}/spa"), &o).unwrap();
+    assert!(!got.blocked && got.report.text.contains("forty-two"), "{}", got.report.text);
+    assert!(got.when.as_deref().is_some_and(|w| w.starts_with("written 2026-12-01")), "{:?}", got.when);
+    assert_eq!(got.links, [("How the answer was found".to_string(), format!("http://127.0.0.1:{port}/how?a=1"))]);
     let t = std::time::Instant::now();
-    let (r, blocked) = browser::read_page(&format!("http://127.0.0.1:{port}/wall"), &o).unwrap();
-    assert!(!blocked && r.text == "The wall cleared: forty-two." && r.title == "Real page", "{r:?}");
+    let got = browser::read_page(&format!("http://127.0.0.1:{port}/wall"), &o).unwrap();
+    let r = got.report;
+    assert!(!got.blocked && r.text == "The wall cleared: forty-two." && r.title == "Real page", "{r:?}");
     assert!(t.elapsed() < Duration::from_secs(15));
 }
 

@@ -107,7 +107,7 @@ impl Web {
         if query.is_empty() {
             return Err("no query given".into());
         }
-        let mut pool = self.searx_with(query, n + 6, "images", images_of);
+        let mut pool = self.searx_with(query, n + 6, "images", None, images_of);
         if pool.len() < n {
             pool.extend(self.ddg_images(query, n + 6));
         }
@@ -124,7 +124,7 @@ impl Web {
         if query.is_empty() {
             return Err("no query given".into());
         }
-        let mut pool = self.searx_with(query, n + 6, "videos", videos_of);
+        let mut pool = self.searx_with(query, n + 6, "videos", None, videos_of);
         if pool.is_empty() {
             // no video engine answered: the ordinary search, kept to video sites
             let hosts = ["youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "peertube", "odysee.com", "rumble.com"];

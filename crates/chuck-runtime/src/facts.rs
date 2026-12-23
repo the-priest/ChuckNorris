@@ -17,6 +17,17 @@ static CLAIM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:I|I've|I�
 static NOWADAYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:latest|newest|most recent|current(?:ly)?|as of|right now|today|at the moment|these days)\b").unwrap());
 static GONE_BY_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:no|not|n't|without|missing|deleted|removed|gone|never|would|could|should|e\.g\.|example|create|if you)\b|n’t\b").unwrap());
 
+/// A question whose answer isn't the same from one month to the next.
+static CHANGES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?ix)^\ *news\b|\b(?:(?:the|any|latest|today['’]?s|world|local|some|other|more|breaking|sports?|tech)\ news|news\ (?:today|now|about|on|in|from|of|for)|headlines|weather|forecast|exchange\ rate|stock\ price|share\ price|bitcoin|standings|fixtures
+    | release\ date|(?:come|came|coming)\ out|prices?\ (?:of|for|now)|(?:what|how\ much)(?:['’]?s|\ is|\ are|\ does|\ do)?\ (?:\w+\ ){0,4}(?:costs?|prices?)
+    | how\ much\ (?:is|are|does|do)\ (?:an?|the|one)\b|who\ (?:won|is\ winning|leads)|(?:who|what)(?:['’]?s|\ is)\ (?:the\ )?(?:current|new|latest|newest)
+    | latest|newest|what(?:['’]?s|\ is)?\ (?:happening|going\ on)\ (?:in|with|at)|what\ happened|still\ (?:supported|maintained|alive|available|sold)|opening\ hours|open\ today
+    | vijesti|nachrichten|noticias|nouvelles|notizie|wetter|vrijeme\ (?:u|sutra|danas))\b").unwrap());
+/// …and what is asked for with the same words and is something else.
+static MAKES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(?:how (?:do|to|can|would|should)\b|(?:please |can you |could you )?(?:write|make|create|build|draft|explain|translate|rewrite|fix|add|design)\b)").unwrap());
+static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)+)\b").unwrap());
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"“([^”\n]{16,400})”|"([^"\n]{16,400})""#).unwrap());
+
 static ADMITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:fail\w*|error\w*|couldn['’]?t|could not|can['’]?t|cannot|didn['’]?t|did not|not|no|unable|refused|denied|missing|already|unless|except|problem|instead|only)\b").unwrap());
 
 /// What the answer is held against.
@@ -29,6 +40,10 @@ pub struct Seen<'a> {
     pub used_tools: bool,
     /// Was anything looked up on the web?
     pub used_web: bool,
+    /// Was a page of it opened, not only a list of results?
+    pub opened: bool,
+    /// Is this an answer (not the end of work that changed something)?
+    pub answer: bool,
     /// May it look things up?
     pub has_web: bool,
     /// The last command that was to change something failed, and nothing has
@@ -63,9 +78,36 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
             if let Some(s) = of_today(answer) {
                 out.push(format!("\"{}\" is something that changes, and you said it from memory: ```search``` it, and name the source",
                                  chuck_core::evidence::clip(s.trim(), 140)));
+            } else if changes(seen.ask) && !answer.trim_end().ends_with('?') {
+                out.push("what is asked for changes from one month to the next, and you answered from memory: ```search``` it, open the best two or three \
+                          pages, and answer from them, with their dates and links".into());
             }
         }
         return out;
+    }
+    if seen.used_web && seen.answer {
+        let words = answer.split_whitespace().count();
+        if !seen.opened && words >= 40 {
+            out.push("all you had is a list of search results (a title and a line of each): ```fetch``` the best two or three, and answer from what \
+                      the pages say".into());
+        }
+        if words >= 25 && !answer.contains("http") {
+            out.push("it names no source: give what you found its link, right where you say it".into());
+        }
+        let odd = unread_quotes(answer, &[seen.text, seen.own]);
+        if !odd.is_empty() {
+            out.push(format!("these words stand in quotation marks, and nothing you read has them: {}. Quote exactly, or say it in your own words",
+                             odd.join(" , ")));
+        }
+        let days = unseen_days(answer, seen.text);
+        if !days.is_empty() {
+            out.push(format!("these dates are in nothing you read: {}. Look at the page again: when was it?", days.join(", ")));
+        }
+    }
+    let versions: Vec<String> = VERSION.captures_iter(&CODE.replace_all(answer, " ")).map(|c| c[1].to_string())
+        .filter(|v| !seen.text.contains(v.as_str()) && !seen.own.contains(v.as_str()) && !v.starts_with("127.") && !v.starts_with("0.0.0")).take(4).collect();
+    if !versions.is_empty() {
+        out.push(format!("you name {}, which nothing you ran or read says: look, or leave it out", versions.join(", ")));
     }
     if let Some(cmd) = seen.failed.filter(|_| !ADMITS.is_match(answer)) {
         out.push(format!("the last thing you ran to change something failed (`{}`), nothing has worked since, and the answer doesn't say so. Put it \
@@ -80,6 +122,47 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
         out.push(format!("these numbers are in nothing you ran or read: {}. If you worked them out in your head, compute them with a command; if you \
                           remember them, say so or look them up", sums.join(", ")));
     }
+    out
+}
+
+/// Does what is asked for change from one month to the next?
+pub fn changes(ask: &str) -> bool {
+    CHANGES.is_match(ask) && !MAKES.is_match(ask)
+}
+
+/// Words given as somebody's, that nobody was seen to say.
+fn unread_quotes(answer: &str, seen: &[&str]) -> Vec<String> {
+    let plain = |s: &str| s.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>()
+        .split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = CODE.replace_all(answer, " ");
+    let quotes: Vec<String> = QUOTED.captures_iter(&text).filter_map(|c| c.get(1).or(c.get(2))).map(|m| m.as_str().trim().to_string())
+        // (one in another alphabet, or with letters English hasn't, is likely a translation of what was said)
+        .filter(|q| q.split_whitespace().count() >= 5 && q.chars().all(|c| !c.is_alphabetic() || c.is_ascii())).collect();
+    if quotes.is_empty() {
+        return Vec::new();
+    }
+    let read: String = seen.iter().map(|s| plain(s)).collect::<Vec<_>>().join(" ");
+    quotes.into_iter().filter(|q| !q.split(['…']).flat_map(|p| p.split("...")).map(plain).filter(|p| p.split(' ').count() >= 3).all(|p| read.contains(&p)))
+        .take(3).map(|q| format!("\"{}\"", chuck_core::evidence::clip(&q, 90))).collect()
+}
+
+/// Days the answer names that no page did (today's and yesterday's are its own to say).
+fn unseen_days(answer: &str, text: &str) -> Vec<String> {
+    let said = chuck_web::dates::all_in(&LINK.replace_all(&CODE.replace_all(answer, " "), " "));
+    if said.is_empty() {
+        return Vec::new();
+    }
+    let known: HashSet<(u32, u32)> = chuck_web::dates::all_in(text).into_iter().map(|(_, w)| (w.month, w.day)).collect();
+    let today = chuck_web::dates::today();
+    // ("3 days ago", "last Tuesday" on the page: the day was worked out)
+    let relative = text.contains(" ago") || text.contains("esterday");
+    let year = chuck_web::dates::day(today).year;
+    let mut out: Vec<String> = said.into_iter().filter(|(_, w)| {
+        let n = chuck_web::dates::When { year: if w.year == 0 { year } else { w.year }, ..*w }.day_number();
+        !known.contains(&(w.month, w.day)) && !(-2..=1).contains(&(n - today)) && !(relative && (0..=45).contains(&(today - n)))
+    }).map(|(s, _)| s).collect();
+    out.dedup();
+    out.truncate(4);
     out
 }
 
@@ -220,7 +303,7 @@ mod tests {
     use super::*;
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
-        Seen { text, own: "", used_tools: used, used_web: false, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()] }
+        Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()] }
     }
 
     #[test]
@@ -238,6 +321,47 @@ mod tests {
         let mut asked = seen("", false);
         asked.ask = "what did you do yesterday?";
         assert!(doubts("I fixed the printer.", &asked, &none).is_empty());
+    }
+
+    #[test]
+    fn what_changes_is_not_answered_from_memory() {
+        let none = |_: &[String]| Vec::new();
+        for ask in ["whats the news today", "how much does a PS5 cost", "who won the election in Croatia", "what's the latest Debian", "weather in Split tomorrow", "is Python 3.8 still supported?",
+                    "what is the price of gold", "when does GTA 6 come out"] {
+            let mut s = seen("", false);
+            s.ask = ask;
+            let d = doubts("It is about what you'd expect.", &s, &none);
+            assert!(d.len() == 1 && d[0].contains("search"), "{ask}: {d:?}");
+        }
+        for ask in ["how do I write a news article", "write a weather app", "how are you today?", "what is a mutex", "explain exchange rates", "thanks, that's great news to me"] {
+            let mut s = seen("", false);
+            s.ask = ask;
+            let d = doubts("Here is how.", &s, &none);
+            assert!(d.is_empty(), "{ask}: {d:?}");
+        }
+    }
+
+    #[test]
+    fn a_researched_answer_is_held_against_its_pages() {
+        let none = |_: &[String]| Vec::new();
+        let page = "PAGE https://news.org/a — Vote (written 2026-03-04, 9 months ago)\nThe minister said: “We will not raise the tax this year, whatever happens.” Version 4.18.21 is out.";
+        let web = |answer: &str, opened: bool| {
+            let mut s = seen(page, true);
+            (s.used_web, s.opened) = (true, opened);
+            doubts(answer, &s, &none)
+        };
+        let good = "The minister won't raise the tax: “We will not raise the tax this year, whatever happens” (4 March 2026, [News](https://news.org/a)).";
+        assert!(web(good, true).is_empty(), "{:?}", web(good, true));
+        let d = web("The minister said “We will never ever raise this tax again” on 9 March 2026 ([News](https://news.org/a)), and 4.19.2 is out.", true);
+        assert_eq!(d.len(), 3, "{d:?}");
+        assert!(d[0].contains("never ever") && d[1].contains("9 March 2026") && d[2].contains("4.19.2"), "{d:?}");
+        let long = "word ".repeat(60);
+        let d = web(&long, false);
+        assert!(d.len() == 2 && d[0].contains("```fetch```") && d[1].contains("no source"), "{d:?}");
+        // work that is done isn't an answer
+        let mut s = seen(page, true);
+        (s.used_web, s.answer) = (true, false);
+        assert!(doubts(&long, &s, &none).is_empty());
     }
 
     #[test]

@@ -1,0 +1,237 @@
+//! When something was written. What a page says about today is worth as much
+//! as its date, so every result and every page comes with it, and with how
+//! long ago that was: nobody reading has to do the sum.
+
+use regex::Regex;
+use std::sync::OnceLock;
+
+/// A day (and, when it is given, a time), as it was written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct When {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub time: Option<(u32, u32)>,
+}
+
+const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/// Which month a word names (a whole word: "marble" is none).
+fn month(w: &str) -> Option<u32> {
+    const LONG: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    let w = w.to_lowercase();
+    MONTHS.iter().zip(LONG).position(|(short, long)| w == *short || w == long || w == "sept" && *short == "sep").map(|i| i as u32 + 1)
+}
+
+/// Days since 1970-01-01.
+fn days(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(if m <= 2 { y - 1 } else { y });
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (i64::from(m) + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(d) - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+fn civil(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    ((yoe + era * 400 + i64::from(m <= 2)) as i32, m, (doy - (153 * mp + 2) / 5 + 1) as u32)
+}
+
+/// Today, as a day since 1970 (UTC: a day off at most, near midnight).
+pub fn today() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64 / 86_400)
+}
+
+/// The date of a day since 1970.
+pub fn day(z: i64) -> When {
+    let (year, month, day) = civil(z);
+    When { year, month, day, time: None }
+}
+
+impl When {
+    fn new(year: i32, month: u32, day: u32, time: Option<(u32, u32)>) -> Option<When> {
+        ((1970..=2200).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day)).then_some(When { year, month, day, time })
+    }
+
+    pub fn day_number(&self) -> i64 {
+        days(self.year, self.month, self.day)
+    }
+
+    /// `2026-12-18, 4 days ago`.
+    pub fn told(&self, today: i64) -> String {
+        let at = self.time.filter(|t| *t != (0, 0)).map(|(h, m)| format!(" {h:02}:{m:02}")).unwrap_or_default();
+        let ago = match today - self.day_number() {
+            i64::MIN..=-2 => String::new(), // (a date to come)
+            -1 | 0 => ", today".into(),
+            1 => ", yesterday".into(),
+            n @ 2..=60 => format!(", {n} days ago"),
+            n @ 61..=729 => format!(", {} months ago", n / 30),
+            n => format!(", {} years ago", n / 365),
+        };
+        format!("{:04}-{:02}-{:02}{at}{ago}", self.year, self.month, self.day)
+    }
+}
+
+/// The moment a page or an engine gives, in any of the ways they write it:
+/// `2026-12-18T09:30:00+01:00`, `Fri, 18 Dec 2026 09:30:00 GMT`,
+/// `December 18, 2026`, `1797586200`.
+pub fn parse(s: &str) -> Option<When> {
+    let s = s.trim();
+    if (s.len() == 10 || s.len() == 13) && s.bytes().all(|b| b.is_ascii_digit()) {
+        let secs = s[..10].parse::<i64>().ok()?;
+        let (y, m, d) = civil(secs.div_euclid(86_400));
+        let t = secs.rem_euclid(86_400) as u32;
+        return When::new(y, m, d, Some((t / 3600, t % 3600 / 60)));
+    }
+    static ISO: OnceLock<Regex> = OnceLock::new();
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    if let Some(c) = ISO.get_or_init(|| Regex::new(r"^(\d{4})-?(\d{2})-?(\d{2})(?:[T ](\d{2}):(\d{2})|\D|$)").unwrap()).captures(s) {
+        let n = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
+        return When::new(n(1)? as i32, n(2)?, n(3)?, n(4).zip(n(5)));
+    }
+    let (_, w) = all_in(s).into_iter().find(|(_, w)| w.year != 0)?;
+    let time = TIME.get_or_init(|| Regex::new(r"\b(\d{1,2}):(\d{2})\b").unwrap()).captures(s)
+        .and_then(|c| Some((c[1].parse().ok()?, c[2].parse().ok()?))).filter(|(h, m)| *h < 24 && *m < 60);
+    When::new(w.year, w.month, w.day, time)
+}
+
+/// Every date a text names, as it is written there. A year of 0: none was given.
+pub fn all_in(text: &str) -> Vec<(String, When)> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    // (only a month's own name: any other word would swallow the number after it)
+    const M: &str = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+    let r = R.get_or_init(|| Regex::new(&r"(?xi)
+        \b(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})
+        | \b(?P<d2>\d{1,2})(?:st|nd|rd|th|\.)?\s+(?:of\s+)?(?P<n2>MONTH)\b\.?(?:,?\s+(?P<y2>\d{4})\b)?
+        | \b(?P<n3>MONTH)\.?\s+(?P<d3>\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(?P<y3>\d{4})\b)?
+        | \b(?P<d4>\d{1,2})[./](?P<m4>\d{1,2})[./](?P<y4>\d{4})\b".replace("MONTH", M)).unwrap());
+    let mut out = Vec::new();
+    for c in r.captures_iter(text) {
+        let n = |k: &str| c.name(k).and_then(|m| m.as_str().parse::<u32>().ok());
+        let w = |k: &str| c.name(k).and_then(|m| month(m.as_str()));
+        let (y, m, d) = if let (Some(y), Some(m), Some(d)) = (n("y"), n("m"), n("d")) { (y, m, d) }
+            else if let (Some(m), Some(d)) = (w("n2"), n("d2")) { (n("y2").unwrap_or(0), m, d) }
+            else if let (Some(m), Some(d)) = (w("n3"), n("d3")) { (n("y3").unwrap_or(0), m, d) }
+            else if let (Some(a), Some(b), Some(y)) = (n("d4"), n("m4"), n("y4")) { if b > 12 { (y, a, b) } else { (y, b, a) } }
+            else { continue };
+        if (1..=12).contains(&m) && (1..=31).contains(&d) {
+            out.push((c[0].trim().to_string(), When { year: y as i32, month: m, day: d, time: None }));
+        }
+    }
+    out
+}
+
+/// When a page says it was written, and last changed: from what it tells
+/// machines (its meta tags, its JSON-LD), else the first `<time>` in it.
+pub fn of_page(raw: &str) -> (Option<When>, Option<When>) {
+    static META: OnceLock<Regex> = OnceLock::new();
+    static ATTR: OnceLock<Regex> = OnceLock::new();
+    static LD: OnceLock<Regex> = OnceLock::new();
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    let raw = crate::html::cut(raw, 1_500_000);
+    let (mut made, mut changed) = (None, None);
+    let attr = ATTR.get_or_init(|| Regex::new(r#"(?is)\b(name|property|itemprop|content)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
+    for m in META.get_or_init(|| Regex::new(r"(?is)<meta\b[^>]{0,2000}>").unwrap()).find_iter(raw) {
+        let (mut name, mut value) = (String::new(), String::new());
+        for a in attr.captures_iter(m.as_str()) {
+            let v = a.get(2).or(a.get(3)).map_or("", |m| m.as_str());
+            if a[1].eq_ignore_ascii_case("content") { value = v.to_string() } else { name = v.to_lowercase() }
+        }
+        kept(&name, &value, &mut made, &mut changed);
+    }
+    for c in LD.get_or_init(|| Regex::new(r#""(datePublished|dateModified|uploadDate)"\s*:\s*"([^"]{4,40})""#).unwrap()).captures_iter(raw) {
+        kept(&c[1].to_lowercase(), &c[2], &mut made, &mut changed);
+    }
+    if made.is_none() && changed.is_none() {
+        made = TIME.get_or_init(|| Regex::new(r#"(?is)<time\b[^>]*\bdatetime\s*=\s*["']([^"']{4,40})["']"#).unwrap())
+            .captures(raw).and_then(|c| parse(&c[1]));
+    }
+    (made, changed)
+}
+
+/// One of a page's own labels, if it is a date's.
+pub(crate) fn kept(name: &str, value: &str, made: &mut Option<When>, changed: &mut Option<When>) {
+    let flat: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    let to = match flat.as_str() {
+        "articlepublishedtime" | "ogpublishedtime" | "ogarticlepublishedtime" | "datepublished" | "uploaddate" | "pubdate" | "publishdate" | "publisheddate"
+            | "publicationdate" | "date" | "dcdate" | "dcdateissued" | "dctermscreated" | "dctermsdate" | "dctermsissued" | "sailthrudate" | "parselypubdate"
+            | "citationpublicationdate" | "citationdate" | "articlepublished" | "cxenseparsepublishtime" => made,
+        "articlemodifiedtime" | "ogupdatedtime" | "datemodified" | "lastmodified" | "dctermsmodified" | "revised" | "articleupdated" => changed,
+        _ => return,
+    };
+    if to.is_none() {
+        *to = parse(value);
+    }
+}
+
+/// `written 2026-12-18, 4 days ago; changed 2026-12-20, 2 days ago`.
+pub fn told(made: Option<When>, changed: Option<When>, today: i64) -> Option<String> {
+    let changed = changed.filter(|c| made.is_none_or(|m| c.day_number() > m.day_number()));
+    let parts: Vec<String> = made.map(|w| format!("written {}", w.told(today))).into_iter()
+        .chain(changed.map(|w| format!("changed {}", w.told(today)))).collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_way_a_date_is_written() {
+        let d = |y, m, d, t| Some(When { year: y, month: m, day: d, time: t });
+        assert_eq!(parse("2026-12-18T09:30:00+01:00"), d(2026, 12, 18, Some((9, 30))));
+        assert_eq!(parse("Fri, 18 Dec 2026 09:30:00 GMT"), d(2026, 12, 18, Some((9, 30))));
+        assert_eq!(parse("December 18, 2026"), d(2026, 12, 18, None));
+        assert_eq!(parse("18. December 2026"), d(2026, 12, 18, None));
+        assert_eq!(parse("20261218"), d(2026, 12, 18, None));
+        assert_eq!(parse("1797586200"), d(2026, 12, 18, Some((9, 30))));
+        assert_eq!(parse("1797586200000"), d(2026, 12, 18, Some((9, 30))));
+        assert_eq!(parse("18.12.2026"), d(2026, 12, 18, None));
+        for not in ["", "yesterday", "v2.10.2", "0000-00-00", "12 months", "may 2026 be good"] {
+            assert_eq!(parse(not), None, "{not}");
+        }
+        for z in [-1, 0, 59, 60, 11_016, 20_805, 47_540] {
+            let (y, m, d) = civil(z);
+            assert_eq!(days(y, m, d), z);
+        }
+    }
+
+    #[test]
+    fn how_long_ago() {
+        let today = days(2026, 12, 22);
+        let t = |s: &str| parse(s).unwrap().told(today);
+        assert_eq!(t("2026-12-18"), "2026-12-18, 4 days ago");
+        assert_eq!(t("2026-12-22T07:05:00Z"), "2026-12-22 07:05, today");
+        assert_eq!(t("2026-12-21"), "2026-12-21, yesterday");
+        assert_eq!(t("2025-12-20"), "2025-12-20, 12 months ago");
+        assert_eq!(t("2019-01-01"), "2019-01-01, 7 years ago");
+        assert_eq!(t("2027-03-01"), "2027-03-01");
+    }
+
+    #[test]
+    fn a_page_says_when_it_was_written() {
+        let today = days(2026, 12, 22);
+        let page = r#"<head><meta content="2026-12-18T09:30:00Z" property="article:published_time"><meta name='viewport' content='width=1'>
+            <script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-12-18","dateModified":"2026-12-20T10:00:00Z"}</script></head>
+            <time datetime="2020-01-01">old</time>"#;
+        let (a, b) = of_page(page);
+        assert_eq!(told(a, b, today).unwrap(), "written 2026-12-18 09:30, 4 days ago; changed 2026-12-20 10:00, 2 days ago");
+        let (a, b) = of_page(r#"<p>By Ann</p><time class="x" datetime="2026-12-01">1 December</time>"#);
+        assert_eq!(told(a, b, today).unwrap(), "written 2026-12-01, 21 days ago");
+        let (a, b) = of_page("<p>nothing</p>");
+        assert_eq!(told(a, b, today), None);
+    }
+
+    #[test]
+    fn dates_in_words() {
+        let got: Vec<(String, u32, u32, i32)> = all_in("On 14 December the vote passed; Dec 9, 2026 it failed. Section 4 may not, 3 apples, 2026-01-05, 7/31/2026, the 2nd of June.")
+            .into_iter().map(|(s, w)| (s, w.month, w.day, w.year)).collect();
+        assert_eq!(got.iter().map(|g| (g.1, g.2, g.3)).collect::<Vec<_>>(), [(12, 14, 0), (12, 9, 2026), (5, 4, 0), (1, 5, 2026), (7, 31, 2026), (6, 2, 0)], "{got:?}");
+    }
+}

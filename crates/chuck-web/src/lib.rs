@@ -2,9 +2,11 @@
 //!
 //! - Search asks SearXNG (which aggregates Brave, Google, DuckDuckGo and
 //!   Bing): the user's own instance first, then up to four public ones AT
-//!   ONCE, the first usable answer winning. DuckDuckGo's HTML page is the
-//!   fallback. Results are deduplicated and capped at two per site, so
-//!   "cross-check" means genuinely different outlets.
+//!   ONCE, the first usable answer winning. DuckDuckGo's HTML page and Bing's
+//!   feed are the fallback. Results are deduplicated and capped at two per
+//!   site, so "cross-check" means genuinely different outlets. `news: …`
+//!   asks the news engines; `… | past week` only what is that new. Every
+//!   result and page says when it was written, if it says so anywhere.
 //! - A fetch reads http and https only, never a local or private address
 //!   (checked on every redirect, too), at most a few megabytes, and says
 //!   honestly why a page read nothing: a bot wall, a page that is empty
@@ -14,6 +16,7 @@
 
 pub mod browser;
 pub mod camoufox;
+pub mod dates;
 pub mod html;
 pub mod media;
 
@@ -32,6 +35,8 @@ pub const MAX_PAGE_BYTES: usize = 3_000_000;
 const MAX_SEARCH_BYTES: usize = 4_000_000;
 /// Readable text kept per page (it is paged out to agents a window at a time).
 const MAX_TEXT: usize = 400_000;
+/// Links of a page kept with it.
+const MAX_LINKS: usize = 40;
 const CACHE_TTL: Duration = Duration::from_secs(600);
 const CACHE_MAX: usize = 64;
 const MAX_REDIRECTS: usize = 6;
@@ -42,6 +47,9 @@ pub const SEARX_INSTANCES: &[&str] = &[
     "https://search.rhscz.eu", "https://searxng.site", "https://opnxng.com", "https://search.bus-hit.me",
 ];
 pub const DDG_HTML: &[&str] = &["https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"];
+/// Engines that answer as a feed (`{q}`: the query): titles, links, dates.
+pub const FEEDS: &[&str] = &["https://www.bing.com/search?format=rss&q={q}"];
+pub const NEWS_FEEDS: &[&str] = &["https://www.bing.com/news/search?format=rss&q={q}", "https://news.google.com/rss/search?q={q}"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Proxy {
@@ -57,6 +65,9 @@ pub struct Config {
     pub searx_own: Option<String>,
     pub searx: Vec<String>,
     pub ddg: Vec<String>,
+    /// Engines asked for their feed: web results, and news.
+    pub feeds: Vec<String>,
+    pub news: Vec<String>,
     pub proxy: Proxy,
     /// Let fetches reach loopback and private addresses (tests only: an
     /// agent reading the router's admin page or a local service is how a
@@ -75,6 +86,8 @@ impl Default for Config {
             searx_own: None,
             searx: SEARX_INSTANCES.iter().map(|s| s.to_string()).collect(),
             ddg: DDG_HTML.iter().map(|s| s.to_string()).collect(),
+            feeds: FEEDS.iter().map(|s| s.to_string()).collect(),
+            news: NEWS_FEEDS.iter().map(|s| s.to_string()).collect(),
             proxy: Proxy::Env,
             allow_private: false,
             timeout: Duration::from_secs(8),
@@ -88,6 +101,45 @@ pub struct Hit {
     pub title: String,
     pub url: String,
     pub snippet: String,
+    /// When it was written, if the engine says.
+    pub when: Option<dates::When>,
+}
+
+/// What a search asks for, as the agent writes it: `news: <query>`,
+/// `<query> | past week`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Query {
+    pub words: String,
+    pub news: bool,
+    /// Only what is at most this many days old.
+    pub days: Option<i64>,
+}
+
+impl Query {
+    pub fn parse(s: &str) -> Query {
+        static SINCE: OnceLock<regex::Regex> = OnceLock::new();
+        static NEWS: OnceLock<regex::Regex> = OnceLock::new();
+        let mut q = Query { words: s.trim().to_string(), news: false, days: None };
+        if let Some(c) = SINCE.get_or_init(|| regex::Regex::new(r"(?i)\s*(?:\||::)\s*(?:in |within |from )?(?:the )?(?:(?:past|last|this)\s+)?(?:(\d+)\s*)?(day|24 hours|24h|week|month|year|today)s?\s*$").unwrap()).captures(s.trim()) {
+            let unit = match c[2].to_lowercase().as_str() { "week" => 7, "month" => 31, "year" => 366, _ => 1 };
+            q.days = Some(unit * c.get(1).and_then(|n| n.as_str().parse().ok()).unwrap_or(1));
+            q.words = s.trim()[..c.get(0).unwrap().start()].trim().to_string();
+        }
+        if q.words.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("news:")) {
+            q.words = q.words[5..].trim().to_string();
+            q.news = true;
+        } else {
+            // ("news about X" is asked for as such)
+            q.news = NEWS.get_or_init(|| regex::Regex::new(r"(?i)\b(?:news|headlines|vijesti|nachrichten|noticias|nouvelles|actualités|notizie|notícias|nieuws|wiadomości|nyheter|haberler)\b|новости|новини|新闻|ニュース").unwrap())
+                .is_match(&q.words) && !q.words.contains("site:");
+        }
+        q
+    }
+
+    /// The time an engine is asked for: the shortest of its own that holds it.
+    fn range(&self) -> Option<&'static str> {
+        self.days.map(|d| match d { ..=1 => "day", 2..=7 => "week", 8..=31 => "month", _ => "year" })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +150,10 @@ pub struct Page {
     pub text: String,
     /// Read in a real browser ("Chromium"), not by a plain fetch.
     pub via: Option<String>,
+    /// `written 2026-12-18, 4 days ago`, if it says.
+    pub when: Option<String>,
+    /// Where it leads: what the link says, and the address.
+    pub links: Vec<(String, String)>,
 }
 
 /// Why a fetch read nothing.
@@ -172,34 +228,72 @@ impl Web {
 
     // ── search ──────────────────────────────────────────────────────────
 
-    /// Up to `n` results, at most two per site.
+    /// Up to `n` results, at most two per site (see [`Query`] for news and
+    /// how new they are to be).
     pub fn search(&self, query: &str, n: usize) -> Result<Vec<Hit>, String> {
-        let query = query.trim();
-        if query.is_empty() {
+        let q = Query::parse(query);
+        if q.words.is_empty() && !q.news {
             return Err("no query given".into());
         }
-        let mut pool = self.searx(query, n + 6, "general");
-        if pool.len() < 3 {
-            let seen: HashSet<String> = pool.iter().map(|h| h.url.clone()).collect();
-            pool.extend(self.ddg(query, n + 6).into_iter().filter(|h| !seen.contains(&h.url)));
+        let mut pool = if q.news { self.news(&q, n + 6) } else { Vec::new() };
+        if pool.len() < 3 && !q.words.is_empty() {
+            pool.extend(self.searx_with(&q.words, n + 6, "general", q.range(), hits_of));
+        }
+        if pool.len() < 3 && !q.words.is_empty() {
+            // both at once, and what each found taken in turn
+            let (a, b) = std::thread::scope(|s| {
+                let feed = s.spawn(|| self.feeds(&self.cfg.feeds, &q.words));
+                (self.ddg(&q, n + 6), feed.join().unwrap_or_default())
+            });
+            pool.extend(in_turn(vec![a, b]));
+        }
+        if let Some(d) = q.days {
+            let first = dates::today() - d;
+            pool.retain(|h| h.when.is_none_or(|w| w.day_number() >= first));
         }
         if pool.is_empty() {
-            return Err("no search engine answered (offline, or every engine refused)".into());
+            return Err(if q.days.is_some() { "nothing that new was found (or no engine answered): ask for a longer time, or none" } else {
+                "no search engine answered (offline, or every engine refused)" }.into());
         }
         Ok(diverse(pool, n))
     }
 
-    fn searx(&self, query: &str, n: usize, categories: &str) -> Vec<Hit> {
-        self.searx_with(query, n, categories, hits_of)
+    /// The news: the user's own SearXNG and the news feeds, at once.
+    fn news(&self, q: &Query, n: usize) -> Vec<Hit> {
+        let words = if q.words.is_empty() { "top stories" } else { &q.words };
+        let (a, b) = std::thread::scope(|s| {
+            let own = s.spawn(|| if self.cfg.searx_own.is_some() || self.cfg.news.is_empty() {
+                self.searx_with(words, n, "news", q.range(), hits_of) } else { Vec::new() });
+            let feeds = self.feeds(&self.cfg.news, words);
+            (own.join().unwrap_or_default(), feeds)
+        });
+        in_turn(vec![a, b])
+    }
+
+    /// Engines that answer as a feed, at once: the first in the list that found anything goes first.
+    fn feeds(&self, which: &[String], words: &str) -> Vec<Hit> {
+        let got: Vec<Vec<Hit>> = std::thread::scope(|s| {
+            let h: Vec<_> = which.iter().map(|f| s.spawn(move || {
+                let mut resp = self.agent.get(f.replace("{q}", &enc(words))).header("Accept", "application/rss+xml, application/xml, text/xml, */*;q=0.5")
+                    .call().ok().filter(|r| r.status().as_u16() == 200)?;
+                let mut body = Vec::new();
+                resp.body_mut().as_reader().take(MAX_SEARCH_BYTES as u64).read_to_end(&mut body).ok()?;
+                Some(parse_feed(&String::from_utf8_lossy(&body)))
+            })).collect();
+            h.into_iter().map(|h| h.join().ok().flatten().unwrap_or_default()).collect()
+        });
+        // (a feed whose links only lead back into the engine is for when the others have nothing)
+        let (plain, wrapped): (Vec<Hit>, Vec<Hit>) = got.into_iter().flatten().partition(|h| domain(&h.url) != "news.google.com");
+        if plain.len() >= 3 { plain } else { plain.into_iter().chain(wrapped).collect() }
     }
 
     /// SearXNG, the user's own instance first, then four public ones at
     /// once; `parse` turns an answer into results (empty: ask the next).
-    pub(crate) fn searx_with<T: Send + 'static>(&self, query: &str, n: usize, categories: &str,
+    pub(crate) fn searx_with<T: Send + 'static>(&self, query: &str, n: usize, categories: &str, range: Option<&'static str>,
                                                 parse: fn(&serde_json::Value, usize) -> Vec<T>) -> Vec<T> {
         let searcher = Searcher { agent: self.agent.clone() };
         if let Some(own) = self.cfg.searx_own.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            if let Ok(h) = searcher.searx_json(own, query, categories).map(|v| parse(&v, n)) {
+            if let Ok(h) = searcher.searx_json(own, query, categories, range).map(|v| parse(&v, n)) {
                 if !h.is_empty() {
                     return h;
                 }
@@ -222,7 +316,7 @@ impl Web {
             // Not joined: a straggler finishes within its own timeout and its
             // answer is dropped. Waiting for it would undo the whole point.
             std::thread::Builder::new().name("searx".into()).spawn(move || {
-                let _ = tx.send(me.searx_json(&h, &q, &c).map(|v| parse(&v, n)).unwrap_or_default());
+                let _ = tx.send(me.searx_json(&h, &q, &c, range).map(|v| parse(&v, n)).unwrap_or_default());
             }).ok();
         }
         drop(tx);
@@ -237,9 +331,11 @@ impl Web {
         Vec::new()
     }
 
-    fn ddg(&self, query: &str, n: usize) -> Vec<Hit> {
+    fn ddg(&self, q: &Query, n: usize) -> Vec<Hit> {
         for host in &self.cfg.ddg {
-            let resp = self.agent.post(host).header("Accept", "text/html").send_form([("q", query)]);
+            let since = q.range().map(|r| &r[..1]);
+            let form = std::iter::once(("q", q.words.as_str())).chain(since.map(|s| ("df", s)));
+            let resp = self.agent.post(host).header("Accept", "text/html").send_form(form);
             let Ok(mut resp) = resp else { continue };
             if resp.status().as_u16() != 200 {
                 continue;
@@ -312,9 +408,10 @@ impl Web {
         let r = browser::read_page(url, &o);
         *lock.lock().unwrap() -= 1;
         cv.notify_one();
-        let (r, blocked) = r.ok()?;
+        let read = r.ok()?;
+        let (r, when, links) = (read.report, read.when, read.links);
         let name = r.engine.clone();
-        if blocked {
+        if read.blocked {
             return Some(Err(Why::Blocked(0)));
         }
         match r.status {
@@ -327,7 +424,7 @@ impl Web {
         }
         let text: String = r.text.chars().take(MAX_TEXT).collect();
         Some(Ok(Page { url: if r.final_url.starts_with("http") { r.final_url } else { url.into() },
-                       title: Some(r.title).filter(|t| !t.trim().is_empty()), text, via: Some(name) }))
+                       title: Some(r.title).filter(|t| !t.trim().is_empty()), text, via: Some(name), when, links }))
     }
 
     fn fetch_now(&self, start: &str) -> Result<Page, Why> {
@@ -361,6 +458,44 @@ impl Web {
                 .map_err(|e| Why::Unreachable(e.to_string()))?;
             let raw = html::decode(&body, &ctype);
             return read(&url, &raw, &mime);
+        }
+        Err(Why::Unreachable(format!("more than {MAX_REDIRECTS} redirects")))
+    }
+
+    /// A file from the web (a PDF to read), kept in `dir` for as long as a
+    /// page is: paging through it fetches it once.
+    pub fn file(&self, url: &str, dir: &std::path::Path, ending: &str) -> Result<PathBuf, Why> {
+        const MOST: u64 = 40_000_000;
+        let mut url = normalize(url)?;
+        let name = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        let to = dir.join(format!("{name:016x}.{ending}"));
+        if to.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < CACHE_TTL) {
+            return Ok(to);
+        }
+        let slow = agent(&self.cfg, Duration::from_secs(60).max(self.cfg.timeout));
+        for _ in 0..=MAX_REDIRECTS {
+            self.address_ok(&url)?;
+            let mut resp = slow.get(&url).header("Accept", "*/*").call().map_err(|e| Why::Unreachable(short_err(&e)))?;
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                let loc = resp.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(|| Why::Unreachable(format!("HTTP {status} without a Location")))?;
+                url = normalize(&join(&url, loc))?;
+                continue;
+            }
+            if status >= 400 {
+                return Err(if BLOCK_CODES.contains(&status) { Why::Blocked(status) } else { Why::Unreachable(format!("HTTP {status}")) });
+            }
+            let failed = |e: std::io::Error| Why::Unreachable(e.to_string());
+            std::fs::create_dir_all(dir).map_err(failed)?;
+            let part = to.with_extension("part");
+            let got = std::io::copy(&mut resp.body_mut().as_reader().take(MOST + 1), &mut std::fs::File::create(&part).map_err(failed)?).map_err(failed);
+            if got.as_ref().map_or(true, |n| *n > MOST) {
+                let _ = std::fs::remove_file(&part);
+                got?;
+                return Err(Why::NotText(format!("a file of more than {} MB", MOST / 1_000_000)));
+            }
+            std::fs::rename(&part, &to).map_err(failed)?;
+            return Ok(to);
         }
         Err(Why::Unreachable(format!("more than {MAX_REDIRECTS} redirects")))
     }
@@ -443,15 +578,16 @@ fn hits_of(v: &serde_json::Value, n: usize) -> Vec<Hit> {
                 title: html::strip(r.get("title").and_then(|t| t.as_str()).unwrap_or("")),
                 url: u.to_string(),
                 snippet: html::strip(r.get("content").and_then(|t| t.as_str()).unwrap_or("")),
+                when: r.get("publishedDate").and_then(|t| t.as_str()).and_then(dates::parse),
             })
         }).collect()
     }).unwrap_or_default()
 }
 
 impl Searcher {
-    fn searx_json(&self, host: &str, query: &str, categories: &str) -> Result<serde_json::Value, String> {
-        let url = format!("{}/search?format=json&safesearch=0&categories={}&q={}", host.trim_end_matches('/'),
-                          enc(categories), enc(query));
+    fn searx_json(&self, host: &str, query: &str, categories: &str, range: Option<&str>) -> Result<serde_json::Value, String> {
+        let url = format!("{}/search?format=json&safesearch=0&categories={}{}&q={}", host.trim_end_matches('/'),
+                          enc(categories), range.map(|r| format!("&time_range={r}")).unwrap_or_default(), enc(query));
         let mut resp = self.agent.get(&url).header("Accept", "application/json").call().map_err(|e| e.to_string())?;
         if resp.status().as_u16() != 200 {
             return Err(format!("HTTP {}", resp.status().as_u16()));
@@ -476,7 +612,7 @@ fn read(url: &str, raw: &str, mime: &str) -> Result<Page, Why> {
     let markup = mime.is_empty() && raw.trim_start().starts_with('<') || mime.contains("html") || mime.contains("xml");
     if !markup {
         let text = html::cut(raw, MAX_TEXT * 4).chars().take(MAX_TEXT).collect::<String>();
-        return Ok(Page { url: url.into(), title: None, text: text.trim().to_string(), via: None });
+        return Ok(Page { url: url.into(), title: None, text: text.trim().to_string(), via: None, when: None, links: Vec::new() });
     }
     let text = html::readable(raw, MAX_TEXT);
     // a plain string: `\` at a line's end continues it (in a raw string it wouldn't, and the
@@ -493,7 +629,9 @@ fn read(url: &str, raw: &str, mime: &str) -> Result<Page, Why> {
     if text.chars().count() < 200 && (shell.is_match(raw) || raw.matches("<script").count() >= 3) {
         return Err(Why::Script);
     }
-    Ok(Page { url: url.into(), title: html::title(raw), text, via: None })
+    let (made, changed) = dates::of_page(raw);
+    Ok(Page { url: url.into(), title: html::title(raw), text, via: None, when: dates::told(made, changed, dates::today()),
+              links: html::links(raw, url, MAX_LINKS) })
 }
 
 /// http(s) only; a bare "example.com/x" is read as https.
@@ -633,6 +771,47 @@ pub fn diverse(pool: Vec<Hit>, n: usize) -> Vec<Hit> {
     out
 }
 
+/// Several engines' findings, one of each in turn.
+fn in_turn(lists: Vec<Vec<Hit>>) -> Vec<Hit> {
+    let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+    let mut out = Vec::new();
+    loop {
+        let before = out.len();
+        out.extend(lists.iter_mut().filter_map(Iterator::next));
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// A feed (RSS or Atom) as results: a news engine's links lead to the story
+/// itself where they carry its address.
+pub fn parse_feed(xml: &str) -> Vec<Hit> {
+    static ITEM: OnceLock<regex::Regex> = OnceLock::new();
+    static HREF: OnceLock<regex::Regex> = OnceLock::new();
+    let item = ITEM.get_or_init(|| regex::Regex::new(r"(?is)<(?:item|entry)\b[^>]*>(.*?)</(?:item|entry)>").unwrap());
+    let href = HREF.get_or_init(|| regex::Regex::new(r#"(?is)<link\b[^>]*\bhref=["']([^"']+)["']"#).unwrap());
+    let field = |it: &str, names: &[&str]| names.iter().find_map(|name| {
+        let from = it.find(&format!("<{name}>")).map(|i| i + name.len() + 2)
+            .or_else(|| it.find(&format!("<{name} ")).and_then(|i| it[i..].find('>').map(|k| i + k + 1)))?;
+        let raw = &it[from..from + it[from..].find(&format!("</{name}>"))?];
+        let raw = raw.trim();
+        let raw = raw.strip_prefix("<![CDATA[").and_then(|r| r.strip_suffix("]]>")).map(str::to_string).unwrap_or_else(|| html::unescape(raw));
+        let t = html::strip(&raw).split_whitespace().collect::<Vec<_>>().join(" ");
+        (!t.is_empty()).then_some(t)
+    });
+    item.captures_iter(xml).filter_map(|c| {
+        let it = &c[1];
+        let link = field(it, &["link"]).or_else(|| href.captures(it).map(|h| html::unescape(&h[1])))?;
+        let real = link.split_once("url=").filter(|_| link.contains("apiclick")).map(|(_, r)| dec(r.split('&').next().unwrap_or(""))).unwrap_or(link);
+        real.starts_with("http").then(|| Hit {
+            title: field(it, &["title"]).unwrap_or_default(), url: real,
+            snippet: field(it, &["description", "summary"]).unwrap_or_default(),
+            when: field(it, &["pubDate", "published", "updated", "dc:date"]).as_deref().and_then(dates::parse),
+        })
+    }).collect()
+}
+
 /// DuckDuckGo's HTML and lite result pages. Each link takes the snippet
 /// that follows it and comes before the next link, so a result without a
 /// snippet never shifts every later snippet onto the wrong result.
@@ -640,11 +819,13 @@ pub fn parse_ddg(page: &str, n: usize) -> Vec<Hit> {
     static A: OnceLock<regex::Regex> = OnceLock::new();
     static SN: OnceLock<regex::Regex> = OnceLock::new();
     static HREF: OnceLock<regex::Regex> = OnceLock::new();
+    static DAY: OnceLock<regex::Regex> = OnceLock::new();
     let a = A.get_or_init(|| regex::Regex::new(
         r#"(?is)<a\b([^>]*\bclass=["'](?:result__a|result-link)["'][^>]*)>(.*?)</a>"#).unwrap());
     let sn = SN.get_or_init(|| regex::Regex::new(
         r#"(?is)class=["']result(?:__|-)snippet["'][^>]*>(.*?)</(?:a|td|div)>"#).unwrap());
     let href = HREF.get_or_init(|| regex::Regex::new(r#"(?i)href=["']([^"']+)["']"#).unwrap());
+    let day = DAY.get_or_init(|| regex::Regex::new(r">[\s\u{a0}]*(?:&nbsp;\s*)*(\d{4}-\d{2}-\d{2}T[\d:]+)").unwrap());
     let links: Vec<_> = a.captures_iter(page).collect();
     let mut out = Vec::new();
     for (i, c) in links.iter().enumerate() {
@@ -660,7 +841,8 @@ pub fn parse_ddg(page: &str, n: usize) -> Vec<Hit> {
         if !real.starts_with("http") || domain(&real).ends_with("duckduckgo.com") {
             continue; // an ad, or a link back into the engine
         }
-        out.push(Hit { title: html::strip(&c[2]), url: real, snippet });
+        let when = day.captures(between).and_then(|d| dates::parse(&d[1]));
+        out.push(Hit { title: html::strip(&c[2]), url: real, snippet, when });
         if out.len() >= n {
             break;
         }
@@ -731,7 +913,7 @@ mod tests {
 
     #[test]
     fn two_per_site() {
-        let h = |u: &str| Hit { title: u.into(), url: u.into(), snippet: String::new() };
+        let h = |u: &str| Hit { title: u.into(), url: u.into(), snippet: String::new(), when: None };
         let got = diverse(vec![h("https://a.org/1"), h("https://www.a.org/2"), h("https://a.org/3"), h("https://b.org/"),
                                h("https://b.org"), h("https://c.org/")], 10);
         let urls: Vec<_> = got.iter().map(|h| h.url.as_str()).collect();
@@ -742,16 +924,43 @@ mod tests {
     fn duckduckgo_results_keep_their_own_snippets() {
         let page = r##"
           <div class="result results_links"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fone.org%2Fa&amp;rut=x">One &amp; only</a>
-            <a class="result__snippet" href="#">first snippet</a></div>
+            <span>&nbsp; &nbsp; 2026-12-18T00:00:00.0000000</span><a class="result__snippet" href="#">first snippet</a></div>
           <div class="result"><a class="result__a" href="https://two.org/b">Two</a></div>
           <div class="result"><a class="result__a" href="https://duckduckgo.com/y.js?ad=1">Ad</a><a class="result__snippet">ad</a></div>
           <div class="result"><a href="https://three.org/c" class="result__a">Three</a><div class="result__snippet">third <b>snippet</b></div></div>"##;
         let got = parse_ddg(page, 10);
         assert_eq!(got, vec![
-            Hit { title: "One & only".into(), url: "https://one.org/a".into(), snippet: "first snippet".into() },
-            Hit { title: "Two".into(), url: "https://two.org/b".into(), snippet: "".into() },
-            Hit { title: "Three".into(), url: "https://three.org/c".into(), snippet: "third snippet".into() },
+            Hit { title: "One & only".into(), url: "https://one.org/a".into(), snippet: "first snippet".into(), when: dates::parse("2026-12-18T00:00") },
+            Hit { title: "Two".into(), url: "https://two.org/b".into(), snippet: "".into(), when: None },
+            Hit { title: "Three".into(), url: "https://three.org/c".into(), snippet: "third snippet".into(), when: None },
         ]);
+    }
+
+    #[test]
+    fn what_a_search_asks_for() {
+        let q = |s: &str| { let q = Query::parse(s); (q.words.clone(), q.news, q.days, q.range()) };
+        assert_eq!(q("rust 1.90 release notes"), ("rust 1.90 release notes".into(), false, None, None));
+        assert_eq!(q("news: Croatia election | past week"), ("Croatia election".into(), true, Some(7), Some("week")));
+        assert_eq!(q("News:"), ("".into(), true, None, None));
+        assert_eq!(q("ps5 price | last 3 months"), ("ps5 price".into(), false, Some(93), Some("year")));
+        assert_eq!(q("latest news Zagreb"), ("latest news Zagreb".into(), true, None, None));
+        assert_eq!(q("what happened in the last week").2, None, "words of the question stay in it");
+        assert_eq!(q("grep a | sort").0, "grep a | sort");
+    }
+
+    #[test]
+    fn feeds_are_results_with_their_dates() {
+        let bing = r#"<rss><channel><title>x</title><link>https://www.bing.com/</link>
+            <item><title>Vote &amp;amp; budget</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;url=https%3a%2f%2fnews.org%2fa%3fb%3d1&amp;c=1</link>
+            <description>It &lt;b&gt;passed&lt;/b&gt;.</description><pubDate>Fri, 18 Dec 2026 09:30:00 GMT</pubDate><News:Source>News</News:Source></item>
+            <item><title><![CDATA[Two]]></title><link>https://two.org/</link></item><item><title>no link</title></item></channel></rss>"#;
+        let got = parse_feed(bing);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!((got[0].title.as_str(), got[0].url.as_str(), got[0].snippet.as_str()), ("Vote & budget", "https://news.org/a?b=1", "It passed."));
+        assert_eq!(got[0].when, dates::parse("2026-12-18T09:30"));
+        assert_eq!((got[1].title.as_str(), got[1].when), ("Two", None));
+        let atom = r#"<feed><entry><title type="html">Release 2</title><link rel="alternate" href="https://git.org/r/2"/><updated>2026-12-01T00:00:00Z</updated></entry></feed>"#;
+        assert_eq!(parse_feed(atom)[0].url, "https://git.org/r/2");
     }
 
     #[test]

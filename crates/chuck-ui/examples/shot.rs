@@ -77,7 +77,7 @@ fn research_web() -> (Option<Arc<chuck_web::Web>>, String) {
                                         body.len()).as_bytes());
         }
     });
-    let web = chuck_web::Web::new(chuck_web::Config { searx: vec![base.clone()], ddg: vec![], proxy: chuck_web::Proxy::None,
+    let web = chuck_web::Web::new(chuck_web::Config { searx: vec![base.clone()], ddg: vec![], feeds: vec![], news: vec![], proxy: chuck_web::Proxy::None,
                                                       allow_private: true, ..chuck_web::Config::default() });
     (Some(Arc::new(web)), base)
 }

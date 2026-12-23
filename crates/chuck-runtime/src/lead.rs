@@ -26,6 +26,8 @@ pub const MAX_STALLS: u32 = 4;
 /// Fresh starts in a row that got nothing new done before a job that keeps
 /// going (`RuntimeConfig::persist`) says it can't.
 pub const MAX_FRESH: u32 = 3;
+/// What an answer's second look at its sources may think for.
+const CHECKING: u32 = 1536;
 
 pub struct LeadRun<'a> {
     pub(crate) ctx: &'a Ctx,
@@ -101,6 +103,13 @@ pub struct LeadRun<'a> {
     doubted: bool,
     /// Did anything run or get read in this job; was the web asked?
     used: (bool, bool),
+    /// Was a page opened, not only results listed; was a document written?
+    opened: bool,
+    paper: bool,
+    /// The answer that goes out as it is once it has said that it holds.
+    standing: Option<String>,
+    /// Changes that didn't help, one after another.
+    guesses: crate::guess::Guesses,
     /// The last command meant to change something, when it failed and nothing has worked since.
     failed: Option<String>,
     /// Its last words to the user (the same ones again aren't shown twice).
@@ -236,7 +245,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), failed: None, last_said: String::new() }
+                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new() }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -579,28 +588,43 @@ impl<'a> LeadRun<'a> {
             return None;
         }
         let (mut text, mut own, mut used) = (fb.join("\n"), String::new(), self.used.0);
-        for m in &self.last_msgs {
+        for (i, m) in self.last_msgs.iter().enumerate() {
             let said = m["content"].as_str().unwrap_or("");
             used |= m["role"] == "user" && said.contains("<tool_result>");
-            let to = if m["role"] == "assistant" { &mut own } else { &mut text };
+            // (what was said earlier in the conversation is known to both)
+            let to = if m["role"] == "assistant" && i > self.last_head { &mut own } else { &mut text };
             to.push('\n');
             to.push_str(said);
         }
         let own = own.split("```").skip(1).step_by(2).collect::<Vec<_>>().join("\n");
         let mut places = vec![self.root.clone(), self.started_in.clone()];
         places.extend(std::env::var_os("HOME").map(PathBuf::from).into_iter().flat_map(|h| ["", "Documents", "Downloads", "Desktop", "Pictures"].map(|d| h.join(d))));
-        let seen = crate::facts::Seen { text: &text, own: &own, used_tools: used, used_web: self.used.1,
+        let seen = crate::facts::Seen { text: &text, own: &own, used_tools: used, used_web: self.used.1, opened: self.opened,
+                                        answer: self.acted == 0 && !self.mutated,
                                         has_web: self.ctx.cfg.web.is_some(), failed: self.failed.as_deref(), ask: self.first.as_str(), places };
         let web = self.ctx.cfg.web.clone();
         let found = crate::facts::doubts(answer, &seen, &|l| web.as_ref().map(|w| w.dead(l)).unwrap_or_default());
-        if found.is_empty() {
+        // researched: held against its pages once more by the one who read them, which costs a word when it all holds
+        let research = self.used.1 && (self.paper || self.acted == 0 && !self.mutated && answer.split_whitespace().count() >= 40);
+        if found.is_empty() && !research {
             return None;
         }
         self.doubted = true;
+        const HOLD: &str = "each name, number, date, quotation and cause. Is it on a page you opened, not only in a line of a search result? Does the page's \
+            date fit? Do the sources agree? Does each link lead to the page that says it? Is what was asked answered";
+        if found.is_empty() {
+            self.standing = Some(answer.to_string());
+            self.think_hard = self.think_hard.max(CHECKING);
+            self.ctx.events.emit(Event::Notice { id: self.id, text: "checking the answer against the pages it read".into() });
+            return Some(format!("[before the user relies on that{}: hold it against what you read, statement by statement: {HOLD}?\nAll of it holds: reply with \
+                just OK, and it goes out as it is. Else look up what is missing, or put right what doesn't hold (say plainly what couldn't be confirmed), and give \
+                the whole answer again: the user hasn't seen that one]", if self.paper { " (and on the document you wrote)" } else { "" }));
+        }
         crate::snag(&self.ctx.events, self.id, "lead", "doubt", &found.join(" / "));
         self.ctx.events.emit(Event::Notice { id: self.id, text: "checking something it said before that's final".into() });
         Some(format!("[before the user relies on that:\n- {}\nThen give the whole answer again, right this time (the user hasn't seen that one). What was \
-            right after all stays as it was]", found.join("\n- ")))
+            right after all stays as it was{}]", found.join("\n- "),
+            if research { format!("; and hold the rest against what you read, statement by statement: {HOLD}?") } else { String::new() }))
     }
 
     /// The end of a job no criteria were written for: an answer, or work on
@@ -697,7 +721,7 @@ impl<'a> LeadRun<'a> {
             s.push_str(&format!("\nWhat was tried last, and didn't finish it:\n{}\n", tried.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")));
         }
         s.push_str("\nDon't repeat that. Look at how things are now, find the real cause (search the web for the exact error if there is \
-            one), and take a DIFFERENT approach. If it truly can't be done without the user — a decision, a login, something they must \
+            one, and read what answers it), say it in a line `Cause: …`, and take a DIFFERENT approach. If it truly can't be done without the user — a decision, a login, something they must \
             plug in — ```ask``` them for exactly that.]");
         drop(g);
         let system = convo.msgs.first().cloned();
@@ -806,6 +830,8 @@ impl<'a> LeadRun<'a> {
             n => n,
         };
         // "it won't start, fix it": thought about once it has looked, before it changes anything
+        self.guesses = crate::guess::Guesses::about(&ask, self.whole && !self.resumed && ctx.cfg.find_cause);
+        let trouble = self.whole && crate::guess::broken(&ask);
         let mut diagnose = plan == 0 && !self.resumed && ctx.cfg.think_to_plan && in_trouble(&ask);
         let mut warned_term = false;
         let mut nudged = false;
@@ -860,7 +886,7 @@ impl<'a> LeadRun<'a> {
             let reply = chuck_tools::normalize_calls(&reply, LEAD_TAGS).0;
             let reply = chuck_tools::without_made_up_turns(&reply).to_string();
             convo.assistant(&reply);
-            let reply = chuck_tools::refang(&reply);
+            let mut reply = chuck_tools::refang(&reply);
             let said = chuck_tools::prose(&reply, LEAD_TAGS);
             // an answer with nothing to run in it is said once it stands: one that has to be put right first never was
             let mut unsaid = !said.trim().is_empty();
@@ -868,7 +894,21 @@ impl<'a> LeadRun<'a> {
                 self.tell(&said);
                 unsaid = false;
             }
+            // "OK": the answer that was held against its sources goes out as it was
+            let mut said = said;
+            if let Some(a) = self.standing.take() {
+                let calls = chuck_tools::tool_blocks(&reply, LEAD_TAGS);
+                let word = match calls.as_slice() {
+                    [d] if d.tag == "done" && said.trim().is_empty() => format!("{} {}", d.arg, d.body),
+                    [] => said.clone(),
+                    _ => String::new(),
+                };
+                if it_holds(&word) && chuck_tools::file_blocks(&reply).is_empty() {
+                    (said, unsaid, reply) = (a.clone(), true, a);
+                }
+            }
             let doubted = self.doubted;
+            let hold = if ctx.cfg.find_cause { self.guesses.hold(&reply) } else { None };
             // a reply that opens a project and goes on writes the rest there: it runs in parts, one after each ```folder```
             let mut r = StepResult::default();
             let mut fb = Vec::new();
@@ -899,7 +939,7 @@ impl<'a> LeadRun<'a> {
                                   web: ctx.cfg.web.as_deref(), sources: ctx.cfg.sources,
                                   mcp: ctx.cfg.mcp.as_deref(), lsp: ctx.cfg.lsp.as_deref(),
                                   memory: ctx.cfg.memory.as_deref(), grants: &grants, env: self.keys.clone(),
-                                  outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars) };
+                                  outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars), hold: hold.clone() };
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
                         return self.browse(call);
@@ -930,6 +970,9 @@ impl<'a> LeadRun<'a> {
                 }
                 self.used.0 |= got.actions.iter().any(|a| !["criteria", "snag", "look"].iter().any(|t| a.starts_with(t)));
                 self.used.1 |= got.actions.iter().any(|a| ["search", "fetch", "browse", "team"].iter().any(|t| a.starts_with(t)));
+                self.opened |= got.actions.iter().any(|a| ["fetch", "browse", "team"].iter().any(|t| a.starts_with(t)));
+                self.paper |= got.mutated && got.actions.iter().any(|a| a.split_once(' ').is_some_and(|(t, p)| t == "write" && crate::papers::is(p)
+                    || matches!(t, "write" | "append") && p.ends_with(".md")));
                 if got.computer > 0 || got.mutated || got.changes > 0 {
                     self.looked = false;
                 }
@@ -945,7 +988,10 @@ impl<'a> LeadRun<'a> {
                         "folder" => self.open_folder(call),
                         "images" | "videos" | "remind" | "daemon" => crate::extras::extra(ctx, self.id, call),
                         "review" => self.review(call),
-                        "team" => crate::scout::team(ctx, self.id, &self.root, call),
+                        "team" => {
+                            (self.used.1, self.opened) = (true, true);
+                            crate::scout::team(ctx, self.id, &self.root, call)
+                        }
                         "done" => match self.done(call, &fb, Some(&exec)) {
                             Ok(o) => return o,
                             Err(refused) => refused,
@@ -1046,6 +1092,20 @@ impl<'a> LeadRun<'a> {
                     concrete step for it — a different one. An error you can't place: ```search``` its exact words]",
                     if self.gate.lock().unwrap().criteria.is_empty() { "" } else { " for each criterion" }));
             }
+            if ctx.cfg.find_cause {
+                let changed = !self.whole && r.mutated || crate::guess::altered(&acts, &fb);
+                let turn = crate::guess::Turn { changed, verified: r.verified, acts: &acts, results: &fb };
+                match self.guesses.turn(&turn, r.waiting > 0, trouble, ctx.cfg.web.is_some()) {
+                    crate::guess::Say::Nothing => {}
+                    crate::guess::Say::Cause(why) => {
+                        ctx.events.emit(Event::Notice { id: self.id, text: "that didn't fix it: finding the cause before anything else is changed".into() });
+                        crate::snag(&ctx.events, self.id, "lead", "guessing", &why);
+                        think_next = true;
+                        notes.push(why);
+                    }
+                    crate::guess::Say::Over(why) => gave_up = gave_up.or(Some(why)),
+                }
+            }
             if let Some(why) = gave_up {
                 let now = score(self, changes);
                 fresh = if now > done_then { 1 } else { fresh + 1 };
@@ -1101,6 +1161,12 @@ fn worth_a_thought(ask: &str, whole: bool) -> u32 {
     }
 }
 
+/// "OK", in a few words at most: what it said before stands.
+fn it_holds(word: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"(?i)^\W*(?:ok(?:ay)?|it (?:all )?holds|all (?:of it )?holds)\b\W*(?:\w+\W+){0,12}$").expect("valid regex")).is_match(&format!("{} ", word.trim()))
+}
+
 /// Something is wrong, by the words of it, and it is to be put right.
 fn in_trouble(ask: &str) -> bool {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -1110,7 +1176,8 @@ fn in_trouble(ask: &str) -> bool {
 /// How much of a file, a page or an output comes back at once: more for a
 /// model that holds more (a million tokens: forty thousand characters).
 pub(crate) fn page_size(context_chars: usize) -> usize {
-    (context_chars / 30).clamp(6_000, 40_000)
+    // (and of a small one never so much that two results push out all that came before)
+    (context_chars / 30).clamp(6_000.min(context_chars / 8), 40_000)
 }
 
 /// A criterion whose own check hasn't passed is one thing missing, not two.

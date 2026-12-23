@@ -371,6 +371,10 @@ impl Exec<'_> {
         };
         let access = self.sandbox.access;
         let place = self.place(tag, &cmd);
+        if let Some(h) = self.hold.as_ref().filter(|_| matches!(place, Place::Computer(_))) {
+            res.waiting += 1;
+            return self.refuse(tag, &cmd, "first the cause", h.why.clone(), res);
+        }
         let (wrap, looking) = match self.wrap_for(tag, &cmd, &place, res) {
             Ok(w) => w,
             Err((short, told)) => return self.refuse(tag, &cmd, &short, told, res),

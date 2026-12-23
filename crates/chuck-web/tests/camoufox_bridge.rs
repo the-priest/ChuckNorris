@@ -73,8 +73,9 @@ fn a_page_read_for_research_reaches_only_the_public_internet() {
     let mut o = f.options();
     o.net = Net::Public(Proxy::None);
     o.files = Files { root: Some(PathBuf::from("/nonexistent")), hidden: Vec::new() };
-    let (r, blocked) = browser::read_page(page, &o).unwrap();
-    assert!(!blocked);
+    let got = browser::read_page(page, &o).unwrap();
+    assert!(!got.blocked);
+    let r = got.report;
     assert_eq!((r.engine.as_str(), r.title.as_str()), ("Camoufox", "Story"));
     assert!(r.text.contains("A two-year-old died near the farm."), "{}", r.text);
     assert_eq!(r.refused, vec!["http://127.0.0.1:1/track.js".to_string(), "http://10.0.0.1/x.js".to_string()]);

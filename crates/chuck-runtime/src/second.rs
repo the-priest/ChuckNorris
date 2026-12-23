@@ -39,7 +39,7 @@ pub(crate) const NOTES: &str = "\n\n[YOUR NOTES from the part of this conversati
 impl Convo {
     /// Is it about to lose its oldest part?
     pub fn crowded(&self, room: usize) -> bool {
-        self.msgs.len() > self.head() + 8 && self.chars() > room / 10 * 9
+        self.msgs.len() > self.head() + 4 && self.chars() > room / 10 * 9
     }
 
     /// The older part goes, the notes stand in for it.

@@ -13,6 +13,7 @@ pub mod events;
 pub mod exec;
 pub mod extras;
 pub mod facts;
+pub mod guess;
 pub mod hands;
 mod hints;
 pub mod lead;
@@ -126,6 +127,9 @@ pub struct RuntimeConfig {
     /// Hold what an answer says against what was seen before the user gets
     /// it (see [`facts`]).
     pub check_facts: bool,
+    /// Changes that didn't help make the next one wait for its cause (see
+    /// [`guess`]).
+    pub find_cause: bool,
 }
 
 pub fn default_store() -> PathBuf {
@@ -193,6 +197,7 @@ impl Default for RuntimeConfig {
             think_to_plan: false,
             think_when_stuck: 0,
             check_facts: false,
+            find_cause: false,
         }
     }
 }

@@ -211,8 +211,7 @@ fn main() {
         glib::ControlFlow::Continue
     });
     let model = chuck_model::Scripted::new().replies(["ok"]);
-    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), 60_000)).filter(|_| std::env::var_os("CHUCK_GAPS_SHOT").is_none())
-                                          .or_else(|| Some((home.join("end.png"), 8_000))),
+    chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(model)), folder: Some(proj), shot: Some((home.join("end.png"), if std::env::var_os("CHUCK_GAPS_SHOT").is_none() { 60_000 } else { 8_000 })),
                                       width: 1280, height: 860, ..Default::default() });
     assert_eq!(measured.get(), widths.len(), "measured at every width");
     if let Some(keep) = std::env::var_os("CHUCK_GAPS_SHOT") {

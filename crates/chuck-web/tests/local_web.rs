@@ -156,7 +156,7 @@ fn search_takes_the_first_engine_that_answers_and_keeps_sources_diverse() {
     // one instance answers nothing, one stalls for 30 s, one answers
     let w = web(Config {
         searx: vec![format!("{}/empty", s.base), format!("{}/slow", s.base), s.base.clone()],
-        ddg: vec![],
+        ddg: vec![], feeds: vec![],
         ..Config::default()
     });
     let t0 = Instant::now();
@@ -170,19 +170,19 @@ fn search_takes_the_first_engine_that_answers_and_keeps_sources_diverse() {
 #[test]
 fn the_users_own_instance_goes_first_and_duckduckgo_is_the_fallback() {
     let s = serve();
-    let w = web(Config { searx_own: Some(s.base.clone()), searx: vec![format!("{}/slow", s.base)], ddg: vec![],
+    let w = web(Config { searx_own: Some(s.base.clone()), searx: vec![format!("{}/slow", s.base)], ddg: vec![], feeds: vec![],
                          ..Config::default() });
     let t0 = Instant::now();
     assert_eq!(w.search("x", 4).unwrap().len(), 4);
     assert!(t0.elapsed() < Duration::from_secs(2), "the public ones weren't waited on");
 
-    let w = web(Config { searx: vec![format!("{}/empty", s.base)], ddg: vec![format!("{}/ddg", s.base)],
+    let w = web(Config { searx: vec![format!("{}/empty", s.base)], ddg: vec![format!("{}/ddg", s.base)], feeds: vec![],
                          ..Config::default() });
     let hits = w.search("q", 8).unwrap();
     assert_eq!(hits.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["From DDG", "Other", "Third"]);
     assert_eq!(hits[0].url, "https://ddg.example/q=q");
 
-    let w = web(Config { searx: vec![], ddg: vec![format!("{}/gone", s.base)], ..Config::default() });
+    let w = web(Config { searx: vec![], ddg: vec![format!("{}/gone", s.base)], feeds: vec![], ..Config::default() });
     assert!(w.search("q", 8).is_err());
     assert!(w.search("   ", 8).is_err());
 }

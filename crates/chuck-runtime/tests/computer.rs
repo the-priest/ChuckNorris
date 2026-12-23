@@ -489,3 +489,42 @@ fn what_an_answer_makes_up_goes_back_before_the_user_sees_it() {
     let (rep, ..) = run(cfg(), &model, "is my disk ok?", Some(vec![]));
     assert!(matches!(rep.outcome, Outcome::Answered { .. }) && model.calls() == 2, "{:?} {}", rep.outcome, model.calls());
 }
+
+/// Something is broken: nothing is changed before it was looked at; two fixes
+/// that leave the same error, and the third has to say its cause; that wasn't
+/// it either, and the next one waits for the web.
+#[test]
+fn a_fix_is_not_guessed() {
+    let dir = home().join("guess");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.sh"), "[ -f ~/guess/key ] || { echo 'error: no key file'; exit 3; }; echo up\n").unwrap();
+    let step = std::sync::atomic::AtomicUsize::new(0);
+    let model = Arc::new(Scripted::new().respond(move |req| {
+        let heard = said(req);
+        match step.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            // straight to a change
+            0 => "```pc\ntouch ~/guess/restarted\n```".into(),
+            1 => {
+                assert!(heard.contains("nothing has shown what is wrong"), "{heard}");
+                "```pc\nsh ~/guess/app.sh\n```".into()
+            }
+            2 => "```pc\ntouch ~/guess/one; sh ~/guess/app.sh\n```".into(),
+            3 => "```pc\ntouch ~/guess/two; sh ~/guess/app.sh\n```".into(),
+            4 => {
+                assert!(heard.contains("still ends in the same error: `error: no key file`"), "{heard}");
+                "Let me try another one.\n```pc\ntouch ~/guess/three; sh ~/guess/app.sh\n```".into()
+            }
+            5 => {
+                assert!(heard.contains("doesn't say why it would"), "{heard}");
+                "Cause: app.sh stops unless ~/guess/key exists (its first line says so).\n```pc\ntouch ~/guess/key; sh ~/guess/app.sh\n```".into()
+            }
+            6 => "```pc\nsh ~/guess/app.sh; ls ~/guess\n```".into(),
+            _ => "It runs now: its key file was missing, and I made it.".into(),
+        }
+    }));
+    let (rep, _, all) = run(RuntimeConfig { access: Access::Full, find_cause: true, ..cfg("guess") }, &model, "my app doesn't start, fix it", Some(vec![]));
+    assert!(matches!(rep.outcome, Outcome::Done { .. }), "{:?}", rep.outcome);
+    let there = |n: &str| dir.join(n).exists();
+    assert!(!there("restarted") && there("one") && there("two") && !there("three") && there("key"), "what waited never ran");
+    assert!(all.iter().any(|e| matches!(e, Event::Notice { text, .. } if text.contains("finding the cause"))));
+}

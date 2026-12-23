@@ -127,6 +127,34 @@ pub fn readable(raw: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
+/// Where a page leads: its links with words to them (a headline, a chapter, a
+/// download), whole addresses, each once. Menus and footers are left out.
+pub fn links(raw: &str, base: &str, most: usize) -> Vec<(String, String)> {
+    static A: OnceLock<Regex> = OnceLock::new();
+    let raw = drop_tags(cut(raw, crate::MAX_PAGE_BYTES));
+    let mut out: Vec<(String, String)> = Vec::new();
+    for c in A.get_or_init(|| re(r#"(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>"#)).captures_iter(main_part(&raw)) {
+        let href = unescape(c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).trim());
+        let words = strip(&c[3]).split_whitespace().collect::<Vec<_>>().join(" ");
+        keep_link(&mut out, &words, &href, base, most);
+    }
+    out
+}
+
+/// One more of them, if it leads anywhere and says where.
+pub(crate) fn keep_link(out: &mut Vec<(String, String)>, words: &str, href: &str, base: &str, most: usize) {
+    let scheme = href.split(['/', '?']).next().unwrap_or("");
+    if out.len() >= most || words.chars().count() < 12 || href.is_empty() || href.starts_with('#')
+        || scheme.contains(':') && !matches!(scheme.to_ascii_lowercase().as_str(), "http:" | "https:")
+    {
+        return;
+    }
+    let url = crate::join(base, href).split('#').next().unwrap_or("").to_string();
+    if url.trim_end_matches('/') != base.trim_end_matches('/') && url.len() < 400 && !out.iter().any(|(_, u)| *u == url) {
+        out.push((cut(words, 160).to_string(), url));
+    }
+}
+
 /// The page's `<title>`, if it has one.
 pub fn title(raw: &str) -> Option<String> {
     static T: OnceLock<Regex> = OnceLock::new();
@@ -204,6 +232,17 @@ mod tests {
         // a page whose only <article>s are teaser cards: the whole page is read
         let t = readable("<article>card</article><p>the real body</p>", 1000);
         assert!(t.contains("the real body") && t.contains("card"));
+    }
+
+    #[test]
+    fn a_page_keeps_where_it_leads() {
+        let page = r##"<nav><a href="/menu/entry/one">A long entry of the menu</a></nav><a href="/world/2026/vote?x=1&amp;y=2#top"><h3>Parliament passes
+            the budget</h3></a><a href='https://other.org/a'>Another <b>big headline</b></a><a href="/world/2026/vote?x=1&amp;y=2">the same story again</a>
+            <a href="#c">Jump to the comments</a><a href="javascript:void(0)">Open the big menu</a><a href="/x">more</a>"##;
+        assert_eq!(links(page, "https://news.org/front", 9), [
+            ("Parliament passes the budget".to_string(), "https://news.org/world/2026/vote?x=1&y=2".to_string()),
+            ("Another big headline".to_string(), "https://other.org/a".to_string())]);
+        assert_eq!(links(page, "https://news.org/front", 1).len(), 1);
     }
 
     #[test]

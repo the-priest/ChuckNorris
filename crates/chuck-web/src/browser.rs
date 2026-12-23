@@ -1019,8 +1019,34 @@ pub fn challenged(text: &str) -> bool {
 
 pub(crate) const CHALLENGE_PROBE: &str = "document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 3000) : '')";
 /// The readable part: an <article> or <main> when the page has one.
-pub const READER_JS: &str = "(document.querySelector('article') || document.querySelector('main') \
-    || document.querySelector('[role=main]') || document.body || {innerText: ''}).innerText";
+pub const READER_JS: &str = r#"(() => {
+    const at = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role=main]') || document.body;
+    if (!at) return '';
+    const more = {dates: [], links: []};
+    for (const m of document.querySelectorAll('meta[content]')) {
+        const name = m.getAttribute('property') || m.getAttribute('name') || m.getAttribute('itemprop') || '';
+        if (/date|time|publi|modif|revis|created|issued/i.test(name)) more.dates.push([name, m.content.slice(0, 60)]);
+    }
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]'))
+        for (const m of s.textContent.matchAll(/"(datePublished|dateModified)"\s*:\s*"([^"]{4,40})"/g)) more.dates.push([m[1], m[2]]);
+    const t = !more.dates.length && document.querySelector('time[datetime]');
+    if (t) more.dates.push(['date', t.getAttribute('datetime')]);
+    for (const a of at.querySelectorAll('a[href]')) {
+        if (more.links.length >= 120) break;
+        if (!a.closest('nav, footer')) more.links.push([a.innerText.replace(/\s+/g, ' ').trim().slice(0, 200), a.href.slice(0, 500)]);
+    }
+    return '\u0002' + JSON.stringify(more).replace(/\u0002/g, '') + '\u0002' + at.innerText;
+})()"#;
+
+/// A page as [`READER_JS`] read it.
+pub struct Reading {
+    pub report: Report,
+    /// Still behind a bot check.
+    pub blocked: bool,
+    /// `written 2026-12-18, 4 days ago`, if it says.
+    pub when: Option<String>,
+    pub links: Vec<(String, String)>,
+}
 
 // ── the calls ────────────────────────────────────────────────────────────
 
@@ -1550,19 +1576,33 @@ fn new_files(d: Option<&Path>, before: &std::collections::HashSet<PathBuf>) -> V
 }
 
 /// A page read in a real browser: its scripts run and a bot check is waited
-/// out. -> (the report, whether it is still behind the check).
-pub fn read_page(url: &str, o: &Options) -> Result<(Report, bool), String> {
+/// out.
+pub fn read_page(url: &str, o: &Options) -> Result<Reading, String> {
     let mut o = o.clone();
     o.settle = Duration::from_millis(1200);
     o.screenshot = false;
     o.text_js = Some(READER_JS.into());
     let mut r = browse(url, &["unblock 10000".into()], &o)?;
+    let (mut when, mut links) = (None, Vec::new());
+    if let Some((more, text)) = r.text.strip_prefix('\u{2}').and_then(|t| t.split_once('\u{2}')) {
+        let more: serde_json::Value = serde_json::from_str(more).unwrap_or_default();
+        let pairs = |k: &str| more[k].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect::<Vec<_>>();
+        let (mut made, mut changed) = (None, None);
+        for (name, value) in pairs("dates") {
+            crate::dates::kept(&name, &value, &mut made, &mut changed);
+        }
+        when = crate::dates::told(made, changed, crate::dates::today());
+        for (words, href) in pairs("links") {
+            html::keep_link(&mut links, &words, &href, &r.final_url, crate::MAX_LINKS);
+        }
+        r.text = text.to_string();
+    }
     static SP: OnceLock<regex::Regex> = OnceLock::new();
     static NL: OnceLock<regex::Regex> = OnceLock::new();
     let t = SP.get_or_init(|| regex::Regex::new(r"[ \t\u{a0}]+").unwrap()).replace_all(&r.text, " ");
     r.text = NL.get_or_init(|| regex::Regex::new(r"\n\s*\n+").unwrap()).replace_all(&t, "\n\n").trim().to_string();
     let blocked = challenged(&format!("{}\n{}", r.title, html::cut(&r.text, 3000)));
-    Ok((r, blocked))
+    Ok(Reading { report: r, blocked, when, links })
 }
 
 /// The report as the model reads it.
