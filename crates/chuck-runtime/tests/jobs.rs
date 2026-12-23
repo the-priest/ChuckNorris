@@ -48,6 +48,40 @@ fn out_of_budget_is_paused_with_gaps_never_done() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The scripted one, behind an address.
+struct At(&'static str, Scripted);
+
+impl chuck_model::ChatModel for At {
+    fn chat(&self, req: &ChatRequest, sink: &mut dyn chuck_model::Sink) -> Result<chuck_model::Outcome, chuck_model::ModelError> {
+        self.1.chat(req, sink)
+    }
+    fn base(&self) -> &str {
+        self.0
+    }
+}
+
+#[test]
+fn a_spending_limit_holds_for_a_model_nobody_has_a_price_for() {
+    for (base, model, holds) in [("https://ai.example.com/v1", "somebody/brand-new-9000", true), ("https://api.siliconflow.com/v1", "deepseek-ai/deepseek-v4.1-flash", true),
+                                 ("http://127.0.0.1:11434", "somebody/brand-new-9000", false), ("http://192.168.1.7:8000/v1", "deepseek-ai/deepseek-v4.1-flash", false)] {
+        let dir = tmp("unpriced");
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        // (it goes on for ever: looks, and looks again)
+        let at = Arc::new(At(base, Scripted::new().respond(move |_| match n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            i if i < 60 => format!("```bash\nseq {i} {}\n```", i + 400),
+            _ => "```done\nLooked at it all.\n```".into(),
+        })));
+        let (tx, rx) = channel();
+        let mut cfg = RuntimeConfig { store: dir.join("store"), job_quota: chuck_core::Quota { usd: Some(0.004), ..Default::default() }, ..RuntimeConfig::default() };
+        cfg.models.main = model.into();
+        let report = Runtime::new(at, cfg, Events(Some(tx))).run(Job::new("count for me", &dir));
+        let said = rx.try_iter().filter(|e| matches!(e, Event::Notice { text, .. } if text.contains("doesn't know what somebody/brand-new-9000 costs"))).count();
+        assert_eq!(matches!(report.outcome, Outcome::Paused { .. }), holds, "{base} {model}: {:?}", report.outcome);
+        assert_eq!(said, usize::from(base.contains("example")), "{base} {model}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn a_question_is_answered_without_claiming_done() {
     let dir = tmp("question");

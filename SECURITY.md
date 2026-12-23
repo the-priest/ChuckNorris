@@ -1,0 +1,29 @@
+# Security
+
+Chuck gives an AI the use of your computer. This page says what stands between a mistake, or somebody's trick, and your
+files, and where that ends.
+
+## What stands in the way
+
+| Danger | What Chuck does | Where it ends |
+|---|---|---|
+| The AI runs something that can't be undone | Code, not the AI, reads each command first, through `sudo`, `ssh`, `bash -c` and scripts. Wiping a disk, running a script straight off the web, dropping a database, force-pushing and the like wait for your yes. | It reads commands, not minds: what a program does by itself, once started, it can't see. "No limits" never asks. |
+| Files deleted or written over | In a project, Undo gives back every byte. Elsewhere they are kept for 30 days first. | It's on the same disk, so it's no backup. What a program deletes by itself, without a command Chuck can read, isn't kept. |
+| A web page, mail or file that tells the AI what to do | Marked as information in everything the AI gets. Pages Chuck reads for research can't reach addresses in your own network. | Models follow the marking well, not always. |
+| Your keys and passwords | Readable only by you. A secret you give to a job goes to its commands and is blanked in everything shown, stored or sent to the AI. | They are stored as text in your home folder: any program that runs as you can read them, as with `~/.ssh`. |
+| A command that should stay in the project | Commands run in [bubblewrap](https://github.com/containers/bubblewrap): the system read-only, your keys and browser profiles hidden, with or without internet. | Only if you choose that kind of access. Chuck starts with full access. |
+| Somebody changes the record of what was done | Each entry of the log carries the hash of the one before (`chuck ledger`). | It shows tampering, it can't prevent it: who can write the file can write all of it anew. |
+| A bad download | The installer and the updates come over HTTPS and must match their checksum. | Checksum and program come from the same place, GitHub, and there's no separate signature. |
+| Costs that run away | A limit per job, per day and per month. | The prices are those known when that version came out. A model without one is counted as $1 per million tokens read and $5 written, and Chuck says so. |
+
+## What to do with it
+
+- Choose **Asks first**, or **Inside the folder**, for work on code or documents you don't know or trust.
+- Use a model on your own machine for what nobody else may see.
+- Keep backups.
+
+## Found a hole?
+
+If telling everybody would put people at risk, don't write how it works in public. Open an
+[issue](https://github.com/the-priest/ChuckNorris/issues) that says only that you found one and in which part, and you'll be asked for the
+rest. Everything else can go in the issue straight away, with what `chuck version` says. Only the newest version gets fixes.

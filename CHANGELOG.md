@@ -1,5 +1,24 @@
 # Changelog
 
+## 19.5.2
+
+- **Your spending limits hold for every model.** One that Chuck has no price for was counted as free, so no limit ever stopped it. It is
+  counted as $1 per million tokens read and $5 written now, and Chuck says so. OpenRouter says what each answer cost, and that is what counts.
+  A model on your own machine or in your own network costs nothing, whatever it is called.
+- The README says how Chuck is tested, what that found and what it can't show ([docs/TESTING.md](docs/TESTING.md)), and
+  [SECURITY.md](SECURITY.md) what protects you and where that ends.
+
+## 19.5.1
+
+- **Chuck in a terminal stands rough places.** A new test starts it where nothing is as it should be, and four of its five parts found something:
+  - `chuck help | head -3` ended in a crash report, and so did a job whose output went to a full disk or to a terminal that was closed.
+    A job goes on to its end now whether anybody listens or not, and what couldn't be written is said at the end.
+  - A file name with odd bytes in it on the command line ended Chuck at once. It is read as well as it can be.
+  - Without a home folder, or with one that is no path (services, containers, scripts), Chuck uses the one the system has for this user.
+  - A pipe in the place of a settings file made it wait for ever. It is moved out of the way.
+  - `chuck voice ready` says what is missing instead of only failing.
+  - What was typed can't steer the terminal any more when it is repeated in an error.
+
 ## 19.5.0
 
 - **What Chuck deletes can be brought back, wherever it was.** Until now that was so for files in a project. Now everything a job

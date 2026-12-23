@@ -422,6 +422,27 @@ pub fn within_limits(ctx: &Ctx, id: AgentId) -> Result<(), String> {
 }
 
 /// What a call cost, wherever it counts: the job, the day and month, the window.
+/// What it cost. A model on a machine of the user's own costs nothing, whatever its name costs elsewhere. One without a
+/// known price is counted as [`chuck_model::UNKNOWN`], and that is said once: or no spending limit would ever hold it.
+fn dollars(ctx: &Ctx, id: AgentId, usage: &Usage, model: &str) -> f64 {
+    static SAID: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+    let base = ctx.model.base();
+    if !base.is_empty() && chuck_model::is_near(base) {
+        return 0.0;
+    }
+    usage.cost(price_for(model)).unwrap_or_else(|| {
+        if base.is_empty() {
+            return 0.0; // (a scripted one)
+        }
+        let (i, _, o) = chuck_model::UNKNOWN;
+        if SAID.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.to_string()) {
+            ctx.events.emit(Event::Notice { id, text: format!("Chuck doesn't know what {model} costs. So that your spending limits hold, it counts \
+                ${i:.0} per million tokens read and ${o:.0} per million written; the service may charge less or more") });
+        }
+        usage.cost(Some(chuck_model::UNKNOWN)).unwrap_or(0.0)
+    })
+}
+
 pub fn book(ctx: &Ctx, id: AgentId, usage: &Usage, usd: f64) {
     ctx.kernel.charge(id, usage.prompt, usage.completion, usd);
     if let Some(s) = &ctx.cfg.spend {
@@ -731,7 +752,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                     pattern).]");
                 if kept.trim().is_empty() && circles < 2 {
                     circles += 1;
-                    book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
+                    book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
                     ctx.events.emit(Event::Step { id, text: "The AI got stuck repeating itself: stopped, and asked again".into() });
                     ctx.events.emit(Event::Typing { id, text: String::new() });
                     add_to_ask(&mut msgs, &note);
@@ -751,7 +772,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                 // (what was already written is paid for, all the same)
                 let usage = sink.so_far(&req);
                 if usage.completion > 0 {
-                    book(ctx, id, &usage, usage.cost(price_for(&req.model)).unwrap_or(0.0));
+                    book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
                 }
                 // (what was already said was said: it stays, for you and for what comes after)
                 let said = words_so_far(&format!("{text}{}", sink.got), tags);
@@ -802,7 +823,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             Err(e) => return Err(Halt::Model(e.to_string())),
         };
         let usage = out.usage.unwrap_or_else(|| Usage::estimate(req.sent_chars(), out.text.len()));
-        let usd = usage.cost(price_for(&out.model)).unwrap_or(0.0);
+        let usd = dollars(ctx, id, &usage, &out.model);
         book(ctx, id, &usage, usd);
         if out.was_cut() && out.text.trim().is_empty() && out.calls.is_empty() {
             if mute == 2 {

@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 /// (input, cached input, output) per 1M tokens. Cached `None`: billed as input.
 pub type Price = (f64, Option<f64>, f64);
 
+/// What a model nobody here has a price for is counted as. With nothing at all, a spending limit would never be
+/// reached; most cost less than this.
+pub const UNKNOWN: Price = (1.0, Some(0.25), 5.0);
+
 const PRICES: &[(&str, Price)] = &[
     ("deepseek-ai/deepseek-v4.1-flash", (0.158, Some(0.01), 0.633)),
     ("deepseek-ai/deepseek-v4-flash", (0.14, Some(0.028), 0.28)),
@@ -109,6 +113,9 @@ pub struct Usage {
     /// that costs extra (Claude: a quarter more than plain input).
     #[serde(default)]
     pub written: u64,
+    /// What the service says it took for it, in dollars (OpenRouter does).
+    #[serde(default)]
+    pub paid: Option<f64>,
 }
 
 impl Usage {
@@ -126,12 +133,16 @@ impl Usage {
             .or_else(|| u.get("prompt_tokens_details").and_then(|d| d.get("cached_tokens")).and_then(|x| x.as_u64()))
             .unwrap_or(0).min(prompt);
         let reasoning = n(u.get("completion_tokens_details").and_then(|d| d.get("reasoning_tokens")));
-        Some(Usage { prompt, completion, cached, reasoning, written: 0 })
+        let paid = u.get("cost").and_then(|x| x.as_f64()).filter(|c| (0.0..1000.0).contains(c));
+        Some(Usage { prompt, completion, cached, reasoning, written: 0, paid })
     }
 
     /// Dollars, or None when the price is unknown. Reasoning tokens are
     /// already inside completion_tokens: never billed twice.
     pub fn cost(&self, price: Option<Price>) -> Option<f64> {
+        if self.paid.is_some() {
+            return self.paid;
+        }
         let (p_in, p_cache, p_out) = price?;
         let fresh = self.prompt.saturating_sub(self.cached) as f64;
         Some((fresh * p_in + self.written as f64 * p_in * 0.25 + self.cached as f64 * p_cache.unwrap_or(p_in) + self.completion as f64 * p_out)
@@ -184,6 +195,16 @@ mod tests {
         // the first model each service starts with has a price (a spending cap needs one)
         for p in crate::PROVIDERS.iter().filter(|p| p.needs_key()) {
             assert!(price_for(p.main[0]).is_some(), "{}", p.main[0]);
+        }
+    }
+
+    #[test]
+    fn what_the_service_took_is_what_it_cost() {
+        let u = |c: &str| Usage::from_chunk(&serde_json::from_str(&format!(r#"{{"usage":{{"prompt_tokens":1000,"completion_tokens":10{c}}}}}"#)).unwrap()).unwrap();
+        assert_eq!(u(r#","cost":0.0123"#).cost(price_for("deepseek-ai/deepseek-v4.1-flash")), Some(0.0123));
+        assert_eq!(u(r#","cost":0"#).cost(None), Some(0.0));
+        for odd in ["", r#","cost":-1"#, r#","cost":"much""#, r#","cost":{"total":1}"#, r#","cost":null"#] {
+            assert_eq!(u(odd).cost(None), None, "{odd}");
         }
     }
 

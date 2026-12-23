@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 base64 = "0.23"
-chuck-web = { version = "19.5.1", path = "../chuck-web" }
+chuck-web = { version = "19.5.2", path = "../chuck-web" }
 encoding_rs = "0.8"
 jiff = "1.1.1"
 libc = "0.2.191"

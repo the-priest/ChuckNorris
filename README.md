@@ -43,7 +43,7 @@ You bring the AI: a key for one of the services [below](#the-ai-it-thinks-with),
 
 - **It can be wrong.** An AI does the thinking, and AIs make mistakes. Chuck checks a lot of what it says and does
   ([how](#how-it-works-on-a-job)), and that catches much of it, not all. Look over anything that matters, and keep
-  backups, as you would anyway.
+  backups, as you would anyway. It's no replacement for the safeguards where somebody could get hurt.
 - **It starts with full access.** It works as you, anywhere on the computer, and asks only before the few things
   [listed below](#what-it-may-do-without-asking). If you'd rather approve every change, one click sets that.
 - **What it reads for a job goes to the AI service you chose.** A document you ask about is sent there. If that's
@@ -355,6 +355,29 @@ rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/
 
 </details>
 
+## How it is tested
+
+A program that may do anything on your computer has to stand more than normal use. So many of Chuck's nearly 700 tests are no
+demonstrations. They try to break it:
+
+- **One destroys files** in a whole home folder with every command that can, several at a time, then has Chuck bring them
+  back and compares every byte. Before 19.5.0 came out it did that for 3,000 rounds without losing
+  one. The last mistake it found had taken more than a thousand rounds to show.
+- **One uses the window wrongly**: it says things twice, deletes conversations while jobs run in them, opens two windows on
+  the same one, kills Chuck in the middle of a word and damages its files. Then it asks whether a single word was lost.
+- **One plays an AI that has lost its mind**: broken calls, endless repeats, "done" when nothing was done.
+- **One takes away what every program counts on**: a disk with room, a home folder, somebody who reads what it says.
+- **One holds the safety check to its word** on 1,371 commands.
+
+Every push to `main` goes through all of them, and a version that fails one isn't offered to you. That has happened: there
+was never a 19.3.0 to download.
+
+What they can't show: how good an AI's judgement is, how a real AI service behaves on a bad day (no test has a key), and
+that there is nothing left to find. Nobody outside the project has checked Chuck.
+
+[docs/TESTING.md](docs/TESTING.md) says what each test does, what it found and how to run it for hours.
+[SECURITY.md](SECURITY.md) says what protects you, and for each point where that protection ends.
+
 ## When something's wrong
 
 Start with `/doctor` or `chuck doctor`. It checks the AI connection, the sandbox, search, browser, voice, MCP and
@@ -389,8 +412,6 @@ The terminal only, with no GTK needed:
 cargo build --release -p chuck --no-default-features
 ```
 
-About 650 tests, many of them whole jobs, run against a scripted model that misbehaves the way real ones do and a local
-web server, so nothing needs a key. They show that Chuck does its part. How clever a job turns out is up to the model.
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how Chuck is put together, and [CHANGELOG.md](CHANGELOG.md) what changed.
 
 ## Licence
