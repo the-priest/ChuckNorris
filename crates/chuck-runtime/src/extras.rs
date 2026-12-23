@@ -5,6 +5,7 @@
 use crate::agent::Ctx;
 use crate::events::Event;
 use crate::exec::LeadCall;
+use chuck_core::evidence::clip;
 use chuck_core::AgentId;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -30,7 +31,10 @@ pub fn extra(ctx: &Ctx, id: AgentId, call: &LeadCall) -> String {
     }
     let t0 = Instant::now();
     let (ok, summary, text) = match call.tag.as_str() {
-        "images" | "videos" => media(ctx, &call.tag, what),
+        "images" | "videos" => {
+            ctx.events.emit(Event::Running { id, tool: call.tag.clone(), cmd: clip(what, 200) });
+            media(ctx, &call.tag, what)
+        }
         kind => schedule(ctx, kind, format!("{} {}", call.arg.trim(), call.body.trim()).trim()),
     };
     ctx.kernel.syscall(id, &call.tag, what, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);

@@ -146,6 +146,51 @@ pub fn drawn(grows: &[&str]) -> gtk::Widget {
     r.row.upcast()
 }
 
+/// What you said, as you wrote it, with its code as code. Of a long one its
+/// beginning is there, and the rest is a click away.
+fn yours(text: &str) -> gtk::Box {
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    all.append(&col);
+    let show = move |text: &str| {
+        while let Some(w) = col.first_child() {
+            col.remove(&w);
+        }
+        for p in md::own(text) {
+            let w = widget(&p);
+            if let Some(l) = w.downcast_ref::<Words>().map(Words::label) {
+                l.set_max_width_chars(70);
+            }
+            if let Some(sc) = w.downcast_ref::<gtk::Overlay>().and_then(|o| o.child()).and_downcast::<gtk::ScrolledWindow>() {
+                // (as wide as its lines, as far as there is room)
+                sc.set_propagate_natural_width(true);
+                sc.set_max_content_width(620);
+            }
+            col.append(&w);
+        }
+    };
+    let Some(start) = md::beginning(text) else {
+        show(text);
+        return all;
+    };
+    show(&start);
+    let n = text.lines().count();
+    let whole = if n > 16 { format!("Show all {n} lines") } else { "Show all of it".into() };
+    let more = gtk::Button::with_label(&whole);
+    more.add_css_class("flat");
+    more.add_css_class("yours-more");
+    more.set_halign(gtk::Align::Start);
+    let (text, open) = (text.to_string(), Cell::new(false));
+    more.connect_clicked(move |b| {
+        // (what is under your hand stays there: the beginning when it opens, the button when it closes)
+        if open.replace(!open.get()) { stay(b) } else if let Some(p) = b.parent() { stay(&p) }
+        show(if open.get() { &text } else { &start });
+        b.set_label(if open.get() { "Show less" } else { &whole });
+    });
+    all.append(&more);
+    all
+}
+
 fn words(m: &str) -> Words {
     let l = markup(&spaced(m), &["prose"]);
     l.set_selectable(true);
@@ -1307,6 +1352,22 @@ impl State {
         }
     }
 
+    /// What can be done with something you said: copied, or changed and sent again.
+    fn with_yours(&self, text: &str) -> gtk::Box {
+        let tools = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        tools.add_css_class("row-tools");
+        tools.set_valign(gtk::Align::End);
+        tools.append(&copy_button(text));
+        if let Some(go) = self.go.clone() {
+            let b = gtk::Button::from_icon_name("chuck-pencil-symbolic");
+            b.set_tooltip_text(Some("Change it and send it again"));
+            let text = text.to_string();
+            b.connect_clicked(move |_| go(Do::Again(text.clone())));
+            tools.append(&b);
+        }
+        tools
+    }
+
     /// The way to a limit that stopped a job, right there.
     fn limits(&self, text: &str, foot: &gtk::Box) {
         if text.contains("spending limit") {
@@ -1342,22 +1403,19 @@ impl State {
             Entry::User { text } if chuck_tools::close_up(text).trim().is_empty() => {}
             Entry::User { text } | Entry::Steer { text } => {
                 let steer = matches!(e, Entry::Steer { .. });
-                let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                let row = gtk::Grid::builder().row_spacing(2).column_spacing(4).halign(gtk::Align::End).build();
                 row.add_css_class("user-row");
-                row.set_halign(gtk::Align::End);
                 if steer {
-                    row.append(&label("while it worked", &["steer-note"]));
+                    row.attach(&label("while it worked", &["steer-note"]), 1, 0, 1, 1);
                 }
                 let bubble = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 bubble.add_css_class("user-bubble");
                 if steer {
                     bubble.add_css_class("steer-bubble");
                 }
-                let l = label(&chuck_tools::close_up(text), &[]);
-                l.set_selectable(true);
-                l.set_max_width_chars(70);
-                bubble.append(&l);
-                row.append(&bubble);
+                bubble.append(&yours(text));
+                row.attach(&bubble, 1, 1, 1, 1);
+                row.attach(&self.with_yours(text), 0, 1, 1, 1);
                 self.append(&row);
                 self.lane = None;
             }

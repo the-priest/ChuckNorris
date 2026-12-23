@@ -29,10 +29,10 @@ impl Style {
         self.paint("38;5;203", s)
     }
     pub fn accent(&self, s: &str) -> String {
-        self.paint("38;5;141", s)
+        self.paint("38;5;179", s)
     }
     pub fn warn(&self, s: &str) -> String {
-        self.paint("38;5;178", s)
+        self.paint("38;5;208", s)
     }
 }
 
@@ -83,7 +83,7 @@ impl View {
 
     pub fn header(&mut self, text: &str) {
         let line = format!("{} {}", self.st.accent(&self.st.bold("chuck")), self.st.dim(text));
-        self.line(line);
+        self.line(if self.st.color { crate::md::fold(&line, crate::tty::size().0.max(24)) } else { line });
     }
 
     fn who(&self, id: AgentId) -> String {
@@ -282,7 +282,7 @@ impl View {
                 s
             }
             Event::Confirm { command, why, outside, critical, .. } => {
-                let mut s = format!("\n{} {}\n  {}\n  {}", if *critical { st.bad(&st.bold("! CAN'T BE UNDONE")) } else { st.warn(&st.bold("?")) },
+                let mut s = format!("\n{} {}\n  {}\n  {}", if *critical { st.bad(&st.bold("! This can't be undone")) } else { st.warn(&st.bold("?")) },
                                     st.bold(if *critical { "Chuck wants to run:" } else { "OK to do this?" }),
                                     command.trim().replace('\n', "\n  "), st.dim(why));
                 if !outside.is_empty() {
@@ -318,15 +318,16 @@ impl View {
         } else {
             String::new()
         };
+        let head = |mark: String, what: &str| format!("\n{mark} {}", st.bold(what));
         let spend = st.dim(&format!("{} tokens · {}{cache}", fmt_tokens(self.tokens), fmt_usd(self.usd)));
         match o {
             // (the last thing it said was the summary: once is enough)
-            Outcome::Done { summary } if summary.trim() == self.said => format!("\n{}  {spend}", st.good(&st.bold("DONE"))),
-            Outcome::Done { summary } => format!("\n{}  {spend}\n{}", st.good(&st.bold("DONE")), if st.color { crate::md::whole(summary.trim(), crate::tty::size().0.clamp(24, 110)) } else { summary.trim().to_string() }),
+            Outcome::Done { summary } if summary.trim() == self.said => format!("{}  {spend}", head(st.good("✓"), "Done")),
+            Outcome::Done { summary } => format!("{}  {spend}\n{}", head(st.good("✓"), "Done"), if st.color { crate::md::whole(summary.trim(), crate::tty::size().0.clamp(24, 110)) } else { summary.trim().to_string() }),
             Outcome::Answered { .. } => format!("\n{spend}"),
             Outcome::Paused { gaps } => {
                 let why = gaps.first().map_or("it stopped", |g| g.trim_start_matches("stopped by the kernel: "));
-                let mut s = format!("\n{}  {spend}\n{}", st.warn(&st.bold("NOT FINISHED")), why);
+                let mut s = format!("{}  {spend}\n{}", head(st.warn("!"), "Not finished"), why);
                 let open = chuck_runtime::words::still_open(gaps.get(1..).unwrap_or(&[]));
                 if !open.is_empty() {
                     s.push_str("\nStill to do:");
@@ -336,14 +337,18 @@ impl View {
                 }
                 s
             }
-            Outcome::Failed { error } => format!("\n{}  {error}", st.bad(&st.bold("FAILED"))),
+            Outcome::Failed { error } => format!("{}  {error}", head(st.bad("✗"), "Failed")),
         }
     }
 }
 
 /// A health check for reading: what's wrong first, each with what to do.
 pub fn health(r: &Report, st: &Style) -> String {
-    let mut out = vec![format!("{} {}", st.bold(&r.device), st.dim(&format!("— {}", r.what))), r.verdict(), String::new()];
+    let wide = crate::look::wide();
+    let name = if r.device == chuck_device::THIS { "This computer" } else { &r.device };
+    let title = format!("{}  {}", st.bold(name), st.dim(&r.what));
+    let mut out = vec![crate::md::fold(&title, wide), crate::md::fold(&r.verdict(), wide), String::new()];
+    let at = r.findings.iter().map(|f| crate::edit::width(&f.title)).filter(|n| *n <= 32).max().unwrap_or(0) + 4;
     for f in &r.findings {
         let mark = match f.level {
             Level::Bad => st.bad("✗"),
@@ -351,9 +356,11 @@ pub fn health(r: &Report, st: &Style) -> String {
             Level::Good => st.good("✓"),
             Level::Info => st.dim("·"),
         };
-        out.push(format!("{mark} {}{}", f.title, if f.detail.is_empty() { String::new() } else { st.dim(&format!("  {}", f.detail)) }));
+        // (what is wrong is read, what is fine is glanced at)
+        let detail = if f.level <= Level::Warn { f.detail.clone() } else { f.detail.lines().map(|l| st.dim(l)).collect::<Vec<_>>().join("\n") };
+        out.push(crate::look::row(&format!("{mark} {}", f.title), &detail, at, wide));
         if !f.fix.is_empty() && f.level <= Level::Warn {
-            out.push(format!("    → {}", f.fix));
+            out.push(crate::look::row("", &st.accent(&format!("→ {}", f.fix)), at, wide));
         }
     }
     out.join("\n")
@@ -393,7 +400,7 @@ mod tests {
         let s = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(s.contains("On it."));
         assert!(s.contains("✓ Wrote a.rs +3"), "{s}");
-        assert!(s.contains("NOT FINISHED") && s.contains("this job's budget ran out"), "{s}");
+        assert!(s.contains("Not finished") && s.contains("this job's budget ran out"), "{s}");
         assert!(s.contains("- it opens: not there yet"), "{s}");
         assert!(!s.contains('\x1b'));
     }

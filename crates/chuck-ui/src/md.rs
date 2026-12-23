@@ -40,6 +40,16 @@ pub fn escape(s: &str) -> String {
 /// Inline marks on one escaped line: `code` (nothing inside it is styled),
 /// **bold** and *italic* — across code too (`**run `x` now**`) — and links.
 pub fn inline(line: &str) -> String {
+    beside_code(line, emphasis)
+}
+
+/// How many ticks it begins with.
+fn ticks(t: &str) -> usize {
+    t.bytes().take_while(|b| *b == b'`').count()
+}
+
+/// `styled`, but for what stands between two ticks: that is code.
+fn beside_code(line: &str, styled: fn(&str) -> String) -> String {
     // code spans step aside (as placeholders no mark or link can match) while the rest is styled
     let mut codes = Vec::new();
     let mut held = String::new();
@@ -47,14 +57,29 @@ pub fn inline(line: &str) -> String {
     let line = line.replace(['\u{E000}', '\u{E001}', '\u{E002}', '\u{E003}'], "\u{FFFD}");
     let mut rest = line.as_str();
     while let Some(a) = rest.find('`') {
-        let Some(b) = rest[a + 1..].find('`') else { break };
+        // (as many ticks end it as began it: ``a`b`` has one in it, and ``` alone is three ticks)
+        let n = ticks(&rest[a..]);
+        let within = &rest[a + n..];
+        let mut from = 0;
+        let end = std::iter::from_fn(|| {
+            let i = from + within[from..].find('`')?;
+            from = i + ticks(&within[i..]);
+            Some((i, from - i))
+        }).find(|(_, m)| *m == n).map(|(i, _)| i);
+        let Some(end) = end else {
+            held.push_str(&rest[..a + n]);
+            rest = within;
+            continue;
+        };
+        let code = &within[..end];
+        let code = if n > 1 { code.strip_prefix(' ').and_then(|c| c.strip_suffix(' ')).unwrap_or(code) } else { code };
         held.push_str(&rest[..a]);
         held.push_str(&format!("\u{E000}{}\u{E001}", codes.len()));
-        codes.push(format!("<tt>{}</tt>", &rest[a + 1..a + 1 + b]));
-        rest = &rest[a + 2 + b..];
+        codes.push(format!("<tt>{code}</tt>"));
+        rest = &within[end + n..];
     }
     held.push_str(rest);
-    let mut out = emphasis(&held);
+    let mut out = styled(&held);
     for (i, c) in codes.iter().enumerate() {
         out = out.replacen(&format!("\u{E000}{i}\u{E001}"), c, 1);
     }
@@ -136,10 +161,11 @@ fn emphasis(s: &str) -> String {
             m = next;
         }
     }
-    for (i, l) in held.iter().enumerate() {
-        m = m.replacen(&format!("\u{E002}{i}\u{E003}"), l, 1);
-    }
-    m
+    put_back(m, &held)
+}
+
+fn put_back(m: String, held: &[String]) -> String {
+    held.iter().enumerate().fold(m, |m, (i, l)| m.replacen(&format!("\u{E002}{i}\u{E003}"), l, 1))
 }
 
 /// `[text](https://…)`, `![picture](…)`, `<https://…>` and bare https://
@@ -218,6 +244,70 @@ fn page(t: &str) -> Option<usize> {
     t[from..].find("\n\n").map(|i| from + i)
 }
 
+/// How many ticks open a block of code here.
+fn fence(t: &str) -> Option<usize> {
+    let n = ticks(t);
+    (n >= 3 && !t[n..].contains('`')).then_some(n)
+}
+
+/// (it ends where a line has nothing but as many ticks: a longer fence holds shorter ones)
+fn ends(l: &str, ticks: usize) -> bool {
+    l.trim().len() >= ticks && l.trim().chars().all(|c| c == '`')
+}
+
+/// The code from the line that opens it to the one that ends it.
+fn fenced<'a>(line: &str, ticks: usize, lines: &mut impl Iterator<Item = &'a str>) -> Option<Part> {
+    let t = line.trim_start();
+    // (a block that belongs to a list's item stands as far in as the item's words)
+    let inside = line.len() - t.len();
+    let code: Vec<&str> = lines.map(|l| &l[l.bytes().take(inside).take_while(|b| matches!(b, b' ' | b'\t')).count()..]).take_while(|l| !ends(l, ticks)).collect();
+    let (from, to) = (code.iter().take_while(|l| l.trim().is_empty()).count(), code.iter().rev().take_while(|l| l.trim().is_empty()).count());
+    (from < code.len()).then(|| Part::Code { lang: t[ticks..].trim().to_string(), text: code[from..code.len() - to].join("\n") })
+}
+
+/// What someone typed or pasted, as they wrote it: only code and addresses
+/// are more than words (`2*3*4`, `# this`, `- that` stay what they are).
+pub fn own(text: &str) -> Vec<Part> {
+    let text = chuck_tools::close_up(&crate::shown(text)).to_string();
+    let addresses = |s: &str| { let mut held = Vec::new(); let m = links(s, &mut held); put_back(m, &held) };
+    let mut parts: Vec<Part> = Vec::new();
+    let mut lines = text.lines();
+    let mut prose = Vec::new();
+    let flush = |prose: &mut Vec<String>, parts: &mut Vec<Part>| {
+        let t = prose.join("\n");
+        if !t.trim().is_empty() {
+            parts.push(Part::Prose(t.trim_matches('\n').to_string()));
+        }
+        prose.clear();
+    };
+    while let Some(line) = lines.next() {
+        match fence(line.trim_start()).filter(|n| lines.clone().any(|l| ends(l, *n))) {
+            Some(ticks) => {
+                flush(&mut prose, &mut parts);
+                parts.extend(fenced(line, ticks, &mut lines));
+            }
+            None => prose.push(beside_code(&escape(line), addresses)),
+        }
+    }
+    flush(&mut prose, &mut parts);
+    parts
+}
+
+/// The beginning of a long text (a log, a whole letter), if it is one.
+pub fn beginning(text: &str) -> Option<String> {
+    let long = text.lines().count() > 16 || text.chars().count() > 1600;
+    let mut t = text.lines().take(10).collect::<Vec<_>>().join("\n");
+    if let Some((i, _)) = t.char_indices().nth(1000) {
+        t.truncate(t[..i].rfind(char::is_whitespace).filter(|n| *n > i / 2).unwrap_or(i));
+    }
+    let mut open = None;
+    for l in t.lines() {
+        open = match (open, fence(l.trim_start())) { (None, f) => f, (Some(n), _) if ends(l, n) => None, (o, _) => o };
+    }
+    let end = open.map_or(String::new(), |n| format!("\n{}", "`".repeat(n)));
+    long.then(|| format!("{}{}…{end}", t.trim_end(), if open.is_some() { "\n" } else { " " }))
+}
+
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
@@ -266,26 +356,9 @@ pub fn parse(text: &str) -> Vec<Part> {
             parts.push(Part::Table { head, rows, lean: chuck_core::leans(&rule, &raw) });
             continue;
         }
-        let ticks = t.chars().take_while(|c| *c == '`').count();
-        if ticks >= 3 && !t[ticks..].contains('`') {
-            let lang = &t[ticks..];
+        if let Some(ticks) = fence(t) {
             flush(&mut prose, &mut parts);
-            let mut code = Vec::new();
-            // (a block that belongs to a list's item stands as far in as the item's words)
-            let inside = line.len() - t.len();
-            for l in lines.by_ref() {
-                let l = &l[l.bytes().take(inside).take_while(|b| matches!(b, b' ' | b'\t')).count()..];
-                // (it ends where a line has nothing but as many ticks: a longer fence holds shorter ones)
-                if l.trim().len() >= ticks && l.trim().chars().all(|c| c == '`') {
-                    break;
-                }
-                code.push(l);
-            }
-            let (from, to) = (code.iter().take_while(|l| l.trim().is_empty()).count(), code.iter().rev().take_while(|l| l.trim().is_empty()).count());
-            let code = if from < code.len() { &code[from..code.len() - to] } else { &[][..] };
-            if !code.is_empty() {
-                parts.push(Part::Code { lang: lang.trim().to_string(), text: code.join("\n") });
-            }
+            parts.extend(fenced(line, ticks, &mut lines));
             continue;
         }
         let e = escape(&unhtml(line));
@@ -362,6 +435,27 @@ mod tests {
 
     fn item(depth: usize, mark: &str, words: &str) -> (usize, String, String) {
         (depth, mark.into(), words.into())
+    }
+
+    #[test]
+    fn what_you_write_stays_what_you_wrote() {
+        let code = |lang: &str, t: &str| Part::Code { lang: lang.into(), text: t.into() };
+        assert_eq!(own("# is `a<b>` *fine*?\n- 2*3*4 __x__\n\n```python\nprint(1)\n```\n| a | b |\nsee https://a.org/x_y_z."),
+                   vec![Part::Prose("# is <tt>a&lt;b&gt;</tt> *fine*?\n- 2*3*4 __x__".into()), code("python", "print(1)"),
+                        Part::Prose("| a | b |\nsee <a href=\"https://a.org/x_y_z\">https://a.org/x_y_z</a>.".into())]);
+        // (three ticks that open nothing are three ticks, and two hold one)
+        assert_eq!(inline("``a`b`` and `` `c` `` and ` d"), "<tt>a`b</tt> and <tt>`c`</tt> and ` d");
+        assert_eq!(own("use ``` for code"), vec![Part::Prose("use ``` for code".into())]);
+        assert_eq!(own("```\nnever ended"), vec![Part::Prose("```\nnever ended".into())]);
+        assert!(own(" \n\n").is_empty());
+        // a long one: its beginning, with the code it is cut in closed again
+        assert_eq!(beginning(&"line\n".repeat(16)), None);
+        assert_eq!(beginning(&"line\n".repeat(17)).unwrap(), format!("{}line …", "line\n".repeat(9)));
+        let cut = beginning(&format!("look:\n```sh\n{}```", "ls\n".repeat(40))).unwrap();
+        assert_eq!(own(&cut), vec![Part::Prose("look:".into()), code("sh", &format!("{}…", "ls\n".repeat(8)))]);
+        let words = beginning(&"word ".repeat(500)).unwrap();
+        assert!(words.ends_with("word …") && words.len() < 1010, "{words}");
+        assert!(beginning(&"x".repeat(5000)).unwrap().chars().count() < 1010);
     }
 
     #[test]
@@ -499,7 +593,9 @@ mod fuzz {
                 let n = r.below(30) + 1;
                 let s: String = (0..n).map(|_| PIECES[r.below(PIECES.len())]).collect();
                 let parts = std::panic::catch_unwind(|| parse(&s)).unwrap_or_else(|_| panic!("parse panicked on {s:?}"));
-                for p in parts {
+                let long = s.repeat(9);
+                let (own_words, start) = std::panic::catch_unwind(|| (own(&s), beginning(&long).map(|b| own(&b)))).unwrap_or_else(|_| panic!("own panicked on {s:?}"));
+                for p in parts.into_iter().chain(own_words).chain(start.into_iter().flatten()) {
                     let marks: Vec<String> = match p {
                         Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => vec![m],
                         Part::List(items) => items.into_iter().map(|i| i.2).collect(),

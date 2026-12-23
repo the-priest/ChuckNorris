@@ -128,6 +128,13 @@ struct Cmd {
     result: Option<(bool, String)>,
 }
 
+impl Cmd {
+    /// Something that prints. (A search or a picture being drawn is said while it lasts, and isn't listed.)
+    fn prints(&self) -> bool {
+        matches!(self.tool.as_str(), "bash" | "sh" | "pc" | "test" | "mcp" | "browse") || self.tool.starts_with("on ")
+    }
+}
+
 /// One row of a list that expands to show more.
 fn expander(head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
     let e = gtk::Expander::new(None);
@@ -332,7 +339,7 @@ impl Panel {
     pub fn now(&self) -> Option<String> {
         self.running.values().min_by_key(|c| c.started).map(|c| {
             let (does, what, _) = chuck_runtime::words::doing(&c.tool, &c.cmd);
-            format!("{does} {}", one_line(&what, 90))
+            format!("{does} {}", one_line(&what, 90)).trim_end().to_string()
         })
     }
 
@@ -406,9 +413,11 @@ impl Panel {
     // ── commands ──
 
     pub fn command_started(&mut self, id: AgentId, tool: &str, cmd: &str) {
-        self.running.insert(id, Cmd { tool: tool.into(), cmd: cmd.into(), started: Instant::now(),
-                                      out: String::new(), result: None });
-        self.commands.root.set_visible(true);
+        let c = Cmd { tool: tool.into(), cmd: cmd.into(), started: Instant::now(), out: String::new(), result: None };
+        if c.prints() {
+            self.commands.root.set_visible(true);
+        }
+        self.running.insert(id, c);
         self.draw_running();
     }
 
@@ -422,7 +431,8 @@ impl Panel {
     }
 
     pub fn command_finished(&mut self, id: AgentId, ok: bool, summary: &str) {
-        if let Some(mut c) = self.running.remove(&id) {
+        let Some(mut c) = self.running.remove(&id) else { return };
+        if c.prints() {
             c.result = Some((ok, format!("{summary} · {}", ago(c.started))));
             self.recent.push_front(c);
             while self.recent.len() > RECENT_KEEP {
@@ -435,7 +445,7 @@ impl Panel {
 
     fn draw_running(&self) {
         clear(&self.running_box);
-        let mut cmds: Vec<&Cmd> = self.running.values().collect();
+        let mut cmds: Vec<&Cmd> = self.running.values().filter(|c| c.prints()).collect();
         cmds.sort_by_key(|c| c.started);
         for c in cmds {
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -456,8 +466,8 @@ impl Panel {
 
     /// Once a second: elapsed times, the running list, the summary.
     pub fn tick(&mut self) {
-        let total = self.recent.len() + self.running.len();
-        self.commands.summary.set_label(&match (self.running.len(), total) {
+        let running = self.running.values().filter(|c| c.prints()).count();
+        self.commands.summary.set_label(&match (running, self.recent.len() + running) {
             (_, 0) => String::new(),
             (0, t) => format!("{t} run"),
             (r, _) => format!("{r} running now"),
@@ -465,7 +475,7 @@ impl Panel {
         if !self.commands.open() {
             return;
         }
-        if !self.running.is_empty() {
+        if running > 0 {
             self.draw_running();
         }
         if self.recent_dirty {

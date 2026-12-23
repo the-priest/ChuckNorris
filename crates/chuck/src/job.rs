@@ -1,6 +1,6 @@
 //! Jobs from a terminal: one (`chuck run`), or a conversation (`chuck chat`).
 
-use crate::term;
+use crate::{look, term};
 use crate::tty::{echo, fail, give_back, is_tty, Above, Keys};
 use chuck_runtime::programs::Programs;
 use chuck_runtime::{resume, setup, Event, Events, Job, Outcome, Runtime};
@@ -159,6 +159,8 @@ struct Session {
     begun: String,
     /// What its jobs left running (a server).
     programs: Programs,
+    /// Which AI works where, and how far it may go: said when it changes.
+    told: String,
 }
 
 fn now() -> String {
@@ -174,7 +176,7 @@ impl Session {
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
         Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
-                  lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(),
+                  lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(), told: String::new(),
                   // somebody at the terminal: a server it starts is there for them to open
                   programs: if chat || is_tty() && std::io::stdout().is_terminal() { Programs::kept() } else { Programs::default() } }
     }
@@ -218,7 +220,7 @@ impl Session {
             cfg.mcp = Some(self.mcp.clone());
         }
         cfg.lsp = Some(self.lsp.clone());
-        let place = if chuck_sandbox::whole_computer(&self.folder) { "this computer".to_string() } else { self.folder.display().to_string() };
+        let place = if chuck_sandbox::whole_computer(&self.folder) { "this computer".to_string() } else { look::tilde(&self.folder) };
         let main = cfg.models.main.clone();
         let header = format!("{} · {place} ({}) · up to {}", term::short_model(&cfg.models.main), cfg.access.label(), chuck_model::fmt_usd(usd));
 
@@ -243,14 +245,18 @@ impl Session {
         }
         let worker = std::thread::spawn(move || rt.run(job));
 
-        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+        let color = look::style().color;
         // (what is printed goes above the line being typed)
         let out: Box<dyn Write> = match &self.keys {
             Some(k) => Box::new(Above::new(k.clone())),
             None => Box::new(std::io::stdout()),
         };
         let mut view = term::View::new(color, self.verbose, out);
-        view.header(&header);
+        // (in a chat: when it isn't what it was)
+        if self.told != header {
+            view.header(&header);
+            self.told = header;
+        }
         let mut daemons: Option<chuck_daemon::Registry> = None;
         let tell = |t: &str| match &self.keys {
             Some(k) => k.print(t),
@@ -293,17 +299,20 @@ impl Session {
             chuck_tools::kill_all();
         }
         let hint = |t: String| println!("{}", view.st.dim(&t));
+        if report.checkpoint.is_some() || report.resume.is_some() {
+            println!();
+        }
         // (a question in between doesn't take away the way back from the job before it)
         if let Some(cp) = report.checkpoint.clone() {
             let folder = &report.folder;
             hint(if self.chat { "/undo puts every file back".into() } else {
-                format!("put {} back as it was:  chuck rewind -C {} {}", folder.file_name().unwrap_or_default().to_string_lossy(), folder.display(), &cp[..10]) });
+                format!("Put {} back as it was:  chuck rewind -C {} {}", folder.file_name().unwrap_or_default().to_string_lossy(), look::typed(folder), &cp[..10]) });
             self.undo = Some((folder.clone(), cp));
         }
         self.paused = report.resume.clone();
         if self.paused.is_some() {
-            hint(if self.chat { "say \"keep going\" to carry on where it stopped".into() } else {
-                format!("carry on where it stopped:  chuck continue -C {}", self.folder.display()) });
+            hint(if self.chat { "\"keep going\" carries on where it stopped".into() } else {
+                format!("Carry on where it stopped:  chuck continue -C {}", look::typed(&self.folder)) });
         }
         let (code, said) = match &report.outcome {
             Outcome::Done { summary } => (0, summary.clone()),
@@ -381,25 +390,28 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
 }
 
 const CHAT_HELP: &str = "\
-Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop ends the job.
-A paste is one message, however long. Alt-Enter starts a new line, ↑ brings back what you
-asked before, Tab finishes a command or a file's name.
-  /check [device]    what is wrong with a machine, and what is fine
-  /fix [device] [what]   check it, then fix it
-  /devices           the machines Chuck can reach
-  /cd DIR            work in another folder (/cd ~ is the whole computer)
-  /access full|no-limits|ask|look   what Chuck may do in this chat without asking
-  /model [name]      the models on your account, or choose one
-  /undo              put every file back as it was before the last job that changed one
-  /new               forget this conversation
-  /quit";
+Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop ends the job. A paste is one message, however long.
+
+  /check [device]          what is wrong with a machine, and what is fine
+  /fix [device] [what]     check it, then fix it
+  /devices                 the machines Chuck can reach
+  /cd DIR                  work in another folder (/cd ~ is the whole computer)
+  /access full|no-limits|ask|look    what Chuck may do in this chat without asking
+  /model [name]            the models on your account, or choose one
+  /undo                    put every file back as it was before the last job that changed one
+  /new                     forget this conversation
+  /quit                    leave (or Ctrl-D)
+
+  Alt-Enter                a new line
+  ↑ ↓                      what you asked before
+  Tab                      finishes a command or a file's name";
 
 /// `chuck chat`: one request after another, each knowing the ones before.
 pub fn chat_cmd(args: &[String]) -> i32 {
     let mut a = parse_run(args, true).unwrap_or_else(|e| fail(&e));
     connected();
     let mut se = Session::new(&a, true);
-    let st = term::Style { color: std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none() };
+    let st = term::Style { color: std::io::stderr().is_terminal() && look::colours() };
     let Some(keys) = se.keys.clone() else { fail("chuck chat needs a terminal; `chuck run \"…\"` doesn't") };
     eprintln!("{} {}", st.accent(&st.bold("chuck")), st.dim("tell me what to do · /help · Ctrl-D to leave"));
     let mut first = Some(std::mem::take(&mut a.task)).filter(|t| !t.is_empty());
@@ -432,18 +444,18 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         let ask = match word {
             "/quit" | "/exit" | "/q" => break,
             "/stop" => {
-                eprintln!("(nothing is running)");
+                eprintln!("Nothing is running.");
                 continue;
             }
             "/help" | "/?" => {
-                eprintln!("{CHAT_HELP}");
+                eprintln!("{}", crate::look::help(CHAT_HELP, 27, crate::tty::size().0.clamp(24, 120), &st));
                 continue;
             }
             "/new" | "/clear" => {
                 se.history.clear();
                 let up = std::mem::replace(&mut se.programs, Programs::kept()).running();
                 (se.paused, se.begun) = (None, now());
-                eprintln!("(a new conversation{})", up.iter().enumerate().map(|(i, (n, _))| format!("{}{n}", if i == 0 { "; stopped: " } else { ", " })).collect::<String>());
+                eprintln!("A new conversation{}.", up.iter().enumerate().map(|(i, (n, _))| format!("{}{n}", if i == 0 { "; stopped " } else { ", " })).collect::<String>());
                 continue;
             }
             "/check" => {
@@ -464,10 +476,10 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                     "full" => se.access = Some(Access::Full),
                     "no-limits" | "nolimits" => se.access = Some(Access::NoLimits),
                     "look" => se.access = Some(Access::ReadOnly),
-                    _ => eprintln!("/access full, no-limits, ask or look"),
+                    _ => eprintln!("/access and one of these: full, no-limits, ask, look"),
                 }
                 if let Some(a) = se.access {
-                    eprintln!("({})", a.label());
+                    eprintln!("From now on: {}.", a.label());
                 }
                 continue;
             }
@@ -475,13 +487,13 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                 let p = chuck_sandbox::resolve(if rest.is_empty() { "~" } else { rest }, &se.folder).filter(|p| p.is_dir());
                 match p.and_then(|p| p.canonicalize().ok()) {
                     Some(p) => {
-                        eprintln!("(in {})", p.display());
+                        eprintln!("Now in {}.", look::tilde(&p));
                         se.paused = resume::load(&p);
                         se.mcp.set_roots(vec![p.clone()]);
                         keys.works_in(&p);
                         se.folder = p;
                     }
-                    None => eprintln!("no folder {rest}"),
+                    None => eprintln!("There is no folder {rest}."),
                 }
                 continue;
             }
@@ -490,7 +502,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                     Some((folder, cp)) => {
                         rewind(&folder, &cp);
                     }
-                    None => eprintln!("nothing to undo here (the last job changed no project)"),
+                    None => eprintln!("There is nothing to undo: no job in this chat has changed a project."),
                 }
                 continue;
             }
@@ -500,7 +512,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                 None => continue,
             },
             w if w.starts_with('/') && !w[1..].contains('/') && w.len() > 1 => {
-                eprintln!("no {w} here: /help lists them");
+                eprintln!("There is no {w}: /help lists what there is.");
                 continue;
             }
             _ => text.clone(),

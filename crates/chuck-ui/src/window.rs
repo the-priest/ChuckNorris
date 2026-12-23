@@ -98,6 +98,8 @@ pub struct Options {
 enum Do {
     /// A new message, as if typed.
     Send(String),
+    /// Words said before, back in the box.
+    Again(String),
     /// Carry on the paused job.
     Continue,
     /// Settings, at a page.
@@ -617,8 +619,8 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             aloud::on_the_way(st, None, false);
             let mut out = String::new();
             st.not_running(id);
+            st.panel.command_finished(id, ok, &summary);
             if matches!(tool.as_str(), "bash" | "pc" | "test" | "mcp" | "browse") || tool.starts_with("on") {
-                st.panel.command_finished(id, ok, &summary);
                 out = st.printed.remove(&id).unwrap_or_default();
             } else if matches!(tool.as_str(), "write" | "append" | "edit" | "patch") {
                 out = st.changed.remove(&id).unwrap_or_default();
@@ -1775,6 +1777,7 @@ pub fn build(app: &adw::Application, opts: Options) {
             match what {
                 Do::Settings(at) => settings_dialog(&sh, at),
                 Do::Check(name) => check_device(&mut sh.borrow_mut(), &sh, &name),
+                Do::Again(text) => help::type_in(&sh, &text),
                 Do::Earlier(to) => sh.borrow_mut().show_earlier(to),
                 Do::Open(into, way) => {
                     let st = sh.borrow();

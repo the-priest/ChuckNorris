@@ -30,12 +30,16 @@ pub fn health(checks: &[Check]) -> chuck_device::health::Report {
     let mut findings: Vec<Finding> = checks.iter().filter(|k| k.name != ITSELF)
         .map(|k| Finding { level: level(&k.state), title: k.name.into(), detail: k.detail.clone(), fix: String::new() }).collect();
     findings.sort_by_key(|f| f.level);
-    chuck_device::health::Report { device: ITSELF.into(), what: format!("Version {}", env!("CARGO_PKG_VERSION")),
+    chuck_device::health::Report { device: ITSELF.into(), what: format!("Version {}", checks.iter().find(|k| k.name == ITSELF).map_or(env!("CARGO_PKG_VERSION"), |k| &k.detail)),
                                    when: chuck_store::ledger::local_stamp("%Y-%m-%d %H:%M"), findings }
 }
 
 fn c(name: &'static str, state: State, detail: impl Into<String>) -> Check {
     Check { name, state, detail: detail.into() }
+}
+
+fn many(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 fn free_gb(p: &Path) -> Option<f64> {
@@ -49,11 +53,21 @@ fn free_gb(p: &Path) -> Option<f64> {
 pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check> {
     let s = Settings::load();
     let mut out = Vec::new();
+    // (what asks the network asks at once: together they take as long as the slowest)
+    let account = crate::account::account(&s);
+    let web = setup::web(&s);
+    let (newest, models, found) = std::thread::scope(|t| {
+        let newest = t.spawn(crate::update::check);
+        let models = t.spawn(|| account.as_ref().map_err(Clone::clone).and_then(|a| a.check(&s)));
+        let found = web.search("linux kernel", 3);
+        (newest.join(), models.join(), found)
+    });
+    let (newest, models) = (newest.unwrap_or_else(|_| Err("the check failed".into())), models.unwrap_or_else(|_| Err("the check failed".into())));
     out.push(c("Chuck", State::Ok, match crate::update::installed() {
         Some(h) => format!("{} · built from {} ({})", env!("CARGO_PKG_VERSION"), &h[..10.min(h.len())], crate::update::BRANCH),
         None => format!("{} · built from source", env!("CARGO_PKG_VERSION")),
     }));
-    match crate::update::check() {
+    match newest {
         Ok(crate::update::Found::UpToDate(_)) => out.push(c("Updates", State::Ok, "this is the newest version")),
         Ok(crate::update::Found::Newer { latest, .. }) => out.push(c("Updates", State::Warn,
             format!("a newer Chuck is out ({}): /update installs it", &latest[..10.min(latest.len())]))),
@@ -62,12 +76,12 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }
     // the model API, for real
     let probe = folder.map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-    match crate::account::account(&s) {
+    match account {
         Err(e) => out.push(c("The AI", State::Fail, e)),
-        Ok(a) => match a.check(&s) {
+        Ok(a) => match models {
             Err(e) => out.push(c("The AI", State::Fail, e)),
             Ok(live) => {
-                out.push(c("The AI", State::Ok, format!("{} answers · {} models{}", a.provider.name, live.len(),
+                out.push(c("The AI", State::Ok, format!("{} answers · {}{}", a.provider.name, many(live.len(), "model"),
                            a.from_env.map(|v| format!(" · the key is from {v}")).unwrap_or_default())));
                 let mut m = setup::models(&s);
                 match setup::settle(&mut m, &a, &live) {
@@ -103,9 +117,8 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
         out.push(c("This folder", State::Ok, format!("{} · {}", f.display(), setup::access_of(&s, f).label())));
     }
     // research, for real
-    let web = setup::web(&s);
-    match web.search("linux kernel", 3) {
-        Ok(h) => out.push(c("Web search", State::Ok, format!("{} results", h.len()))),
+    match found {
+        Ok(_) => out.push(c("Web search", State::Ok, "works")),
         Err(e) => out.push(c("Web search", State::Warn, format!("{}. Set your own SearXNG in Settings › Web", e.to_string().trim_end_matches('.')))),
     }
     let pref = setup::browser_pref(&s);
@@ -146,17 +159,21 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
                 State::Fail } else { State::Warn }, detail: format!("{}: {} {}", x.name, x.state, x.detail) });
         }
     }
-    let langs: Vec<String> = chuck_code::lsp::LANGS.iter().map(|(l, _, _)| match chuck_code::lsp::server_for(l, &probe) {
-        Some(argv) => format!("{l}: {}", Path::new(&argv[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        None => format!("{l}: none (install {})", chuck_code::lsp::install_hint(l)),
-    }).collect();
-    out.push(c("Language servers", State::Ok, langs.join(" · ")));
+    let (mut there, mut not) = (Vec::new(), Vec::new());
+    for (l, _, _) in chuck_code::lsp::LANGS {
+        match chuck_code::lsp::server_for(l, &probe) {
+            Some(argv) => there.push(format!("{l} ({})", Path::new(&argv[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
+            None => not.push(format!("{l}: {}", chuck_code::lsp::install_hint(l))),
+        }
+    }
+    let there = if there.is_empty() { "none".to_string() } else { there.join(", ") };
+    out.push(c("Language servers", State::Ok, if not.is_empty() { there } else { format!("{there}. More, if you write in one of these: {}", not.join("; ")) }));
     let reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
-    out.push(c("Reminders and jobs", State::Ok, format!("{} set up, {} on; they run {}", reg.items.len(),
-                                             reg.items.iter().filter(|d| d.enabled()).count(),
-                                             if chuck_daemon::always::is_on() { "from every login on" } else { "while Chuck is open (`chuck watch on`: always)" })));
+    let (all, off) = (reg.items.len(), reg.items.iter().filter(|d| !d.enabled()).count());
+    out.push(c("Reminders and jobs", State::Ok, format!("{}{}; they run {}", if all == 0 { "none set up".into() } else { format!("{all} set up") },
+                                             if off > 0 { format!(", {off} paused") } else { String::new() }, if chuck_daemon::always::is_on() { "from every login on" } else { "while Chuck is open (`chuck watch on`: always)" })));
     let mem = chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path());
-    out.push(c("Memory", State::Ok, format!("{} facts", mem.all().len())));
+    out.push(c("Memory", State::Ok, match mem.all().len() { 0 => "nothing kept yet".to_string(), n => many(n, "fact") }));
     let data = chuck_store::ledger::data_dir();
     let _ = std::fs::create_dir_all(&data);
     match free_gb(&data) {
@@ -167,13 +184,13 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     }
     let errs = chuck_store::crashlog::recent(3, 7);
     out.push(if errs.is_empty() { c("Errors", State::Ok, "none in the last 7 days") } else {
-        c("Errors", State::Warn, format!("{} in the last 7 days, latest {} {}: {}. The log is {}", errs.len(), errs[0].0,
+        c("Errors", State::Warn, format!("{} in the last 7 days, the last one {} {}: {}. The log is {}", errs.len(), errs[0].0,
             errs[0].1, errs[0].2.chars().take(160).collect::<String>(), chuck_store::crashlog::log_path().display()))
     });
     let ledger = chuck_store::Ledger::at(&chuck_store::Ledger::default_path());
     let v = ledger.verify();
-    out.push(if v.ok { c("Evidence ledger", State::Ok, format!("{} commands recorded; the chain checks out", v.count)) } else {
-        c("Evidence ledger", State::Fail, format!("the chain is broken: {}", v.message))
+    out.push(if v.ok { c("Record of commands", State::Ok, match v.count { 0 => "nothing in it yet".to_string(), n => format!("{}, and it is whole", many(n, "command")) }) } else {
+        c("Record of commands", State::Fail, format!("it was changed, or part of it is lost: {}", v.message))
     });
     out
 }

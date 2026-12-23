@@ -367,7 +367,7 @@ impl Keys {
         }
         let line = Arc::new(Mutex::new(Line {
             ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
-            folder: folder.to_path_buf(), chat, answers: None, steer: None, keys, color: std::env::var_os("NO_COLOR").is_none(),
+            folder: folder.to_path_buf(), chat, answers: None, steer: None, keys, color: crate::look::colours(),
         }));
         let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
         k.lock().mode();

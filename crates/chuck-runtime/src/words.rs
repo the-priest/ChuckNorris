@@ -42,6 +42,20 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
         "write" => ("Making", what.into(), false),
         "edit" => ("Changing", what.into(), false),
         "mcp" => ("Using", what.into(), false),
+        "search" => {
+            let q = chuck_web::Query::parse(what);
+            (if q.news && what.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("news:")) { "Searching the news for" } else { "Searching the web for" }, q.words, false)
+        }
+        "fetch" => ("Reading", chuck_web::domain(what.split_whitespace().next().unwrap_or("")), false),
+        "images" => ("Looking for pictures of", what.into(), false),
+        "videos" => ("Looking for videos of", what.into(), false),
+        "draw" => ("Drawing", if what.is_empty() { "a picture".into() } else { what.into() }, false),
+        "look" => ("Looking at", last(what), false),
+        "check" => ("Checking the health of", if what.is_empty() { "this computer".into() } else { what.into() }, false),
+        "think" => ("Thinking it over", String::new(), false),
+        "mail" => ("Looking in your mail", String::new(), false),
+        "undo" => ("Putting back", what.into(), false),
+        _ if tool.starts_with("on ") => ("Running", command(what).into(), true),
         _ => match chuck_tools::sql::about(command(what)) {
             Some((db, q)) => ("Asking the database:", format!("{db}: {q}"), true),
             None => ("Running", command(what).into(), true),

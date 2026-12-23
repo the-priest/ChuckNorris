@@ -371,7 +371,9 @@ toast { background-color: @surface3; color: @ink; border-radius: 13px; border: 1
 .user-row { margin-top: 26px; }
 .bot-row  { margin-top: 16px; }
 .user-bubble { background-color: @surface2; border-radius: 18px 18px 6px 18px; padding: 11px 16px; }
-.user-bubble label { color: @ink; font-size: 15px; line-height: 1.12; }
+.user-bubble .prose { color: @ink; line-height: 1.12; }
+.yours-more { min-height: 24px; padding: 0 8px; margin: 6px 0 -3px -8px; color: @mute; font-size: 13px; font-weight: 500; border-radius: 8px; }
+.yours-more:hover { color: @ink; }
 .prose  { color: @body; font-size: 15px; line-height: 1.22; }
 .prose link, .menu-sub link, .research-head link { color: @accent_hi; text-decoration-color: mix(@bg, @accent_hi, 0.42); }
 .prose link:hover, .menu-sub link:hover, .research-head link:hover { text-decoration-color: @accent_hi; }
@@ -385,7 +387,7 @@ words   { color: alpha(@ink, 0.085); }
 .row-tools button { min-height: 26px; min-width: 26px; padding: 0; opacity: 0; color: @mute; background: transparent; box-shadow: none; }
 .card .row-tools button { opacity: 0.55; }
 .under-answer button { opacity: 0.7; }
-.card:hover .row-tools button, .row-tools button:focus-visible { opacity: 0.85; }
+.card:hover .row-tools button, .user-row:hover .row-tools button, .row-tools button:focus-visible { opacity: 0.85; }
 .row-tools button:hover, .row-tools button.reading { opacity: 1; color: @ink; }
 .row-tools button.reading { color: @accent_hi; }
 

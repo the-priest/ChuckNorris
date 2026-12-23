@@ -361,6 +361,11 @@ impl<'a> Exec<'a> {
         }
     }
 
+    /// A step that takes a moment begins. (It ends with its `act`.)
+    fn begins(&self, tool: &str, what: &str) {
+        self.events.emit(Event::Running { id: self.id, tool: tool.into(), cmd: what.chars().filter(|c| *c != '\0').take(200).collect() });
+    }
+
     pub(crate) fn act(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
         // what reaches the window is text it can show (a NUL from a binary file would bring GTK down)
         let shown = |s: &str, n: usize| s.chars().filter(|c| *c != '\0').take(n).collect();
@@ -549,6 +554,8 @@ impl<'a> Exec<'a> {
             asks.dedup();
             asks.truncate(8);
             if asks.len() > 1 {
+                let (tag, first) = &asks[0];
+                self.begins(tag, first);
                 res.ready = std::thread::scope(|s| {
                     let h: Vec<_> = asks.into_iter().map(|(tag, what)| s.spawn(move || {
                         let t0 = Instant::now();
@@ -1496,8 +1503,10 @@ impl<'a> Exec<'a> {
             return;
         }
         let t0 = Instant::now();
-        let ((ok, summary, text), ms) = res.ready.remove(&(tag.to_string(), what.to_string()))
-            .unwrap_or_else(|| (research(self.web, self.sources, self.page, tag, what), t0.elapsed().as_secs_f64() * 1000.0));
+        let ((ok, summary, text), ms) = res.ready.remove(&(tag.to_string(), what.to_string())).unwrap_or_else(|| {
+            self.begins(tag, what);
+            (research(self.web, self.sources, self.page, tag, what), t0.elapsed().as_secs_f64() * 1000.0)
+        });
         self.kernel.syscall(self.id, tag, what, ms, text.len(), false);
         self.act(tag, what, ok, &summary);
         let text = if tag == "search" { once_each(&text, &res.feedback) } else { text };

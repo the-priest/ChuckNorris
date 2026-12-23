@@ -97,11 +97,16 @@ pub(super) fn help(shared: &Shared) {
     window.present(Some(&on));
 }
 
-/// Words for the box you type in, with the cursor after them.
+/// Words for the box you type in, with the cursor after them. (What was
+/// written there comes back with Ctrl+Z.)
 pub(super) fn type_in(shared: &Shared, text: &str) {
     let input = shared.borrow().ui.input.clone();
-    input.buffer().set_text(text);
-    input.buffer().place_cursor(&input.buffer().end_iter());
+    let buf = input.buffer();
+    buf.begin_user_action();
+    buf.delete(&mut buf.start_iter(), &mut buf.end_iter());
+    buf.insert(&mut buf.start_iter(), text);
+    buf.end_user_action();
+    buf.place_cursor(&buf.end_iter());
     input.grab_focus();
 }
 

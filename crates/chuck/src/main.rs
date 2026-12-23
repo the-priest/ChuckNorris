@@ -6,6 +6,7 @@ mod connect;
 mod devices;
 mod edit;
 mod job;
+mod look;
 mod md;
 mod term;
 mod tty;
@@ -19,9 +20,9 @@ use tty::fail;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const HELP: &str = "\
-chuck — an AI agent for your computer. Tell it what you want; it does it, checks it, and keeps going until it's done.
+Chuck does what you want on your computer: tell it what, and it does it, checks it, and keeps going until it's done.
 
-  chuck                        the window (in a plain terminal: chuck chat)
+  chuck                        the window (where there is no screen: chuck chat)
   chuck \"what to do\"           do it (the same as chuck run)
   chuck chat [\"what to do\"]    a conversation in the terminal: one thing after another
   chuck setup                  connect it to an AI (DeepSeek V4.1 on SiliconFlow, Claude, GPT, Gemini, Ollama…)
@@ -32,15 +33,15 @@ YOUR MACHINES
   chuck devices                every machine Chuck can reach: this one, saved ones, phones on USB
   chuck connect user@address [--name NAME] [--trust same|look|ask|full]    add a PC over SSH (alone: how to)
   chuck on NAME \"what to do\"   do it there
-  chuck kit DIR                the checker on a USB stick, for a PC with no network;
-                               chuck check --read FILE reads what it found
+  chuck kit DIR                the checker on a USB stick, for a PC with no network; chuck check --read FILE reads what it found
+
 JOBS
   chuck run [options] \"what to do\"
-    -C, --dir DIR     the folder to work in (default: where you are; your home is the whole computer)
-    --full, --ask, --look, --no-limits    this time, whatever `chuck access` says
-    -i, --image FILE  show it a picture (again for more)
-    --max-usd N       the most this job may spend
-    -v, --verbose     show every command's output
+    -C, --dir DIR              the folder to work in (else where you are; your home is the whole computer)
+    --full, --ask, --look, --no-limits    this time, whatever chuck access says
+    -i, --image FILE           show it a picture (again for more)
+    --max-usd N                the most this job may spend
+    -v, --verbose              show every command's output
   chuck ask \"a question\"       an answer; nothing is changed
   chuck continue [-C DIR]      carry on a job that wasn't finished, from where it stopped
   chuck rewind [-C DIR] [--list | N]    put a folder back as it was before the last job
@@ -49,23 +50,29 @@ JOBS
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
   chuck key [SERVICE]          save an API key
-  chuck access [full | no-limits | ask | look] [-C DIR]    what Chuck may do without asking:
-      full       everything; it asks only before what nothing brings back (how it starts)
-      no-limits  everything, never asking: a mistake can wipe a disk
-      ask        it shows you each change to the computer first
-      look       nothing is changed
-  chuck access mail [on | off]   whether jobs may read your mail and calendar without asking
-  chuck doctor                 check everything Chuck itself depends on
+  chuck access [-C DIR]        what Chuck may do without asking; and then one of these to change it:
+    full                       everything; it asks only before what nothing brings back (how it starts)
+    no-limits                  everything, never asking: a mistake can wipe a disk
+    ask                        it shows you each change to the computer first
+    look                       nothing is changed
+  chuck access mail [on|off]   whether jobs may read your mail and calendar without asking
   chuck voice [install|say …]  speaking and listening
-  chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
-  chuck remind 'friday at 9: call the bank'                    a reminder; needs no AI
+  chuck doctor                 check everything Chuck itself depends on
+  chuck update                 get the newest version
+  chuck version                which one this is
+
+LATER, BY ITSELF
+  chuck remind 'friday at 9: call the bank'    a reminder; needs no AI
   chuck job 'every sunday at 19: tidy my Downloads' [-C DIR]    a job done by itself then
-  chuck daemons [rm N | pause N | resume N]    those there are · chuck inbox [read]    what they reported
-  chuck ledger [N]             the last jobs, what became of them and what they cost
-  chuck update                 get the newest version · chuck version
+  chuck daemons [rm N | pause N | resume N]    those there are
+  chuck inbox [read]           what they reported
+  chuck watch [on | off]       reminders, watchers and scheduled jobs with the window closed, from login on
+  chuck ledger [N]             the last commands jobs ran, and whether the record is whole
 
 EXIT STATUS
-  0 done or answered (check: nothing broken) · 2 not finished, with what is missing · 1 failed (check: something is broken)";
+  0                            done or answered (check: nothing broken)
+  1                            failed (check: something is broken)
+  2                            not finished, with what is missing";
 
 /// What HELP says about one command: its lines, and those that go on about it.
 fn help_for(verb: &str) -> Option<String> {
@@ -82,6 +89,11 @@ fn help_for(verb: &str) -> Option<String> {
         }
     }
     (!o.is_empty()).then(|| format!("{o}\nchuck help says what else there is."))
+}
+
+/// A page of help, as it looks best here.
+fn page(text: &str) -> String {
+    look::help(text, 31, look::wide(), &look::style())
 }
 
 /// `chuck update --help` asks about it; it doesn't update.
@@ -101,8 +113,18 @@ fn ago(at: i64) -> String {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} min ago", s / 60),
         3600..=86_399 => format!("{} h ago", s / 3600),
-        _ => format!("{} d ago", s / 86_400),
+        86_400..=172_799 => "yesterday".into(),
+        _ => format!("{} days ago", s / 86_400),
     }
+}
+
+/// "2026-12-23T13:26:19+0000", as a person says it. (A year other than this one is told.)
+fn when(ts: &str) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let part = |a: usize, b: usize| ts.get(a..b).and_then(|p| p.parse::<usize>().ok());
+    let (Some(d), Some(m), Some(t)) = (part(8, 10), part(5, 7).and_then(|m| MONTHS.get(m.wrapping_sub(1))), ts.get(11..19)) else { return ts.to_string() };
+    let year = if ts.starts_with(&chuck_store::ledger::local_stamp("%Y")) { String::new() } else { format!(" {}", &ts[..4]) };
+    format!("{d:>2} {m}{year} {t}")
 }
 
 /// `chuck rewind [-C DIR] [--list | N | <sha>]`: the folder back to before
@@ -127,16 +149,16 @@ fn cmd_rewind(args: &[String]) -> i32 {
         .unwrap_or_else(|e| fail(&e.to_string()));
     let pts = sh.points(40);
     if pts.is_empty() {
-        println!("no checkpoints for {} yet: Chuck takes one before every step that changes it", sh.work.display());
+        look::say(&format!("There is nothing to go back to for {} yet: Chuck keeps a point before every step that changes it.", sh.work.display()));
         return 0;
     }
     if list {
+        let st = look::style();
         for (n, p) in pts.iter().enumerate().take(20) {
-            let differ = sh.changed_since(&p.sha).len();
-            println!("{:>2}  {}  {:<12}  {}  ({})", n + 1, &p.sha[..10], ago(p.at), p.label,
-                     match differ { 0 => "no files differ now".to_string(), 1 => "1 file differs now".into(),
-                                    k => format!("{k} files differ now") });
+            let differ = match sh.changed_since(&p.sha).len() { 0 => "as it is now".to_string(), 1 => "1 file is different now".into(), k => format!("{k} files are different now") };
+            println!("{}", look::row(&format!("{:>3}  {:<13}", n + 1, ago(p.at)), &format!("{}  {}", p.label.trim_start_matches("chuck: "), st.dim(&format!("{differ} · {}", &p.sha[..10]))), 20, look::wide()));
         }
+        println!("\n{}", st.dim("chuck rewind N puts the folder back to one of them"));
         return 0;
     }
     let pick = match target.as_deref() {
@@ -149,8 +171,9 @@ fn cmd_rewind(args: &[String]) -> i32 {
     let Some(p) = pick else { fail("no such checkpoint: `chuck rewind --list` shows them") };
     match sh.restore(&p.sha) {
         Ok((undo, changed)) => {
-            println!("rewound {} to {} ({}): {} file(s) put back", sh.work.display(), &p.sha[..10], p.label, changed.len());
-            println!("undo this rewind:  chuck rewind -C {} {}", sh.work.display(), &undo[..10]);
+            look::say(&format!("{} is as it was {} ({}): {} put back.", sh.work.display(), match ago(p.at) { a if a == "just now" => "a moment ago".into(), a => a }, p.label.trim_start_matches("chuck: "),
+                               match changed.len() { 1 => "1 file".into(), n => format!("{n} files") }));
+            println!("To undo that:  chuck rewind -C {} {}", look::typed(&sh.work), &undo[..10]);
             0
         }
         Err(e) => fail(&e.to_string()),
@@ -171,9 +194,9 @@ fn cmd_later(kind: &str, args: &[String]) -> i32 {
     let (when, what) = chuck_daemon::split_spec(&args.join(" "), chuck_daemon::now()).unwrap_or_else(|e| fail(&e));
     let mut reg = chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path());
     let d = reg.add("", when, &what, &folder, kind, 150_000);
-    println!("{} {} set, {}: {what}", if kind == "job" { "Job" } else { "Reminder" }, d.id(), chuck_daemon::describe(d.when()));
+    look::say(&format!("{} {} is set, {}: {what}", if kind == "job" { "Job" } else { "Reminder" }, d.id(), chuck_daemon::describe(d.when())));
     if !chuck_daemon::always::is_on() {
-        println!("It {} while the Chuck window is open; `chuck watch on` makes that always.", if kind == "job" { "runs" } else { "comes" });
+        look::say(&format!("It {} while the Chuck window is open; `chuck watch on` makes that always.", if kind == "job" { "runs" } else { "comes" }));
     }
     0
 }
@@ -192,16 +215,16 @@ fn cmd_daemons(args: &[String]) -> i32 {
         }
     }
     if reg.items.is_empty() {
-        println!("No reminders, watchers or scheduled jobs. Ask for one: chuck \"remind me at 17:30 to call the bank\", \
+        look::say("No reminders, watchers or scheduled jobs. Ask for one: chuck \"remind me at 17:30 to call the bank\", \
                   \"every morning at 8, sort my Downloads folder\".");
         return 0;
     }
-    for d in &reg.items {
-        println!("{:>3}  {:<8} {:<34} {}{}", d.id(), d.sort(),
-                 chuck_daemon::describe(d.when()), d.name(), if d.enabled() { String::new() } else { "  (paused)".into() });
-    }
-    println!("\nReports go to `chuck inbox`. {}", if chuck_daemon::always::is_on() { "They run in the background, from login on." } else {
-        "They run while the Chuck window is open; `chuck watch on` runs them always." });
+    let st = look::style();
+    let all: Vec<(String, String)> = reg.items.iter().map(|d| (format!("{:>3}  {:<9}", d.id(), d.sort()),
+        format!("{}{}  {}", d.name(), if d.enabled() { "" } else { " (paused)" }, st.dim(&chuck_daemon::describe(d.when()))))).collect();
+    println!("{}\n", look::rows(&all, look::wide()));
+    look::say(&st.dim(&format!("Reports go to `chuck inbox`. {}", if chuck_daemon::always::is_on() { "They run in the background, from login on." } else {
+        "They run while the Chuck window is open; `chuck watch on` runs them always." })));
     0
 }
 
@@ -217,28 +240,37 @@ fn cmd_inbox(arg: Option<&str>) -> i32 {
         println!("The inbox is empty.");
         return 0;
     }
+    let st = look::style();
     for it in ib.items.iter().rev().take(20) {
         let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let t = it.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
-        let new = if it.get("unread").and_then(|v| v.as_bool()) == Some(true) { "● " } else { "  " };
-        println!("{new}{}  {}: {}\n{}\n", chuck_store::ledger::stamp_at(t, "%a %d %b %H:%M"), s("daemon"), s("why"),
-                 s("report").trim().lines().map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n"));
+        let new = if it.get("unread").and_then(|v| v.as_bool()) == Some(true) { st.accent("●") } else { " ".into() };
+        look::say(&format!("{new} {}  {}\n{}\n", st.bold(&s("daemon")), st.dim(&format!("{} · {}", chuck_store::ledger::stamp_at(t, "%a %-d %b, %H:%M"), s("why"))),
+                           s("report").trim().lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")));
     }
-    println!("{} unread · `chuck inbox read` marks them read", ib.unread());
+    println!("{}", st.dim(&if ib.unread() > 0 { format!("{} unread · `chuck inbox read` marks them read", ib.unread()) } else { "All read.".into() }));
     0
 }
 
 fn cmd_ledger(n: usize) -> i32 {
     let l = Ledger::at(&Ledger::default_path());
     let v = l.verify();
-    println!("evidence ledger: {} entries, {}: {}", v.count, if v.ok { "VERIFIED" } else { "BROKEN" }, v.message);
-    println!("({})\n", l.path.display());
+    let st = look::style();
+    if v.ok && v.count == 0 {
+        look::say(&format!("Nothing is recorded yet.  {}", st.dim(&look::tilde(&l.path))));
+        return 0;
+    }
+    look::say(&format!("{} {}  {}", if v.ok { st.good("✓") } else { st.bad("✗") }, match v.count { 1 => "1 command on record".into(), n => format!("{n} commands on record") },
+                       st.dim(&format!("{} · {}", v.message, look::tilde(&l.path)))));
+    println!();
     let all = l.read_all();
     for e in all.iter().skip(all.len().saturating_sub(n)) {
         let rc = e.get("rc").and_then(|x| x.as_i64()).unwrap_or(-1);
-        let mark = if rc == 0 { "✓".to_string() } else { format!("✗ rc={rc}") };
-        let cmd: String = e.get("command").and_then(|x| x.as_str()).unwrap_or("").chars().take(90).collect();
-        println!("{}  {mark}  {}", e.get("ts").and_then(|x| x.as_str()).unwrap_or("?"), cmd.replace('\n', " ⏎ "));
+        let mark = if rc == 0 { st.good("✓") } else { st.bad("✗") };
+        let cmd: String = e.get("command").and_then(|x| x.as_str()).unwrap_or("").chars().take(200).collect();
+        let when = when(e.get("ts").and_then(|x| x.as_str()).unwrap_or("?"));
+        println!("{}", look::row(&format!("{mark} {}", st.dim(&when)), &format!("{}{}", cmd.trim().replace('\n', " ⏎ "), if rc == 0 { String::new() } else { st.bad(&format!("  (ended with {rc})")) }),
+                                 edit::width(&when) + 4, look::wide()));
     }
     if v.ok { 0 } else { 1 }
 }
@@ -248,10 +280,9 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
     let s = Settings::load();
     let status = |s: &Settings| {
         let (voice, ear, prefs) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(s), chuck_voice::Prefs::from(s));
-        println!("speaking   {}", voice.status(&prefs));
-        println!("listening  {}", ear.status(s.str("mic_command").unwrap_or("")));
+        println!("{}", look::rows(&[("Speaking".into(), voice.status(&prefs)), ("Listening".into(), ear.status(s.str("mic_command").unwrap_or("")))], look::wide()));
         if !ear.ready() || !matches!(voice.engine_for(&prefs), Some("kokoro" | "piper")) {
-            println!("Set up what is missing with: chuck voice install");
+            look::say("\nWhat is missing is set up with: chuck voice install");
         }
     };
     match arg {
@@ -331,7 +362,7 @@ fn main() {
     chuck_tools::call_myself(&verb.map_or("chuck".into(), |v| format!("chuck\0{v}")));
     let word = |i: usize| args.get(i).map(String::as_str);
     if let Some(h) = asks_for_help(&args) {
-        println!("{h}");
+        println!("{}", page(&h));
         std::process::exit(0);
     }
     #[cfg(feature = "window")]
@@ -394,10 +425,7 @@ fn main() {
                 mcp.start_all();
             }
             let checks = chuck_runtime::doctor::run(folder.as_deref(), Some(&mcp));
-            for k in &checks {
-                println!("{} {:<16} {}", match k.state { chuck_runtime::doctor::State::Ok => "✓", chuck_runtime::doctor::State::Warn => "!",
-                    chuck_runtime::doctor::State::Fail => "✗" }, k.name, k.detail);
-            }
+            println!("{}", term::health(&chuck_runtime::doctor::health(&checks), &look::style()));
             mcp.stop_all();
             chuck_tools::kill_all();
             i32::from(checks.iter().any(|k| k.state == chuck_runtime::doctor::State::Fail))
@@ -430,13 +458,13 @@ fn main() {
         None if screen => chuck_ui::run(chuck_ui::Options::default()),
         None if tty::is_tty() => job::chat_cmd(&[]),
         None | Some("help" | "--help" | "-h") => {
-            println!("{HELP}");
+            println!("{}", page(HELP));
             0
         }
         // no command, but words: that's the task
         Some(w) if w.contains(' ') || (args.len() > 1 && !w.starts_with('-')) => job::run_cmd(&args, false),
         Some(other) => {
-            eprintln!("chuck: there is no command `{other}`. `chuck help` lists them; to have it do something, put it in quotes: chuck \"clean up my Downloads\"");
+            eprintln!("{}", md::fold(&format!("chuck: there is no command `{other}`. `chuck help` lists them; to have it do something, put it in quotes: chuck \"clean up my Downloads\""), look::wide()));
             1
         }
     };
@@ -448,6 +476,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_moment_as_people_say_it() {
+        let year = chuck_store::ledger::local_stamp("%Y");
+        assert_eq!(when(&format!("{year}-03-04T09:06:19+0100")), " 4 Mar 09:06:19");
+        assert_eq!(when("2019-12-23T13:26:19+0000"), "23 Dec 2019 13:26:19");
+        assert_eq!((when("?"), when("2019-13-01T00:00:00")), ("?".into(), "2019-13-01T00:00:00".into()));
+    }
+
+    #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
         for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "doctor", "update",
@@ -455,7 +491,7 @@ mod tests {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");
         }
-        assert!(ask("run -h").unwrap().contains("--max-usd N") && ask("access --help").unwrap().contains("look       nothing is changed"));
+        assert!(ask("run -h").unwrap().contains("--max-usd N") && ask("access --help").unwrap().contains("  look                       nothing is changed"));
         assert!(ask("run what does -- --help do").is_none() && ask("--help").is_none() && ask("fix my wifi").is_none());
     }
 }

@@ -17,6 +17,11 @@
   shows each look before you pick it, Ctrl+K has a picture and a place for every command, Ctrl and + or − changes the size
   of the text, and the window works down to the width of a phone. The first start points straight at the one thing it
   needs, a key. `/help` opens every command and key in a window of its own, and a click uses one.
+- **What you write stays what you wrote.** Code you paste is shown as code, a long paste folds, and beside each of your
+  messages are a copy button and one to change it and send it again. Searching, reading a page, drawing or checking say so while
+  they last, not only afterwards.
+- **A terminal that reads well.** `chuck help`, `check`, `doctor`, `devices`, `models` and the rest stand in columns,
+  break between words at any width, and put what needs you first.
 - **Your conversations, in order.** Right-click one in the list to rename it, save it as a file or delete it. A deleted one
   can be brought back for ten seconds. The name is found by the search, and Chuck knows it too.
 - **Updates with one click.** When a new version is ready a row on the left says so; a click puts it in, the next one opens

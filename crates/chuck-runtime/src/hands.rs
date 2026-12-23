@@ -104,6 +104,10 @@ impl LeadRun<'_> {
     pub(crate) fn hand(&mut self, exec: &Exec, call: &LeadCall) -> String {
         let t0 = Instant::now();
         let arg = call.arg.trim();
+        // (what takes a moment is said while it lasts)
+        if matches!(call.tag.as_str(), "check" | "think" | "draw" | "undo" | "mail") || call.tag == "look" && call.body != crate::exec::MADE {
+            self.ctx.events.emit(Event::Running { id: self.id, tool: call.tag.clone(), cmd: clip(if call.tag == "mail" { "" } else { arg }, 200) });
+        }
         let (ok, summary, text) = match call.tag.as_str() {
             "devices" => self.devices(),
             "on" => self.on(arg, call.body.trim()),

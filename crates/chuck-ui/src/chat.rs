@@ -352,7 +352,7 @@ fn from_python(v: &serde_json::Value) -> Saved {
 
 fn summary(s: &Saved) -> (String, String) {
     let title = Some(s.name.clone()).filter(|n| !n.trim().is_empty()).or_else(|| s.entries.iter().find_map(|e| match e {
-        Entry::User { text } if !text.starts_with('/') => Some(text.clone()),
+        Entry::User { text } if !text.starts_with('/') => Some(chuck_store::chats::called(text)),
         _ => None,
     })).or_else(|| s.entries.iter().find_map(|e| match e {
         Entry::Health { report } => Some(if report.device == chuck_device::THIS { "Health check".into() } else { format!("Health check of {}", report.device) }),

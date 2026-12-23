@@ -45,8 +45,15 @@ impl Talk {
             return cut(&self.name, 100);
         }
         let t = self.turns.iter().find(|(u, t)| *u && !t.starts_with('/')).map_or("", |(_, t)| t);
-        cut(&t.split_whitespace().collect::<Vec<_>>().join(" "), 100)
+        cut(&called(t), 100)
     }
+}
+
+/// What a conversation is called by the first thing said in it: the words,
+/// without the marks of code.
+pub fn called(said: &str) -> String {
+    let words = said.lines().filter(|l| !l.trim_start().starts_with("```")).flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ").replace('`', "");
+    if words.trim().is_empty() { said.split_whitespace().collect::<Vec<_>>().join(" ") } else { words }
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -223,5 +230,7 @@ mod tests {
             assert_eq!(e.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         }
         let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(called("why does `x` fail?\n```py\nx()\n```"), "why does x fail? x()");
+        assert_eq!(called("```"), "```");
     }
 }

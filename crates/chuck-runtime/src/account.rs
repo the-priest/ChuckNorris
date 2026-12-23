@@ -164,7 +164,7 @@ impl Account {
             ModelError::Network(_) | ModelError::Timeout if self.provider.id == "ollama" =>
                 format!("Ollama isn't answering at {}: start it with `ollama serve` (get it from https://ollama.com)", self.base),
             ModelError::Network(_) | ModelError::Timeout if self.local() =>
-                format!("nothing answers at {}: start {} and its server first", self.base, self.provider.name),
+                format!("nothing answers at {}: start {} first", self.base, if self.provider.id == "custom" { "the server there".into() } else { format!("{} and its server", self.provider.name) }),
             e => format!("{}: {e}", self.provider.name),
         }
     }

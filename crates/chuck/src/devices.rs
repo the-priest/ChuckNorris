@@ -1,16 +1,13 @@
 //! `chuck check`, `devices`, `connect`, `on`, `fix`, `kit`: the machines
 //! Chuck has its hands on.
 
+use crate::look::{rows, say, style, wide};
 use crate::term::Style;
 use crate::tty::fail;
 use chuck_device::health::{Level, Report};
 use chuck_device::{as_name, found, health, kit, reach, valid_name, Device, Registry, Trust, HOW};
 use std::io::IsTerminal;
 use std::path::Path;
-
-fn style() -> Style {
-    Style { color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none() }
-}
 
 pub fn find(name: Option<&str>) -> Device {
     let reg = Registry::load();
@@ -48,13 +45,17 @@ pub fn devices_cmd(args: &[String]) -> i32 {
         }
         _ => fail("chuck devices [remove NAME | trust NAME same|look|ask|full]"),
     }
-    for d in reg.all() {
-        println!("{}", d.line());
-    }
+    let st = style();
+    let all: Vec<(String, String)> = reg.all().iter().map(|d| {
+        let l = d.line();
+        let (name, about) = l.split_once(" — ").unwrap_or((&l, ""));
+        (st.bold(name), about.to_string())
+    }).collect();
+    println!("{}", rows(&all, wide()));
     for (serial, why) in found::phones().1 {
-        println!("! a phone on USB ({serial}) can't be used yet: {why}");
+        say(&format!("{} A phone on USB ({serial}) can't be used yet: {why}", st.warn("!")));
     }
-    println!("\n{}", style().dim("chuck check NAME · chuck on NAME \"what to do\" · chuck connect user@address"));
+    say(&format!("\n{}", st.dim("chuck check NAME · chuck on NAME \"what to do\" · chuck connect user@address")));
     0
 }
 
@@ -81,12 +82,12 @@ pub fn connect_cmd(args: &[String]) -> i32 {
     let Some(target) = target else {
         let (phones, waiting) = found::phones();
         for d in &phones {
-            println!("✓ {} (plugged in: ready, nothing to connect)", d.line());
+            say(&format!("{} {} (plugged in: ready, nothing to connect)", style().good("✓"), d.line()));
         }
         for (serial, why) in waiting {
-            println!("! a phone on USB ({serial}): {why}");
+            say(&format!("{} A phone on USB ({serial}): {why}", style().warn("!")));
         }
-        println!("{HOW}");
+        say(HOW);
         return 0;
     };
     let host = target.rsplit('@').next().unwrap_or(&target).split(':').next().unwrap_or("");
@@ -96,15 +97,28 @@ pub fn connect_cmd(args: &[String]) -> i32 {
     if !valid_name(&name) {
         fail("a device's name is lowercase letters, digits, - and _ (--name laptop)");
     }
-    eprintln!("reaching {target}…");
+    eprintln!("Reaching {target}…");
     let mut d = reach::meet(&name, &target).unwrap_or_else(|e| fail(&e));
     d.trust = trust;
     let mut reg = Registry::load();
-    println!("✓ {}", d.line());
+    say(&format!("{} {}", style().good("✓"), d.line()));
     reg.put(d);
     reg.save().unwrap_or_else(|e| fail(&e.to_string()));
-    println!("next:  chuck check {name}");
+    println!("Next:  chuck check {name}");
     0
+}
+
+/// (it stands there while it looks, and is gone when there is something to read)
+fn looking(d: &Device, quiet: bool) {
+    if !quiet && std::io::stderr().is_terminal() {
+        eprint!("Looking at {}. It changes nothing…", d.called());
+    }
+}
+
+fn looked() {
+    if std::io::stderr().is_terminal() {
+        eprint!("\r\x1b[K");
+    }
 }
 
 fn show(r: &Report, st: &Style) {
@@ -120,10 +134,10 @@ pub fn check_cmd(args: &[String]) -> i32 {
         [f, file] if f == "--read" => kit::read(Path::new(file)).unwrap_or_else(|e| fail(&e)),
         [] | [_] => {
             let d = find(rest.first().map(|s| s.as_str()));
-            if !json {
-                eprintln!("checking {}… (it changes nothing)", d.called());
-            }
-            health::check(&d, None).unwrap_or_else(|e| fail(&e))
+            looking(&d, json);
+            let r = health::check(&d, None);
+            looked();
+            r.unwrap_or_else(|e| fail(&e))
         }
         _ => fail("chuck check [NAME | --read FILE] [--json]"),
     };
@@ -132,7 +146,7 @@ pub fn check_cmd(args: &[String]) -> i32 {
     } else {
         show(&r, &style());
         if !r.task().is_empty() && rest.first().is_none_or(|a| *a != "--read") {
-            println!("\n{}", style().dim(&format!("chuck fix{}  has Chuck go through it",
+            println!("\n{}", style().dim(&format!("chuck fix{} has Chuck put it right",
                                                   rest.first().map(|n| format!(" {n}")).unwrap_or_default())));
         }
     }
@@ -149,8 +163,10 @@ pub fn fix_task(args: &[String]) -> Option<String> {
     if !what.trim().is_empty() {
         return Some(dev.ask(&format!("Find out what is wrong and fix it: {}", what.trim())));
     }
-    eprintln!("checking {} first…", dev.name);
-    let r = health::check(&dev, None).unwrap_or_else(|e| fail(&e));
+    looking(&dev, false);
+    let r = health::check(&dev, None);
+    looked();
+    let r = r.unwrap_or_else(|e| fail(&e));
     show(&r, &style());
     r.request(&dev)
 }
@@ -163,7 +179,7 @@ pub fn kit_cmd(dir: Option<&str>) -> i32 {
     for f in &files {
         println!("  {}", f.file_name().unwrap_or_default().to_string_lossy());
     }
-    println!("Take it to the other PC: check.bat (Windows) or `sh check.sh` (Linux, Mac). It looks, changes nothing, and writes\n\
-        result-NAME.txt next to itself. Back here:  chuck check --read result-NAME.txt");
+    say("Take it to the other PC: check.bat (Windows) or `sh check.sh` (Linux, Mac). It looks, changes nothing, and writes \
+         result-NAME.txt next to itself. Back here:  chuck check --read result-NAME.txt");
     0
 }

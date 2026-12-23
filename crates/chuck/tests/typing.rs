@@ -77,6 +77,15 @@ impl Chat {
         }
     }
 
+    /// The AI was asked something again.
+    fn wait_asked(&self, home: &Path, before: u64) {
+        let t = Instant::now();
+        while asked(home) == before {
+            assert!(t.elapsed() < Duration::from_secs(20), "it was never asked:\n{}", self.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// It waits for a request again, after the last `what`.
     fn open_after(&self, what: &str) {
         let t = Instant::now();
@@ -155,14 +164,14 @@ fn a_paste_is_one_message_and_the_terminal_is_given_back() {
     assert!(!c.as_found());
     c.key("\x1b[200~/nope one\ntwo\n/nope three\n\x1b[201~");
     c.key("\x1b[D\x1b[Dx\r");
-    c.wait("no /nope here", 1);
+    c.wait("There is no /nope:", 1);
     c.wait("›", 2);
     c.key("\x1b[A\r"); // (once more)
-    c.wait("no /nope here", 2);
+    c.wait("There is no /nope:", 2);
     c.key("half a line\x03\x04"); // Ctrl-C takes the line back; Ctrl-D on an empty one leaves
     assert_eq!(c.ends(), 0);
     assert!(c.as_found(), "the terminal is as it was");
-    assert_eq!(c.text().matches("no /nope here").count(), 2, "{}", c.text());
+    assert_eq!(c.text().matches("There is no /nope:").count(), 2, "{}", c.text());
     assert!(!c.text().contains("^["), "{}", c.text());
     let kept = std::fs::read_to_string(h.join(".local/share/chucknorris/typed.json")).unwrap();
     assert_eq!(kept, json!(["/nope one\ntwo\n/nope thrxee"]).to_string());
@@ -181,32 +190,28 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.key("do something\r\x03"); // (in the same breath)
     c.wait("stopped by you", 2);
     c.open_after("stopped by you");
+    let before = asked(&h);
     c.key("do something long\r");
-    c.wait("up to $", 3);
+    c.wait_asked(&h, before);
     c.key("and then"); // (typed while it works: it is still there after)
     std::thread::sleep(Duration::from_millis(300));
     c.key("\x03");
     c.wait("stopped by you", 3);
     c.open_after("stopped by you");
     c.key("\x15/nope\r");
-    c.wait("no /nope here", 1);
+    c.wait("There is no /nope:", 1);
     // a command typed meanwhile is the terminal's: it comes after, and isn't said to the AI
     let before = asked(&h);
     c.key("again\r");
-    c.wait("up to $", 4);
-    // (what is said before the AI is asked goes along with that)
-    let t = Instant::now();
-    while asked(&h) == before {
-        assert!(t.elapsed() < Duration::from_secs(20), "it was never asked:\n{}", c.text());
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    c.wait_asked(&h, before); // (what is said before the AI is asked goes along with that)
+    assert_eq!(c.text().matches("up to $").count(), 1, "the AI, the folder and the limit are the same: said once\n{}", c.text());
     c.key("/nope\r"); // (not a command: said)
     c.wait("told Chuck", 1);
     c.key("/help\r");
     c.wait("when this is done", 1);
     c.key("/stop\r");
     c.wait("stopped by you", 4);
-    c.wait("/check [device]", 1);
+    c.wait("what is wrong with a machine", 1);
     // what it was told and never got to read is back on the line; the first Ctrl-C empties that
     let n = c.text().matches("Ctrl-C again").count();
     let t = Instant::now();
@@ -232,7 +237,7 @@ fn a_terminal_that_can_do_nothing_still_works() {
     let h = home("dumb");
     let mut c = Chat::start(&h, "dumb");
     c.key("/nope\n");
-    c.wait("no /nope here", 1);
+    c.wait("There is no /nope:", 1);
     assert!(c.as_found() && !c.text().contains("\x1b[J"), "{:?}", c.text());
     c.key("\x04");
     assert_eq!(c.ends(), 0);

@@ -58,11 +58,14 @@ pub fn setup_cmd(arg: Option<&str>) -> bool {
         Some(p) => p,
         None => {
             eprintln!("Chuck needs an AI to think with. Which one?\n");
+            let st = crate::look::style();
+            let mut list = Vec::new();
             for (i, p) in PROVIDERS.iter().enumerate() {
                 let have = if get(&s, p.id, "key").is_some() { "  (key saved)" } else if p.id == "ollama" && account::ollama_here() {
                     "  (running here now)" } else { "" };
-                eprintln!("  {:>2}  {:<30} {}{have}", i + 1, p.name, p.about);
+                list.push((format!("  {}  {}", st.accent(&format!("{:>2}", i + 1)), p.name), format!("{}{}", st.dim(p.about), st.good(have))));
             }
+            eprintln!("{}", crate::look::rows(&list, crate::look::wide()));
             eprintln!("\nFor DeepSeek V4.1, take 1 (SiliconFlow). You can also just paste a key.");
             loop {
                 let Some(w) = line("number, name or key > ") else { return false };
@@ -97,12 +100,12 @@ pub fn setup_cmd(arg: Option<&str>) -> bool {
             }
             let k = secret("paste it here (it won't show) > ").unwrap_or_default();
             if k.trim().is_empty() && p.needs_key() {
-                eprintln!("no key given: nothing was changed");
+                eprintln!("No key given: nothing was changed.");
                 return false;
             }
             put(&mut s, p.id, "key", &k);
         }
-        eprintln!("asking {}…", p.name);
+        eprintln!("Asking {}…", p.name);
         match try_it(&s, p) {
             Ok(said) => {
                 s.set("provider", p.id.into());
@@ -132,13 +135,13 @@ pub fn key_cmd(arg: Option<&str>) {
     let k = secret("Paste the API key (it won't show): ").unwrap_or_default();
     let k = k.trim();
     if k.is_empty() {
-        fail("no key given: nothing was changed");
+        fail("No key given: nothing was changed.");
     }
     let p = named.or_else(|| by_key(k)).or_else(|| s.str("provider").and_then(provider)).unwrap_or(&PROVIDERS[0]);
     put(&mut s, p.id, "key", k);
     s.set("provider", p.id.into());
     save(&s);
-    eprintln!("saved for {} in {} (only you can read it)", p.name, s.path.display());
+    eprintln!("Saved for {} in {} (only you can read it).", p.name, crate::look::tilde(&s.path));
     match try_it(&s, p) {
         Ok(m) => eprintln!("{m}"),
         Err(e) => eprintln!("! {e}"),
@@ -170,14 +173,17 @@ pub fn models_cmd(arg: Option<&str>) {
     let mut m = setup::models(&s);
     let auto = m.main.is_empty();
     let notes = setup::settle(&mut m, &a, &live).unwrap_or_else(|e| fail(&e));
-    println!("{}, {}", a.provider.name, a.base);
-    println!("does the work        {}{}{}", m.main, if auto { "  (chosen by Chuck)" } else { "  (your choice; `chuck models auto` lets Chuck choose)" },
-             match chuck_model::price_for(&m.main) { Some((i, _, o)) if i + o > 0.0 => format!("  ${i:.2} in / ${o:.2} out per million tokens"), _ => String::new() });
-    println!("looks at pictures    {}", if chuck_model::sees_images(&m.main) { "itself" } else if m.vision.is_empty() { "nothing here can" } else { &m.vision });
+    let st = crate::look::style();
+    crate::look::say(&format!("{}  {}\n", st.bold(a.provider.name), st.dim(&a.base)));
+    let price = match chuck_model::price_for(&m.main) { Some((i, _, o)) if i + o > 0.0 => format!(" · ${i:.2} in, ${o:.2} out per million tokens"), _ => String::new() };
+    let sees = if chuck_model::sees_images(&m.main) { "the same one" } else if m.vision.is_empty() { "nothing here can" } else { &m.vision };
+    println!("{}", crate::look::rows(&[
+        ("Does the work".into(), format!("{}  {}", m.main, st.dim(&format!("{}{price}", if auto { "chosen by Chuck" } else { "your choice (`chuck models auto`: Chuck chooses)" })))),
+        ("Looks at pictures".into(), sees.to_string())], crate::look::wide()));
     for n in notes {
-        println!("  ! {n}");
+        crate::look::say(&format!("{} {n}", st.warn("!")));
     }
-    if arg.is_none() {
+    if arg.is_none() && chat.iter().any(|x| **x != m.main) {
         println!("\nAlso on your account (choose with `chuck models <name>`):");
         for x in chat.iter().filter(|x| **x != m.main).take(60) {
             println!("  {x}");
@@ -213,15 +219,15 @@ pub fn access_cmd(word: Option<&str>, more: Option<&str>, folder: Option<&Path>)
         setup::set_access(&mut s, folder, a);
         save(&s);
     }
-    println!("everywhere: {}", s.str("access").map_or(Access::DEFAULT, Access::parse).label());
+    let st = crate::look::style();
+    let mut now = vec![("Everywhere".to_string(), s.str("access").map_or(Access::DEFAULT, Access::parse).label().to_string())];
     if let Some(map) = s.map.get("folder_access").and_then(|v| v.as_object()) {
-        for (k, v) in map {
-            println!("{k}: {}", Access::parse(v.as_str().unwrap_or("")).label());
-        }
+        now.extend(map.iter().map(|(k, v)| (k.clone(), Access::parse(v.as_str().unwrap_or("")).label().to_string())));
     }
-    println!("mail and calendar: {}", if s.map.get(mail).and_then(|v| v.as_bool()) == Some(true) { "every job may read them (chuck access mail off)" } else { "asks in each job (chuck access mail on: never)" });
-    println!("\n  full         works without asking; asks only before what nothing can bring back, or reading your saved logins\n  \
-        no-limits    asks nothing, ever: a mistake can wipe a disk\n  \
-        ask          looks freely, asks before it changes the computer (inside a project it works freely)\n  look         looks, changes nothing\n  \
-        sandbox-net  changes only the project's folder\n  sandbox      the same, with no network");
+    now.push(("Mail and calendar".into(), (if s.map.get(mail).and_then(|v| v.as_bool()) == Some(true) { "every job may read them (chuck access mail off)" } else { "asks in each job (chuck access mail on: never)" }).into()));
+    println!("{}\n\n{}", crate::look::rows(&now, crate::look::wide()), st.dim("chuck access, and one of these:"));
+    let ways = [("full", "works without asking; asks only before what nothing can bring back, or reading your saved logins"), ("no-limits", "asks nothing, ever: a mistake can wipe a disk"),
+                ("ask", "looks freely, asks before it changes the computer (inside a project it works freely)"), ("look", "looks, changes nothing"),
+                ("sandbox-net", "changes only the project's folder"), ("sandbox", "the same, with no network")];
+    println!("{}", crate::look::rows(&ways.map(|(w, about)| (format!("  {}", st.accent(w)), about.to_string())), crate::look::wide()));
 }
