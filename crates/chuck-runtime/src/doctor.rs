@@ -138,6 +138,15 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
         Err(e) => out.push(c("Blocked pages", State::Warn, format!("{e}: pages that need JavaScript or turn bots away \
             can't be read"))),
     }
+    // the screen, where there is one
+    use chuck_device::screen;
+    if screen::has_display() {
+        let missing: Vec<String> = [screen::eyes().err(), screen::hands().err(),
+            (!screen::reads()).then(|| "to find a button by its name, install tesseract".to_string())].into_iter().flatten().collect();
+        out.push(if missing.is_empty() { c("Screen", State::Ok, "Chuck can see it, find what stands on it, and use the mouse and keyboard") } else {
+            c("Screen", State::Warn, format!("Chuck can't use other programs' windows yet: {}", missing.join(". And ")))
+        });
+    }
     // voice
     let vp = chuck_voice::Prefs::from(&s);
     let voice = chuck_voice::Voice::new();

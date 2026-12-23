@@ -117,6 +117,19 @@ jobs:
           gh release upload builds ./*.tar.gz --clobber
           gh release upload builds latest --clobber
           gh release edit builds --title "Chuck $v, ready made"
+          # a version with notes of its own (docs/RELEASE-<version>.md) is a release: these same files, by names people know
+          if gh api "repos/$GITHUB_REPOSITORY/contents/docs/RELEASE-$v.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > ../notes.md 2>/dev/null \
+             && ! gh release view "v$v" >/dev/null 2>&1; then
+            mkdir ../release
+            for f in chuck-*.tar.gz; do
+              IFS=- read -r _ kind arch _ <<< "$f"
+              n="chuck-$v-linux-$arch"; [ "$kind" = window ] || n="$n-$kind"
+              mkdir "../release/$n" && tar -xzf "$f" -C "../release/$n"
+              tar -C ../release --owner=0 --group=0 --numeric-owner -czf "../release/$n.tar.gz" "$n" && rm -r "../release/$n"
+            done
+            cd ../release && sha256sum ./*.tar.gz | sed 's# ./# #' > SHA256SUMS
+            gh release create "v$v" --target "$GITHUB_SHA" --latest --title "Chuck $v" --notes-file ../notes.md ./*
+          fi
           # the last three commits' builds stay; older ones go
           gh release view builds --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[12:] | .[].name' \
             | while read -r old; do gh release delete-asset builds "$old" --yes; done

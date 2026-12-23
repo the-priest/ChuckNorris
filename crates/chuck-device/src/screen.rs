@@ -442,21 +442,43 @@ fn code(k: &str) -> Option<u16> {
     })
 }
 
+/// Where the service that moves the mouse on Wayland listens: said, or one of its two usual places.
+fn ydotool_socket() -> Option<PathBuf> {
+    let usual = [std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join(".ydotool_socket")), Some("/tmp/.ydotool_socket".into())];
+    std::env::var_os("YDOTOOL_SOCKET").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().chain(usual.into_iter().flatten()).find(|p| p.exists())
+}
+
+/// Can the mouse and keyboard be used here? If not, what is missing.
+pub fn hands() -> Result<(), String> {
+    const HOW: &str = "`systemctl --user enable --now ydotool`; the user must be in the `input` group and log in again";
+    match (wayland(), here("xdotool"), here("ydotool")) {
+        (false, true, _) => Ok(()),
+        (false, false, _) => Err("to use the mouse and keyboard here, install xdotool".into()),
+        (true, _, false) => Err(format!("to use the mouse and keyboard on Wayland, install ydotool and start its service (Arch: `sudo pacman -Syu ydotool`, then {HOW})")),
+        (true, _, true) if ydotool_socket().is_none() => Err(format!("to use the mouse and keyboard on Wayland, ydotool's service has to run ({HOW})")),
+        _ => Ok(()),
+    }
+}
+
+/// Can the words on it be read?
+pub fn reads() -> bool {
+    here("tesseract")
+}
+
+/// Can a picture of this desktop be taken? If not, what is missing.
+pub fn eyes() -> Result<(), String> {
+    taker().map(|_| ())
+}
+
 /// The commands that do `acts` on this desktop. `scale`: of the picture the
 /// points are on.
 fn desktop(acts: &[Act], scale: f64) -> Result<String, String> {
     let p = |x: f64, y: f64| ((x * scale).round() as i64, (y * scale).round() as i64);
     let x11 = !wayland();
-    if x11 && !here("xdotool") {
-        return Err("to use the mouse and keyboard here, install xdotool".into());
-    }
-    if !x11 && !here("ydotool") {
-        return Err("to use the mouse and keyboard on Wayland, install ydotool and start its service (Arch: `sudo pacman -Syu ydotool`, then \
-            `systemctl --user enable --now ydotool`; the user must be in the `input` group and log in again)".into());
-    }
+    hands()?;
     let mut s = String::from("set -e\n");
-    if !x11 {
-        s.push_str("export YDOTOOL_SOCKET=\"${YDOTOOL_SOCKET:-$XDG_RUNTIME_DIR/.ydotool_socket}\"\n");
+    if let Some(at) = ydotool_socket().filter(|_| !x11) {
+        s.push_str(&format!("export YDOTOOL_SOCKET={}\n", quote(&at.display().to_string())));
     }
     for a in acts {
         let go = |x: f64, y: f64| {

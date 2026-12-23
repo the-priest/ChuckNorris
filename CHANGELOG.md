@@ -1,5 +1,16 @@
 # Changelog
 
+## 19.1.0 — honest and easy to find
+
+- **A tool by the wrong name still works.** When the AI calls a tool by the name it has elsewhere ("read_file", "web_search", "health"), it
+  runs as the one that is meant. When there is none like it, the AI hears so at once, with the nearest name. Before, the raw block
+  stood in the answer and the AI waited for a result that never came.
+- **`/doctor` checks the screen.** Whether Chuck can take a picture of your desktop, read what stands on it, and use the mouse
+  and keyboard, and what to install if not. On Wayland that includes ydotool's service.
+- **A new README** that says what Chuck does, what it can't do, what it costs, and who it talks to over the network. And the licence
+  itself (MIT) as a file, so it is clear that anyone may use Chuck, change it and pass it on.
+- Releases on GitHub are made from the very files that passed the tests, for PCs and for ARM.
+
 ## 19.0.1
 
 - **Updates arrive.** Several pushes in a row used to stop each other's builds, so none was ever ready and the installer kept
@@ -217,7 +228,7 @@
 - Fixed: a word at the end of a sentence was never found again in memory or earlier conversations, and
   words with accents were cut apart.
 
-## Earlier, unreleased — one fast model
+## Between 18 and 19 — one fast model
 
 - **Fast like Basilisk.** Chuck now runs DeepSeek-V4.1-Flash the way Basilisk does: thinking off on
   every turn (in a tool loop it is where a job's time goes), and tool calls written as text rather

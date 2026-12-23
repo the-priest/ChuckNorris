@@ -78,6 +78,13 @@ fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("mail", &["email", "emails", "read_mail", "read_email", "gmail", "inbox", "search_email", "search_emails"]),
         ("calendar", &["events", "agenda", "get_calendar", "calendar_events", "schedule_events"]),
         ("hear", &["transcribe", "transcribe_audio", "transcription", "speech_to_text", "listen", "whisper", "subtitles", "stt"]),
+        ("check", &["health", "healthcheck", "health_check", "check_health", "system_check", "check_system", "check_computer"]),
+        ("remind", &["reminder", "set_reminder", "create_reminder", "add_reminder"]),
+        ("remember", &["save_memory", "add_memory", "store_memory"]),
+        ("images", &["image_search", "search_images", "find_images"]),
+        ("draw", &["generate_image", "create_image", "image_generation"]),
+        ("look", &["view_image", "look_at", "see_image", "read_image"]),
+        ("ask", &["ask_user", "ask_question", "ask_user_question"]),
         ("team", &["helpers", "spawn_agents", "subagents", "agents", "parallel_research"]),
     ];
     alias.iter().filter(|(t, names)| has(t) && names.contains(&n.as_str())).map(|(t, _)| t.to_string()).next()
@@ -321,6 +328,24 @@ pub fn partial_block(name: &str, args: &str, tags: &[&str]) -> Option<String> {
     Some(format!("{f}{tag}{}{}\n{body}", if path.is_empty() { "" } else { " " }, path.trim()))
 }
 
+/// The tool meant by a name there is none of, by what it is called elsewhere or how it is spelled.
+pub fn meant(name: &str, tags: &[&str]) -> Option<String> {
+    let n = name.trim().to_ascii_lowercase();
+    tag_for(&n, tags).or_else(|| {
+        let near = |t: &&&str| t.len() > 3 && n.len() > 3 && (n.starts_with(**t) || t.starts_with(n.as_str()) || one_off(&n, t));
+        tags.iter().find(near).map(|t| t.to_string())
+    })
+}
+
+/// One letter more, less or different, or two that changed places.
+fn one_off(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (ra, rb) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    ra.len() <= 1 && rb.len() <= 1 || ra.len() == 2 && rb.len() == 2 && ra[0] == rb[1] && ra[1] == rb[0]
+}
+
 /// Rewrite every native call `tags` has a tool for as its fenced block;
 /// returns the new text and how many calls were rewritten.
 pub fn normalize_calls(text: &str, tags: &[&str]) -> (String, usize) {
@@ -370,7 +395,8 @@ pub fn normalize_calls(text: &str, tags: &[&str]) -> (String, usize) {
         out = wrapper_rx().replace_all(&out, "").into_owned();
     }
     let (out, m) = tag_calls(&out, tags);
-    (split_glued_openers(&out, tags), n + m)
+    let (out, k) = crate::blocks::rename_calls(&split_glued_openers(&out, tags), tags, |name| tag_for(name, tags));
+    (out, n + m + k)
 }
 
 fn tag_open_rx() -> &'static regex::Regex {

@@ -2010,7 +2010,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         });
     }
 
-    // tools/bench.sh: report the first painted frame (against the shell's clock) and memory, then quit
+    // CHUCK_BENCH_FRAME=$(date +%s.%N): report the first painted frame (against the shell's clock) and memory, then quit
     if let Ok(t0) = std::env::var("CHUCK_BENCH_FRAME") {
         let app = app.clone();
         window.connect_map(move |w| {

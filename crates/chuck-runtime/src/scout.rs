@@ -164,8 +164,10 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
         if calls.is_empty() && writes.is_empty() {
             // a call written so nothing could run is not the report
             let open = chuck_tools::unclosed(&reply, TAGS);
-            if !warned && (!open.is_empty() || chuck_tools::native_tool_markup(&reply)) {
-                let mut fb: Vec<String> = open.iter().map(|o| format!("[NOT run: `{o}` was never closed with ```]")).collect();
+            let odd = chuck_tools::unknown_calls(&reply, TAGS);
+            if !warned && (!open.is_empty() || !odd.is_empty() || chuck_tools::native_tool_markup(&reply)) {
+                let mut fb: Vec<String> = open.iter().map(|o| format!("[NOT run: `{o}` was never closed with ```]"))
+                    .chain(odd.iter().map(|b| format!("[NOT run: there is no tool `{}` here. The tools: {}]", b.tag, TAGS.join(", ")))).collect();
                 if fb.is_empty() {
                     fb.push(crate::exec::NATIVE_CALLS.to_string());
                 }

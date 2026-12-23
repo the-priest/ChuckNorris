@@ -197,4 +197,5 @@ draws the real window mid-job (`CHUCK_SHOT_SCALE=2` for pictures people look at)
 ARM as two archives (`tools/package.sh`): `window` (needs GTK 4.14+) and `terminal` (static, needs
 nothing), and goes to the release called `builds` with a small file, `latest`: the commit, and each
 archive's checksum. `install.sh` and `chuck update` read that file; without a build that fits they
-compile from the source. `release.yml` makes the numbered releases, by hand.
+compile from the source. A version with notes of its own
+(`docs/RELEASE-<version>.md`) becomes a GitHub release, with the same files.

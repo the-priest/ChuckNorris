@@ -305,6 +305,44 @@ fn strip_xml(s: &str) -> (String, bool) {
 /// Tool blocks with any of `tags`, outside file blocks: ```tag arg\nbody```
 /// or the one-line ```tag arg```.
 pub fn tool_blocks(text: &str, tags: &[&str]) -> Vec<ToolBlock> {
+    walk(text, tags).0
+}
+
+/// What a fence says when what is in it is there to be read: languages, and the usual words for output.
+const SHOWN: &[&str] = &["text", "txt", "plain", "plaintext", "output", "stdout", "stderr", "log", "logs", "console", "terminal", "shell", "shellscript",
+    "zsh", "fish", "csh", "ksh", "powershell", "pwsh", "cmd", "bat", "batch", "dos", "shellsession", "session", "python", "python3", "pycon", "ipython", "rust", "ruby",
+    "perl", "php", "java", "kotlin", "scala", "groovy", "gradle", "swift", "objc", "objective-c", "golang", "cpp", "csharp", "fsharp", "vbnet", "dart", "lua",
+    "julia", "haskell", "elm", "erlang", "elixir", "clojure", "lisp", "scheme", "racket", "ocaml", "nim", "zig", "crystal", "fortran", "pascal", "delphi",
+    "ada", "cobol", "matlab", "octave", "solidity", "assembly", "asm", "nasm", "wasm", "wat", "verilog", "vhdl", "javascript", "typescript", "jsx", "tsx",
+    "json", "json5", "jsonc", "jsonl", "ndjson", "yaml", "yml", "toml", "ini", "conf", "config", "cfg", "properties", "env", "dotenv", "xml", "html", "xhtml",
+    "svg", "css", "scss", "sass", "less", "stylus", "vue", "svelte", "astro", "angular", "handlebars", "jinja", "jinja2", "liquid", "twig", "erb", "ejs", "pug",
+    "markdown", "mdx", "rst", "adoc", "asciidoc", "latex", "tex", "math", "katex", "bibtex", "typst", "diff", "sql", "mysql", "postgresql", "postgres", "psql",
+    "sqlite", "plsql", "tsql", "cypher", "graphql", "gql", "proto", "protobuf", "thrift", "csv", "tsv", "mermaid", "plantuml", "puml", "dot", "graphviz", "dbml",
+    "dockerfile", "docker", "docker-compose", "compose", "containerfile", "makefile", "make", "cmake", "ninja", "bazel", "starlark", "nix", "terraform", "hcl",
+    "puppet", "ansible", "nginx", "apache", "apacheconf", "systemd", "desktop", "crontab", "cron", "http", "https", "url", "uri", "curl", "regex", "regexp", "ebnf", "bnf",
+    "vim", "viml", "emacs", "elisp", "gitignore", "gitconfig", "git", "ssh", "sshconfig", "tcl", "awk", "sed", "jq", "qml", "gdscript", "glsl", "hlsl", "wgsl",
+    "ascii", "art", "tree", "example", "quote", "note", "warning", "tip", "info", "poem", "lyrics", "recipe", "table", "excel", "email", "letter", "message", "prompt",
+    "applescript", "autohotkey", "ahk", "vba", "abap", "apex", "arduino", "ino", "gcode", "postscript", "smalltalk", "prolog", "coq", "lean", "agda", "sas", "stata",
+    "spss", "pseudocode", "pseudo", "diagram", "ruby-repl", "irb", "node", "deno", "bun", "npm", "pip", "hex", "hexdump", "binary", "code", "snippet", "file"];
+
+/// Blocks made like a call to a tool there is none of (```health this
+/// computer```): a name that is no language, with what to do it to. Ones with
+/// something in them count beside calls only; alone, they may well be meant to be read.
+pub fn unknown_calls(text: &str, tags: &[&str]) -> Vec<ToolBlock> {
+    let (calls, others) = walk(text, tags);
+    let beside = !calls.is_empty();
+    others.into_iter().filter(|b| {
+        let name = b.tag.len() > 2 && b.tag.starts_with(|c: char| c.is_ascii_lowercase()) && !SHOWN.contains(&b.tag.to_ascii_lowercase().as_str());
+        let (empty, first) = (b.body.trim().is_empty(), b.arg.split_whitespace().next().unwrap_or(""));
+        // (`title="x"`, `{1,3}` and `Cargo.toml` say more about what is shown)
+        let about = first.contains('=') || first.starts_with(['{', '[', '(', ':', ',', '#', '%', '.', '/', '+', '*']);
+        name && !about && if b.arg.is_empty() { empty && text[b.start..b.end].contains('\n') } else { empty || beside }
+    }).collect()
+}
+
+/// The calls, and the fenced blocks that are none.
+fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
+    let mut others = Vec::new();
     let skip: Vec<(usize, usize)> = file_blocks(text).iter().map(|b| (b.start, b.end)).collect();
     let mut out = Vec::new();
     let lines: Vec<&str> = text.split('\n').collect();
@@ -330,9 +368,18 @@ pub fn tool_blocks(text: &str, tags: &[&str]) -> Vec<ToolBlock> {
         let tag = &rest[..tag_end];
         if !tags.contains(&tag) {
             // some other fenced block (an example for the user): skip past it
+            let after = rest[tag_end..].trim();
+            if let Some(one) = after.strip_suffix("```") {
+                others.push(ToolBlock { tag: tag.into(), arg: one.trim().into(), body: String::new(), start: offs[i], end: offs[i] + lines[i].len() });
+                i += 1;
+                continue;
+            }
             let mut k = i + 1;
             while k < lines.len() && lines[k].trim() != "```" {
                 k += 1;
+            }
+            if k < lines.len() {
+                others.push(ToolBlock { tag: tag.into(), arg: after.into(), body: lines[i + 1..k].join("\n"), start: offs[i], end: offs[k] + lines[k].len() });
             }
             i = k + 1;
             continue;
@@ -369,8 +416,28 @@ pub fn tool_blocks(text: &str, tags: &[&str]) -> Vec<ToolBlock> {
                              start: offs[i], end: offs[k] + lines[k].len() });
         i = k + 1;
     }
-    out
+    (out, others)
 }
+
+/// A fenced block named after what a tool is called elsewhere (```read_file x```,
+/// ```web_search y```) gets the name it has here. How many there were.
+pub(crate) fn rename_calls(text: &str, tags: &[&str], name: impl Fn(&str) -> Option<String>) -> (String, usize) {
+    let (mut out, mut n) = (text.to_string(), 0);
+    for b in walk(text, tags).1.iter().rev() {
+        if SHOWN.contains(&b.tag.as_str()) || !(b.tag.contains('_') || PLAIN.contains(&b.tag.as_str())) {
+            continue;
+        }
+        if let Some(t) = name(&b.tag).filter(|t| *t != b.tag) {
+            let at = b.start + text[b.start..].find("```").unwrap_or(0) + 3;
+            out.replace_range(at..at + b.tag.len(), &t);
+            n += 1;
+        }
+    }
+    (out, n)
+}
+
+/// Names of one word that mean a tool and nothing else.
+const PLAIN: &[&str] = &["health", "healthcheck", "websearch", "ripgrep", "rg", "screenshot", "transcribe", "reminder"];
 
 /// Blocks that open but never close (or otherwise weren't read as calls):
 /// each as its opening line. Nothing in them ran, and the agent must hear so.
@@ -497,6 +564,7 @@ pub fn native_tool_markup(text: &str) -> bool {
 pub fn prose(text: &str, tags: &[&str]) -> String {
     let mut spans: Vec<(usize, usize)> = file_blocks(text).iter().map(|b| (b.start, b.end)).collect();
     spans.extend(tool_blocks(text, tags).iter().map(|b| (b.start, b.end)));
+    spans.extend(unknown_calls(text, tags).iter().map(|b| (b.start, b.end)));
     spans.extend(native_regions(text));
     // a block that never closed is a call that didn't run, not words for the user: it and what follows
     if let Some((at, _)) = unclosed_at(text, tags).first() {
@@ -681,6 +749,24 @@ mod tests {
         // a well-formed search with a body is as before
         let b = tool_blocks("```search rust gtk4\n```\nthen", &["search"]);
         assert_eq!((b.len(), b[0].arg.as_str(), b[0].body.as_str()), (1, "rust gtk4", ""));
+    }
+
+    #[test]
+    fn a_call_to_a_tool_there_is_none_of_is_seen() {
+        let tags = &["bash", "check", "read", "search"];
+        let names = |t: &str| unknown_calls(t, tags).iter().map(|b| b.tag.clone()).collect::<Vec<_>>();
+        assert_eq!(names("```hardware this computer\n```"), ["hardware"]);
+        assert_eq!(names("Looking.\n```hardware this computer```\n```bash\nls\n```"), ["hardware"]);
+        assert_eq!(names("```weather\n```"), ["weather"]);
+        assert_eq!(names("```bash\nls\n```\n```weather Zagreb\ntomorrow\n```"), ["weather"]);
+        // what is there to be read stays: languages, what a file is called, words of an answer on its own
+        for t in ["```python\nprint(1)\n```", "```rust,ignore\nfn a() {}\n```", "```ts title=\"a.ts\"\nlet a\n```", "```Dockerfile app\nFROM x\n```\n```bash\nls\n```",
+                  "```\nplain\n```", "```weather Zagreb\nsunny\n```", "```src/main.rs\nx\n```", "say ```npm``` or\n```npm```", "```haiku\nsnow\n```"] {
+            assert_eq!(names(t), Vec::<String>::new(), "{t}");
+        }
+        // a call after a one-line block still runs, and the user never sees the made-up one
+        assert_eq!(tool_blocks("```hardware this computer```\n```bash\nls\n```", tags).len(), 1);
+        assert_eq!(prose("Looking.\n```hardware this computer\n```\nMore.", tags), "Looking.\n\nMore.");
     }
 
     #[test]

@@ -4,45 +4,33 @@
 
 # Chuck
 
-**An AI agent for your computer, and the phones and PCs around it.**
-Tell it what needs doing. It does it, checks it, and keeps going until it's done.
+**A free AI agent for your Linux computer.**
+Tell it what needs doing. It does the work, checks it, and keeps going until it's done.
 
+[![tests](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml)
 ![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=flat-square&labelColor=161513)
 ![rust](https://img.shields.io/badge/Rust-GTK4_·_libadwaita-B47B0F?style=flat-square&labelColor=161513)
-![licence](https://img.shields.io/badge/licence-MIT-B47B0F?style=flat-square&labelColor=161513)
+[![licence](https://img.shields.io/badge/licence-MIT-B47B0F?style=flat-square&labelColor=161513)](LICENSE)
 
-<img src="assets/screenshots/welcome.png" alt="Chuck's window: one box that asks what needs doing, conversations on the left and the computer's disk and memory below them" width="100%">
+<img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was verified, and on the right its goals, each one checked" width="100%">
 
 </div>
+
+Chuck is a program with an AI inside it that can use your computer: the shell, your files, documents, the web,
+your screen, your phone over USB, your other machines over SSH. You type or say what you want. It works in the
+open, step by step, and asks when a decision is yours.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | bash && chucknorris
 ```
 
-The first screen asks for an AI to think with. [SiliconFlow](https://siliconflow.com) with DeepSeek V4.1
-is what Chuck is tuned for, and it's very cheap. Claude, GPT, Gemini and others work too, and so does a
-model on your own machine.
-
-## Contents
-
-- [What you can ask](#what-you-can-ask)
-- [How it works on a job](#how-it-works-on-a-job)
-- [What it may do without asking](#what-it-may-do-without-asking)
-- [Your other machines](#your-other-machines)
-- [What it can use](#what-it-can-use)
-- [The window](#the-window)
-- [The terminal](#the-terminal)
-- [Install, update, uninstall](#install-update-uninstall)
-- [Where things live](#where-things-live)
-- [When something's wrong](#when-somethings-wrong)
-- [Building and testing](#building-and-testing)
+You bring the AI: a key for one of the services [below](#the-ai-it-thinks-with), or a model on your own machine.
 
 ## What you can ask
 
-- *"What's wrong with this computer?"* It checks disk, memory, heat, services, updates, security and
-  battery, says what's broken and what's fine, and fixes what you want fixed. The check itself uses no AI
-  and costs nothing.
-- *"Why is my phone so full?"* Plug it in and Chuck can look, and clean up.
+- *"What's wrong with this computer?"* It checks disk, memory, heat, services, updates, security and battery,
+  says what's broken and what's fine, and fixes what you want fixed. The check itself uses no AI and costs nothing.
+- *"Why is my phone so full?"* with the phone plugged in.
 - *"Find the best e-bike under 1500 and make me a comparison as a PDF."*
 - *"Turn this bank export into a spreadsheet with a chart per month."*
 - *"Fill in this form with my details, sign it with signature.png and join it with the two scans."*
@@ -51,50 +39,66 @@ model on your own machine.
 - *"The parser crashes on empty input. Fix it and add tests."*
 - *"Build me a site for my bakery and show it to me."*
 
-<img src="assets/screenshots/health.png" alt="A health check: whether anything is broken, what is worth a look and what to do about it, and a Fix it button" width="100%">
+## Know this first
+
+- **It can be wrong.** An AI does the thinking, and AIs make mistakes. Chuck checks a lot of what it says and does
+  ([how](#how-it-works-on-a-job)), and that catches much of it, not all. Look over anything that matters, and keep
+  backups, as you would anyway.
+- **It starts with full access.** It works as you, anywhere on the computer, and asks only before the few things
+  [listed below](#what-it-may-do-without-asking). If you'd rather approve every change, one click sets that.
+- **What it reads for a job goes to the AI service you chose.** A document you ask about is sent there. If that's
+  not all right, use a model on your own machine.
+- **The AI service costs money**, usually a little. Every job shows what it cost, and stops at a limit you set.
+- **Linux only.** It can look after Macs, Windows PCs and Android phones from there, but it doesn't run on them.
+- **How good it is depends on the model.** It is built and tuned for DeepSeek V4.1. A small model on a laptop will
+  manage small jobs.
+
+## The AI it thinks with
+
+| Service | |
+|---|---|
+| [SiliconFlow](https://siliconflow.com) with DeepSeek V4.1 Flash | what Chuck is tuned for, and very cheap: about $0.16 for a million tokens read, $0.63 for a million written |
+| DeepSeek, Anthropic (Claude), OpenAI (GPT), Google (Gemini), Mistral, xAI, Groq, OpenRouter | paste a key and pick a model |
+| Ollama, or anything that speaks OpenAI's format | on your own machine: free, and what Chuck reads stays there |
+
+The first screen asks for it. Later it's in Settings › AI, or `chuck setup` in a terminal.
 
 ## How it works on a job
 
-<img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was verified, and on the right its goals, each one checked" width="100%">
-
 1. **You ask.** Type it, say it (Ctrl+M), talk it through hands-free (Ctrl+T), paste a screenshot or drop files on the box.
-2. **It works.** Every step appears as it happens, in plain words. A running command shows what it
-   prints. You can add something at any time, and Chuck reads it at its next step.
+2. **It works.** Every step appears as it happens, in plain words, and a running command shows what it prints.
+   Add something at any time, and Chuck reads it at its next step.
 3. **A decision that is yours comes as a question**, with a few options and the one Chuck would pick.
    No answer in three minutes, and it goes with its pick.
-4. **It checks its own work.** For work in a project, Chuck first writes down what "done" means, each
-   point with a check that proves it.
-5. **It ends with what it did**, what it cost, and a button for what it made.
+4. **It checks its own work**, then says what it did, what it cost, and offers what it made with a button.
 
-**"Done" is enforced in code**, so the model can't talk its way past it. In a project:
+<img src="assets/screenshots/job-working.png" alt="Light mode, mid-job: the steps so far, the check that runs now, and the box where you can add something" width="100%">
 
-- nothing changes before it's written down what done means;
+**"Done" is decided by code, and the model can't talk its way past it.** In a project:
+
+- nothing changes before it's written down what "done" means;
 - every point needs a real check with real output, run after the last change;
 - the result is compared with how the folder was, so changes made by any command count;
 - leftover TODOs and stubs block the finish;
-- saying "all done" without proof doesn't end the job, and running out of budget is never called done.
+- running out of budget is never called done.
 
-**Its answers are checked too.** Before you see one, Chuck holds it against what was really run and read.
-A link that leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked
-up, or "done" when the last thing it tried failed: each goes back to be put right first. This catches what
-can be checked, not everything an AI can get wrong. (Settings › AI turns it off.)
+**Its answers are checked too.** Before you see one, Chuck holds it against what was really run and read. A link that
+leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked up, or "done" when the
+last thing it tried failed: each goes back to be put right first. (Settings › AI turns it off.)
 
-**It doesn't go round in circles.** An AI that gets stuck writing the same thing over and over is stopped,
-what it wrote is not run, and it is asked again.
+**It keeps going.** There is no limit on steps or time. When it's stuck, it starts over from what it knows and tries
+another way. When the model writes the same thing over and over, it is stopped and asked again. When the AI service is
+down, Chuck waits, for up to six hours. A job stops early only when its budget is used up ($2 a job, yours to change),
+when nothing it tries works, or when you stop it. Then it says what is missing, and **Keep going** carries on from
+exactly there, even after a restart.
 
-**It keeps going.** There is no limit on steps or time. If it gets stuck, it starts over from what it
-knows and tries another way. When the AI service is down, it waits, for up to six hours. A job stops
-early only when its budget runs out ($2 a job, yours to change), when nothing it tries works, or when you
-stop it. Then it says what is missing, and **Keep going** carries on from exactly there, even after a
-restart.
-
-**It can go back.** Before each step that changes a project, Chuck takes a snapshot, kept outside your
-project and your own git. `/diff` shows every change, and `/undo` puts it all back.
+**It can go back.** Before each step that changes a project, Chuck takes a snapshot, kept outside your project and your
+own git. `/diff` shows every change, and `/undo` puts it all back. That covers the project's files. A program it
+installed or a setting it changed elsewhere on the computer is undone by asking for it.
 
 ## What it may do without asking
 
-Chuck starts with **full access**: it works as you, anywhere on the computer, without stopping to ask.
-It still asks before:
+Chuck starts with **full access**. It still asks before:
 
 - anything nothing could bring back, such as wiping a disk or running a script straight off the web;
 - reading your saved logins, or typing a password or key into a website;
@@ -109,48 +113,30 @@ It still asks before:
 | **Inside the folder**, with or without internet | commands can change only the project folder |
 | **Look only** | nothing is changed |
 
-Set it from the button in the box you type in, for everything or for one project. `chuck access` does
-the same in a terminal.
+Set it from the button in the box you type in, for everything or for one project, or with `chuck access`.
 
 <img src="assets/screenshots/critical.png" alt="A command that runs a script straight off the web waits: This runs something unchecked. Sure? with Do it anyway and No" width="100%">
 
 **What protects you in every mode:**
 
-- Text from web pages, files, phones and other computers is treated as information, never as orders.
-- A key you give Chuck for a job goes to its commands, and the AI never sees it.
+- Text from web pages, files, phones and other computers is marked as information, never as orders. Models follow that
+  well but not perfectly, which is why the questions above are asked by code and not left to the model.
+- A key or password you give Chuck for a job goes to its commands, and the AI never sees it.
 - Your API key and your conversations are readable only by you.
-- What Chuck reads for a job goes to the AI service you chose, and nowhere else. With a model on your own
-  machine it stays there.
 - Every command is recorded in a log that shows if it was tampered with (`chuck ledger`).
 - You set what may be spent per job, per day and per month.
 
-In a project that asks first or stays inside its folder, commands run in [bubblewrap](https://github.com/containers/bubblewrap): the rest of the system
-is read-only, and your keys, keyrings and browser profiles are hidden.
+In a project that asks first or stays inside its folder, commands run in
+[bubblewrap](https://github.com/containers/bubblewrap): the rest of the system is read-only, and your keys, keyrings
+and browser profiles are hidden.
 
-## Your other machines
+**Who Chuck talks to.** There is no account and no telemetry. It connects to:
 
-**A phone.** Plug it in. An Android phone needs USB debugging on, and then Chuck can check it, clean it,
-copy files, install apps and use its screen. An iPhone only shows its health, because iOS allows no more.
-
-**Another PC.** Linux, Mac or Windows, over SSH:
-
-```bash
-chuck connect sam@192.168.1.20 --name laptop
-```
-
-```bash
-chuck check laptop
-```
-
-Then ask for it by name: *"free up space on laptop"*. Each machine has its own setting for what Chuck may
-change on it.
-
-**A PC with no network.** `chuck kit` puts a checker on a USB stick. Run it there, bring the stick back,
-and Chuck reads what it found:
-
-```bash
-chuck kit /media/usb
-```
+- the AI service you chose, with what the job needs;
+- search engines and the pages it reads, when a job looks something up;
+- GitHub, every four hours, to see if there is a newer Chuck (Settings › About turns it off);
+- GitHub and PyPI, for the voices and the extra browser when you set them up;
+- the machines you connected yourself.
 
 ## What it can use
 
@@ -173,31 +159,26 @@ chuck kit /media/usb
 
 <img src="assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
 
-Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a project's `CHUCK.md`,
-`AGENTS.md` or `CLAUDE.md`.
+Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a project's `CHUCK.md`, `AGENTS.md` or
+`CLAUDE.md`.
 
-**With the window closed.** Closing Chuck ends everything it started. To have reminders and scheduled
-jobs run anyway, from login on:
+**What it can't do, or not well:**
 
-```bash
-chuck watch on
-```
-
-(or Settings › Jobs › Keep working in the background).
-
-<img src="assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report and what is scheduled" width="100%">
+- An iPhone only shows its health, because iOS allows no more.
+- A PDF's fields, pages and signature it can do. Rewriting the words printed on a page it can't. The signature is your
+  picture, not a digital certificate.
+- Using the mouse and keyboard works best on X11. On Wayland it needs `ydotool` set up, and `/doctor` says how.
+- Search asks public search engines, and now and then one refuses. Chuck tries the next. For heavy use, give it a
+  [SearXNG](https://github.com/searxng/searxng) of your own (Settings › Web).
+- Its documents are checked with LibreOffice. They are made to open in Word, Excel and PowerPoint, but not tested there.
+- The voice is best in English. Several languages sound a little foreign, and Japanese and Korean sound robotic.
 
 ## The window
 
-<img src="assets/screenshots/job-working.png" alt="Light mode, mid-job: the steps so far, the check that runs now, and the box where you can add something" width="100%">
-
-Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
-
 <img src="assets/screenshots/chat.png" alt="An answer in light mode: the figure asked for in bold, the formula behind it drawn as one, and a table with its numbers lined up" width="100%">
 
-Ctrl+K finds any command by what it does, and `/help` shows them all with every key.
-
-<img src="assets/screenshots/palette.png" alt="Find any command: a search box over the window, with what matches below it, each with its picture and place" width="100%">
+Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
+Ctrl+K finds any command by what it does, and `/help` shows them all.
 
 | Key | Does |
 |---|---|
@@ -209,6 +190,10 @@ Ctrl+K finds any command by what it does, and `/help` shows them all with every 
 | Ctrl+T | a hands-free talk: say it, hear the answer, go on |
 | Ctrl and + · − · 0 | bigger text · smaller · as it was |
 | Ctrl+V | paste a picture |
+
+<details>
+<summary><b>Every command</b></summary>
+<br>
 
 | Command | Does |
 |---|---|
@@ -225,9 +210,25 @@ Ctrl+K finds any command by what it does, and `/help` shows them all with every 
 | `/help` | every command and key; a click uses one |
 | `/update` · `/restart` | get the newest Chuck · open it |
 
+</details>
+
+**With the window closed.** Closing Chuck ends everything it started. To have reminders and scheduled jobs run anyway,
+from login on, switch on Settings › Jobs › Keep working in the background, or:
+
+```bash
+chuck watch on
+```
+
+<img src="assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report and what is scheduled" width="100%">
+
 ## The terminal
 
-The same Chuck, with the same settings, conversations and limits.
+The same Chuck, with the same settings, conversations and limits. `chuck chat` is a conversation, and
+`chuck "free up some disk space"` does one job.
+
+<details>
+<summary><b>Every command</b></summary>
+<br>
 
 | Command | Does |
 |---|---|
@@ -246,20 +247,45 @@ The same Chuck, with the same settings, conversations and limits.
 
 `chuck help` lists it all. Exit status: 0 done, 2 not finished (with what is missing), 1 failed.
 
+</details>
+
+## Your other machines
+
+**A phone.** Plug it in. An Android phone needs USB debugging on, and then Chuck can check it, clean it, copy files,
+install apps and use its screen.
+
+**Another PC.** Linux, Mac or Windows, over SSH:
+
+```bash
+chuck connect sam@192.168.1.20 --name laptop
+```
+
+Then ask for it by name: *"free up space on laptop"*. Each machine has its own setting for what Chuck may change on it.
+
+**A PC with no network.** This puts a checker on a USB stick. Run it there, bring the stick back, and Chuck reads what
+it found:
+
+```bash
+chuck kit /media/usb
+```
+
 ## Install, update, uninstall
 
-The one line at the top takes seconds. GitHub tests every version, and the newest one that passed is
-downloaded ready-made and checked, with whatever system packages are missing (then you're asked for your
-password). After that Chuck opens, and the installer goes on with two extras: a browser for pages that
-turn bots away (about 300 MB) and the natural voice (about 600 MB). Ctrl-C skips them, and so do
-`CHUCK_CAMOUFOX=0` and `CHUCK_VOICE=0`.
+GitHub builds and tests every version, and the installer fetches the newest one that passed, checks its checksum and
+puts it in your home folder. It takes seconds. If system packages are missing, it installs them, and that is when you're
+asked for your password. Then Chuck opens, and the installer goes on with two extras: a browser for pages that turn bots
+away (about 300 MB) and the natural voice (about 600 MB). Ctrl-C skips them, and so do `CHUCK_CAMOUFOX=0` and
+`CHUCK_VOICE=0`.
 
 | Your machine | What you get |
 |---|---|
 | Arch, CachyOS, Fedora 40+, Ubuntu 24.04+, Debian 13+, openSUSE Tumbleweed, on a PC or ARM | the window, and `chuck` in a terminal |
-| an older Linux, a server, a Raspberry Pi (64-bit) | `chuck` in a terminal: one file that needs nothing installed, and does all the same work |
+| an older Linux, a server, a Raspberry Pi (64-bit) | `chuck` in a terminal: one file that needs nothing installed, and does the same work |
 
-To read it first:
+It opens in about half a second. The program is 25 MB, and the window takes about 35 MB of memory besides what GTK and
+your graphics driver use.
+
+To read the installer before you run it:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh && less install.sh
@@ -269,12 +295,13 @@ curl -fsSLO https://raw.githubusercontent.com/the-priest/ChuckNorris/main/instal
 bash install.sh
 ```
 
-To build it yourself, clone the repository and run its `./install.sh` (Rust 1.88+, GTK 4.14+, libadwaita 1.5+).
+**Updating.** When there is a newer version, a row on the left of the window says so, and a click puts it in. `/update`
+and `chuck update` do the same. Settings, keys, conversations and memory stay. A version that was just pushed is tested
+first, so it takes about 15 minutes to arrive.
 
-**Updating.** Chuck looks once a day for a newer version. `/update` or `chuck update` installs it.
-Settings, keys, conversations and memory stay.
-
-**Uninstalling:**
+<details>
+<summary><b>Uninstalling</b></summary>
+<br>
 
 ```bash
 chuck watch off
@@ -284,11 +311,17 @@ chuck watch off
 rm -f ~/.local/bin/chuck ~/.local/bin/chucknorris ~/.local/share/applications/org.thepriest.chucknorris.desktop ~/.local/share/icons/hicolor/*/apps/org.thepriest.chucknorris.png
 ```
 
+Your conversations, settings and keys too:
+
 ```bash
-rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/camoufox   # conversations, settings and keys too
+rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/camoufox
 ```
 
-## Where things live
+</details>
+
+<details>
+<summary><b>Where things live</b></summary>
+<br>
 
 | Path | What |
 |---|---|
@@ -302,10 +335,12 @@ rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/
 | `~/.local/share/chucknorris/browser/` | the browser's sign-ins (Settings › Web clears them) |
 | `~/.local/state/chucknorris/chuck.log` | errors, with keys blanked |
 
+</details>
+
 ## When something's wrong
 
-Start with `/doctor` or `chuck doctor`. It checks the AI connection, the sandbox, search, browser, voice,
-MCP and language servers, and says what to do about each problem.
+Start with `/doctor` or `chuck doctor`. It checks the AI connection, the sandbox, search, browser, voice, MCP and
+language servers, and says what to do about each problem.
 
 | You see | It means |
 |---|---|
@@ -315,29 +350,34 @@ MCP and language servers, and says what to do about each problem.
 | Pages can't be read | The site turns bots away. Run the installer again if `/doctor` says Camoufox is missing |
 | It was built here and that failed | The log is `~/.local/share/chucknorris/rust-build.log`. The Chuck you had keeps working |
 
+Anything else: [open an issue](https://github.com/the-priest/ChuckNorris/issues) with what you asked, what happened, and
+what `chuck doctor` says. It prints no keys, but look it over before you post it.
+
 ## Building and testing
+
+You need Rust 1.88+, GTK 4.14+ and libadwaita 1.5+. In a clone of the repository, `./install.sh` builds and installs it. By hand:
 
 ```bash
 cargo build --release -p chuck
 ```
 
 ```bash
-cargo build --release -p chuck --no-default-features   # the terminal only, no GTK needed
-```
-
-```bash
 cargo test --workspace
 ```
 
+The terminal only, with no GTK needed:
+
 ```bash
-xvfb-run -a cargo run -p chuck-ui --example shot -- run out.png   # draws the real window
+cargo build --release -p chuck --no-default-features
 ```
 
-The tests run whole jobs against a scripted model that misbehaves the way real ones do, and a local web
-server, so nothing needs a key. [ARCHITECTURE.md](ARCHITECTURE.md) explains how Chuck is put together,
-and [CHANGELOG.md](CHANGELOG.md) what changed.
+About 650 tests, many of them whole jobs, run against a scripted model that misbehaves the way real ones do and a local
+web server, so nothing needs a key. They show that Chuck does its part. How clever a job turns out is up to the model.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how Chuck is put together, and [CHANGELOG.md](CHANGELOG.md) what changed.
 
-Licence: MIT. The dictionaries that tell the voice how English words are said come from
-[Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in `crates/chuck-voice/src/words`). The typefaces are
-[Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), under the
-SIL Open Font License (`crates/chuck-ui/fonts`).
+## Licence
+
+[MIT](LICENSE): use it, change it, pass it on. Two parts come from others, under their own licences: the dictionaries
+that tell the voice how English words are said, from [Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in
+`crates/chuck-voice/src/words`), and the typefaces [Inter](https://github.com/rsms/inter) and
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License, in `crates/chuck-ui/fonts`).

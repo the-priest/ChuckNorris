@@ -344,6 +344,30 @@ fn text(m: &serde_json::Value) -> String {
 /// no content: told it didn't run), then a block never closed (told), then
 /// everything in DSML. That runs, and the job finishes through the gate.
 #[test]
+fn a_tool_there_is_none_of_is_told_to_the_ai_and_not_shown() {
+    let dir = tmp("no-such-tool");
+    let model = Arc::new(Scripted::new().respond(|req| {
+        let last = last_user(req);
+        if last.contains("there is no tool `hardware`") {
+            assert!(last.contains("RAN `echo here`"), "the call beside it ran: {last}");
+            "Asking the right one.\n```healthcheck\n```".into()
+        } else if req.messages.len() == 2 {
+            "Having a look.\n```hardware this computer\n```\n```bash\necho here\n```".into()
+        } else {
+            assert!(!last.contains("NOT run"), "a name that can only mean one tool is that tool: {last}");
+            "All fine.".into()
+        }
+    }));
+    let (tx, rx) = channel();
+    let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, ..RuntimeConfig::default() };
+    let r = Runtime::new(model.clone(), cfg, Events(Some(tx))).run(Job::new("is this machine all right?", &dir));
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let said: String = rx.try_iter().filter_map(|e| match e { Event::Said { text, .. } => Some(text + "\n"), _ => None }).collect();
+    assert!(said.contains("Having a look.") && !said.contains("```") && !said.contains("hardware"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn calls_written_wrong_are_corrected_and_the_job_finishes() {
     let dir = tmp("malformed");
     let model = Arc::new(Scripted::new().respond(|req| {

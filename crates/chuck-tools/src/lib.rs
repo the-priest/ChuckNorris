@@ -18,7 +18,7 @@ pub use chuck_office::scratch;
 
 pub use markers::{defang, refang};
 pub use native::normalize_calls;
-pub use blocks::{close_up, written_from, with_password, written_like, clean_head, edit_pairs, file_blocks, prose, native_tool_markup, tool_blocks, unclosed, without_made_up_turns, FileBlock, ToolBlock};
+pub use blocks::{close_up, written_from, with_password, written_like, clean_head, edit_pairs, file_blocks, prose, native_tool_markup, tool_blocks, unclosed, unknown_calls, without_made_up_turns, FileBlock, ToolBlock};
 pub use snapshot::{changes_between, diff_between, ChangeKind, Snapshot};
 pub use fs::{append_file, delete_file, edit_file, edit_office, edit_pdf, read_page, safe, unified, write_file, Change, FsError};
 pub use run::{bash, call_myself, kill_all, kill_env, kill_session, pids_with_env, readable, running, session, session_pids, tag, RunOpts, RunResult, Service, Wrap,

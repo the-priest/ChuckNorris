@@ -14,6 +14,12 @@ use std::time::{Duration, Instant};
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
     "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
     "draw", "secret", "think", "routine", "recall", "mail", "calendar", "hear", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+/// What a call to a tool there is none of gets back.
+pub fn no_such_tool(name: &str, tags: &[&str]) -> String {
+    let near = chuck_tools::native::meant(name, tags).map(|t| format!(" Did you mean ```{t}```?")).unwrap_or_default();
+    format!("[NOT run: there is no tool `{name}`.{near} The tools: {}, write, append, edit, patch. (Something to show the user goes in a ```text block)]", tags.join(", "))
+}
+
 /// A call the Lead's loop handles itself (ask, done, browse, folder…).
 #[derive(Clone, Debug)]
 pub struct LeadCall {
@@ -522,6 +528,10 @@ impl<'a> Exec<'a> {
             res.feedback.push(format!("[NOT run: `{open}` was never closed with ``` (or ```` for a four-backtick \
                 block), so nothing in it was done — send it again, closed. A file too big for one reply: ```write``` \
                 its first part, then ```append``` the rest a part at a time]"));
+        }
+        for b in chuck_tools::unknown_calls(reply, tags) {
+            res.malformed = true;
+            res.feedback.push(no_such_tool(&b.tag, tags));
         }
         let mut items: Vec<(usize, Item)> = file_blocks(reply).into_iter().map(|b| (b.start, Item::File(b))).collect();
         items.extend(tool_blocks(reply, tags).into_iter().map(|b| (b.start, Item::Tool(b))));
