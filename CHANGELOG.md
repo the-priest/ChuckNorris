@@ -32,6 +32,12 @@
   no password, nothing to set up), notices when a later mail changed what an earlier one said, and tells which times are
   free. The answer opens as a finished draft in your own mail program, an appointment in your calendar. It never sends
   anything, and it asks before it reads (Settings › Jobs, or `chuck access mail on`, to allow it for good).
+- **The voice speaks proper English.** It is given every word in the sounds it was taught, from a dictionary of
+  180,000, so nothing sounds foreign any more: "BBC" is three plain letters, and "I read it" and "to read it", "a live
+  wire" and "they live here" are told apart by the words around them. Where a piece of news is from stays on the screen
+  instead of being read out in brackets, and what people write but never say is said the way they would: "€193.3bn",
+  "<85 °C", "6.2/16 GB", "3 Mar", a file by its name, a command as "the command shown". A title of a word or two is
+  said together with what follows it.
 - **It listens to recordings.** A voice message, a meeting, a talk, a film: it writes down what is said, with the times
   and, if you want, who says what, in nearly a hundred languages, and makes subtitles. "Here's our meeting, write the
   minutes" is one job. The model runs on your computer (an hour takes about five minutes) and nothing is uploaded; it is

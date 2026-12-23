@@ -1,0 +1,76 @@
+"""english.py by itself: how some sentences are said (tests/english.rs runs this)."""
+import os
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+src = os.path.join(here, "..", "src")
+sys.path.insert(0, src)
+sys.dont_write_bytecode = True
+from english import English, numbered, nth, year  # noqa: E402
+
+asked = []
+
+
+def foreign(word):                                  # espeak-ng's part, for a word no dictionary has
+    asked.append(word)
+    return "ɡlˈɔ^ɪpə^ʊ"
+
+
+def words(name):
+    return os.path.join(src, "words", name)
+
+
+say = English(words("american.z"), foreign, False, words("names.txt"))
+WANT = [
+    # letters are said one by one, the last one loudest
+    ("BBC", "bˌibˌisˈi"), ("The CPU and the GPU", "ðə sˌipˌijˈu ænd ðə ʤˌipˌijˈu"), ("the US", "ðə jˌuˈɛs"), ("two PDFs", "tˈu pˌidˌiˈɛfs"[:-1] + "z"),
+    ("NASA and the EU", "nˈæsə ænd ði ˌijˈu"), ("DO NOT TOUCH IT", None),
+    # one spelling, two words
+    ("I read the report and I will read it again.", "ˌI ɹˈɛd ðə ɹəpˈɔɹt ænd ˌI wɪl ɹˈid ɪt əɡˈɛn."),
+    ("They live near a live wire.", "ðˌA lˈɪv nˌɪɹ ɐ lˈIv wˈIəɹ."),
+    ("Please close the door, it is close to me.", None),
+    ("They record a record.", None), ("Prices increase; the increase was small.", None),
+    # numbers
+    ("3.2% of 500", "θɹˈi pˈYnt tˈu pəɹsˈɛnt ʌv fˈIv hˈʌndɹəd"), ("in 1905", None),
+    # an own name, one from the list, one nobody knows
+    ("Cuphead", "kˈʌphˌɛd"), ("sudo", "sˈudu"), ("json", "ʤˈAsᵊn"), ("Glojpo", "ɡlˈYpO"),
+    ("me@home", "mˌi æt hˈOm"), ("", ""), ("…", "…"), ("?!", "?!"), ("“Yes,” they said.", None),
+]
+bad = 0
+for text, want in WANT:
+    got = say(text)
+    if want is not None and got != want:
+        bad += 1
+        print(f"{text!r}: {got} instead of {want}")
+# the same word both ways in one sentence
+for text, a, b in [("Please close the door, it is close to me.", "klˈOz", "klˈOs"), ("They record a record.", "ɹəkˈɔɹd", "ɹˈɛkəɹd"),
+                   ("Prices increase; the increase was small.", "ɪnkɹˈis", "ˈɪnkɹˌis"), ("I object to that object.", "əbʤˈɛkt", "ˈɑbʤəkt")]:
+    got = say(text)
+    if a not in got or b not in got or got.index(a) > got.rindex(b):
+        bad += 1
+        print(f"{text!r}: {got}, wanted {a} and then {b}")
+for got, want in [(numbered(1234), "one thousand two hundred thirty four"), (nth(22), "twenty second"), (nth(30), "thirtieth"),
+                  (year(1905), "nineteen oh five"), (year(2008), "two thousand eight"), (year(2026), "twenty twenty six"), (year(1900), "nineteen hundred")]:
+    if got != want:
+        bad += 1
+        print(f"{got} instead of {want}")
+if asked != ["Glojpo"]:
+    bad += 1
+    print("asked espeak-ng for", asked)
+# a British voice has words of its own
+british = English(words("british.z"), foreign, True, words("names.txt"))
+if "Q" not in british("Go home, GitHub and Cuphead.") or "O" in british("Go home, GitHub and Cuphead."):
+    bad += 1
+    print("british:", british("Go home, GitHub and Cuphead."))
+# only sounds Kokoro knows, whatever comes in
+KNOWN = set(" ;:,.!?—…()“”ˈˌː" "AIOQWYTaiuæɑɒɔəɛɜɪʊʌᵻᵊɐbdfhjklmnpstvwzðŋɡɹɾʃʒʤʧθ")
+LINES = open(os.path.join(src, "clean.rs"), encoding="utf-8").read().splitlines()[::3]
+for s in (say, british):
+    odd = {}
+    for line in LINES:
+        for c in set(s(line)) - KNOWN:
+            odd.setdefault(c, line)
+    if odd:
+        bad += 1
+        print("sounds it was never taught:", odd)
+sys.exit(1 if bad else 0)

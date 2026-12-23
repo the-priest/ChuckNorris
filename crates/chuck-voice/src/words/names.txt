@@ -1,0 +1,100 @@
+# Names of the computer world and the news that no dictionary has, or has
+# wrong, in Misaki's letters for sounds: one word and its sounds a line. A word
+# in small letters is found however it is written.
+ai	ˌAˈI
+alsa	ˈælsə
+appimage	ˈæpˌɪmɪʤ
+arm64	ˈɑɹm sˈɪksti fˈɔɹ
+async	ˈAsˌɪŋk
+asus	Asˈus
+bloomberg	blˈumbˌɜɹɡ
+btrfs	bˈʌɾəɹ ˌɛfˈɛs
+chmod	ʧˈAnʤ mˈOd
+chown	ʧˈAnʤ ˈOnəɹ
+config	kˈɑnfˌɪɡ
+configs	kˈɑnfˌɪɡz
+crontab	kɹˈɑntˌæb
+cuda	kˈudə
+cuphead	kˈʌphˌɛd
+CUPS	kˈʌps
+deepseek	dˈipsˌik
+dirs	dˈɜɹz
+dpkg	dˈi pˈækɪʤ
+duckduckgo	dˌʌkdˌʌkɡˈO
+emacs	ˈimˌæks
+erdogan	ˈɛɹdəwˌɑn
+euronews	jˈʊɹOnˌuz
+ffmpeg	ˌɛfˌɛfˈɛmpˌɛɡ
+firefox	fˈIəɹfˌɑks
+flathub	flˈæthˌʌb
+github	ɡˈɪthˌʌb
+gitlab	ɡˈɪtlˌæb
+gmail	ʤˈimˌAl
+gog	ɡˈɑɡ
+golang	ɡˈOlˌæŋ
+grub	ɡɹˈʌb
+h264	ˈAʧ tˈu sˈɪks fˈɔɹ
+h265	ˈAʧ tˈu sˈɪks fˈIv
+initramfs	ɪnˈɪt ɹˈæm ˌɛfˈɛs
+ios	ˌIˌOˈɛs
+jinping	ʤˌɪnpˈɪŋ
+journalctl	ʤˈɜɹnᵊl kəntɹˈOl
+json	ʤˈAsᵊn
+khamenei	kˌɑmənˈA
+kubectl	kjˈub kəntɹˈOl
+kyiv	kˈiv
+lenovo	lənˈOvO
+libreoffice	lˈibɹəˌɔfəs
+localhost	lˈOkᵊlhˌOst
+LUKS	lˈʌks
+lutris	lˈutɹɪs
+macron	mɑkɹˈOn
+manjaro	mænʤˈɑɹO
+mariadb	məɹˈiə dˌibˈi
+merz	mˈɛɹts
+modi	mˈOdi
+mountpoint	mˈWntpˌYnt
+neovim	nˌiOvˈɪm
+nginx	ˈɛnʤɪn ˈɛks
+ollama	Olˈɑmə
+openai	ˌOpᵊnˌAˈI
+orban	ˈɔɹbɑn
+orbán	ˈɔɹbɑn
+paypal	pˈApˌæl
+postgres	pˈOstɡɹˌɛs
+postgresql	pˈOstɡɹˌɛs kjˌuˈɛl
+pulseaudio	pˈʌlsˌɔdiO
+putin	pˈutᵊn
+pytest	pˈItˌɛst
+qwen	kwˈɛn
+realtek	ɹˈiəltˌɛk
+rebase	ɹˌibˈAs
+redis	ɹˈɛdɪs
+rocm	ɹˈɑkəm
+SATA	sˈAɾə
+snapd	snˈæp dˈi
+sqlite	sˈikwəlˌIt
+stderr	stˈændəɹd ˈɛɹəɹ
+stdin	stˈændəɹd ˈɪn
+stdout	stˈændəɹd ˈWt
+sudo	sˈudu
+systemctl	sˈɪstəm kəntɹˈOl
+systemd	sˈɪstəm dˈi
+tiktok	tˈɪktˌɑk
+tmux	tˈimˌʌks
+todo	tˈudˌu
+toml	tˈɑmᵊl
+typescript	tˈIpskɹˌɪpt
+ubuntu	ubˈuntu
+valorant	vˈæləɹənt
+vite	vˈit
+vscode	vˌiˌɛs kˈOd
+whatsapp	wˈʌtsˌæp
+wikipedia	wˌɪkəpˈidiə
+xi	ʃˈi
+xiaomi	ʃˈWmi
+xorg	ˈɛksˌɔɹɡ
+yaml	jˈæmᵊl
+zelensky	zəlˈɛnski
+zelenskyy	zəlˈɛnski
+ZIP	zˈɪp

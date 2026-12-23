@@ -328,4 +328,5 @@ The tests run whole jobs against a scripted model that misbehaves the way real o
 server, so nothing needs a key. [ARCHITECTURE.md](ARCHITECTURE.md) explains how Chuck is put together,
 and [CHANGELOG.md](CHANGELOG.md) what changed.
 
-Licence: MIT.
+Licence: MIT. The dictionaries that tell the voice how English words are said come from
+[Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in `crates/chuck-voice/src/words`).

@@ -29,6 +29,9 @@ pub const KOKORO_VOICES: &[(&str, &str)] = &[
 ];
 
 const KOKORO_SERVER: &str = include_str!("kokoro_server.py");
+/// How English is said: beside the server, which reads them.
+const ENGLISH: [(&str, &[u8]); 4] = [("english.py", include_bytes!("english.py")), ("american.z", include_bytes!("words/american.z")),
+    ("british.z", include_bytes!("words/british.z")), ("names.txt", include_bytes!("words/names.txt"))];
 pub(crate) const STT_SERVER: &str = include_str!("stt_server.py");
 
 // ── where things are (the installer's places, shared with the Python app) ──
@@ -56,13 +59,14 @@ pub fn kokoro_ready() -> bool {
     voice_python().is_some() && m.exists() && v.exists()
 }
 
-/// A sidecar script, written where it can be run from: the one built into
-/// this binary, so it always matches.
-pub(crate) fn sidecar(name: &str, text: &str) -> std::io::Result<PathBuf> {
+/// A sidecar script (or what it reads), written where it can be run from: the
+/// one built into this binary, so it always matches.
+pub(crate) fn sidecar(name: &str, text: impl AsRef<[u8]>) -> std::io::Result<PathBuf> {
+    let text = text.as_ref();
     let dir = data_dir().join("rust-sidecars");
     std::fs::create_dir_all(&dir)?;
     let p = dir.join(name);
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(text) {
+    if std::fs::read(&p).ok().as_deref() != Some(text) {
         let tmp = dir.join(format!(".{name}.{}", std::process::id()));
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, &p)?;
@@ -263,6 +267,9 @@ impl Kokoro {
     fn start() -> Result<Kokoro, String> {
         let py = voice_python().ok_or("Kokoro isn't installed")?;
         let (model, voices) = kokoro_files();
+        for (name, what) in ENGLISH {
+            sidecar(name, what).map_err(|e| e.to_string())?;
+        }
         let script = sidecar("kokoro_server.py", KOKORO_SERVER).map_err(|e| e.to_string())?;
         let argv = vec![py.display().to_string(), "-u".into(), script.display().to_string(),
                         model.display().to_string(), voices.display().to_string()];

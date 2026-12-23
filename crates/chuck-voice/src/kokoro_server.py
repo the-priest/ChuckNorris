@@ -20,9 +20,12 @@ says whether it does ("pauses").
 
 A language Kokoro doesn't speak has a voice of its own: with "model" (the
 .onnx of a Piper voice, its .onnx.json beside it) that one says the text.
+
+english.py (and its dictionaries) lie beside this script: how English is said.
 """
 import inspect
 import json
+import os
 import sys
 import unicodedata
 
@@ -121,6 +124,40 @@ def sounds(text, lang):
                                 language_switch="remove-flags").strip()
 
 
+# espeak-ng's letters for two sounds that are one, and the one Kokoro learned for them
+TWO_IN_ONE = (("a^ɪ", "I"), ("a^ʊ", "W"), ("d^z", "ʣ"), ("d^ʒ", "ʤ"), ("e^ɪ", "A"), ("o^ʊ", "O"), ("ə^ʊ", "Q"), ("s^s", "S"), ("t^s", "ʦ"),
+              ("t^ʃ", "ʧ"), ("ɔ^ɪ", "Y"), ("^", ""), ("-", ""))
+
+
+class Reader:
+    """Texts in the sounds Kokoro learned. It was taught in an alphabet of its
+    own, and given another one it speaks like a foreigner."""
+
+    def __init__(self):
+        self.backends, self.english = {}, {}
+
+    def espeak(self, text, lang):
+        b = self.backends.get(lang)
+        if b is None:
+            from phonemizer.backend import EspeakBackend
+            b = self.backends[lang] = EspeakBackend(lang, preserve_punctuation=True, with_stress=True, tie="^", language_switch="remove-flags")
+        return "".join(b.phonemize([text])[:1]).strip()
+
+    def __call__(self, text, lang, british):
+        if lang.startswith("en"):
+            e = self.english.get(british)
+            if e is None:
+                from english import English
+                here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "british" if british else "american") + ".z"
+                e = self.english[british] = English(here, lambda w: self.espeak(w, "en-gb" if british else "en-us"), british,
+                                                    os.path.join(os.path.dirname(here), "names.txt"))
+            return e(text)
+        said = self.espeak(text.strip().replace("«", "“").replace("»", "”"), lang)
+        for a, b in TWO_IN_ONE:
+            said = said.replace(a, b)
+        return said
+
+
 def level(np, audio, rate):
     """As loud as Kokoro is, at its rate."""
     audio = np.asarray(audio, dtype="float32").reshape(-1)
@@ -151,7 +188,7 @@ def main():
     except Exception as ex:                      # report, don't just die
         print(json.dumps({"ready": False, "error": f"{ex.__class__.__name__}: {ex}"}), flush=True)
         return 1
-    styles, others = {}, {}
+    styles, others, read, last = {}, {}, Reader(), [""]
 
     def style(spec):
         """'am_michael' or a blend 'am_michael:0.6,am_fenrir:0.4'."""
@@ -168,6 +205,7 @@ def main():
 
     pauses = "sentence_pause" in inspect.signature(engine.create).parameters
     try:                                   # the first inference is the slow one: pay it now
+        read("Ready.", "en-us", False)
         engine.create("Ready.", voice=style("am_michael"))
     except Exception:
         pass
@@ -189,17 +227,22 @@ def main():
                     others[req["model"]] = Piper(np, req["model"], sounds)
                 audio = others[req["model"]].say(req["text"], speed_now[0])
             else:
-                text, lang = req["text"], req.get("lang") or "en-us"
-                if not lang.startswith("en"):
-                    text = "".join(c for c in sounds(text, lang) if c in engine.tokenizer.vocab or c.isspace())
-                    how["is_phonemes"] = True
-                audio, _sr = engine.create(text, voice=style(req.get("voice") or "am_michael"),
-                                           speed=speed_now[0], lang=lang, **how)
+                text, lang, voice = req["text"], req.get("lang") or "en-us", req.get("voice") or "am_michael"
+                try:
+                    said = read(text, lang, voice.startswith("b"))
+                except Exception as ex:                 # (kokoro-onnx has a way of its own, not as good)
+                    if not lang.startswith("en"):
+                        raise
+                    said, last[0] = "", f"{ex.__class__.__name__}: {ex}"
+                said = "".join(c for c in said if c in engine.tokenizer.vocab or c.isspace())
+                if said.strip():
+                    text, how["is_phonemes"] = said, True
+                audio, _sr = engine.create(text, voice=style(voice), speed=speed_now[0], lang=lang, **how)
             audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:
                 fh.write(pcm.tobytes())
-            print(json.dumps({"id": rid, "ok": True, "samples": int(pcm.size)}), flush=True)
+            print(json.dumps({"id": rid, "ok": True, "samples": int(pcm.size), **({"note": last[0]} if last[0] else {})}), flush=True)
         except Exception as ex:
             print(json.dumps({"id": rid, "ok": False, "error": f"{ex.__class__.__name__}: {ex}"}),
                   flush=True)

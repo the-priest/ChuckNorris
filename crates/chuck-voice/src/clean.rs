@@ -35,11 +35,16 @@ fn say_code(code: &str, w: &Says) -> String {
     if code.is_empty() {
         return " ".into();
     }
-    if code.chars().count() > 32 || code.contains('\n') {
-        let cmd = rx!(r"^(?:sudo |pip|npm|git|apt|pacman|cargo|python|make|docker|curl|cd )");
-        return format!(" {} ", if cmd.is_match(code).unwrap_or(false) { w.command } else { w.code });
+    // a file is called by its name, an address is a link
+    if rx!(r"^https?://\S+$").is_match(code).unwrap_or(false) {
+        return format!(" {} ", w.link);
     }
-    let code = if code.contains('/') && !code.contains(' ') { sub(rx!(r"^.*/(?=.)"), code, "") } else { code.to_string() };
+    let code = if code.contains('/') && !code.contains(' ') { sub(rx!(r"^.*/(?=.)"), code.trim_end_matches('/'), "") } else { code.to_string() };
+    if code.chars().count() > 32 || code.contains('\n') {
+        // (words with a space between them that start small: a command)
+        let cmd = rx!(r"^(?:\$ ?)?(?:\./)?[a-z][\w.-]*(?: |$)");
+        return format!(" {} ", if cmd.is_match(&code).unwrap_or(false) { w.command } else { w.code });
+    }
     format!(" {} ", sub(rx!(r"[-_=<>{}()\[\];$`\\|]+"), &code, " ").trim())
 }
 
@@ -49,19 +54,34 @@ const ABBR: &[(&str, &str)] = &[
     (r"(?i)\be\.\s?g\.,?", "for example"), (r"(?i)\bi\.\s?e\.,?", "that is"),
     (r"\b(?i:etc)\.(?=\s+[A-Z]|\s*$)", "et cetera."), (r"(?i)\betc\.?(?!\w)", "et cetera"),
     (r"(?i)\bvs\.?(?=\s)", "versus"), (r"(?i)\bapprox\.", "approximately"), (r"(?i)\bw/o\b", "without"),
-    (r"(?i)\bw/(?=\s)", "with"), (r"(?i)\bfyi\b", "for your information"), (r"(?i)\bimo\b", "in my opinion"),
+    (r"(?i)\bw/(?=\s)", "with"), (r"(?i)\ba\.?k\.?a\.?(?=\s)", "also known as"), (r"(?i)\bincl\.?(?=\s)", "including"),
+    (r"(?i)\bexcl\.?(?=\s)", "excluding"), (r"(?i)\bmax\.(?=\s)", "at most"), (r"(?i)\bmin\.(?=\s+\d)", "at least"), (r"(?i)\bavg\b\.?(?=\s)", "average"),
+    (r"(?i)\besp\.(?=\s)", "especially"), (r"(?i)\bca\.(?=\s+\d)", "about"), (r"(?i)\best\.(?=\s+\d)", "established"), (r"(?i)\bgovt\b\.?", "government"),
+    (r"(?i)\bdept\.(?=\s)", "department"), (r"\bYoY\b", "year over year"), (r"\bMoM\b", "month over month"), (r"\bQoQ\b", "quarter over quarter"),
+    (r"\bAT&T\b", "A T and T"), (r"(?<=[A-Z])&(?=[A-Z])", " and "), (r"(?<=\p{L})\(s\)", "s"), (r"\bN/A\b", "not available"),
+    (r"(?i)\bfyi\b", "for your information"), (r"(?i)\bimo\b", "in my opinion"),
     (r"(?i)\btl;dr\b:?", "in short,"),
     (r"\bDr\.(?=\s+[A-Z])", "Doctor"), (r"\bMr\.(?=\s)", "Mister"), (r"\bMrs\.(?=\s)", "Missus"), (r"\bMs\.(?=\s)", "Miz"),
     (r"\bProf\.(?=\s)", "Professor"), (r"\bSt\.(?=\s+[A-Z])", "Saint"), (r"\bJr\.(?=\s+[a-z])", "Junior"), (r"\bSr\.(?=\s+[a-z])", "Senior"),
     (r"\b(?:No|Nr)\.\s*(?=\d)", "number "), (r"\b[Ff]ig\.\s*(?=\d)", "figure "), (r"\b[Vv]ol\.\s*(?=\d)", "volume "),
     (r"\b[Pp]p?\.\s*(?=\d)", "page "), (r"\b[Cc]h\.\s*(?=\d)", "chapter "), (r"\b[Ss]ec\.\s*(?=\d)", "section "),
+    (r"\bSen\.(?=\s+[A-Z])", "Senator"), (r"\bRep\.(?=\s+[A-Z])", "Representative"), (r"\bGov\.(?=\s+[A-Z])", "Governor"),
+    (r"\bGen\.(?=\s+[A-Z])", "General"), (r"\bCapt\.(?=\s+[A-Z])", "Captain"), (r"\bLt\.(?=\s+[A-Z])", "Lieutenant"),
+    (r"\bSgt\.(?=\s+[A-Z])", "Sergeant"), (r"\bCol\.(?=\s+[A-Z])", "Colonel"), (r"\bRev\.(?=\s+[A-Z])", "Reverend"),
     (r"\bInc\.(?=\s+[a-z])", "Inc"), (r"\bLtd\.(?=\s+[a-z])", "Limited"), (r"\bCo\.(?=\s+[a-z])", "Company"), (r"\bCorp\.(?=\s+[a-z])", "Corporation"),
-    (r"\bJan\.(?=\s)", "January"), (r"\bFeb\.(?=\s)", "February"), (r"\bMar\.(?=\s+\d)", "March"), (r"\bApr\.(?=\s)", "April"),
-    (r"\bJun\.(?=\s)", "June"), (r"\bJul\.(?=\s)", "July"), (r"\bAug\.(?=\s)", "August"), (r"\bSept?\.(?=\s)", "September"),
-    (r"\bOct\.(?=\s)", "October"), (r"\bNov\.(?=\s)", "November"), (r"\bDec\.(?=\s)", "December"),
+    (r"\bJan(?:\.(?=\s)|(?=\s+\d)|(?<=\d Jan)\b)", "January"), (r"\bFeb(?:\.(?=\s)|(?=\s+\d)|(?<=\d Feb)\b)", "February"),
+    (r"\bMar(?:\.?(?=\s+\d)|(?<=\d Mar)\b)", "March"), (r"\bApr(?:\.(?=\s)|(?=\s+\d)|(?<=\d Apr)\b)", "April"),
+    (r"\bJun(?:\.(?=\s)|(?=\s+\d)|(?<=\d Jun)\b)", "June"), (r"\bJul(?:\.(?=\s)|(?=\s+\d)|(?<=\d Jul)\b)", "July"),
+    (r"\bAug(?:\.(?=\s)|(?=\s+\d)|(?<=\d Aug)\b)", "August"), (r"\bSept?(?:\.(?=\s)|(?=\s+\d)|(?<=\d Sep)\b)", "September"),
+    (r"\bOct(?:\.(?=\s)|(?=\s+\d)|(?<=\d Oct)\b)", "October"), (r"\bNov(?:\.(?=\s)|(?=\s+\d)|(?<=\d Nov)\b)", "November"),
+    (r"\bDec(?:\.(?=\s)|(?=\s+\d)|(?<=\d Dec)\b)", "December"),
     (r"\b(\d+)\s?(?i:a\.m\.)(?=\s+[a-z\d(])", "$1 AM"), (r"\b(\d+)\s?(?i:p\.m\.)(?=\s+[a-z\d(])", "$1 PM"),
     (r"(?i)\b(\d+)\s?a\.m\.", "$1 AM."), (r"(?i)\b(\d+)\s?p\.m\.", "$1 PM."),
-    (r"(?<=\d)\s?min\.(?=\s+[a-z])", " minutes"), (r"(?<=\d)\s?hrs?\.(?=\s+[a-z])", " hours"),
+    (r"(?<=\d)\s?mins?\b(?:\.(?=\s+[a-z]))?", " minutes"), (r"(?<=\d)\s?h(?:rs?)?\b(?:\.(?=\s+[a-z]))?", " hours"),
+    (r"(?<=\d)\s?secs?\b(?:\.(?=\s+[a-z]))?", " seconds"), (r"(?<=\d)\s?yrs?\b(?:\.(?=\s+[a-z]))?", " years"), (r"(?<=\d)\s?wks?\b", " weeks"),
+    (r"(?i)\bhrs\b", "hours"), (r"(?i)\byrs\b", "years"), (r"(?i)\bmins\b", "minutes"), (r"(?i)\bsecs\b", "seconds"),
+    (r"(?<=\d hours )(\d+)m\b", "$1 minutes"), (r"(?<![\w.$€£])(\d+)m (?=\d+(?:\.\d+)?s\b)", "$1 minutes "), (r"(?<![\w.$€£])(\d+)m(?= (?:ago|later|left)\b)", "$1 minutes"),
+    (r"(?<=\d)d(?= (?:ago|later|left|\d+ hours)\b)", " days"),
 ];
 
 /// Units after a number, and how they are said.
@@ -70,7 +90,11 @@ const UNITS: &[(&str, &str)] = &[
     ("GiB", "gigabytes"), ("TB", "terabytes"), ("TiB", "terabytes"), ("Mbps", "megabits per second"), ("Mbit/s", "megabits per second"),
     ("Gbps", "gigabits per second"), ("Gbit/s", "gigabits per second"), ("ms", "milliseconds"), ("s", "seconds"), ("GHz", "gigahertz"),
     ("MHz", "megahertz"), ("mAh", "milliamp hours"), ("km/h", "kilometres an hour"), ("mph", "miles an hour"), ("fps", "frames a second"),
-    ("rpm", "revolutions a minute"),
+    ("rpm", "revolutions a minute"), ("FPS", "frames a second"), ("RPM", "revolutions a minute"), ("km", "kilometers"), ("cm", "centimeters"),
+    ("mm", "millimeters"), ("kg", "kilograms"), ("mg", "milligrams"), ("lbs", "pounds"), ("lb", "pounds"), ("oz", "ounces"), ("ft", "feet"),
+    ("ml", "milliliters"), ("mL", "milliliters"), ("kWh", "kilowatt hours"), ("Wh", "watt hours"), ("kW", "kilowatts"), ("MW", "megawatts"),
+    ("GW", "gigawatts"), ("W", "watts"), ("V", "volts"), ("Hz", "hertz"), ("kHz", "kilohertz"), ("dB", "decibels"), ("nm", "nanometers"),
+    ("μs", "microseconds"), ("µs", "microseconds"), ("Mb/s", "megabits per second"), ("Gb/s", "gigabits per second"), ("MP", "megapixels"),
 ];
 
 fn abbr() -> &'static [(Regex, &'static str)] {
@@ -90,6 +114,7 @@ fn say_inside(s: String) -> String {
             m => format!("{h} {m}"),
         }
     });
+    s = sub(rx!(r"(?<![\w.:])(\d{1,2}):(\d{1,2})(?![\w:])"), &s, "$1 to $2");
     // an address, a version, then any dotted name
     s = sub_with(rx!(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"), &s, |c| c[0].replace('.', " dot "));
     s = sub_with(rx!(r"\b\d+(?:\.\d+){2,}\b"), &s, |c| c[0].replace('.', " point "));
@@ -104,11 +129,14 @@ fn say_inside(s: String) -> String {
     });
     s = sub(rx!(r"(?<![\p{L}\d] )(?<=\b[A-Z])\.(?=\s+[A-Z][a-z])(?<!\b(?:[Pp]lan|[Tt]ype|[Pp]art|[Ss]tep|[Cc]ase|[Tt]eam) [A-Z]\.)"), &s, "");
     s = sub(rx!(r"(?<=[\p{L}\d]):(?=[\p{L}\d])"), &s, " ");
-    s = sub_with(rx!(r"(?<=\d)\s?(KiB|MiB|GiB|TiB|[KkMGT]B|Mbps|Gbps|[MG]bit/s|ms|GHz|MHz|mAh|km/h|mph|fps|rpm|s)(/s)?(?![\w/])"), &s, |c| {
-        let said = UNITS.iter().find(|(u, _)| *u == &c[1]).map_or("", |(_, s)| s);
-        format!(" {said}{}", if c.get(2).is_some() { " per second" } else { "" })
+    s = sub_with(rx!(r"(?<=\d)(\+)?\s?(KiB|MiB|GiB|TiB|[KkMGT]B|Mbps|Gbps|[MG]bit/s|[MG]b/s|ms|[μµ]s|GHz|MHz|kHz|Hz|mAh|km/h|mph|fps|FPS|rpm|RPM|kWh|Wh|[kMG]W|W|V|km|cm|mm|nm|kg|mg|lbs?|oz|ft|m[lL]|dB|MP|s)(/s)?(?![\w/&'])"), &s, |c| {
+        let said = UNITS.iter().find(|(u, _)| *u == &c[2]).map_or("", |(_, s)| s);
+        format!("{} {said}{}", if c.get(1).is_some() { " or more" } else { "" }, if c.get(3).is_some() { " per second" } else { "" })
     });
-    s = sub(rx!(r"(?<=\b1 )(kilobyte|megabyte|gigabyte|terabyte|millisecond|second)s\b"), &s, "$1");
+    s = sub(rx!(r"(?<=\d)\+(?!\w)"), &s, " or more");
+    s = sub(rx!(r"(?<![\d.,])(1 (?:kilobyte|megabyte|gigabyte|terabyte|millisecond|second|minute|hour|day|week|year|kilometer|centimeter|millimeter|kilogram|milligram|pound|ounce|milliliter|watt|volt|decibel|degree|time))s\b"), &s, "$1");
+    // "a 16 gigabyte stick", but "16 gigabytes"
+    s = sub(rx!(r"(?i)\b(an?|your|my|this|that|its|each|every|another|the)( (?:new |old |second |first |big |small )?\d+(?:\.\d+)?) (gigabyte|megabyte|terabyte|kilobyte|watt|volt|kilowatt|kilometer|centimeter|millimeter|kilogram|gigahertz|megahertz|megapixel|pound|ounce|minute|hour|second|day|week|year)s(?= (?!of|free|used|left|ago|long|and|or|to|in|on|at|is|was|are|were|per|a|the|for|from|with|later|away|more|less|than|total|it|that)[a-z])"), &s, "$1$2 $3");
     sub(rx!(r"(?<=\p{L})/(?=\p{L})"), &s, " ")
 }
 
@@ -168,11 +196,55 @@ fn blocks(text: &str) -> String {
     s
 }
 
+/// What parts of a number are called: 3/4, 1/2.
+fn fraction(up: u32, down: u32) -> Option<String> {
+    let name = match down { 2 => "half", 3 => "third", 4 => "quarter", 5 => "fifth", 8 => "eighth", 16 => "sixteenth", _ => return None };
+    match up {
+        1 => Some(if down == 8 { "an eighth".into() } else { format!("a {name}") }),
+        _ if up < down => Some(format!("{up} {name}s")),
+        _ => None,
+    }
+}
+
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 /// The abbreviations and signs of an English text.
 fn english(mut s: String) -> String {
+    // 2026-12-22 is December 22nd
+    s = sub_with(rx!(r"(?<![\w-])(1\d{3}|20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\w-])(,?)"), &s, |c| {
+        let n = |i: usize| c[i].parse::<usize>().unwrap_or(1);
+        format!("{} {}, {}{}", MONTHS[n(2) - 1], n(3), &c[1], &c[4])
+    });
+    s = sub(rx!(r"\b24/7\b"), &s, "24 7");
+    s = sub_with(rx!(r"(?<![\w/.])(\d+)[ \t]+([1357])/(2|4|8|16)(?![\w/])"), &s, |c| {
+        fraction(c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0)).map_or(c[0].to_string(), |f| format!("{} and {f}", &c[1]))
+    });
+    s = sub_with(rx!(r"(?<![\w/.])(\d+)/(\d+)(?![\w/])"), &s, |c| {
+        let (a, b) = (c[1].parse().unwrap_or(0u32), c[2].parse().unwrap_or(0u32));
+        fraction(a, b).unwrap_or(if a <= b { format!("{a} out of {b}") } else { format!("{a} {b}") })
+    });
+    s = sub(rx!(r"(?<![\w/.])(\d+\.\d+|\d+)/(\d+\.\d+|\d+)(?![\w/.]\d|/)(?=[ \t]?(?:[KMGT]i?B|%))"), &s, "$1 of $2");
+    s = sub(rx!(r"(?<![\w/.])(\d+\.\d+)/(\d+(?:\.\d+)?)(?![\w/]|\.\d)"), &s, "$1 of $2");
+    s = sub(rx!(r"(?<![\w<>=])(?<!\b\w )(?<!\) )<[ \t]?(?=[$€£]?\d)"), &s, "under ");
+    s = sub(rx!(r"(?<![\w<>=-])(?<!\b\w )(?<!\) )>[ \t]?(?=[$€£]?\d)"), &s, "over ");
+    s = sub(rx!(r"(?:<=|≤)[ \t]?(?=[$€£]?\d)"), &s, "at most ");
+    s = sub(rx!(r"(?:>=|≥)[ \t]?(?=[$€£]?\d)"), &s, "at least ");
+    s = sub(rx!(r"[≈≃~∼][ \t]?(?=[$€£]?\d)"), &s, "about ");
+    s = sub(rx!(r"(?<=\d)[ \t]?°[ \t]?C\b"), &s, " degrees Celsius");
+    s = sub(rx!(r"(?<=\d)[ \t]?°[ \t]?F\b"), &s, " degrees Fahrenheit");
+    s = sub(rx!(r"(?<=\d)[ \t]?°(?!\w)"), &s, " degrees");
+    s = sub(rx!(r"(?<![^\s(])[-−](?=\d)"), &s, "minus ");
+    s = sub(rx!(r"(?<![\w.])(\d{3,})[ \t]?[x×][ \t]?(?=\d{3,}(?!\w))"), &s, "$1 by ");
+    s = sub(rx!(r"(?<![\w.])(\d+(?:\.\d+)?)[x×](?!\w)"), &s, "$1 times");
+    s = sub(rx!(r"(?<![\w.$€£])(\d+(?:\.\d+)?)[kK](?!\w)"), &s, "$1 thousand");
     for (r, rep) in abbr() {
         s = sub(r, &s, rep);
     }
+    s = sub_with(rx!(r"(?<![\w.:])(the )?([12]?\d|3[01])(?:st|nd|rd|th)?(?: of)? (January|February|March|April|May|June|July|August|September|October|November|December)\b(?! \d{1,2}\b)"), &s, |c| {
+        let n = &c[2];
+        let nth = match (n, n.as_bytes().last()) { ("11" | "12" | "13", _) => "th", (_, Some(b'1')) => "st", (_, Some(b'2')) => "nd", (_, Some(b'3')) => "rd", _ => "th" };
+        format!("the {n}{nth} of {}", &c[3])
+    });
     s = sub(rx!(r"[ \t]*(?:->|=>|→)[ \t]*"), &s, ", then ");
     s = sub(rx!("[\u{2190}-\u{21FF}]"), &s, " ");
     s = sub(rx!(r"[ \t]+&[ \t]+"), &s, " and ");
@@ -190,6 +262,43 @@ fn english(mut s: String) -> String {
     s = sub(rx!(r"\b([CF])#"), &s, "$1 sharp");
     s = sub(rx!(r"\bC\+\+"), &s, "C plus plus");
     s
+}
+
+/// Who is meant by a name in brackets after a piece of news.
+const PAPERS: &str = r"(?:(?:The )?(?:BBC(?: News| World)?|Reuters|AP(?: News)?|Associated Press|AFP|CNN|CNBC|(?:CBS|NBC|ABC|Fox|Sky|Yahoo|Google) News|CBS|NBC|ABC|NPR|PBS|Guardian|New York Times|NYT|Washington Post|WSJ|Wall Street Journal|Bloomberg|Al Jazeera|DW|Deutsche Welle|Politico|Axios|Euronews|France ?24|Financial Times|FT|Economist|Independent|Telegraph|Times|Spiegel|Der Spiegel|Tagesschau|Le Monde|El País|Forbes|Verge|Ars Technica|TechCrunch|Wired|Engadget|Phoronix|Wikipedia|ArchWiki|Arch Wiki|Reddit|Hacker News|HRT|N1|Index|Jutarnji|Večernji|24sata|B92|RTS)|(?:www\.)?[a-z\d-]+(?:\.[a-z\d-]+)*\.(?:com|org|net|co\.uk|io|gov|edu|eu|de|fr|es|it|hr|rs|ba|si|pl|nl|info|news|tv))";
+
+/// Where something is from is for the eye: nobody reads "bracket, B B C,
+/// bracket" out. Takes away the marks that only say so (the links after a
+/// sentence, footnote numbers, a list of sources at the end); a name or a
+/// link that is part of the sentence stays.
+fn uncited(text: &str) -> String {
+    const LINK: &str = r"(?:\[[^\]\n]*\]\([^)\n]*\)|<?https?://[^\s<>()\[\]]+>?)";
+    const SOURCES: &str = r"(?i:sources?(?: used| and further reading)?|references?|citations?|further reading|read more|links|quellen?|fuentes?|fontes?|fonti|izvori?|bronn?en|źródła|zdroje|viri|källor|kilder|lähteet|források|surse|kaynaklar|джерела|источники|извори|出典|来源|參考)";
+    static R: OnceLock<[Regex; 7]> = OnceLock::new();
+    let r = R.get_or_init(|| [
+        // footnotes: [1], [1, 2], [^1], [1](https://…), ¹
+        re(r"(?:(?<=\S)[ \t]?|(?<=\s))\[\^?\d{1,2}(?:[ \t]*[,–-][ \t]*\^?\d{1,2})*\](?:\([^)\n]*\))?(?!:)|(?<=[\p{L}.,;!?\d])[¹⁴-⁹⁰]+|(?<=[\p{L}.,;!?])[²³]"),
+        re(r"(?m)^[ \t]*\[\^?\d{1,2}\]:?[ \t].*$"),
+        // the list at the end, with its title
+        re(&format!(r"(?m)^[ \t]*(?:#{{1,6}}[ \t]*|[*_]{{1,3}})?{SOURCES}(?:[*_]{{0,3}}[ \t]*:?[*_]{{0,3}}[ \t]*#*[ \t]*$(?:\n[ \t]*(?:\n|(?:[-*+•]|\d{{1,2}}[.)])[ \t].*|\[.*|<?https?://.*|{PAPERS}.*))*|[*_]{{0,3}}:[*_]{{0,3}}[ \t].*$)")),
+        // (BBC), ([BBC](https://…), [Reuters](https://…)), [via BBC, 3 hours ago]
+        re(&format!(r"(?<!\])[ \t]*[(\[][ \t]*(?:(?:{SOURCES}|(?i:via|from|see|per))[: \t]+)?(?:[*_]{{0,2}}(?:{LINK}|{PAPERS})[*_]{{0,2}})(?:[ \t]*(?:,|;|/|&|·|\||\+|and|und|y|i|e|et)?[ \t]*[*_]{{0,2}}(?:{LINK}|{PAPERS})[*_]{{0,2}})*(?:[,;·]?[ \t]*(?:\d[^()\[\]\n]{{0,24}}|today|yesterday|(?:{m})[a-z]*\.?[ \t]+\d[^()\[\]\n]{{0,10}}))?[ \t]*[)\]](?!\()", m = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec")),
+        // a link or a paper's name after the last sentence of a line, or after a dash
+        re(&format!(r"(?m)(?:(?<=[.!?…])[ \t]+|[ \t]+[—–-]{{1,2}}[ \t]+|[ \t]*→[ \t]*)[*_]{{0,2}}(?:{SOURCES}:?[ \t]*)?(?:{LINK}|{PAPERS})(?:[ \t]*(?:,|;|/|&|·|\||and)?[ \t]*(?:{LINK}|{PAPERS}))*[*_]{{0,2}}\.?[ \t]*$")),
+        // "Read more: https://…" within a line
+        re(&format!(r"[ \t]*[(]?(?i:sources?|read more|more(?: here)?|details)[ \t]*:[ \t]*{LINK}(?:[ \t]*(?:,|;|·|and)?[ \t]*{LINK})*[)]?")),
+        re(r"[ \t]*\(\s*\)"),
+    ]);
+    let mut s = text.to_string();
+    for (i, r) in r.iter().enumerate() {
+        s = sub(r, &s, if i == 0 || i > 2 { "" } else { "\n" });
+    }
+    // "3 people were hurt [AP](https://…).": a paper's name that isn't part of the sentence
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    let named = NAMED.get_or_init(|| re(&format!(r"(?m)([\p{{L}}\d%'’”\x22]+)([,:]?)(?:[ \t]+\[{PAPERS}\]\([^)\n]*\),?)+(?=[.!?]?[ \t]*$)")));
+    const LEADS_ON: &[&str] = &["by", "from", "to", "on", "in", "at", "via", "the", "see", "and", "or", "with", "of", "per", "check", "read", "visit", "open", "is",
+        "are", "was", "a", "an", "try", "use", "like", "as", "for", "than", "told", "called", "said", "says", "according"];
+    sub_with(named, &s, |c| if !c[2].is_empty() || LEADS_ON.contains(&c[1].to_lowercase().as_str()) { c[0].to_string() } else { c[1].to_string() })
 }
 
 /// Money before other numbers: "$5", "€12.99", "£3 million" are said the other way round.
@@ -218,8 +327,11 @@ fn money(s: String) -> String {
             _ => format!("{n} {}", name(sign, bare == "1").0),
         }
     };
-    let s = sub_with(rx!(r"(?<![\w$])(US\$|\$|€|£|¥|USD |EUR |GBP )\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?(million|billion|trillion|thousand|[Mm]illion|[KkMB]n?)\b)?(?!\d)"), &s, |c| {
-        let step = match c.get(3).map_or("", |m| m.as_str()) { "k" | "K" => "thousand", "M" | "Mn" => "million", "B" | "Bn" => "billion", o => o };
+    let s = sub_with(rx!(r"(?<![\w$])(US\$|\$|€|£|¥|USD |EUR |GBP )\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s?([Mm]illion|[Bb]illion|[Tt]rillion|thousand|[KkMmBbTt]n?)\b)?(?!\d)"), &s, |c| {
+        let step = match c.get(3).map_or("", |m| m.as_str()) {
+            "k" | "K" | "kn" | "Kn" => "thousand", "M" | "Mn" | "m" | "mn" => "million", "B" | "Bn" | "b" | "bn" => "billion",
+            "T" | "Tn" | "t" | "tn" => "trillion", o => o,
+        };
         say(c[1].trim(), &c[2], step)
     });
     sub_with(rx!(r"(?<![\w.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s?(€|£|EUR|USD|GBP)(?!\w)"), &s, |c| say(&c[2], &c[1], ""))
@@ -240,9 +352,16 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     let text = text.replace('\r', "");
     // code blocks: a fence closes only with one as long (```` holds ```), and
     // one left open (a reply cut short) runs to the end
-    let mut s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &text, "\n");
+    let mut s = text;
+    if lang == "en" {
+        // "run:" and then a block nobody reads out: it says where to look
+        s = sub(rx!(r"(?i)\b(run|type|enter|use|try|paste|execute|with|do|add|is)( (?:this|these|it|the following))?[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}))"), &s, "$1 what is on the screen.");
+        s = sub(rx!(r"[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}|\|[^\n]*\|[ \t]*\n[ \t]*\|?[ \t]*:?-{3,}))"), &s, ": it's on the screen.");
+    }
+    s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &s, "\n");
     s = sub(rx!(r"(?s)```.*?```"), &s, " ");
     s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
+    s = uncited(&s);
     s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
     s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
     s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
@@ -258,6 +377,7 @@ pub fn clean_in(text: &str, lang: &str) -> String {
         let end = if c[0].ends_with('.') { "." } else { "" };
         format!(" {}{end} ", c[0].trim_end_matches(['/', '.']).rsplit('/').next().unwrap_or(""))
     });
+    s = sub(rx!(r"(?<![\w.])~/(?=[\w.])"), &s, "");
     s = sub(rx!("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]"), &s, " ");
     s = blocks(&s);
     s = sub(rx!(r"\.{3,}|(?:\. ){2,}\."), &s, "…");
@@ -299,6 +419,8 @@ const ITEM: f64 = 0.55;
 const PARAGRAPH: f64 = 0.75;
 /// No sentence longer than this is said in one go (the model takes ~500 sounds).
 const LONGEST: usize = 330;
+/// Shorter than this, a line isn't said by itself.
+const SHORT: usize = 28;
 /// The first piece is kept short, so that speech starts soon.
 const FIRST: usize = 110;
 
@@ -355,7 +477,22 @@ fn sentences(block: &str) -> Vec<&str> {
 /// its own): short ones sound better in company.
 pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
-    let lines: Vec<&str> = clean.split('\n').collect();
+    // (a title of a word or two is said with what follows it: by itself it comes out clipped)
+    let mut lines: Vec<String> = Vec::new();
+    let mut short = false;
+    for l in clean.split('\n') {
+        if short && l.trim().is_empty() {
+            continue;
+        }
+        match lines.last_mut() {
+            Some(p) if short => {
+                p.push(' ');
+                p.push_str(l);
+            }
+            _ => lines.push(l.to_string()),
+        }
+        short = together > 0 && lines.last().is_some_and(|p| !p.trim().is_empty() && char_len(p.trim()) < SHORT);
+    }
     for (i, block) in lines.iter().enumerate() {
         if block.trim().is_empty() {
             continue;
@@ -370,6 +507,7 @@ pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
             }
             // the first ones stay short, each next one may be longer
             let room = match out.len() {
+                _ if together > 0 && out[first_here..].last().is_some_and(|p| char_len(&p.text) < SHORT) => LONGEST,
                 0 | 1 => 60.min(together),
                 2 => 130.min(together),
                 _ => together,
@@ -422,7 +560,18 @@ mod tests {
             ("See [the wiki](https://x.org/a) or https://example.com/a?b=1.", "See the wiki or the link."),
             ("Set KEY=value in ~/.config/app/settings.json.", "Set KEY=value in settings dot json."),
             ("a >= b, x < 5 and 5 * 3 = 15 in C#, snake_case too.", "a at least b, x less than 5 and 5 times 3 equals 15 in C sharp, snake case too."),
-            ("On 2026-12-22 it ran at 2 p.m. and ended at 3 p.m. Fine.", "On 2026-12-22 it ran at 2 PM and ended at 3 PM. Fine."),
+            ("On 2026-12-22 it ran at 2 p.m. and ended at 3 p.m. Fine.", "On December 22, 2026 it ran at 2 PM and ended at 3 PM. Fine."),
+            ("It is 95°C, -5 °C outside, 2x faster at 1920x1080.", "It is 95 degrees Celsius, minus 5 degrees Celsius outside, 2 times faster at 1920 by 1080."),
+            ("Add 1 1/2 cups and 3/4 of it; 614/614 tests passed, open 24/7.", "Add 1 and a half cups and 3 quarters of it; 614 out of 614 tests passed, open 24 7."),
+            ("Sen. Smith has 10k followers.", "Senator Smith has 10 thousand followers."),
+            ("They signed off on €193.3bn, then $5m and £2.5 million.", "They signed off on 193.3 billion euros, then 5 million dollars and 2.5 million pounds."),
+            ("It has 28.1 GiB free, uses 6.2/16 GB and 1 GB of swap.", "It has 28.1 gigabytes free, uses 6.2 of 16 gigabytes and 1 gigabyte of swap."),
+            ("Normal is <85 °C, >100 is bad, ≈1.3 yrs old, 11,432 hrs on.", "Normal is under 85 degrees Celsius, over 100 is bad, about 1.3 years old, 11,432 hours on."),
+            ("From Jan 15 to 3 Mar, or on the 22 December 2026.", "From January 15 to the 3rd of March, or on the 22nd of December 2026."),
+            ("It took 3h 20m, 5 min ago; a 450W supply, 12 km away, 1 kg.", "It took 3 hours 20 minutes, 5 minutes ago; a 450 watt supply, 12 kilometers away, 1 kilogram."),
+            ("I saved `~/.config/faugus-launcher/games.json` and `~/.steam/steam/compatibilitytools.d/`.", "I saved games dot json and compatibilitytools dot d."),
+            ("Then `rm -rf ~/.cache/pip ~/.cache/thumbnails` frees it, incl. the file(s) in ~/.cache.", "Then the command shown frees it, including the files in dot cache."),
+            ("16:9 at 60+ fps; Q&A with AT&T, N/A.", "16 to 9 at 60 or more frames a second; Q and A with A T and T, not available."),
             ("Run `pip install --upgrade some-long-package-name-here` then restart.", "Run the command shown then restart."),
             ("Version 2 (new) — read/write, TCP/IP.", "Version 2 (new) — read write, TCP IP."),
             ("Done! 🎉 It works ✅.", "Done! It works."),
@@ -432,12 +581,41 @@ mod tests {
     }
 
     #[test]
+    fn where_it_is_from_is_not_read_out() {
+        for (written, want) in [
+            ("Prices fell to 3.2% ([BBC](https://bbc.com/x)).", "Prices fell to 3.2%."),
+            ("Prices fell ([BBC](https://bbc.com/x), [Reuters](https://r.com/y)) in May.", "Prices fell in May."),
+            ("Prices fell (BBC, Reuters). Rents rose (BBC, 3 hours ago).", "Prices fell. Rents rose."),
+            ("Prices fell. [BBC News](https://bbc.com/x)", "Prices fell."),
+            ("- **Prices fell** — BBC\n- Rents rose — [Reuters](https://r.com)", "Prices fell.\nRents rose."),
+            ("It is so.[1] And so [2](https://x.org), and this¹ too.[3, 4]", "It is so. And so, and this too."),
+            ("All good.\n\nSources: [BBC](https://bbc.com), [Reuters](https://r.com)", "All good."),
+            ("All good.\n\n**Sources:**\n- [BBC: prices](https://bbc.com)\n- https://r.com/a\n\nAnything else?", "All good.\n\nAnything else?"),
+            ("All good.\n\n## Sources\n1. [BBC](https://bbc.com)\n2. [CNN](https://cnn.com)", "All good."),
+            ("Fell again (source: https://bbc.com/x).", "Fell again."),
+            ("Fell (bbc.com, reuters.com).", "Fell."),
+            ("3 people were hurt [AP](https://apnews.com/x).", "3 people were hurt."),
+            ("It was first reported by [AP](https://apnews.com/x).", "It was first reported by AP."),
+            // part of the sentence: it stays
+            ("The BBC says so, and [Reuters](https://r.com) agrees.", "The BBC says so, and Reuters agrees."),
+            ("The World Health Organization (WHO) says so.", "The World Health Organization (WHO) says so."),
+            ("Sources of noise: the fan, the disk.", "Sources of noise: the fan, the disk."),
+            ("The power source is fine.", "The power source is fine."),
+            ("See [the guide](https://x.org) first.", "See the guide first."),
+            ("Pick one (1 or 2), see step [3].", "Pick one (1 or 2), see step."),
+        ] {
+            assert_eq!(said(written), want, "{written:?}");
+        }
+    }
+
+    #[test]
     fn every_line_ends_where_it_was_meant_to() {
         assert_eq!(said("## What I did\nThe disk was full because the package cache had never been\ncleaned since the install.\n\n**Freed**\n- Old packages\n- [x] Logs, 2 GB\n  and their copies\n1. First\n\n---\nAll good"),
             "What I did.\n\nThe disk was full because the package cache had never been cleaned since the install.\n\nFreed.\nOld packages.\nLogs, 2 gigabytes and their copies.\nFirst.\n\nAll good.");
-        assert_eq!(said("Look:\n```python\nimport os\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nThen stop."), "Look:\n\nThen stop.");
+        assert_eq!(said("Look:\n```python\nimport os\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nThen stop."), "Look: it's on the screen.\n\nThen stop.");
+        assert_eq!(said("To undo it, run:\n\n```bash\nx\n```\nThe sizes:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"), "To undo it, run what is on the screen.\n\nThe sizes: it's on the screen.");
         assert_eq!(said("````md\n```python\nx\n```\n````\nAfter."), "After.");
-        assert_eq!(said("Look:\n```python\nimport os"), "Look:");
+        assert_eq!(said("Look:\n```python\nimport os"), "Look: it's on the screen.");
         for nothing in ["", "   ", "\n\n", "```\nx\n```", "---", "🎉"] {
             assert_eq!(said(nothing), "", "{nothing:?}");
         }
@@ -452,7 +630,9 @@ mod tests {
         assert_eq!(all, [
             ("Your disk was almost full because the package cache had never been cleaned since you installed the system.", SENTENCE),
             ("I removed the old packages. That freed four gigabytes.", PARAGRAPH),
-            ("Everything else looks healthy. The drive is fine.", ITEM), ("One.", ITEM), ("Two.", 0.0)]);
+            ("Everything else looks healthy. The drive is fine.", ITEM), ("One. Two.", 0.0)]);
+        let p = pieces("World.\n\nPrices fell again in May, for the third time.\nRents rose.", 200);
+        assert_eq!(p.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["World. Prices fell again in May, for the third time.", "Rents rose."]);
         // each on its own, for an engine that doesn't pause between them by itself
         assert!(pieces(&t, 0).iter().all(|p| p.text.matches(". ").count() == 0));
     }

@@ -170,7 +170,7 @@ A file with a password is opened into a place only the job reads, worked on ther
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
 | `chuck-mcp` | MCP servers |
-| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `tongue`: which language a text is in; `voices`: who reads it; `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `hear`: recordings written down, by a model that knows their language |
+| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `tongue`: which language a text is in; `voices`: who reads it; `english.py`: the sounds of an English text in the alphabet Kokoro was trained on (Misaki's dictionaries, packed in `src/words`, a few rules for words said in two ways, espeak-ng for the rest); `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `hear`: recordings written down, by a model that knows their language |
 
 Each job has its own OS thread and talks to the window over channels. There is no async runtime: a
 blocking read of a stream is simple and costs nothing while it waits.
