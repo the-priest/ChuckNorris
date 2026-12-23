@@ -278,6 +278,7 @@ impl Line {
         }
         if self.to == To::Request {
             self.open = false;
+            crate::job::soon();
             self.mode();
         }
         self.said(t, tx);
@@ -422,7 +423,8 @@ impl Keys {
                         return;
                     }
                     // SAFETY: as if the terminal had seen to it
-                    Did::Stop if l.to != To::Request => unsafe {
+                    // (also when what it stops hasn't quite begun)
+                    Did::Stop if l.to != To::Request || !l.open => unsafe {
                         libc::raise(libc::SIGINT);
                     },
                     Did::Stop if !l.ed.is_empty() => {

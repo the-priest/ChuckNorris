@@ -8,7 +8,7 @@ use chuck_sandbox::Access;
 use chuck_store::Settings;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,6 +18,20 @@ static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
 static ENDING: AtomicBool = AtomicBool::new(false);
 /// The job Ctrl-C stops. (None: it ends the program.)
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+/// A request was sent, and its job hasn't begun: until when (in ms of [`since`]) a Ctrl-C is the job's.
+static SOON: AtomicU64 = AtomicU64::new(0);
+
+/// How long this program has run, in ms.
+fn since() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// Return was pressed on a request: a Ctrl-C from now on means what comes of it.
+pub fn soon() {
+    SOON.store(since() + 3000, Ordering::SeqCst);
+}
 
 /// Only counts (a signal handler must not lock or allocate): the watcher
 /// stops the job on the first, ends every command and exits on the second;
@@ -52,6 +66,9 @@ pub fn watch_signals() {
             }
             let stop = running.clone();
             drop(running);
+            if stop.is_none() && n == 1 && since() < SOON.load(Ordering::SeqCst) && !ENDING.load(Ordering::SeqCst) {
+                continue; // (the job sees it when it begins)
+            }
             match stop {
                 Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
                 _ => {
@@ -171,9 +188,11 @@ impl Session {
         };
         // (Ctrl-C ends it from its first moment on, and the chat never)
         let stop = Arc::new(AtomicBool::new(false));
-        running(Some(stop.clone()));
+        let early = running(Some(stop.clone())); // (pressed right after Return)
+        stop.store(early, Ordering::SeqCst);
+        SOON.store(0, Ordering::SeqCst);
         let end = self.work(ask, images, resume, stop);
-        self.stopped = running(None);
+        self.stopped = running(None) || early;
         end
     }
 

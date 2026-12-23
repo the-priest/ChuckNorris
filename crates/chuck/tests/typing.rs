@@ -77,6 +77,15 @@ impl Chat {
         }
     }
 
+    /// It waits for a request again, after the last `what`.
+    fn open_after(&self, what: &str) {
+        let t = Instant::now();
+        while !self.text().rsplit(what).next().unwrap_or("").contains('›') {
+            assert!(t.elapsed() < Duration::from_secs(20), "no prompt after {what:?}:\n{}", self.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Typing shows, and Return ends a line: a terminal as a shell wants it.
     fn as_found(&self) -> bool {
         // SAFETY: fills a termios of our own
@@ -160,24 +169,28 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     std::thread::sleep(Duration::from_millis(300));
     c.key("\x03"); // (before it has even begun)
     c.wait("stopped by you", 1);
+    c.open_after("stopped by you");
+    c.key("do something\r\x03"); // (in the same breath)
+    c.wait("stopped by you", 2);
+    c.open_after("stopped by you");
     c.key("do something long\r");
-    c.wait("up to $", 2);
+    c.wait("up to $", 3);
     c.key("and then"); // (typed while it works: it is still there after)
     std::thread::sleep(Duration::from_millis(300));
     c.key("\x03");
-    c.wait("stopped by you", 2);
-    std::thread::sleep(Duration::from_millis(400));
+    c.wait("stopped by you", 3);
+    c.open_after("stopped by you");
     c.key("\x15/nope\r");
     c.wait("no /nope here", 1);
     // a command typed meanwhile is the terminal's: it comes after, and isn't said to the AI
     c.key("again\r");
-    c.wait("up to $", 3);
+    c.wait("up to $", 4);
     c.key("/nope\r"); // (not a command: said)
     c.wait("told Chuck", 1);
     c.key("/help\r");
     c.wait("when this is done", 1);
     c.key("/stop\r");
-    c.wait("stopped by you", 3);
+    c.wait("stopped by you", 4);
     c.wait("/check [device]", 1);
     // what it was told and never got to read is back on the line; the first Ctrl-C empties that
     let n = c.text().matches("Ctrl-C again").count();

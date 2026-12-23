@@ -175,7 +175,8 @@ impl Editor {
     fn press(&mut self, k: Key) -> Option<Did> {
         use Key::*;
         match k {
-            Return if !self.rest.is_empty() && !self.says_paste => self.insert(vec![Bit::Char('\n')]), // (a paste, from a terminal that doesn't say so)
+            // (a paste, from a terminal that doesn't say so; a key of its own right after it, like Ctrl-C, is no paste)
+            Return if !self.says_paste && self.rest.first().is_some_and(|b| *b >= b' ' || matches!(b, b'\n' | b'\r' | b'\t')) => self.insert(vec![Bit::Char('\n')]),
             Return => {
                 let t = self.whole().trim().to_string();
                 self.take();
