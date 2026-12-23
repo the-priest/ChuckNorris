@@ -31,7 +31,7 @@ fn main() {
             (Some(1), 0) => "```ask\nBeta wants to know: which colour?\n- red\n- blue\n```".into(),
             (Some(1), _) => format!("Beta heard {}.", if all.contains("blue please") { "blue" } else { "nothing" }),
             // it leaves something running, which is still there while alpha is on the screen
-            (_, 0) => "```bg start web\necho up on http://127.0.0.1:9/; while :; do date +%s%N > ~/tick; sleep 0.1; done\n```".into(),
+            (_, 0) => "```bg start web\necho up on http://127.0.0.1:9/; while :; do date +%s%N > ~/tick.new; mv ~/tick.new ~/tick; sleep 0.1; done\n```".into(),
             _ => format!("Gamma says hello{}", if all.contains("stays up after this job") { "." } else { ", and was told something else" }),
         }
     });
