@@ -6,7 +6,7 @@ metadata:
   title: Debugging
   group: code
   credit: Matt Pocock (diagnosing-bugs) and Jesse Vincent (systematic-debugging)
-  when: debug this, flaky test, heisenbug, stack trace, works on my machine, fails sometimes, only fails sometimes, track down this bug, find the bug, hard bug, find the memory leak, find the race condition, the segfault, a segfault
+  when: debug this, flaky test, heisenbug, stack trace, works on my machine, fails sometimes, only fails sometimes, track down this bug, find the bug, hard bug, find the memory leak, find the race condition, the segfault, a segfault, bug/bugs + fix/find/login/there/theres/weird/strange/track/somewhere/cause/debug/why, sometimes returns/sometimes fails/fails sometimes/wrong result/sometimes wrong/random failures, tests pass here/tests pass locally/pass locally/pass here + fail/fails, null pointer/exception/traceback/segfault/panic/stack trace + why/dont know/get/fix/find/debug/from, why/find out why/figure out why + app crashes/program crashes/code crashes/it crashes/crashes when/test fails/tests fail, dont know why + fails/error/exception/crashes, only happens + sometimes/in production/on the server, debug + it/app/function/script/code/program/test, fails/failing/breaks/broken/errors/crashes + only on/only in/on github/randomly/in ci/on the server/now and then/on windows/intermittently + test/tests/build/app/it/this/program, index out of range/stack overflow/key error/type error/typeerror/valueerror/keyerror/indexerror/out of bounds/undefined is not/cannot read properties/assertion failed + get/error/why/only/when/with/fix/in
 ---
 
 # Debugging

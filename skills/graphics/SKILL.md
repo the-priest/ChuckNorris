@@ -6,7 +6,7 @@ metadata:
   title: Graphics and screens
   group: computer
   credit: Chuck
-  when: amd driver, graphics driver, gpu driver, monitor not detected, screen tearing, blurry text, nvidia driver, nvidia drivers, my graphics card, my second monitor, my external monitor, screen flickers, screen is flickering, my resolution, fractional scaling, screen sharing doesn't work, my refresh rate
+  when: amd driver, graphics driver, gpu driver, monitor not detected, screen tearing, blurry text, nvidia driver, nvidia drivers, my graphics card, my second monitor, my external monitor, screen flickers, screen is flickering, fractional scaling, screen sharing doesn't work, my refresh rate, monitor/screen/display/second screen/external screen/hdmi/displayport + not detected/recognized/recognised/detected/flickers/flickering/blurry/tearing/resolution/no signal/stays black/wrong resolution, graphics card/gpu/nvidia/amdgpu/radeon + driver/drivers/@broken/install, blurry + monitor/4k/scaling/text, everything/text/icons/letters/windows + tiny/too small/so small/huge/blurry + screen/monitor/4k/display/hidpi/tv, screen/monitor/display/tv + only shows/only does/stuck at/1024x768/640x480/800x600/30hz/60hz/resolution
 ---
 
 # Graphics and screens

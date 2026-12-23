@@ -6,7 +6,7 @@ metadata:
   title: Teach me
   group: think
   credit: Matt Pocock (teach)
-  when: teach me, i want to learn, help me learn, explain like i'm five, quiz me, learn a language, prepare for my exam, flashcards, i don't understand how, help me understand, study plan, help me study
+  when: teach me, i want to learn, help me learn, explain like i'm five, quiz me, prepare for my exam, flashcards, i don't understand how, help me understand, study plan, help me study, want to understand/want to learn/help me learn/learn how/teach me/teach myself, learn + spanish/german/french/english/italian/python/to code/programming/guitar/language/chess, test me/quiz me/examine me, exam/maths test/finals + in/weeks/prepare/study/tomorrow/pass, study + for/with me/help me/chapter, how + works + understand/explain simply, explain + to me like/like im/as if i/for beginners/for dummies/in simple terms/simply/for a child, like im 5/like im 12/like im 10/like i am 5
 ---
 
 # Teaching

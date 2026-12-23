@@ -4,9 +4,10 @@ description: Write a first email to someone who doesn't know the user, and the f
 license: MIT
 metadata:
   title: Cold emails
-  group: write
+  group: work
   credit: Corey Haines (cold-email)
-  when: cold email, cold emails, outreach email, sales email, follow up email, write to a potential client, outreach emails, email to a potential customer
+  hint: writing to people who don't know you
+  when: cold email, cold emails, outreach email, sales email, follow up email, write to a potential client, outreach emails, email to a potential customer, companies/clients/customers/people/leads + dont know me/never heard of me/offer my service/offer my services/offer them, outreach, offer my service/offer my services + write/mail/email/companies, write to/email/contact/mail/reach out to/approach + companies/businesses/prospects/leads/potential customers/potential clients/agencies + service/services/product/offer/could need/might need/list/20/50/100, cold mail/cold mails/cold message/cold outreach/cold call script
 ---
 
 # A cold email that gets an answer

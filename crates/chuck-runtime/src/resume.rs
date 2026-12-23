@@ -24,6 +24,9 @@ pub struct Resume {
     /// Its plan: each step, and whether it's done.
     #[serde(default)]
     pub plan: Vec<(String, bool)>,
+    /// The how-tos it works by, by name.
+    #[serde(default)]
+    pub skills: Vec<String>,
     /// The Lead's conversation so far.
     pub convo: Vec<Value>,
     /// Where the task is in it (after any earlier turns of the chat).
@@ -130,7 +133,7 @@ mod tests {
     #[test]
     fn each_conversation_keeps_its_own_paused_job() {
         let d = std::env::temp_dir().join(format!("chuck-resume-{}", std::process::id()));
-        let r = |ask: &str, thread: &str| Resume { ask: ask.into(), folder: "/".into(), thread: thread.into(), work: None, plan: vec![], convo: vec![],
+        let r = |ask: &str, thread: &str| Resume { ask: ask.into(), folder: "/".into(), thread: thread.into(), work: None, plan: vec![], skills: vec![], convo: vec![],
             head: 1, gate: DoneGate::new(ask, chuck_core::Scale::Small), mutated: false, checkpoint: None, why: String::new(), gaps: vec![],
             spent_usd: 0.0, runs: 0, saved_at: 0.0 };
         save_in(&d, &r("one", "a1"));

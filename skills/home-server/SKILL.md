@@ -6,7 +6,7 @@ metadata:
   title: A home server
   group: computer
   credit: Chuck
-  when: home server, homeserver, self-host, selfhosted, self-hosted, jellyfin, nextcloud, immich, pi-hole, pihole, adguard, home assistant, reverse proxy, my nas, a nas, my vps, a vps, my raspberry pi, a raspberry pi, plex server, my plex
+  when: home server, homeserver, self-host, selfhosted, self-hosted, jellyfin, nextcloud, immich, pi-hole, pihole, adguard, home assistant, reverse proxy, my nas, a nas, my vps, a vps, my raspberry pi, a raspberry pi, plex server, my plex, own cloud, media server, instead of google drive/instead of google photos/instead of dropbox, block ads + house/home/network/pi, raspberry pi + server/block ads/cloud/what can i do/set up, old pc/old laptop/old computer + server, set up + jellyfin/nextcloud/immich/plex/pihole/home assistant/adguard, for the whole house, my own/own/self hosted/selfhosted + netflix/cloud/dropbox/google photos/spotify/server at home/mail server/vpn/wiki/git server/media server + at home/want/instead/host/run/set up
 ---
 
 # A server of one's own

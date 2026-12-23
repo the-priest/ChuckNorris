@@ -6,7 +6,8 @@ metadata:
   title: Disk space
   group: computer
   credit: Chuck
-  when: disk is full, disk full, disk space, no space left, out of space, free up space, clean up my disk, clean up my computer, storage is full, running out of space, what takes up space
+  errors: no space left on device, disk quota exceeded
+  when: disk is full, disk full, disk space, no space left, out of space, clean up my disk, clean up my computer, storage is full, running out of space, what takes up space, disk/ssd/drive/partition/storage/laptop/computer/pc/root + full/almost full/free up/gb free/make some room/make room/running out/gb left, storage + go/gone/eats/uses, no space left on device, clean up + disk/computer/pc/laptop/system, free up space, free up + space + disk/computer/laptop/pc/linux/system, gb/mb + left/free/what can go/to spare, partition/disk/ssd/drive/hdd/root/home partition + is at/almost full/filling up/nearly full/full, delete/clean + junk/room again/more room/caches/old kernels
 ---
 
 # A full disk

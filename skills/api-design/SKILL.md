@@ -6,7 +6,8 @@ metadata:
   title: API design
   group: code
   credit: Addy Osmani (api-and-interface-design)
-  when: design an api, api design, graphql schema, webhook design, library interface, design a rest api, design the api, design the endpoints, write an openapi
+  files: openapi.yaml, openapi.yml, openapi.json
+  when: design an api, api design, graphql schema, webhook design, library interface, design a rest api, design the api, design the endpoints, write an openapi, api/endpoints/endpoint/rest + design/look like/structure for/should look/new/version/plan/graphql, endpoints/endpoint/routes/rest/graphql/json + how should/what should/look/named/name/structured/versioning + for/be/like/we
 ---
 
 # API design

@@ -6,7 +6,7 @@ metadata:
   title: It won't start
   group: computer
   credit: Chuck
-  when: won't boot, wont boot, doesn't boot, not booting, doesn't start up, black screen, grub rescue, emergency mode, kernel panic, boot loop, stuck at boot, lost grub, windows removed grub
+  when: won't boot, wont boot, doesn't boot, not booting, doesn't start up, grub rescue, emergency mode, kernel panic, boot loop, stuck at boot, lost grub, windows removed grub, computer/pc/laptop/linux/machine/system/ubuntu + doesnt start/wont start/not start/doesnt turn on/wont turn on/stuck at the logo/stuck at + start/boot/turn on/starts/logo, boots/booting/boot + emergency mode/stuck/black/loop/fails/broken/@broken, after the update + black screen, grub + rescue/@broken, only see + black screen, blinking cursor/blank screen/black screen/nothing on the screen + turn it on/when i start/on boot/boot/start/@pc, only get a black screen, just a black screen, only a black screen, nothing happens when i turn it on, @pc + wont turn on/doesnt turn on/wont start/doesnt come up/no longer starts/restarts by itself/reboots in a loop
 ---
 
 # It doesn't start

@@ -6,7 +6,7 @@ metadata:
   title: Simpler code
   group: code
   credit: Addy Osmani (code-simplification)
-  when: simplify this code, simplify the code, simplify my code, hard to read code, make it readable, clean up this code, clean up my code, cleaner code
+  when: simplify this code, simplify the code, simplify my code, hard to read code, make it readable, clean up this code, clean up my code, cleaner code, function/code/class/method/script/module + simpler/simplify/shorter/easier to read/more readable/less complicated/cleaner/readable, this function/this code/this class/this method/my code/the code/my function + too complicated
 ---
 
 # Simpler code, same behaviour

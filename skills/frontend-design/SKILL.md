@@ -6,7 +6,9 @@ metadata:
   title: Web and app design
   group: code
   credit: Anthropic (frontend-design)
-  when: landing page, website for, web page for, restyle, make it look better, make it prettier, nicer design, ui design, web design, looks generic, redesign my, redesign the, redesign this, a portfolio site, build a website, make a website, make me a website
+  files: "index.html, *.css, tailwind.config.js, tailwind.config.ts"
+  hint: websites and apps that look good
+  when: landing page, website for, web page for, restyle, make it look better, make it prettier, nicer design, ui design, web design, looks generic, redesign my, redesign the, redesign this, a portfolio site, build a website, make a website, make me a website, site/website/webpage/homepage/landing page/portfolio + build me/make me/create/build/i need/design/redesign/bakery/band/restaurant/look better/more modern/pretty/ugly, page/dashboard/ui/interface/app/form/design + boring/pretty/prettier/ugly/more modern/look modern/nicer/look nicer/look better/beautiful, page/site/website/app/ui/interface/dashboard/form/shop + beautiful/generic/modern/stunning/professional/like every other/outdated/from the 90s/cheap/polished, website/site/page/app/shop + looks like it is from/looks old/looks dated/looks old fashioned/looks cheap/looks boring/needs a new look/new look/fresh look/facelift
 ---
 
 # Frontend design

@@ -6,7 +6,9 @@ metadata:
   title: CI and deployment
   group: code
   credit: Addy Osmani (ci-cd-and-automation)
-  when: github actions, gitlab ci, ci pipeline, ci/cd, ci is failing, ci fails, pipeline is red, workflow yml, deploy automatically, automatic deployment
+  files: ".github/workflows/*, .gitlab-ci.yml, jenkinsfile, .circleci/config.yml"
+  hint: tests and deploys on every push
+  when: github actions, gitlab ci, ci pipeline, ci is failing, ci fails, pipeline is red, workflow yml, deploy automatically, automatic deployment, ci cd, pipeline/workflow/github action/ci + red/fails/failing/broken/fix/set up/green/build fails, for every push/on every push/when i push/on each push/whenever i push, deploy + automatically/when i push/on push, run the tests + github/gitlab/on every
 ---
 
 # CI and deployment

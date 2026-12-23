@@ -6,7 +6,7 @@ metadata:
   title: Is it safe?
   group: computer
   credit: Chuck
-  when: been hacked, is my pc safe, is my computer safe, someone has access, crypto miner, secure my pc, secure my computer, security check, i have a virus, have malware, for malware, for viruses, got hacked, was hacked, is this a scam, is this phishing, phishing mail, my firewall, set up a firewall, looks suspicious, a trojan
+  when: been hacked, is my pc safe, is my computer safe, someone has access, crypto miner, secure my pc, secure my computer, security check, i have a virus, have malware, for malware, for viruses, got hacked, was hacked, my firewall, set up a firewall, looks suspicious, a trojan, computer/pc/laptop/machine/system + safe/hacked/virus/malware/secure/compromised/logged in on, somebody/someone/someone else/somebody else + logged in/hacked me/hacked my/watching/spying/has access, virus + laptop/computer/pc/could there be/check, hacked + account/@check, firewall + set up/configure/check, logged into/logged in to/been on/was on/used/got into + my laptop/my computer/my pc/my machine + somebody/someone/away/without/stranger/not me, keylogger/spyware/rootkit/ransomware/adware/backdoor/trojan, @pc + hackers/hacker/hacking/used by/intruder/rats/spied on
 ---
 
 # Is it safe?

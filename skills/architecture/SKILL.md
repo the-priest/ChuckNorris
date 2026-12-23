@@ -6,7 +6,7 @@ metadata:
   title: Architecture
   group: code
   credit: Matt Pocock (improve-codebase-architecture, codebase-design)
-  when: refactor the project, refactor this project, refactoring plan, clean up the codebase, spaghetti code, messy codebase, tech debt, technical debt, improve the architecture, review the architecture, restructure the project, restructure the code
+  when: refactor the project, refactor this project, refactoring plan, clean up the codebase, spaghetti code, messy codebase, tech debt, technical debt, improve the architecture, review the architecture, restructure the project, restructure the code, codebase/project/code/repo/repository + mess/structured/structure/restructure/reorganize/reorganise/architecture/monolith/untangle/spaghetti, split + giant file/huge file/big file/into modules/modules/file into, microservices + @make/or/should/split, how should + be structured/be organized/be organised, monolith + split/break
 ---
 
 # Better architecture

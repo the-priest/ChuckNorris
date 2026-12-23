@@ -6,7 +6,8 @@ metadata:
   title: A spec
   group: think
   credit: Matt Pocock (to-spec) and Addy Osmani (spec-driven-development)
-  when: write a spec, product requirements, requirements document, user stories, acceptance criteria, specification for, write a prd, a prd for
+  hint: what exactly a program is to do
+  when: write a spec, product requirements, requirements document, user stories, acceptance criteria, specification for, write a prd, a prd for, write down exactly/describe exactly/define exactly + app/should do/program/feature/it, spec/specification/requirements/prd + @make/turn/from/into/for, requirements/user stories + from/notes/turn/into/@make
 ---
 
 # Writing a spec

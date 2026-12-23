@@ -19,6 +19,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+/// So many how-tos a job is handed without its asking.
+const HOW_TOS: usize = 4;
+
 /// Replans in a row with no progress between them before a job is paused
 /// as stuck (progress in between resets the count: only being stuck ends a
 /// job, never its length).
@@ -98,6 +101,8 @@ pub struct LeadRun<'a> {
     pub(crate) drawn: u32,
     /// The how-tos it has read: what it asked for, and the text.
     pub(crate) skills: Vec<(String, String)>,
+    /// Those that were put before it, or pointed at, without its asking: each only once.
+    shown: Vec<String>,
     pub(crate) think_hard: u32,
     /// The last thing it did was set something for later: "I'll check it
     /// every morning" is then what it did, not what it forgot to do.
@@ -261,7 +266,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), think_hard: 0, scheduled: false, saved: false, thread: String::new(),
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new() }
     }
 
@@ -404,7 +409,7 @@ impl<'a> LeadRun<'a> {
         !heard.is_empty()
     }
     /// What the user typed since the last step, as the lead should read it.
-    fn steering(&self) -> Option<String> {
+    fn steering(&mut self) -> Option<String> {
         self.spoken_to();
         let mut said: Vec<String> = std::mem::take(&mut *self.heard.lock().unwrap());
         // an answer that came after the Lead stopped waiting for it still counts
@@ -413,9 +418,15 @@ impl<'a> LeadRun<'a> {
                 said.extend(rx.try_iter().map(|a| format!("(answering your earlier question) {a}")));
             }
         }
-        let said: Vec<String> = said.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-            .map(|s| if s.starts_with('/') { crate::skills::Shelf::open(Some(&self.root)).started(&s, 20_000).unwrap_or(s) } else { s }).collect();
-        (!said.is_empty()).then(|| spoken(&said.join(" / ")))
+        let said: Vec<String> = said.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        if said.is_empty() {
+            return None;
+        }
+        let shelf = crate::skills::Shelf::open(Some(&self.root));
+        let room = crate::agent::room(self.ctx, &self.ctx.cfg.models.main);
+        let more: Vec<String> = said.iter().filter(|s| !s.starts_with('/')).filter_map(|s| self.how_tos(&shelf, s, room)).collect();
+        let said: Vec<String> = said.into_iter().map(|s| if s.starts_with('/') { shelf.started(&s, 20_000).unwrap_or(s) } else { s }).collect();
+        Some(std::iter::once(spoken(&said.join(" / "))).chain(more).collect::<Vec<_>>().join("\n\n"))
     }
     /// What they said that it never read, now that the job is over (what is
     /// sent from here on comes back to the sender).
@@ -427,6 +438,63 @@ impl<'a> LeadRun<'a> {
         let said = said.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
         (!said.is_empty()).then_some(said)
     }
+    /// The how-tos that are plainly about what was just said, with their text, without its having to ask for them;
+    /// one that is only near it, comes from a stranger or is too long for here, by name.
+    fn how_tos(&mut self, shelf: &crate::skills::Shelf, said: &str, room: usize) -> Option<String> {
+        let (of, plain) = shelf.fits(said);
+        let of: Vec<_> = of.into_iter().filter(|k| !self.has_how_to(&k.name)).collect();
+        let (first, rest) = of.split_first()?;
+        if plain && self.ctx.cfg.skills_auto && first.may_speak_up() {
+            let more = rest.first().filter(|k| k.may_speak_up());
+            let told: Vec<String> = [Some(first), more].into_iter().flatten().filter_map(|k| self.hand_over_how_to(k, room)).collect();
+            if !told.is_empty() {
+                return Some(format!("[This is about something there is a how-to for, so here it is. Work by it as far as it fits what they asked, \
+                    in the size they asked for it; leave out what doesn't]\n{}", told.join("\n\n")));
+            }
+        }
+        self.shown.extend(of.iter().map(|k| k.name.clone()));
+        Some(match rest.first() {
+            Some(second) => format!("[Skills may be about this: `{}`, `{}`. Unless it is a small thing, read the one that is, with your first look around: ```skill {}```]",
+                first.name, second.name, first.name),
+            None => format!("[A skill {} about this: `{}`. Unless it is a small thing, read it first, with your first look around: ```skill {}```]",
+                if plain { "is" } else { "may be" }, first.name, first.name),
+        })
+    }
+
+    fn has_how_to(&self, name: &str) -> bool {
+        self.shown.iter().any(|n| n == name) || self.skills.iter().any(|(n, _)| n == name)
+    }
+
+    /// Its text, if there is room for it: it is worked by from now on (see `skills_again`).
+    fn hand_over_how_to(&mut self, k: &crate::skills::Skill, room: usize) -> Option<String> {
+        if self.shown.len() >= HOW_TOS || self.has_how_to(&k.name) {
+            return None;
+        }
+        let t = k.told("", crate::skills::MOST).filter(|t| t.len() <= room / 5)?;
+        self.shown.push(k.name.clone());
+        self.skills.push((k.name.clone(), t.clone()));
+        self.ctx.events.emit(Event::Action { id: self.id, tool: "skill".into(), arg: k.name.clone(), ok: true, summary: String::new() });
+        Some(t)
+    }
+
+    /// What it just did has a how-to of its own: a new Dockerfile, a merge that stopped half-way.
+    fn how_tos_now(&mut self, acts: &[String], results: &[String], room: usize) -> Option<String> {
+        if !self.ctx.cfg.skills_auto || self.shown.len() >= HOW_TOS {
+            return None;
+        }
+        let failed: Vec<&String> = results.iter().filter(|l| l.contains("→ exit ") && !l.contains("→ exit 0")).collect();
+        let written: Vec<&str> = acts.iter().filter_map(|a| a.strip_prefix("write ")).collect();
+        if failed.is_empty() && written.is_empty() {
+            return None;
+        }
+        let shelf = crate::skills::Shelf::open(Some(&self.root));
+        let of = failed.iter().filter_map(|l| shelf.for_failure(l)).map(|k| (k, "That error has a how-to of its own. Here it is"))
+            .chain(written.iter().filter_map(|p| shelf.for_file(p)).map(|k| (k, "For a file like the one you just wrote there is a how-to. Hold what you wrote against it")))
+            .find(|(k, _)| !self.has_how_to(&k.name));
+        let (k, why) = of?;
+        self.hand_over_how_to(k, room).map(|t| format!("[{why}, as far as it fits the job]\n{t}"))
+    }
+
     /// They said something while it wrote what was to be its last word: that isn't the end yet.
     fn goes_on(&self) -> Option<String> {
         self.spoken_to().then(|| "[not over yet: the user said something more while you wrote that (below). Take it up as well; the summary at the end \
@@ -728,6 +796,7 @@ impl<'a> LeadRun<'a> {
             (vec![serde_json::json!({"role": "system", "content": ""}), serde_json::json!({"role": "user", "content": self.first})], 1)
         };
         crate::resume::Resume {
+            skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
             ask: gate.ask.clone(), folder: self.started_in.display().to_string(), thread: self.thread.clone(),
             work: (self.root != self.started_in).then(|| self.root.display().to_string()), convo, head, gate,
             mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
@@ -848,9 +917,17 @@ impl<'a> LeadRun<'a> {
         // what's in the folder, up front: the first reply builds instead of spending a round trip on `ls`
         system.push_str("\n\n");
         system.push_str(&if self.whole { prompts::home_view(&self.root) } else { prompts::folder_view(&self.root) });
-        // `/debugging it crashes`: the user picked the skill; else the one that is plainly about this is pointed at
-        let with_skill = shelf.started(first, crate::agent::room(ctx, &model) / 3).or_else(|| {
-            shelf.fits(first).map(|k| format!("{first}\n\n[A skill is about this: `{}`. Unless it is a small thing, read it first, with your first look around: ```skill {}```]", k.name, k.name))
+        // `/debugging it crashes`: the user picked the skill; else the one that is plainly about this is put with it
+        for name in self.resume.iter().flat_map(|r| &r.skills) {
+            if let Some(t) = shelf.get(name).and_then(|k| k.told("", crate::agent::room(ctx, &model) / 3)) {
+                self.skills.push((name.clone(), t));
+            }
+        }
+        let room = crate::agent::room(ctx, &model);
+        let with_skill = shelf.started(first, room / 3).or_else(|| {
+            let of = self.how_tos(&shelf, first, room).or_else(|| shelf.gone_on(first, history).map(|k| format!("[What this conversation was about has a \
+                how-to, `{}`: ```skill {}``` if this goes on with it]", k.name, k.name)))?;
+            Some(format!("{first}\n\n{of}"))
         });
         let first = &format!("{}{}", with_skill.as_deref().unwrap_or(first), self.programs.still());
         let mut convo = Convo::with_history(&system, history, first);
@@ -1185,6 +1262,7 @@ impl<'a> LeadRun<'a> {
                     concrete step for it — a different one. An error you can't place: ```search``` its exact words]",
                     if self.gate.lock().unwrap().criteria.is_empty() { "" } else { " for each criterion" }));
             }
+            notes.extend(self.how_tos_now(&acts, &fb, room));
             if ctx.cfg.find_cause {
                 let changed = !self.whole && r.mutated || crate::guess::altered(&acts, &fb);
                 let turn = crate::guess::Turn { changed, verified: r.verified, acts: &acts, results: &fb };

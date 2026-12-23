@@ -4,9 +4,9 @@ description: "Write the questions for someone who knows what the user doesn't: a
 license: MIT
 metadata:
   title: Questionnaire
-  group: think
+  group: work
   credit: Matt Pocock (to-questionnaire)
-  when: client questions, feedback form, a questionnaire, a survey, interview questions for
+  when: client questions, feedback form, a questionnaire, a survey, interview questions for, survey/questionnaire/poll/feedback form + @make/about/for/customers/employees/questions, what should i ask/questions to ask/what to ask + customers/users/employees/people/clients/team
 ---
 
 # A questionnaire

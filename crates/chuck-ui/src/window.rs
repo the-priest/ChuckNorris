@@ -1138,7 +1138,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         if models.main.is_empty() {
             models = chuck_core::Models::default();
         }
-        (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true,
+        (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true, skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
                                            browser: Some(setup::browser_pref(&settings)),
                                            resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() })
     });

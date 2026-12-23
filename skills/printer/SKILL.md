@@ -6,7 +6,7 @@ metadata:
   title: Printing and scanning
   group: computer
   credit: Chuck
-  when: won't print, doesn't print, print job, scanning doesn't work, my printer, the printer, a printer, my scanner, scanner isn't found, won't scan, printer doesn't, can't print
+  when: won't print, doesn't print, print job, scanning doesn't work, my printer, the printer, a printer, my scanner, scanner isn't found, won't scan, printer doesn't, can't print, printer/scanner/scanning + @broken/blank pages/not printing/not found/offline/set up/install/streaks/connect/faded, prints/printing/printed/printout + blank pages/streaks/stripes/faded/too light/nothing/only half/pages/wrong size/cut off, set up + brother/epson/canon + printer, hp/deskjet/officejet/laserjet/ecotank/pixma/brother/epson/canon/kyocera/lexmark + offline/print/prints/printer/scan/scanner/scans/toner/ink, scan + documents/papers/a page/letters/old photos
 ---
 
 # Printing and scanning

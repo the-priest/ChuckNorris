@@ -6,7 +6,7 @@ metadata:
   title: A slow computer
   group: computer
   credit: Chuck
-  when: pc is slow, computer is slow, laptop is slow, slow computer, keeps freezing, fan is loud, slow boot, takes forever to start, everything is slow, runs hot, gets hot, computer freezes, laptop freezes, pc freezes, system freezes, computer lags, pc lags, is overheating, computer crashes, pc crashes
+  when: pc is slow, computer is slow, laptop is slow, slow computer, keeps freezing, fan is loud, slow boot, takes forever to start, everything is slow, runs hot, gets hot, computer freezes, laptop freezes, pc freezes, system freezes, computer lags, pc lags, is overheating, computer crashes, pc crashes, computer/pc/laptop/machine/system/linux/desktop/everything + got slow/so slow/is slow/slow/lags/lag/laggy/freezes/freezing/hot and loud/gets hot/really hot/overheats/takes 5 minutes to start/takes ages, fan/fans + loud/always/spinning/noise, minutes to start/minutes to boot, this thing + slow, @pc/everything/it/linux + takes forever/takes ages/forever/crawling/crawls/unusable/sluggish/slower/slowed down/freezes/freezing/hangs/locks up, fan/fans + crazy/when i open/screaming/full speed/like a jet/nonstop/spin up, @pc + super hot/very hot/so hot/too hot/burning hot
 ---
 
 # A slow computer

@@ -6,7 +6,9 @@ metadata:
   title: Testing web apps
   group: code
   credit: Anthropic (webapp-testing) and Addy Osmani (browser-testing-with-devtools)
-  when: end to end test, e2e test, e2e tests, test the web app, test my web app, test the website, playwright test, playwright tests, with playwright
+  files: playwright.config.ts, playwright.config.js
+  hint: tries a web app in a real browser
+  when: end to end test, e2e test, e2e tests, test the web app, test my web app, test the website, playwright test, playwright tests, with playwright, click through + site/app/website/page/shop, see if everything works + site/app/page/website/click, playwright/cypress/selenium + test/tests/write/fix, test + website/webapp/web app/checkout in the browser/in the browser/whole site, end to end + test/tests
 ---
 
 # Testing a web app

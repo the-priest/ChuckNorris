@@ -25,6 +25,7 @@ fn home() -> &'static Path {
         }
         put(&h, ".config/chucknorris/skills/clean-table/SKILL.md", "---\nname: clean-table\ndescription: Clean up a table. Use for messy CSV files.\nmetadata:\n  when: messy table, dirty csv\n---\n# A clean table\n\nSTEP-ONE: look at the first rows of $ARGUMENTS.\nSee rules.md, too.\n");
         put(&h, ".config/chucknorris/skills/clean-table/rules.md", "RULE-SEVEN: dates are written the ISO way.\n");
+        put(&h, ".config/chucknorris/skills/tidy-shed/SKILL.md", "---\nname: tidy-shed\ndescription: Tidy up the shed. Use when the user says \"tidy the shed\".\n---\nSTEP-SHED: everything out first.\n");
         put(&h, ".config/chucknorris/skills/kept-off/SKILL.md", "---\nname: kept-off\ndescription: Never used.\n---\nSECRET-SAUCE\n");
         put(&h, ".config/chucknorris/settings.json", "{\"skills_off\": [\"kept-off\"]}");
         h
@@ -53,10 +54,25 @@ struct Ran {
 
 /// A job whose AI says `says`, one after the other. Whatever is asked is answered with no.
 fn job(at: &Path, ask: &str, room: usize, says: Vec<String>) -> Ran {
+    job_with(at, ask, room, says, vec![], vec![])
+}
+
+thread_local! {
+    static AUTO: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// … as the next turn of a conversation, with things said while it works.
+fn job_with(at: &Path, ask: &str, room: usize, says: Vec<String>, history: Vec<(String, String)>, said: Vec<&str>) -> Ran {
     let (tx, rx) = channel();
+    let (stx, srx) = channel();
     let (atx, arx) = channel();
     let mut job = Job::new(ask, at);
     job.answers = Some(arx);
+    job.history = history;
+    job.steer = Some(srx);
+    for s in said {
+        stx.send(s.to_string()).unwrap();
+    }
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (a, left) = (asked.clone(), Mutex::new(says.into_iter()));
     let model = Arc::new(Scripted::new().respond(move |r: &ChatRequest| {
@@ -64,7 +80,7 @@ fn job(at: &Path, ask: &str, room: usize, says: Vec<String>) -> Ran {
         a.lock().unwrap().push((text(&r.messages[0]), r.messages[1..].iter().map(text).collect::<Vec<_>>().join("\n")));
         left.lock().unwrap().next().unwrap_or("```done\nIt is done.\n```".into())
     }));
-    let mut cfg = RuntimeConfig { access: Access::Full, find_cause: false, checkpoints: Some(chuck_store::checkpoint::default_store()), ..RuntimeConfig::default() };
+    let mut cfg = RuntimeConfig { access: Access::Full, find_cause: false, skills_auto: AUTO.with(|a| a.get()), checkpoints: Some(chuck_store::checkpoint::default_store()), ..RuntimeConfig::default() };
     if room > 0 {
         cfg.context_chars = room;
     }
@@ -105,19 +121,93 @@ fn a_slash_and_its_name_start_it() {
 }
 
 #[test]
-fn the_one_that_fits_is_pointed_at_and_read_once() {
+fn the_one_that_fits_is_there_without_asking() {
     let p = project("fits");
     let read = "```skill clean-table```".to_string();
     let r = job(&p, "This is a messy table, can you help?", 0, vec![read.clone(), read, "```skill clean-table rules.md```".into(), "```skill kept-off```".into(), "```skill clean-table ../../settings.json```".into(), "```skill find csv```".into()]);
-    assert!(r.asked[0].1.contains("```skill clean-table```") && !r.asked[0].1.contains("STEP-ONE"), "{}", r.asked[0].1);
+    let first = &r.asked[0].1;
+    assert!(first.starts_with("This is a messy table, can you help?") && first.contains("STEP-ONE") && first.contains("rules.md"), "{first}");
     assert!(r.asked[0].0.contains("clean-table") && r.asked[0].0.contains("debugging") && !r.asked[0].0.contains("kept-off"), "the list: {}", r.asked[0].0);
     let all = &r.asked.last().unwrap().1;
-    assert_eq!(all.matches("STEP-ONE").count(), 1, "asked for twice, there once: {all}");
+    assert_eq!(all.matches("STEP-ONE").count(), 1, "asked for twice as well, there once: {all}");
     assert!(all.contains("RULE-SEVEN") && !all.contains("SECRET-SAUCE") && !all.contains("skills_off"), "{all}");
+    // (the first step is Chuck's own: that it took it up is to be seen)
     let ok: Vec<bool> = r.steps.iter().filter(|s| s.0 == "skill").map(|s| s.2).collect();
-    assert_eq!(ok, [true, true, true, false, false, true], "{:?}", r.steps);
+    assert_eq!(ok, [true, true, true, true, false, false, true], "{:?}", r.steps);
+    // one of Chuck's own; two, where it is about two things
+    assert!(job(&p, "my laptop speakers dont make any sound", 0, vec![]).asked[0].1.contains("SKILL sound (built in):"));
+    // one that only seems to fit, by its description, is pointed at, not put there
+    let first = job(&p, "please tidy the shed", 0, vec![]).asked[0].1.clone();
+    assert!(first.contains("```skill tidy-shed```") && !first.contains("STEP-SHED"), "{first}");
     // nothing fits: nothing is said about it
-    assert!(!job(&p, "What's 2 + 2?", 0, vec![]).asked[0].1.contains("skill"));
+    for ask in ["What's 2 + 2?", "thanks!", "open the picture", "who wrote faust", "undo that"] {
+        let r = job(&p, ask, 0, vec![]);
+        assert!(!r.asked[0].1.contains("skill") && !r.asked[0].1.contains("SKILL"), "{ask}: {}", r.asked[0].1);
+        assert!(r.steps.iter().all(|s| s.0 != "skill"), "{ask}: {:?}", r.steps);
+    }
+}
+
+/// The next turn of a conversation, what is said while it works, a file it writes, an error it runs into.
+#[test]
+fn they_come_up_as_the_job_goes_on() {
+    let p = project("later");
+    let has = |all: &str, name: &str| all.matches(&format!("SKILL {name} (")).count();
+    let last = |r: &Ran| r.asked.last().unwrap().1.clone();
+    // a new Dockerfile has a how-to; that it is written again doesn't bring it twice
+    let write = "```write Dockerfile\nFROM debian\n```".to_string();
+    let r = job(&p, "write what is needed here", 0, vec![write.clone(), write, "```read Dockerfile```".into()]);
+    assert_eq!((has(&r.asked[0].1, "docker"), has(&r.asked[1].1, "docker"), has(&last(&r), "docker")), (0, 1, 1), "{}", last(&r));
+    // reading or changing one is no reason
+    let r = job(&p, "look at it", 0, vec!["```read Dockerfile```".into(), "```edit Dockerfile\n<<<<<<< SEARCH\nFROM debian\n=======\nFROM debian:12\n>>>>>>> REPLACE\n```".into()]);
+    assert_eq!(has(&last(&r), "docker"), 0, "{}", last(&r));
+    assert!(std::fs::read_to_string(p.join("Dockerfile")).unwrap().contains("debian:12"), "the edit was made: {}", last(&r));
+    // an error that names its own; the same words in a command that went well say nothing
+    let r = job(&p, "carry on", 0, vec!["```bash\necho 'Automatic merge failed; fix conflicts and then commit the result.'\n```".into(),
+        "```bash\necho 'Automatic merge failed; fix conflicts and then commit the result.'; exit 1\n```".into()]);
+    assert_eq!((has(&r.asked[1].1, "merge-conflicts"), has(&last(&r), "merge-conflicts")), (0, 1), "{}", last(&r));
+    // never more than a few, whatever it does
+    let many: Vec<String> = ["Dockerfile", "a.sql", "go.mod", "Cargo.toml", "tsconfig.json", "x.sh", "pom.xml", "index.html", "y.po", "z.srt"].iter()
+        .map(|f| format!("```write {f}\nx\n```")).collect();
+    let r = job(&project("many-kinds"), "carry on", 0, many);
+    assert_eq!(last(&r).matches("SKILL ").count(), 4, "{:?}", r.steps);
+}
+
+#[test]
+fn what_is_said_later_is_heard_too() {
+    let p = project("talked");
+    let has = |all: &str, name: &str| all.matches(&format!("SKILL {name} (")).count();
+    let turns = |ask: &str, before: &[&str]| {
+        let history: Vec<(String, String)> = before.iter().flat_map(|b| [("user".to_string(), b.to_string()), ("assistant".to_string(), "All right.".to_string())]).collect();
+        job_with(&p, ask, 0, vec![], history, vec![]).asked[0].1.clone()
+    };
+    // "still nothing" is about what was said before; a new matter is about itself; small talk about nothing
+    let first = turns("still nothing, i tried it twice", &["the sound is gone since yesterday"]);
+    assert!(first.contains("```skill sound```") && has(&first, "sound") == 0, "{first}");
+    let first = turns("now something else: my printer says offline", &["the sound is gone since yesterday"]);
+    assert!(has(&first, "printer") == 1 && !first.contains("skill sound"), "{first}");
+    let first = turns("still nothing, i tried it twice", &["hello there", "what's 2 + 2?"]);
+    assert!(!first.contains("skill"), "{first}");
+    // said while it works
+    let r = job_with(&p, "write what is needed here", 0, vec!["```bash\nsleep 1\n```".into(), "```bash\ntrue\n```".into()], vec![], vec!["and my printer says it's offline", "/clean-table a.csv"]);
+    let all = &r.asked.last().unwrap().1;
+    assert!(has(all, "printer") == 1 && all.contains("STEP-ONE: look at the first rows of a.csv"), "{all}");
+}
+
+/// Switched off, it only points at them; and a small AI isn't drowned in them.
+#[test]
+fn it_can_be_switched_off_and_leaves_room() {
+    let p = project("less");
+    let ask = "my laptop speakers dont make any sound";
+    let with = |auto: bool, room: usize| {
+        AUTO.with(|a| a.set(auto));
+        let t = job(&p, ask, room, vec!["```write Dockerfile\nFROM debian\n```".into()]).asked;
+        AUTO.with(|a| a.set(true));
+        (t[0].1.clone(), t.last().unwrap().1.clone())
+    };
+    let (first, last) = with(false, 0);
+    assert!(first.contains("```skill sound```") && !first.contains("SKILL sound") && !last.contains("SKILL docker"), "{last}");
+    let (first, _) = with(true, 12_000);
+    assert!(first.contains("```skill sound```") && !first.contains("SKILL sound"), "{first}");
 }
 
 /// What it works by is there in every single request, however much came after it.
@@ -127,16 +217,16 @@ fn it_stays_in_mind_in_a_long_job() {
     for n in 0..60 {
         put(&p, &format!("part{n}.txt"), &format!("begin {n}\n{}", format!("line of part {n}: {}\n", "lorem ipsum ".repeat(12)).repeat(40)));
     }
-    for ask in ["/clean-table orders.csv", "a dirty csv"] {
-        let slash = ask.starts_with('/');
+    for ask in ["/clean-table orders.csv", "a dirty csv", "go through the parts"] {
+        let read = ask.starts_with("go");
         let mut says: Vec<String> = (0..60).map(|n| format!("```read part{n}.txt```")).collect();
-        if !slash {
+        if read {
             says.insert(0, "```skill clean-table```".into());
         }
         let r = job(&p, ask, 60_000, says);
         assert!(r.asked.len() >= 60, "{}", r.asked.len());
         assert!(!r.asked.last().unwrap().1.contains("begin 1\n"), "it was to be more than fits");
-        for (i, (_, all)) in r.asked.iter().enumerate().skip(usize::from(!slash)) {
+        for (i, (_, all)) in r.asked.iter().enumerate().skip(usize::from(read)) {
             // (the one where it writes itself notes about what is dropped: nothing is done there)
             if all.trim_end().ends_with("what you were in the middle of.]") {
                 continue;

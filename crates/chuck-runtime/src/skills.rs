@@ -9,6 +9,7 @@
 //!   * the user's other agents: `~/.agents/skills`, `~/.claude/skills`,
 //!   * Chuck itself.
 
+mod fit;
 pub mod front;
 pub mod get;
 pub mod risk;
@@ -16,9 +17,10 @@ pub mod risk;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 /// The most of one text that is read, and of one that is saved by a job.
-const MOST: usize = 60_000;
+pub(crate) const MOST: usize = 60_000;
 const SAVED: usize = 12_000;
 /// What the list in the prompt may take, and one line of it (Chuck's own are short).
 const LIST: usize = 12_000;
@@ -61,8 +63,18 @@ pub struct Skill {
     pub from: From,
     /// Its SKILL.md (None: Chuck's own).
     pub file: Option<PathBuf>,
-    /// Words in an ask that it fits.
+    /// What it listens for in an ask (see `fit`).
     pub when: Vec<String>,
+    /// Its writer said so (else it is guessed from its name and description).
+    pub when_said: bool,
+    /// … taken apart, the first time it is needed (a copy shares it).
+    rules: Arc<OnceLock<Vec<fit::Rule>>>,
+    /// It is needed once a job writes such a file: `dockerfile`, `*.tf`.
+    pub touches: Vec<String>,
+    /// … or once a command fails with these words.
+    pub errors: Vec<String>,
+    /// A few words for the list in the prompt, where the name doesn't say it.
+    pub hint: String,
     /// Whose work it is or rests on ("": nothing said).
     pub by: String,
     pub license: String,
@@ -75,7 +87,7 @@ pub struct Skill {
 }
 
 /// What Chuck's own are about, in the order they are shown.
-pub const GROUPS: &[(&str, &str)] = &[("computer", "The computer"), ("code", "Code"), ("think", "Thinking it through"), ("write", "Words and pictures"), ("life", "Everyday things")];
+pub const GROUPS: &[(&str, &str)] = &[("computer", "The computer"), ("code", "Code"), ("think", "Thinking it through"), ("write", "Words and pictures"), ("work", "Work and business"), ("life", "Everyday things")];
 
 /// One that can't be used, and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,11 +103,6 @@ pub fn dir() -> PathBuf {
 
 pub fn valid(n: &str) -> bool {
     !n.is_empty() && n.len() <= 64 && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !n.starts_with('-') && !n.ends_with('-')
-}
-
-/// Only its words: "My Wi-Fi won’t …" -> "my wi fi won't"
-fn spoken(t: &str) -> String {
-    t.to_lowercase().replace('’', "'").split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// "fix-wifi" -> "Fix wifi"
@@ -139,20 +146,45 @@ impl Skill {
             t if !t.is_empty() => t.chars().take(60).collect(),
             _ => titled(&name),
         };
+        let mut when: Vec<String> = get("metadata.when").split(',').map(|w| w.trim().to_lowercase()).filter(|w| w.len() > 2 && fit::wrong(w).is_none()).collect();
+        let when_said = !when.is_empty();
+        if !when_said {
+            when = fit::guessed(&name, &about, from);
+        }
+        let hears = |k: &str| get(k).split(',').map(|w| w.trim().to_lowercase()).filter(|w| w.len() > 2).collect();
         Ok(Skill {
+            touches: hears("metadata.files"),
+            errors: hears("metadata.errors"),
+            hint: get("metadata.hint"),
+            when,
+            when_said,
+            rules: Arc::default(),
             name,
             title,
             about,
             group: get("metadata.group"),
             from,
             file,
-            when: get("metadata.when").split(',').map(spoken).filter(|w| w.len() > 2).collect(),
             by: [get("metadata.credit"), get("metadata.author"), get("author")].into_iter().find(|a| !a.is_empty()).unwrap_or_default(),
             license: get("license"),
             asked_only: yes("disable-model-invocation"),
             no_command: matches!(get("user-invocable").to_lowercase().as_str(), "false" | "no" | "off"),
             off: false,
         })
+    }
+
+    fn rules(&self) -> &[fit::Rule] {
+        self.rules.get_or_init(|| self.when.iter().map(|w| fit::rule(w)).collect())
+    }
+
+    /// May it be put before the agent without anyone asking for it? One that came with a project may not (who knows
+    /// who wrote it), nor one that only seems to fit by its name.
+    pub fn may_speak_up(&self) -> bool {
+        !self.off && !self.asked_only && match self.from {
+            From::Chuck => true,
+            From::Project => false,
+            From::Yours | From::Others => self.when_said || !self.touches.is_empty() || !self.errors.is_empty(),
+        }
     }
 
     /// What it does, without when the agent is to read it.
@@ -266,6 +298,11 @@ fn listed(v: &[String], most: usize) -> String {
     format!("{}{}", v.iter().take(most).cloned().collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() })
 }
 
+/// Chuck's own, read once.
+static OWN: LazyLock<Vec<Skill>> = LazyLock::new(|| BUILT_IN.iter().filter_map(|(name, files)| {
+    Skill::made(name, files.iter().find(|f| f.0 == "SKILL.md")?.1, From::Chuck, None).ok()
+}).collect());
+
 /// All there are, and those that can't be used.
 #[derive(Default, Clone)]
 pub struct Shelf {
@@ -295,11 +332,8 @@ impl Shelf {
         for (place, from) in places {
             s.take(place, *from, root);
         }
-        for (name, files) in BUILT_IN {
-            let text = files.iter().find(|f| f.0 == "SKILL.md").map_or("", |f| f.1);
-            if let Ok(k) = Skill::made(name, text, From::Chuck, None) {
-                s.put(k);
-            }
+        for k in &*OWN {
+            s.put(k.clone());
         }
         for k in &mut s.skills {
             k.off = off.contains(&k.name);
@@ -344,51 +378,79 @@ impl Shelf {
         self.skills.iter().filter(|k| !k.off && !k.no_command)
     }
 
-    /// The list for the prompt ("" when there are none).
+    /// The list for the prompt ("" when there are none): Chuck's own by name, a line for each kind, and what
+    /// the name doesn't say; the others with what they say they are for.
     pub fn index(&self) -> String {
         let of_use: Vec<&Skill> = self.skills.iter().filter(|k| !k.off && !k.asked_only).collect();
         if of_use.is_empty() {
             return String::new();
         }
-        let mut o = String::from("SKILLS (how-tos by people who know: when one fits the job, read it with ```skill <name>``` before you start, with other calls in the same reply; none for a small thing):");
-        for (i, k) in of_use.iter().enumerate() {
+        let (own, others): (Vec<&Skill>, Vec<&Skill>) = of_use.iter().partition(|k| k.from == From::Chuck);
+        let mut o = String::from("SKILLS (how-tos by people who know). The one an ask is plainly about is put before you by itself; read others with ```skill <name>``` when a job, or a part of it, \
+            is about their matter, together with your other calls and before you start on it. None for a small thing. ```skill find <words>``` says what each does.");
+        let lines: Vec<String> = GROUPS.iter().filter_map(|(g, title)| {
+            let names: Vec<String> = own.iter().filter(|k| k.group == *g).map(|k| if k.hint.is_empty() { k.name.clone() } else { format!("{} ({})", k.name, k.hint) }).collect();
+            (!names.is_empty()).then(|| format!("\n{title}: {}", names.join(", ")))
+        }).collect();
+        let mut left = LIST.saturating_sub(o.len() + lines.iter().map(String::len).sum::<usize>());
+        for (i, k) in others.iter().enumerate() {
             let line = format!("\n- {}{}: {}", k.name, if k.from == From::Project { " (this project's)" } else { "" }, short(&k.about, LINE));
-            if o.len() + line.len() > LIST {
-                o.push_str(&format!("\n… and {} more: ```skill find <words>``` looks through them", of_use.len() - i));
+            if line.len() > left {
+                o.push_str(&format!("\n… and {} more: ```skill find <words>``` looks through them", others.len() - i));
                 break;
             }
+            left -= line.len();
             o.push_str(&line);
         }
-        o
+        o + &lines.concat()
     }
 
     /// Those that `words` are about, the best first.
     pub fn find(&self, words: &str) -> Vec<&Skill> {
-        let split = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(String::from).collect::<Vec<_>>();
+        let split = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(fit::stem).collect::<Vec<_>>();
         // (print, printer, printing)
         let same = |a: &str, b: &str| a == b || a.len().min(b.len()) > 3 && (a.starts_with(b) || b.starts_with(a));
         let of: Vec<(&Skill, [Vec<String>; 3])> = self.skills.iter().filter(|k| !k.off).map(|k| (k, [split(&k.name), split(&k.when.join(" ")), split(&k.about)])).collect();
         const SMALL: &[&str] = &["how", "do", "does", "to", "the", "an", "is", "are", "my", "me", "on", "for", "of", "in", "and", "it", "can", "you", "what", "with", "this", "that", "from", "or", "be", "at", "skill", "skills", "use", "there", "about", "want", "need", "help"];
-        let mut said = split(words);
-        said.retain(|w| !SMALL.contains(&w.as_str()));
+        let mut said: Vec<String> = words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1 && !SMALL.contains(w)).map(fit::stem).collect();
         said.sort();
         said.dedup();
         // a word that is in many of them says little
         let hits: Vec<(String, usize)> = said.into_iter().map(|w| (of.iter().filter(|(_, p)| p.iter().flatten().any(|t| same(t, &w))).count(), w))
             .filter(|(n, _)| *n > 0).map(|(n, w)| (w, 100 * of.len() / (n * n + of.len() / 20 + 1))).collect();
+        let heard = fit::Ears::of(&self.skills).heard(words);
         let mut v: Vec<(usize, &Skill)> = of.iter().map(|(k, parts)| {
-            (hits.iter().map(|(w, worth)| parts.iter().zip([4, 2, 1]).filter(|(p, _)| p.iter().any(|t| same(t, w))).map(|(_, n)| n * worth).sum::<usize>()).sum(), *k)
+            // (its whole name counts more than a part of a longer one)
+            let named = if parts[0].len() == 1 { 5 } else { 4 };
+            (hits.iter().map(|(w, worth)| parts.iter().zip([named, 2, 1]).filter(|(p, _)| p.iter().any(|t| same(t, w))).map(|(_, n)| n * worth).sum::<usize>()).sum::<usize>()
+                + heard.iter().find(|h| h.2.name == k.name).map_or(0, |h| h.0 * 100), *k)
         }).filter(|(n, _)| *n > 0).collect();
         v.sort_by_key(|(n, k)| (std::cmp::Reverse(*n), k.from));
         v.into_iter().map(|(_, k)| k).collect()
     }
 
-    /// The one that an ask is plainly about: it names something the skill says it's for.
-    pub fn fits(&self, ask: &str) -> Option<&Skill> {
-        let said = format!(" {} ", spoken(ask));
-        self.skills.iter().filter(|k| !k.off && !k.asked_only)
-            .filter_map(|k| k.when.iter().filter(|w| said.contains(&format!(" {w} "))).map(|w| w.len()).max().map(|n| (n, k)))
-            .max_by_key(|(n, k)| (*n, std::cmp::Reverse(k.from))).map(|(_, k)| k)
+    /// The ones an ask is about: one, or two where it is about two things; and is that plain?
+    pub fn fits(&self, ask: &str) -> (Vec<&Skill>, bool) {
+        fit::Ears::of(&self.skills).fits(ask)
+    }
+
+    /// The one to have at hand once such a file was made.
+    pub fn for_file(&self, path: &str) -> Option<&Skill> {
+        self.skills.iter().find(|k| k.may_speak_up() && k.touches.iter().any(|p| fit::like_path(p, path)))
+    }
+
+    /// … and once a command has failed with this.
+    pub fn for_failure(&self, said: &str) -> Option<&Skill> {
+        let said = said.to_lowercase();
+        self.skills.iter().find(|k| k.may_speak_up() && k.errors.iter().any(|e| said.contains(e.as_str())))
+    }
+
+    /// "still no sound", the next turn of a conversation: the one that what they said before was about.
+    pub fn gone_on(&self, said: &str, history: &[(bool, String)]) -> Option<&Skill> {
+        if said.trim().is_empty() || !self.fits(said).0.is_empty() {
+            return None;
+        }
+        history.iter().rev().filter(|(user, _)| *user).take(3).find_map(|(_, t)| self.fits(t).0.first().copied().filter(|k| k.may_speak_up()))
     }
 
     /// `/debugging it crashes`: that skill, started by the user, with the rest of what they said.

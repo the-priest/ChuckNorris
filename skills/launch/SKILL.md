@@ -4,9 +4,10 @@ description: "Plan how something new gets its first users: product, app, shop, b
 license: MIT
 metadata:
   title: A launch
-  group: write
+  group: work
   credit: Corey Haines (launch)
-  when: launch plan, launch my, show hn, first users, first customers, launch on product hunt, post on hacker news, promote my app, promote my product
+  hint: gets a product its first users
+  when: launch plan, launch my, show hn, first users, first customers, launch on product hunt, post on hacker news, promote my app, promote my product, launch + app/product/plan/product hunt/week/startup/our/my, first users/first customers/first 100 users/get users/find users, release the app/release my app/app comes out + plan/next week/users/week, tell people/announce/spread the word/get the word out/get attention/promote/advertise + app/product/launch/live/release/shop/project/new/our/my, go live/going live + how do/tell/people/announce/users/marketing
 ---
 
 # A launch

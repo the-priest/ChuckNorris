@@ -6,7 +6,8 @@ metadata:
   title: Performance
   group: code
   credit: Addy Osmani (performance-optimization)
-  when: make it faster, slow query, slow website, slow page, page speed, core web vitals, optimize performance, uses too much memory, n+1, page is too slow, query is too slow, app is too slow, api is too slow, lighthouse score
+  hint: makes slow code fast
+  when: make it faster, slow query, slow website, slow page, page speed, core web vitals, optimize performance, uses too much memory, page is too slow, query is too slow, app is too slow, api is too slow, lighthouse score, query/page/site/website/program/app/loop/script/code/function/build/api/endpoint + takes 10 seconds/seconds/loads forever/speed it up/speed up/make it faster/too slow/so slow/is slow/faster/bottleneck/eats/gb of ram/memory usage/uses too much memory/optimize/optimise/profile, speed it up, bottleneck, homepage/page/site/website/app/query/endpoint/function/loop/script/build/startup + takes + seconds/minutes/ms/too long/forever/so long, dashboard/list/table/app/page/site/import/export/search + really slow/very slow/got slow/slow with/crawls/laggy + rows/users/items/records/requests/since
 ---
 
 # Performance

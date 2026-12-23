@@ -6,7 +6,7 @@ metadata:
   title: Test first (TDD)
   group: code
   credit: Matt Pocock (tdd) and Jesse Vincent (test-driven-development)
-  when: tdd, test first, tests first, red green refactor, write tests for, unit tests for, improve test coverage, raise test coverage
+  when: tdd, test first, tests first, red green refactor, write tests for, unit tests for, improve test coverage, raise test coverage, write tests/unit tests/more tests/need tests/tests for, have no tests/no tests at all/without tests, coverage + raise/increase/improve/module/test, test + driven, zero tests/no tests/without a single test/untested/not a single test/hardly any tests
 ---
 
 # Test first

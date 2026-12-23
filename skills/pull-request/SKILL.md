@@ -6,7 +6,8 @@ metadata:
   title: Commits and pull requests
   group: code
   credit: Matt Pocock (pr) and Addy Osmani (git-workflow-and-versioning)
-  when: open a pr, create a pr, split the commits, squash the commits, clean up the history, write a commit message, a commit message, make a pull request, create a pull request, open a pull request, write the pull request
+  hint: commits and pull requests
+  when: open a pr, create a pr, split the commits, squash the commits, clean up the history, write a commit message, a commit message, make a pull request, create a pull request, open a pull request, write the pull request, commit message + @better/write/good/suggest/for this, pr/pull request/merge request + open/make/create/write/prepare/submit/description, commits + clean up/squash/tidy up/split up/reorder/rewrite, commit history, a pr/a pull request/a merge request/the pr/the pull request + open/make/create/for this branch/title/template
 ---
 
 # Commits and pull requests

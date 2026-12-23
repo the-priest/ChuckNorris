@@ -3,10 +3,10 @@ name: sound
 description: "Fix sound, microphone and Bluetooth audio on Linux: no sound, the wrong output, crackling, a headset that sounds bad or isn't found. Use for any audio or Bluetooth problem."
 license: MIT
 metadata:
-  title: Sound and Bluetooth
+  title: Sound and microphones
   group: computer
   credit: Chuck
-  when: no sound, no audio, sound doesn't work, audio doesn't work, mic doesn't work, volume too low, my microphone, my headphones, my headset, my bluetooth headphones, my speakers, my airpods, bluetooth audio, sound crackles, sound is crackling, crackling sound, doesn't hear me, can't hear anything
+  when: no sound, no audio, sound doesn't work, audio doesn't work, mic doesn't work, volume too low, my microphone, my headphones, my headset, my bluetooth headphones, my speakers, my airpods, bluetooth audio, sound crackles, sound is crackling, crackling sound, doesn't hear me, can't hear anything, sound/audio/speakers/headphones/headset/earphones/earbuds/microphone/mic/airpods/volume + @broken/crackling/crackle/quiet/crackles/one ear/loud enough/low, hear me + @broken, sound gone, nothing + speakers/headphones, hear nothing/cant hear/dont hear/no audio/no volume/nothing comes out + videos/video/anything/music/laptop/speakers/headphones/youtube/game/film/movie, mic/microphone + picked up/pick up/discord/recording/hiss/too quiet, one side/one ear/left side/right side + headphones/headset/earbuds/sound/speakers, hear me/hears me + mic/microphone/headset + @broken/broken/think, any sound/no sound/no audio/any audio + dont make/doesnt make/makes/make/gives/comes from/get/laptop/computer/pc/tv/hdmi
 ---
 
 # Sound and Bluetooth

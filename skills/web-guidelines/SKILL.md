@@ -6,7 +6,8 @@ metadata:
   title: Web interface check
   group: code
   credit: Vercel (web-interface-guidelines, web-design-guidelines)
-  when: check my ui, review my ui, ui review, ux review, check my site, audit my site, best practices for the ui, form ux
+  hint: checks a page against good practice
+  when: check my ui, review my ui, ui review, ux review, check my site, audit my site, best practices for the ui, form ux, ui/ux/user interface/usability + review/go over/check/feedback/whats bad/audit/critique/look over
 ---
 
 # Web interface guidelines

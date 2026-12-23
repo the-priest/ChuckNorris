@@ -4,9 +4,10 @@ description: "Write or improve words that should make someone act: homepage, pro
 license: MIT
 metadata:
   title: Copywriting
-  group: write
+  group: work
   credit: Corey Haines (copywriting, copy-editing)
-  when: copywriting, marketing copy, sales copy, headline for, product description, product descriptions, ad copy, ad text, call to action, homepage text, write a tagline, a slogan for, better headlines, headline ideas
+  hint: words that sell
+  when: copywriting, marketing copy, sales copy, headline for, product description, product descriptions, ad copy, ad text, call to action, homepage text, write a tagline, a slogan for, better headlines, headline ideas, slogan/tagline/headline/claim/catchphrase + @make/for/good/catchy/better/a, text/texts/copy + homepage/website/ad/ads/shop/sell/doesnt sell/flyer + @make/sell/doesnt/better/for, describe + for my shop/for the shop/for ebay/product/lamp, product + description/descriptions/text, doesnt sell
 ---
 
 # Copywriting

@@ -1,0 +1,1351 @@
+# What people ask, as they write it, and the skill that fits (`a|b`: either will do).
+# `-` in front: an everyday thing that starts none.
+sound: the sound is gone since yesterday
+sound: nothing comes out of my speakers anymore
+sound: my headphones only work on one ear, can you look
+sound: people in calls cant hear me, i think the mic is broken
+sound: audio keeps crackling when i play youtube
+sound: volume is way too quiet even at 100%
+bluetooth|sound: my bluetooth headset wont connect
+bluetooth: bluetooth mouse disconnects all the time
+bluetooth: cant pair my controller over bluetooth
+bluetooth: bluetooth is missing in the settings
+network: the internet keeps dropping in the evening
+network: wifi is connected but no page loads
+network: why is my download speed so bad
+network: im getting dns errors on every site
+network: laptop doesnt see my 5ghz network
+disk-space: my disk is almost full what can i delete
+disk-space: i keep getting no space left on device
+disk-space: where did all my storage go
+disk-space: only 2 gb free on the laptop, make some room
+slow-pc: this thing got so slow
+slow-pc: my computer freezes every few minutes
+slow-pc: the laptop gets really hot and loud
+slow-pc: why does everything lag today
+slow-pc: my pc takes 5 minutes to start
+wont-boot: after the update i only see a black screen
+wont-boot: pc doesnt start anymore, it says grub rescue
+wont-boot: my laptop is stuck at the logo when it starts
+wont-boot: it boots into emergency mode
+graphics: my second screen isnt recognized
+graphics: the screen flickers since i installed the nvidia driver
+graphics: everything looks blurry on my 4k monitor
+graphics: install the right driver for my graphics card
+printer: my printer isnt printing
+printer: scanner not found, its an epson
+printer: set up the brother printer in the office
+printer: it only prints blank pages
+battery: the battery only lasts an hour
+battery: laptop wont charge past 60 percent
+battery: when i close the lid it doesnt go to sleep
+gaming: this game wont start, its the gog version
+gaming: get cyberpunk running on this pc
+gaming: my xbox controller isnt detected in steam
+gaming: the game stutters and has really low fps
+gaming: how do i run this setup.exe
+backups: i want a backup of everything on my external drive
+backups: set up something that saves my files automatically every night
+backups: make sure i never lose my photos
+file-recovery: i deleted a folder by mistake can you get it back
+file-recovery: i formatted the wrong usb stick, are the photos lost
+file-recovery: recover the pictures from this broken sd card
+file-recovery|external-drives: my hard drive makes clicking noises and i need the data off it
+external-drives: the usb stick doesnt show up
+external-drives: format this usb stick so windows can read it too
+external-drives: i cant write to my external hard drive, it says read-only
+new-pc: i just installed linux, what should i do first
+new-pc: which linux is best for me coming from windows 11
+new-pc: set up this new laptop for me
+android: free up space on my phone
+android: get the pictures off my samsung before it dies
+android: why is my phone so full
+android: remove all the junk apps from my android
+iphone: copy the photos from my iphone to this pc
+iphone: my iphone isnt recognized by the computer
+iphone: back up my iphone here on linux
+pc-security: is my computer safe
+pc-security: i think someone hacked my pc
+pc-security: could there be a virus on this laptop
+pc-security: check if somebody else is logged in on my machine
+scam-check: i got this mail from my bank, is it real
+scam-check: is this shop a scam? the shoes are only 20 euros
+scam-check: a man called and said he is from microsoft and wants access to my pc
+scam-check: got an sms about a package with a link, should i click
+home-server: i want my own cloud instead of google drive
+home-server: turn this old pc into a media server
+home-server: block ads for the whole house with the raspberry pi
+home-server: set up jellyfin for our movies
+app-wont-start: firefox wont open anymore
+app-wont-start: discord crashes right after i start it
+app-wont-start: i click on spotify and nothing happens
+app-wont-start: libreoffice closes by itself all the time
+install-software: install photoshop or something like it
+install-software: how do i get whatsapp on this computer
+install-software: i need a program to edit pdfs
+install-software: whats a good free alternative to excel
+updates: the update failed and now apt is broken
+updates: upgrade ubuntu to the newest version
+updates: pacman says conflicting files when i update
+updates: how do i keep my system up to date
+dual-boot: install windows next to linux
+dual-boot: i want linux but keep my windows
+dual-boot: the clock is wrong every time i was in windows
+dual-boot: make the windows partition smaller
+keyboard-and-mouse: my keyboard types the wrong letters
+keyboard-and-mouse: the touchpad doesnt work
+keyboard-and-mouse: map caps lock to escape
+keyboard-and-mouse: the mouse scrolls way too fast
+desktop: make my desktop look like a mac
+desktop: change the icons and the theme of gnome
+desktop: open links in brave by default
+desktop: start signal automatically when i log in
+passwords: help me get my passwords in order
+passwords: set up two factor authentication for my accounts
+passwords: which password manager should i use
+passwords: one of my accounts was in a leak
+video-calls: my webcam doesnt work in zoom
+video-calls: screen sharing in teams shows only black
+video-calls: people say i look dark in video calls
+remote-access: i want to get to my pc from work
+remote-access: help my mum with her computer from here
+remote-access: set up ssh keys for the server
+remote-access: wake my desktop over the network
+tidy-files: my downloads folder is a mess, sort it
+tidy-files: find duplicate photos and get rid of them
+tidy-files: rename all these pictures by date
+tidy-files: organize my documents
+automate: do this every morning by itself
+automate: write a script that resizes all pictures i drop in a folder
+automate: i do these same 5 steps every day, automate it
+privacy: stop websites from tracking me
+privacy: remove the location from these photos before i post them
+privacy: how do i use the internet more privately
+old-computer: make this 12 year old laptop usable again
+old-computer: which linux runs on 2 gb of ram
+old-computer: my old pc is too weak for windows 11
+virtual-machines: run windows in a virtual machine
+virtual-machines: set up virtualbox so i can try other distros
+virtual-machines: my vm has no network
+email-setup: set up my gmail in thunderbird
+email-setup: i get so much spam, do something about it
+email-setup: thunderbird cant send mails anymore
+family-computer: set up a computer for my grandma
+family-computer: limit how long my son can play
+family-computer: make an account for the kids on this pc
+screen-recording: record my screen with sound
+screen-recording: i want to stream on twitch with obs
+screen-recording: make a video of how to use this program
+convert-files: turn these heic pictures into jpg
+convert-files: i cant open this .pages file
+convert-files: convert all the flac to mp3
+convert-files: what opens a .dwg file
+server-trouble: nginx is down on the server
+server-trouble: why did this service fail last night
+server-trouble: my website shows 502 bad gateway
+server-trouble: the server ran out of memory and killed mysql
+debugging: this function sometimes returns the wrong result
+debugging: the tests pass here but fail on the server
+debugging: i get a null pointer exception and dont know why
+debugging: find out why the app crashes when i press save
+debugging: theres a bug in the login, fix it
+tdd: add tests for the parser
+tdd: we have no tests at all, start with some
+tdd: raise the coverage of this module
+code-review: look over my changes before i merge
+code-review: is this code any good
+code-review: check my pull request for mistakes
+security-review: can somebody hack this app
+security-review: check the login code for vulnerabilities
+security-review: audit this repo for security problems
+frontend-design: build me a site for my bakery
+frontend-design: this page looks boring, make it pretty
+frontend-design: i need a website for my band
+frontend-design: make the dashboard look more modern
+web-guidelines: go over the ui of this page and tell me whats bad
+web-guidelines: review the ux of the checkout
+react-best-practices: my react app renders way too often
+react-best-practices: is this next.js page built right
+css: center this div
+css: the layout breaks on my phone
+css: make this page responsive
+css: the sidebar overlaps the text on small screens
+architecture: this codebase is a mess, how should it be structured
+architecture: split this giant file into modules
+architecture: should this be microservices or one app
+simplify: this function is way too complicated, make it shorter
+simplify: make this code easier to read
+performance: this query takes 10 seconds
+performance: the page loads forever, speed it up
+performance: my program eats 8 gb of ram, bring that down
+performance: optimize this loop, its the bottleneck
+api-design: design a rest api for a booking system
+api-design: what should the endpoints for orders look like
+pull-request: write the commit message for this
+pull-request: clean up these commits and open a pr
+ci-cd: run the tests on github for every push
+ci-cd: the pipeline is red, fix it
+ci-cd: deploy it automatically when i push to main
+documentation: write a readme for this project
+documentation: document these functions
+documentation: the docs are outdated, bring them up to date
+migration: move this project from python 2 to 3
+migration: upgrade to react 19
+migration: port this from javascript to typescript
+shipping: is this ready to go live
+shipping: we launch the app on monday, what is still missing before release
+accessibility: can blind people use this site
+accessibility: the contrast is too low for people with bad eyes
+webapp-testing: click through the site and see if everything works
+webapp-testing: write playwright tests for the checkout
+mcp-builder: make an mcp server for our ticket system
+git-rescue: i committed to the wrong branch
+git-rescue: i did a hard reset and my work is gone
+git-rescue: undo the last commit but keep the changes
+git-rescue: i pushed a password to github
+merge-conflicts: fix the merge conflicts
+merge-conflicts: git says conflict in app.py what now
+merge-conflicts: the rebase stops at every commit with conflicts
+docker: put this app in a container
+docker: my docker image is 3 gb, make it smaller
+docker: write a docker compose with postgres and redis
+docker: the container keeps restarting
+kubernetes: my pod is in crashloopbackoff
+kubernetes: deploy this to our k8s cluster
+kubernetes: write a helm chart for the api
+databases: design the tables for a library app
+databases: write a sql query that gives me the top 10 customers
+databases: add an index so this query is fast
+databases: postgres says too many connections
+python-project: set up a new python project
+python-project: pip gives me dependency conflicts
+python-project: my virtualenv is broken
+typescript: fix these typescript errors
+typescript: get rid of all the any types
+typescript: turn on strict mode in tsconfig
+rust: the borrow checker wont let me do this
+rust: make this rust code more idiomatic
+go: my go program leaks goroutines
+go: write this service in golang
+cpp: this c++ program segfaults
+cpp: set up cmake for this project
+cpp: is there undefined behaviour in this c code
+java: my spring boot app doesnt start
+java: gradle build fails with a weird error
+shell-scripts: write a bash script that backs up a folder
+shell-scripts: make this shell script safer
+web-scraping: get all the prices from this website into a table
+web-scraping: scrape the job listings every day
+web-scraping: collect all the events from that page
+ai-app: build a chatbot for our documentation
+ai-app: add an ai assistant to my app
+ai-app: my rag gives bad answers
+ai-app: use the openai api to sort support mails
+prompt-writing: improve this prompt
+prompt-writing: write a system prompt for a support bot
+machine-learning: train a model that predicts house prices
+machine-learning: my neural network doesnt learn
+machine-learning: classify these pictures into cats and dogs
+mobile-app: make an android app for my shopping list
+mobile-app: build it with flutter for ios and android
+mobile-app: how do i get my app into the play store
+game-dev: make a snake game
+game-dev: i want to make a small platformer in godot
+game-dev: write a browser game like flappy bird
+browser-extension: make a chrome extension that hides comments
+browser-extension: write a firefox addon that saves tabs
+cli-tool: make a command line tool that renames files
+cli-tool: add subcommands and a nice help text to my cli
+auth: add a login to my website
+auth: how should i store the passwords of my users
+auth: add sign in with google
+payments: let people pay with card on my site
+payments: integrate stripe subscriptions
+payments: the stripe webhook runs twice
+email-delivery: my mails land in spam at gmail
+email-delivery: set up spf and dkim for my domain
+email-delivery: send a confirmation email when someone signs up
+put-online: put this website online
+put-online: where can i host this for free
+put-online: connect my domain to the server
+put-online: get https for my site
+wordpress: my wordpress site got hacked
+wordpress: my wordpress is so slow
+wordpress: make a wordpress plugin for opening hours
+understand-code: explain how this project works
+understand-code: im new here, where do i start in this repo
+understand-code: where in the code is the price calculated
+legacy-code: nobody understands this old code, i have to change it
+legacy-code: change this 15 year old php without breaking anything
+observability: add logging to this service
+observability: how do i notice when my app is down
+observability: set up prometheus and grafana
+dependencies: are my npm packages outdated
+dependencies: npm audit shows 40 vulnerabilities
+dependencies: is this package safe to use
+fuzzing: fuzz this parser
+fuzzing: throw random input at it and see if it breaks
+reverse-engineering: figure out this binary file format
+reverse-engineering: what does this exe do
+microcontrollers: read a temperature sensor with an esp32
+microcontrollers: my arduino sketch doesnt upload
+microcontrollers: blink an led on the raspberry pi pins
+3d-printing: make me a 3d model of a phone stand
+3d-printing: my 3d print doesnt stick to the bed
+open-source: which license should i use
+open-source: i want to contribute to an open source project
+open-source: get this repo ready to be public
+localize: translate the app into german and french
+localize: make the app multilingual
+concurrency: i have a deadlock somewhere
+concurrency: make this run on all cores safely
+concurrency: two threads write the same file
+incident: production is down
+incident: the shop is offline and customers are complaining, help
+grill-me: ask me hard questions about my plan
+grill-me: tell me honestly whats wrong with my idea
+brainstorm: give me ideas for a side project
+brainstorm: i need a name for my cafe
+brainstorm: what could i do with an old barn
+decide: should i take the new job or stay
+decide: help me choose between these two flats
+decide: i cant decide if i should study again
+research: find out everything about heat pumps for old houses
+research: which e-bike is the best under 1500
+research: compare the big password managers
+fact-check: is it true that we only use 10 percent of our brain
+fact-check: check the facts in this article
+fact-check: my uncle says vaccines cause autism, is there anything to it
+summarize: give me the main points of this pdf
+summarize: tldr of this article
+summarize: what does this 80 page report say, i dont have time to read it
+teach-me: i want to understand how electricity works
+teach-me: test me on chapter 3
+teach-me: help me learn spanish
+teach-me: i have a maths exam in two weeks
+write-plan: how would you build this, step by step, before we start
+write-plan: make a roadmap for the next three months
+write-spec: write down exactly what the app should do
+write-spec: turn my notes into requirements
+prototype: just a rough version to see if it feels right
+prototype: throw together a quick mockup
+handoff: write down where we are so i can go on tomorrow
+handoff: my colleague takes over, write him what he needs to know
+questionnaire: make a survey about our canteen
+questionnaire: what should i ask my customers to find out what they need
+write-a-skill: turn what we just did into a skill
+find-skills: are there skills for blender
+job-application: update my cv for this job
+job-application: write an application for a job as a nurse
+job-application: i have an interview on thursday, practise with me
+job-application: make my resume fit this ad
+meetings: write up what we decided in the meeting
+meetings: make an agenda for tomorrow
+meetings: summarise this call and who has to do what
+business-plan: write a business plan for a food truck
+business-plan: can i live from selling candles, do the numbers
+start-a-business: i want to become self employed, what do i need
+start-a-business: how do i register a small business
+competitors: who else does something like my app
+competitors: analyse my competition
+pricing: what should i charge for my work
+pricing: how much should my course cost
+pricing: set prices for the three plans
+negotiate: how do i ask my boss for more money
+negotiate: get the price of this car down
+presentation: make slides about bees for school
+presentation: turn this report into a presentation
+presentation: i need a pitch deck for investors
+newsletter: write our monthly newsletter
+newsletter: start a newsletter for my shop
+proposal: write an offer for painting a house
+proposal: apply for this grant
+proposal: a customer wants a quote for a website
+press-release: write a press release about our opening
+press-release: how do i get into the local newspaper
+invoice: write an invoice for 12 hours of work
+invoice: this customer hasnt paid, write a reminder
+online-shop: i want to sell my soaps online with my own shop
+online-shop: nobody buys in my shop, visitors leave at the checkout
+launch: how do i get my first users
+launch: we release the app next week, plan the launch
+seo-audit: my site doesnt show up on google
+seo-audit: we lost half our visitors from search
+social-posts: write an instagram post about the new cake
+social-posts: ideas for tiktok videos for my gym
+social-posts: post about my new job on linkedin
+cold-email: write to companies that dont know me yet and offer my service
+copywriting: the text on my homepage doesnt sell
+copywriting: a good slogan for my cafe
+copywriting: describe this lamp for my shop
+status-update: tell my boss what i did this week
+status-update: write the weekly report
+humanizer: this sounds like chatgpt wrote it, fix that
+humanizer: make this text sound more like me
+humanizer: correct my text
+spreadsheets: make an excel table of my expenses
+spreadsheets: clean up this csv
+spreadsheets: what does this data tell me
+spreadsheets: add a formula that sums per month
+charts: make a graph of these numbers
+charts: draw a bar chart from the csv
+charts: show the sales as a nice diagram
+official-letter: write a letter to my landlord about the heating
+official-letter: cancel my gym membership
+official-letter: write to the tax office that i need more time
+official-letter: i have to quit my job, write the resignation
+complaint: the shop wont give me my money back
+complaint: my flight was cancelled, do i get money
+complaint: the washing machine broke after 3 months and they wont fix it
+translate: translate this contract into english
+translate: what does this german letter say
+translate: put this into polish for my neighbour
+speech: i have to give a speech at my sisters wedding
+speech: write a few words for the funeral of my grandfather
+academic-writing: help me with my bachelor thesis
+academic-writing: write the abstract of my paper
+academic-writing: fix the citations in my essay
+fiction: write a short story about a lighthouse
+fiction: help me with my novel, chapter 3 is boring
+fiction: a poem for my wifes birthday
+blog-post: write a blog post about sourdough
+blog-post: an article for our website about solar panels
+photo-editing: remove the background from this picture
+photo-editing: make these photos brighter
+photo-editing: crop all the photos to square
+video-editing: cut the first 10 seconds off this video
+video-editing: put these clips together with music
+video-editing: make the video smaller so i can send it
+podcast-audio: remove the noise from this recording
+podcast-audio: cut the silence out of this recording
+podcast-audio: make my podcast louder and even
+logo: make a logo for my brewery
+logo: i need an icon for my app
+book-layout: turn my manuscript into an ebook
+book-layout: make a book out of these texts that i can print
+subtitles: add subtitles to this film
+subtitles: the subtitles are 2 seconds late
+poster: a flyer for our flea market
+poster: invitation for my 40th birthday
+poster: make a menu for my restaurant
+generative-art: make me an abstract picture with code
+email-reply: answer this mail, politely but no
+email-reply: write a friendly mail to my kids teacher
+email-reply: how do i answer this angry customer
+hard-conversation: i have to tell my roommate to move out
+hard-conversation: how do i tell my parents im dropping out
+travel: we want to go to portugal for 10 days in may
+travel: what can i see in vienna in two days
+travel: find cheap flights to japan
+meals: what can i cook with chicken, rice and peppers
+meals: plan our dinners for the week
+meals: a vegan recipe for 6 people
+training-plan: i want to run a half marathon in october
+training-plan: a workout i can do at home without equipment
+training-plan: i want to lose 5 kilos
+household-money: where does all my money go every month
+household-money: i have debts and dont know where to start
+household-money: which of my subscriptions can i cancel
+taxes: help me with my tax return
+taxes: sort my receipts for the tax declaration
+moving: we move out in march, what do i have to think of
+moving: make a checklist for our move
+flat-hunt: help me find a flat in graz
+flat-hunt: write to the landlord that i want the apartment
+buy-something: which washing machine should i buy
+buy-something: is this used laptop worth 300 euros
+buy-something: find me a good cheap microphone
+car: my car makes a strange noise when i brake
+car: whats wrong when the engine light is on
+car: should i buy this used golf with 150000 km
+home-repair: the tap is dripping
+home-repair: how do i hang a heavy shelf on drywall
+home-repair: theres mould in the bathroom
+plants: my tomatoes have yellow leaves
+plants: what can i plant on a shady balcony
+health-question: i have had a headache for a week
+health-question: can i take ibuprofen together with my blood pressure pills
+health-question: what do these blood test results mean
+event: plan my dads 60th birthday
+event: we are getting married next summer, where do we start
+event: organise a street party
+with-kids: what can i do with two kids on a rainy day
+with-kids: tell a bedtime story about a dragon who is afraid
+with-kids: explain to my 6 year old why the sky is blue
+gift: what can i give my dad for his birthday
+gift: a present for a friend who has everything
+know-your-rights: my landlord wants to raise the rent, is he allowed to
+know-your-rights: my boss fired me without a reason, what can i do
+know-your-rights: do i have to work on sundays
+family-tree: find out where my great grandparents came from
+family-tree: make a family tree from these notes
+sell-online: write an ad for my old bike
+sell-online: how much can i get for this camera on ebay
+forms: help me fill in this form
+forms: i dont understand this application for child benefit
+habits: help me stop procrastinating
+habits: i want to get up earlier
+contract-check: is there anything bad in this contract
+contract-check: read my lease and tell me what to watch out for
+contract-check: whats the notice period in this contract
+# nothing for these
+-: hi
+-: hey chuck whats up
+-: thanks that was great
+-: ok do it
+-: yes please
+-: no not like that, the other one
+-: what time is it in tokyo
+-: whats 17 percent of 230
+-: whats the weather tomorrow
+-: who won the election
+-: how old is keanu reeves
+-: open firefox
+-: open the downloads folder
+-: rename this file to old.txt
+-: delete the last line
+-: whats in this folder
+-: show me the biggest file here
+-: how many lines does main.py have
+-: run it again
+-: run the tests
+-: build it
+-: start the server
+-: add a button that says cancel
+-: make the button red
+-: change the title to welcome
+-: rename the variable foo to bar
+-: add a comment to this function
+-: push it
+-: commit this
+-: git status
+-: what does this error mean
+-: what is a printer
+-: what is docker
+-: what does kubernetes mean
+-: whats a cv
+-: how much does a printer cost
+-: how does bluetooth work
+-: who invented the battery
+-: what is the capital of germany
+-: when was the first computer built
+-: tell me a joke
+-: play some music
+-: set a timer for 10 minutes
+-: remind me at 5 to call mum
+-: turn the volume down
+-: turn off wifi
+-: make it louder
+-: take a screenshot
+-: lock the screen
+-: shut down the computer in an hour
+-: copy this file to the usb stick
+-: download this video
+-: zip the folder
+-: unzip this
+-: move the pdfs to documents
+-: print this page
+-: print the numbers from 1 to 10
+-: read this file to me
+-: what did you just do
+-: why did you do that
+-: how much did that cost
+-: which model are you
+-: can you speak german
+-: is it raining
+-: how far is the moon
+-: what is the biggest country
+-: translate good morning into italian
+-: what does serendipity mean
+-: how do you spell necessary
+-: name three rivers in france
+-: how many calories does an apple have
+-: how high is the empire state building
+-: who wrote faust
+-: what happened in the news today
+-: how is the stock of apple doing
+-: whats on tv tonight
+-: which day is the 24th
+-: count the words in this text
+-: sort this list
+-: convert 5 miles to km
+-: what is 3 feet in cm
+-: 100 dollars in euro
+-: the parser should also accept commas
+-: use tabs instead of spaces
+-: add a dark mode
+-: put the price next to the name
+-: the total is wrong when the cart is empty
+-: remove the console.log lines
+-: what does this function return
+-: which version of python do i have
+-: install htop
+-: how much ram do i have
+-: whats my ip
+-: which kernel is running
+-: is the server up
+-: list the users on this system
+-: kill the process on port 3000
+-: what is using port 8080
+-: create a file called notes.txt
+-: write hello into test.txt
+-: search for foo in this folder
+-: go on
+-: continue
+-: stop
+-: try again
+-: that didnt work
+-: it still doesnt work
+-: make it shorter
+-: more formal please
+-: shorter and in english
+-: why
+-: i like the second one better
+-: use the second one
+-: put it on my desktop
+-: send it to me as pdf
+-: where did you save it
+-: open it
+-: show me the picture
+-: what do you think of dogs
+-: are you better than chatgpt
+-: do you remember my name
+-: my name is sam
+-: i live in lisbon
+-: whats the difference between a virus and a bacterium
+-: how does a car engine work
+-: who is the ceo of nvidia
+-: how many people live in vienna
+-: when does the shop at the corner close
+-: is sunday a holiday
+-: how long do i boil an egg
+-: what year was the first iphone released
+-: which song is this from: is this the real life
+-: list all contracts in this folder
+-: how many invoices are in this folder
+-: open the presentation from yesterday
+-: find the letter i wrote to the bank
+-: what did the doctor write in the pdf, just the date
+-: is the printer on
+-: whats the password of the wifi here
+-: add the new column to the table
+-: what is the plan for today
+-: is there a train to graz at 8
+-: what was the last commit
+-: which branch am i on
+-: call the function twice
+-: why is the sky blue
+-: what does the fox say
+translate: translate this letter into french
+
+# The second hundred: written by someone in a hurry, after the rules were set.
+sound: i hear nothing when i watch videos
+sound: my headphones only work on one side
+sound: mic isnt picked up in discord
+network: internets super slow today, only on this laptop
+network: cant connect to the hotel wifi
+bluetooth: airpods wont pair with my laptop
+printer: my hp deskjet says offline
+printer: how do i get the canon scanner going on mint
+slow-pc: everything takes forever since the last update
+slow-pc: the fans go crazy when i open the browser
+slow-pc: pc freezes every couple of minutes
+disk-space: i've got 2gb left, what can go
+disk-space: my root partition is at 98%
+battery: laptop dies after 45 minutes unplugged
+wont-boot: pc just shows a blinking cursor when i turn it on
+wont-boot: after installing nvidia drivers i only get a black screen
+graphics: my second monitor isnt detected
+graphics: everything is tiny on my 4k screen
+gaming: elden ring stutters like hell on proton
+gaming: how do i get my windows games running on linux
+backups: what if my ssd dies, i have no copy of anything
+backups: copy my home folder to the nas every sunday
+android: my galaxy s9 is so slow, make it usable again
+android: put these songs on my phone
+iphone: how do i get the videos off my ipad
+new-pc: just installed fedora, what should i do first
+new-pc: i switched from windows yesterday and im lost
+pc-security: somebody logged into my laptop while i was away
+pc-security: could there be a keylogger on here
+home-server: want to run my own cloud at home instead of google drive
+home-server: turn this old thinkpad into a media server
+app-wont-start: spotify just closes again right after opening
+app-wont-start: i click on gimp and nothing happens
+install-software: what can i use instead of photoshop
+install-software: how do i install a deb file
+updates: apt says i have held broken packages
+updates: is it safe to go to ubuntu 26.04 now
+dual-boot: i want windows and linux on the same machine
+dual-boot: get rid of the windows partition
+file-recovery: i emptied the trash and need a file back
+file-recovery: camera card says it needs to be formatted, my holiday pictures are on it
+external-drives: my usb drive wont mount
+keyboard-and-mouse: my n key doesnt work anymore
+keyboard-and-mouse: change caps lock to escape
+desktop: make gnome look like macos
+passwords: i use the same password everywhere, help
+passwords: which password manager is good
+video-calls: nobody hears me in teams
+remote-access: get to my home pc from work
+remote-access: help my dad with his computer from here
+tidy-files: my downloads folder is a disaster
+tidy-files: ive got the same photos three times all over the disk
+automate: whenever a new file lands in this folder, convert it
+privacy: what does linux mint send home about me
+privacy: remove the gps from these pictures before i post them
+old-computer: 2010 laptop with 2gb ram, still good for something?
+virtual-machines: try arch without touching my system
+email-setup: get my work mail into thunderbird
+family-computer: a simple computer for my 80 year old mother
+screen-recording: record my screen with my voice for a tutorial
+convert-files: turn these 40 heic files into jpgs
+convert-files: make one pdf out of these three
+server-trouble: the website on our vps gives 502
+debugging: the app crashes sometimes and i have no clue why
+debugging: this test fails only on github
+code-review: have a look at my changes before i merge
+tdd: i want tests for the invoice module
+security-review: can someone break into this api
+performance: this query endpoint takes 4 seconds, get it below 200ms
+frontend-design: build me a homepage for my tattoo studio
+frontend-design: this page looks like every other ai site, make it beautiful
+css: the navbar covers the heading on mobile
+css: how do i center this damn div
+react-best-practices: my react component renders 40 times
+api-design: how should the endpoints for bookings look
+architecture: how should i structure this project
+migration: move us from vue 2 to vue 3
+ci-cd: run the tests on every push
+pull-request: write the pr description
+documentation: this project has no readme
+git-rescue: i did git reset --hard and my work is gone
+git-rescue: i pushed my api key to github
+merge-conflicts: git says both modified, what now
+docker: my docker container exits immediately
+docker: dockerize this flask app
+kubernetes: my pods are stuck in pending
+databases: this sql join returns too many rows
+databases: which index do i need here for postgres
+python-project: ModuleNotFoundError: No module named requests but i installed it
+typescript: get rid of all the anys
+rust: cannot borrow self as mutable more than once, cargo wont build
+go: find the goroutine leak in this service
+cpp: my c++ program segfaults
+java: could not resolve all files for configuration, gradle again
+shell-scripts: write a bash script that renames my photos
+web-scraping: get all job ads from this website into a table
+ai-app: our support bot makes things up
+ai-app: build a rag over our handbook
+prompt-writing: write me a good prompt for midjourney
+machine-learning: predict which customers will leave
+machine-learning: my neural net doesnt learn anything
+game-dev: a little tetris in the browser
+game-dev: make a platformer in godot
+browser-extension: a chrome extension that hides shorts on youtube
+cli-tool: turn this into a proper command line tool with options
+auth: users should sign in with google
+payments: take payments with paypal on our page
+email-delivery: our order mails land in spam
+put-online: how do i get this page on the internet
+put-online: my certificate expired
+wordpress: wordpress shows a white screen
+understand-code: explain this repo to me
+legacy-code: nobody understands this old cobol thing, i need to change the tax rate
+observability: i want to be notified when the site is down
+dependencies: which of these npm packages are outdated
+fuzzing: throw random garbage at the parser until it breaks
+reverse-engineering: figure out this unknown binary format
+microcontrollers: my arduino upload fails
+3d-printing: design a phone stand i can 3d print
+open-source: which license should i pick for my library
+localize: translate my app into spanish and german
+concurrency: my threads deadlock now and then
+incident: our shop is down and customers are calling!!
+research: what do scientists say about creatine
+brainstorm: ideas for a side project
+decide: should i take the job in berlin or stay
+decide: i cant decide between two flats
+fact-check: is it true that we only use 10% of our brain
+fact-check: my uncle sent me this about vaccines, anything to it?
+summarize: whats this 60 page report say in short
+summarize: tl;dr of this article please
+grill-me: poke holes in my plan
+teach-me: i want to understand how neural networks work, step by step
+teach-me: quiz me on the french revolution
+write-plan: plan how to build this feature before we start
+write-spec: write the requirements for the booking system
+meetings: write the minutes from these notes
+business-plan: can i live from a food truck
+start-a-business: i want to freelance, what do i need to register
+competitors: who else does something like this
+pricing: how much should i charge for a logo
+negotiate: i want to ask my boss for more money
+presentation: 10 slides about our quarter
+newsletter: subject lines for our newsletter
+proposal: write a quote for the customer, painting 3 rooms
+press-release: how do we get into the local newspaper
+invoice: a customer hasnt paid for two months
+online-shop: i want to sell my candles online
+launch: we go live next week with our app, how do we tell people
+seo-audit: my page doesnt show up on google
+social-posts: write a linkedin post about our new hire
+cold-email: write to 20 companies that could need my service
+copywriting: the text on our homepage doesnt sell
+status-update: write my weekly report for the boss
+job-application: fit my cv to this job ad
+job-application: practise the interview with me, its on friday
+spreadsheets: add up the columns per month in this xlsx
+spreadsheets: these two excel lists should be one
+charts: show the sales per month as a graph
+official-letter: object to this parking ticket
+complaint: ryanair cancelled my flight and doesnt pay
+complaint: the shop wont take back the broken kettle
+speech: im the best man and have to say something
+academic-writing: my thesis needs a better structure
+fiction: write a funny poem for my boss
+fiction: help me with chapter 3 of my novel
+blog-post: write a blog article about our trip to the factory
+email-reply: how do i politely decline this invitation
+email-reply: answer this angry customer
+hard-conversation: how do i tell my parents i quit university
+photo-editing: cut out the background of this picture
+video-editing: cut the first 20 seconds off this clip
+podcast-audio: remove the background noise from this recording
+logo: i need a logo for my band
+book-layout: make a book out of my grandmas recipes
+subtitles: put english subtitles on this video
+humanizer: make this sound less like chatgpt
+travel: 5 days in rome with my parents, what should we see
+meals: something quick to cook with eggs and spinach
+training-plan: get me from couch to 5k
+household-money: help me make a budget
+taxes: what can i deduct from my taxes
+moving: we are moving to vienna in june
+flat-hunt: ive been looking for a flat for months
+buy-something: whats a good laptop under 600 euros
+car: brakes are squeaking
+car: is this used skoda any good
+home-repair: my toilet keeps running
+home-repair: drill into concrete
+plants: my basil keeps dying
+health-question: my knee hurts when i climb stairs
+event: plan a surprise party for my wife
+with-kids: games for a 4 year old
+gift: what do i get my sister for christmas
+know-your-rights: can my landlord just come into my flat
+know-your-rights: do they have to pay me for overtime
+family-tree: who were my ancestors
+scam-check: this email says i won 500000 dollars
+scam-check: he wants me to send him gift cards
+sell-online: sell my old playstation
+forms: fill out this pdf form for me
+habits: how do i stop scrolling on my phone all day
+contract-check: read this rental agreement before i sign
+-: good morning
+-: how are you today
+-: what can you do
+-: whats new in linux 7.0
+-: did the update for my phone come out in europe
+-: how long does it take to fly to japan
+-: who painted the mona lisa
+-: put a blank line between the sections
+-: the button should be on the left
+-: change the font to inter
+-: rename getUser to fetchUser everywhere
+-: why does this function return null
+-: add a test case for empty strings
+-: undo that
+-: what did we talk about yesterday
+-: write the date of today into the file
+-: make a folder called projects on the desktop
+-: how do i exit nano
+-: whats the shortcut for copy
+-: open spotify
+-: close all windows
+-: which files changed today
+-: whats the size of this image
+-: copy the text of the page into a file
+-: add the word contract to the title
+-: replace dog with cat in all files
+-: log out
+-: is there milk in a latte
+-: what is the plural of octopus
+-: how many people work at google
+-: the price in line 3 is wrong, it is 40
+-: put the table before the picture
+-: use a loop there
+-: that looks good, now the next one
+-: what about the second question
+-: show me the diff
+-: did it work
+-: please be quicker
+-: what is the population of croatia
+-: name the planets in order
+-: when does daylight saving time end
+-: play the next episode
+-: how much is a flight to oslo
+-: tell me something interesting
+-: give the variable a better name
+-: the header is missing a semicolon
+-: remove the last commit message line
+-: why did you choose that
+-: set the brightness to 50 percent
+-: mute the sound
+-: turn bluetooth on
+-: whats my battery level
+-: how full is my disk
+-: is my wifi on
+-: what printer do i have
+-: show the docker containers
+-: list the tables in the database
+-: how much did we sell in may
+-: whats on my calendar tomorrow
+-: when is my next meeting
+-: read my last mail
+-: who sent me the invoice
+-: call me max from now on
+-: my dog is called bello
+-: i love you
+-: the movie yesterday was great
+-: which team plays tonight
+-: how do you make coffee taste better
+
+# And the third.
+sound: youtube has no sound but spotify does
+sound: my laptop speakers sound tinny and way too quiet
+network: wifi password is right but it wont connect
+network: some websites dont load, others do
+bluetooth: my ps5 controller wont connect via bluetooth
+printer: the brother printer prints only half the page
+slow-pc: why is my computer getting slower and slower
+slow-pc: laptop gets super hot just browsing
+disk-space: delete junk so i have room again
+disk-space: whats eating up my storage
+battery: battery goes from 100 to 20 in an hour
+battery: laptop doesnt wake up after i close the lid
+wont-boot: grub shows up and then nothing
+graphics: the screen flickers since i updated
+graphics: my external monitor is stuck at 30hz
+gaming: get cyberpunk running on this machine
+gaming: low fps in cs2
+backups: whats the best way to never lose my photos again
+android: my phone storage is full
+android: move whatsapp pictures from my samsung to the pc
+iphone: iphone photos to linux
+new-pc: which linux should a beginner take
+pc-security: i think there is a virus on my laptop
+pc-security: is my pc being used by hackers
+home-server: i want my own netflix at home
+app-wont-start: discord wont open anymore
+app-wont-start: libreoffice crashes when i open my document
+install-software: is there something like notepad++ for linux
+updates: the update broke my system
+updates: my system hasnt been updated in 2 years
+dual-boot: how do i put ubuntu next to windows
+file-recovery: i deleted my wedding photos by accident
+file-recovery: the external disk makes clicking noises and i need the data
+external-drives: make a bootable usb stick with mint
+keyboard-and-mouse: my touchpad jumps around while typing
+keyboard-and-mouse: how do i type ä and ö on an english keyboard
+desktop: put the taskbar on the left side
+desktop: start thunderbird automatically when i log in
+passwords: get all my passwords out of chrome and into bitwarden
+video-calls: my camera is upside down in zoom
+remote-access: i want to ssh into my raspberry pi from outside
+tidy-files: sort my photos into folders by year
+automate: every friday zip this folder and put it on the nas
+privacy: how do i stop google from following me around
+privacy: browse without being tracked
+old-computer: can i still use my dads old windows xp computer for something
+virtual-machines: run windows inside linux
+email-setup: so much spam, make it stop
+family-computer: block youtube on my sons laptop after 8pm
+screen-recording: capture my gameplay
+convert-files: this pdf is 80 mb, make it smaller
+server-trouble: the disk of our server is full and the database wont start
+debugging: help me find this bug, the total is sometimes off by one cent
+debugging: segfault in the worker thread, no clue why
+code-review: any problems with this pull request?
+tdd: write the tests first and then the function
+performance: our homepage takes 8 seconds to load
+performance: this python loop is far too slow
+frontend-design: my website looks like it is from 2005
+css: the footer doesnt stay at the bottom
+css: on my phone the text runs out of the box
+accessibility: can blind people use our site
+react-best-practices: how do i avoid prop drilling in my react app
+api-design: rest or graphql for our mobile app
+architecture: split this monolith up or leave it
+migration: upgrade this project from python 3.8 to 3.13
+ci-cd: github actions keeps failing on the deploy step
+ci-cd: deploy automatically when i merge to main
+pull-request: clean up my commits before the pr
+documentation: write docs for the public functions
+git-rescue: i committed to main instead of my branch
+git-rescue: how do i undo the last commit
+merge-conflicts: rebase gives me conflicts in 12 files
+docker: my docker build takes 10 minutes
+docker: write a docker compose file with postgres and redis
+kubernetes: CrashLoopBackOff, help
+databases: slow postgres query
+databases: design a database for a dentist
+python-project: set up a new python project properly
+typescript: Type 'string | undefined' is not assignable to type 'string', typescript hates me
+rust: fighting with lifetimes in this struct, rust
+cpp: valgrind says i have leaks
+java: upgrade our spring boot app to java 21
+shell-scripts: is this bash script safe to run
+web-scraping: scrape the prices from that page every day
+web-scraping: collect all addresses of dentists from this website
+ai-app: i want a chatbot on my website
+mobile-app: turn my website into an android app
+game-dev: write me a chess game for two players
+game-dev: my game feels sluggish, how do i make the jump better
+auth: add password reset to the app
+payments: stripe webhook fires twice
+put-online: host this for free somewhere
+wordpress: speed up my wordpress blog
+understand-code: im new to this codebase, give me a tour
+legacy-code: refactor this old php file without breaking it
+observability: add prometheus metrics to the service
+dependencies: is this npm package safe to use
+microcontrollers: blink an led with a raspberry pi pico
+microcontrollers: arduino motion sensor alarm
+3d-printing: my prints keep warping
+open-source: how do i make my first open source contribution
+localize: our app should be available in french too
+concurrency: race condition in the cache
+research: which electric car has the best range right now
+research: compare the three health insurers for me
+brainstorm: give me 20 titles for my podcast
+decide: buy or rent a house, help me think
+fact-check: is this photo real
+fact-check: did einstein really say that
+summarize: summarise the attached pdf for me
+summarize: key takeaways of this video
+grill-me: ask me hard questions about my startup idea
+teach-me: teach me the basics of electronics
+write-plan: make a plan for the refactoring first
+meetings: agenda for tomorrows team meeting
+business-plan: do the numbers for my cafe idea work out
+start-a-business: whats the paperwork to open a nail salon
+competitors: analyse our competitors
+pricing: is 49 euros a month too much for my app
+negotiate: how do i get the price of the car down
+negotiate: prepare me for the salary talk on monday
+presentation: make a powerpoint about climate change
+presentation: my slides are boring
+newsletter: what should i put into this months newsletter
+proposal: we need funding for our youth club
+invoice: make a bill for the wedding photos i took
+online-shop: people put stuff in the cart but dont buy
+seo-audit: get my site higher on google
+social-posts: 5 instagram captions for our bakery
+copywriting: make the product description more convincing
+job-application: i have a job interview tomorrow
+spreadsheets: whats wrong with this excel formula
+spreadsheets: my csv is a mess, fix the dates
+charts: turn this table into a nice diagram
+official-letter: my landlord doesnt fix the heating, write him a letter
+official-letter: write my resignation
+complaint: my package never arrived and the seller ignores me
+translate: translate my cv into english
+speech: a toast for my parents golden wedding
+academic-writing: check the references in my master thesis
+fiction: write a bedtime poem
+email-reply: write to my colleague that i cant come on friday
+hard-conversation: i have to fire someone tomorrow, how do i say it
+photo-editing: crop these pictures to a square
+photo-editing: restore this old photo of my grandma
+video-editing: make this mp4 smaller so i can send it by whatsapp
+podcast-audio: cut the silence out of my voice memo
+logo: draw me an icon for my app
+book-layout: format my novel for kindle
+subtitles: translate these subtitles to german
+poster: make a birthday invitation for my daughter
+poster: business cards for my mum
+humanizer: does this read like it was written by an ai
+travel: cheap flights to athens in may
+travel: what should i do in prague for a weekend
+meals: whats for dinner, i have potatoes and leeks
+training-plan: i want to get stronger, 3 times a week
+household-money: i spend too much every month
+taxes: how do i file my taxes as a student
+moving: help us organise our move next month
+flat-hunt: help me write to a landlord, i want this flat
+buy-something: which e bike for my wife
+buy-something: recommend a printer that just works
+car: my car wont start this morning
+home-repair: how do i fix a running tap
+home-repair: hang a tv on the wall
+plants: white spots on my cucumber leaves
+health-question: is it bad if my poop is black
+health-question: my child has 39 fever
+event: baby shower ideas and a plan
+with-kids: a treasure hunt for my sons birthday
+gift: birthday present for my boss
+know-your-rights: am i allowed to record my neighbour
+scam-check: is this website trustworthy, they sell iphones for 200
+sell-online: write a listing for my couch
+forms: whats this form asking me
+habits: help me quit smoking
+contract-check: whats in the small print here
+-: put my name at the top
+-: thank you so much
+-: the picture is upside down, turn it
+-: whats the time difference to new york
+-: how do i get to the airport
+-: what does gpu stand for
+-: make the title bigger
+-: is this correct
+-: who is the president of france
+-: which one is cheaper
+-: calculate 12 times 14
+-: add 3 more examples
+-: write it in capital letters
+-: remind me tomorrow at 9 about the meeting
+-: save this as report.docx
+-: how do you say thank you in japanese
+-: use the other file
+-: check if the server is running
+-: the second paragraph is too long
+-: delete the old folder
+-: start a new project called demo
+-: what did the mail from anna say
+-: when did the war end
+-: open the settings
+-: change the language to german
+-: close firefox
+-: what is a contract
+-: add a new line after each paragraph
+-: what are the opening hours of ikea
+-: turn the screen brightness up
+-: are there any new messages
+-: how old is my computer
+-: show my photos from july
+-: whats the weather like in rome in may
+-: look at the picture and tell me what it shows
+-: put the logo in the top right corner
+-: the invoice total should be bold
+-: which python packages are installed
+-: move the button below the form
+-: make the table wider
+-: remove the subtitle from the page
+-: send the presentation to max
+-: how do i take a screenshot
+-: is there a game tonight
+-: set the volume to 30
+-: what is my hostname
+-: rename the branch
+-: log the user id as well
+-: fix the typo in the readme
+-: the api key is in the env file
+-: read the contract and tell me the date on it
+-: what language is this
+-: how many words does my essay have
+-: put a chart placeholder there
+-: which files are bigger than 1 gb
+
+# And the fourth.
+sound: there is a horrible crackle in my left speaker
+network: my pc keeps dropping off the wifi
+network: dns seems broken, i can ping ips but no names
+bluetooth: keyboard disconnects from bluetooth all the time
+printer: how can i scan this contract with my epson
+slow-pc: my machine is so sluggish lately
+disk-space: no space left on device
+battery: the battery drains even when its off
+wont-boot: linux stopped booting after the kernel update
+graphics: second screen only shows 1024x768
+gaming: my steam game crashes at launch
+backups: i need a backup plan for my family photos
+android: remove the preinstalled junk from my xiaomi
+iphone: my iphone isnt showing up in the file manager
+new-pc: got a brand new laptop, get it ready for me
+pc-security: check whether this machine has been compromised
+home-server: set up nextcloud on my raspberry pi
+app-wont-start: obs doesnt launch since yesterday
+install-software: i need a program for drawing floor plans
+updates: my linux mint wont update
+dual-boot: windows wiped my grub, how do i get linux back
+file-recovery: recover deleted files from an sd card
+external-drives: this external hard drive is read only, i cant write to it
+keyboard-and-mouse: the mouse pointer moves way too slowly
+desktop: how do i get a dark theme everywhere on kde
+passwords: i forgot which password i used for my bank, how do i keep them all in one place
+video-calls: my webcam picture is super dark in meetings
+remote-access: control my office computer from my couch
+automate: send me the weather every morning at 7
+privacy: strip the location out of these photos
+old-computer: bring my 12 year old netbook back to life
+virtual-machines: set up a windows 11 vm
+email-setup: my outlook account isnt syncing in evolution
+family-computer: limit how long my kid can play
+screen-recording: make a screencast of this program
+convert-files: turn this docx into an epub
+server-trouble: nginx doesnt come up after the reboot
+debugging: i get an index out of range error but only with big files
+code-review: tear this diff apart
+tdd: our code has zero tests, start somewhere sensible
+security-review: are there any sql injections in this app
+performance: the dashboard got really slow with 10000 rows
+frontend-design: design a landing page for a coffee roaster
+css: my grid falls apart on small screens
+accessibility: make this form usable with a screen reader
+react-best-practices: useEffect runs twice in my react app
+api-design: design the endpoints for a todo app
+architecture: microservices or one big app for our startup
+migration: get this codebase from javascript to typescript
+ci-cd: set up a github action that builds and tests
+pull-request: open a pr for this branch
+documentation: write a readme for this
+git-rescue: i lost my stash
+merge-conflicts: fix the merge conflict in package.json
+docker: my image is 3 gb, shrink it
+kubernetes: write a deployment yaml with health checks
+databases: why does this query do a full table scan
+python-project: pip says externally managed environment
+typescript: type this function properly, no any
+rust: the trait bound is not satisfied, rust compiler error
+go: add context cancellation to this go service
+cpp: add this library to my cmake build
+java: NullPointerException in my spring controller
+shell-scripts: why does my bash script fail with spaces in filenames
+web-scraping: extract the job listings from this site
+ai-app: add an llm feature that answers questions about our docs
+prompt-writing: improve this system prompt
+machine-learning: train a classifier for these reviews
+mobile-app: build a simple flutter app for my shopping list
+game-dev: create a snake clone with a high score
+browser-extension: write a firefox addon that removes ads
+cli-tool: add a --json flag and good help texts to my cli
+auth: the jwt expires too early and users get logged out
+payments: set up monthly subscriptions with stripe
+put-online: deploy this node app on my vps
+wordpress: my wordpress site was hacked
+understand-code: where in this project is the price calculated
+legacy-code: this class is 5000 lines and nobody dares to touch it
+observability: we have no idea when things break in production, set up alerts
+dependencies: there are 14 vulnerabilities in my npm audit
+fuzzing: find inputs that crash this parser
+microcontrollers: build a plant watering thing with an arduino
+3d-printing: make an stl for a wall hook
+open-source: i want to publish my library for others to use
+localize: extract all the strings so the app can be translated
+concurrency: two threads write to the same list and it breaks
+incident: everything is offline since 10 minutes, customers complain
+research: whats the best way to learn a language according to research
+brainstorm: brainstorm names for a dog walking app
+decide: pros and cons of a masters degree for me
+fact-check: do vaccines cause autism
+summarize: give me the main points of these 3 articles
+grill-me: play devils advocate on my business idea
+teach-me: explain recursion to me like im 12
+write-plan: break this feature into small steps before you start coding
+write-spec: turn my idea into a proper spec
+meetings: what was decided in this transcript
+business-plan: write a business plan for my yoga studio
+start-a-business: how do i register as self employed
+competitors: compare us with our three biggest rivals
+pricing: what price should i set for my online course
+negotiate: the seller wants 12000 for the car, how do i get him down
+presentation: turn this report into slides
+newsletter: write our christmas newsletter
+proposal: write a grant application for our sports club
+press-release: write a press release about our new product
+invoice: write an invoice for 12 hours of consulting
+online-shop: set up a shopify store for my jewelry
+launch: plan the launch of my app
+seo-audit: why does nobody find my website on google
+social-posts: write 3 tweets about our release
+cold-email: a cold mail to a museum that could use our app
+copywriting: write a slogan and text for our ad
+status-update: tell my boss where the project stands
+job-application: improve my cv
+job-application: write a cover letter for this position
+spreadsheets: make me a spreadsheet for my expenses
+charts: plot temperature over time from this csv
+official-letter: write to the city about the broken street lamp
+complaint: my flight was delayed 5 hours, i want compensation
+translate: translate this contract to polish
+speech: write a eulogy for my grandfather
+academic-writing: how do i cite this website in apa
+fiction: i am stuck in the middle of my short story
+blog-post: write a blog post about composting
+email-reply: reply to this mail and say no nicely
+hard-conversation: how do i break up with my boyfriend
+photo-editing: remove the person in the background of this photo
+video-editing: rotate this video and make it shorter
+podcast-audio: make all episodes of my podcast equally loud
+logo: design a logo for our football club
+book-layout: turn this manuscript into a printable book
+subtitles: make subtitles for this lecture
+poster: design a poster for our summer party
+humanizer: this text sounds so robotic, fix it
+travel: plan 10 days in japan for two
+meals: a meal plan for a week, vegetarian
+training-plan: a training plan for my first marathon
+household-money: how can i save money each month
+moving: checklist for moving out of my flat
+flat-hunt: how do i find an apartment in munich
+buy-something: which phone should i buy for 300 euros
+car: whats that knocking noise in my car
+home-repair: the light switch in the hallway doesnt work
+plants: why are the leaves of my monstera turning yellow
+health-question: what does a high crp in my blood test mean
+event: organise a wedding for 80 guests
+with-kids: how do i explain death to my 5 year old
+gift: gift ideas for a dad who has everything
+know-your-rights: do i get my deposit back from the landlord
+family-tree: help me research my family history
+scam-check: i got a text that my parcel is held at customs, real?
+sell-online: what is my old bike worth and how do i sell it
+forms: help me fill in this application form
+habits: i keep procrastinating, help
+contract-check: check my employment contract
+-: say hello to my friend
+-: what is 15 percent of 80
+-: is the file saved
+-: make it blue
+-: add a column for the date
+-: which day is it
+-: can you hear me
+-: yes do that
+-: no, the other one
+-: what is the weather today
+-: put these two numbers together
+-: give me the link again
+-: what was the name of that movie with the shark
+-: how tall is mount everest
+-: when was my last commit
+-: sort this list by name
+-: remove the empty lines
+-: turn off the pc in 30 minutes
+-: lock my screen
+-: find my cv
+-: open the pdf from yesterday
+-: what does this button do
+-: write hello world in python
+-: replace the old address with the new one
+-: is there a new version of firefox
+-: show me my screenshots
+-: check the spelling of accommodation
+-: add my sister to the list
+-: make a note that i owe tom 20 euros
+-: empty the trash
+-: explain the last answer again
+-: what did you change
+-: the text should be in the middle
+-: use tabs not spaces
+-: add a comment above that line
+-: delete line 40
+-: run the program
+-: the picture in the header is too dark for my taste, use the other one
+-: how many calories does a banana have
+-: when does the shop close
+-: what song is this
+-: spell out the number
+-: which train goes to vienna at 8
+
+sound: my laptop speakers dont make any sound

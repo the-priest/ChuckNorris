@@ -6,7 +6,8 @@ metadata:
   title: React, fast
   group: code
   credit: Vercel (react-best-practices)
-  when: re-render, rerenders, react component, react app, server components, my react, react project, react hook, react hooks, next.js app, nextjs app, my next.js
+  files: next.config.js, next.config.ts, next.config.mjs
+  when: re-render, rerenders, react component, react app, server components, my react, react project, react hook, react hooks, next.js app, nextjs app, my next.js, react/next js/nextjs + renders/slow/best practice/built right/hooks/component/state/performance/refactor/review/rerender/too often/app/page/fix, usestate, useeffect
 ---
 
 # React and Next.js, fast

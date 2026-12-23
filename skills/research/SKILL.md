@@ -6,7 +6,8 @@ metadata:
   title: Research
   group: think
   credit: Matt Pocock (research), widened by Chuck
-  when: research this, do research, fact check, market research, literature review, find out everything, research the, compare these, compare the options, look into whether, which one is better for me
+  hint: finds out and compares, with sources
+  when: research this, do research, fact check, market research, literature review, find out everything, research the, compare these, compare the options, look into whether, which one is better for me, find out everything/find out all/everything about + about/heat/find/know, which/whats/what is/find + the best/best under/best for + under/for/e bike/model/2026/2027/right now/around, compare + big/the big/options/best/popular/different/managers/models/tools/providers/offers/prices, research, dig into, pros and cons + of/heat/between, what do/what does/what is known/whats known/evidence + scientists/studies/experts/science/research/evidence/about + say/think/know/for/about, what do scientists say, what do studies say, compare + insurers/insurances/providers/banks/tariffs/health insurers/offers/three/models/options/plans/brands + for me/which/the/all, according to + research/studies/science/scientists/experts
 ---
 
 # Research

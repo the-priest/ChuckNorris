@@ -6,7 +6,8 @@ metadata:
   title: Write a skill
   group: think
   credit: Anthropic (skill-creator) and Matt Pocock (writing-for-agents)
-  when: write a skill, make a skill, create a skill, skill for chuck, remember how to do this, always do it this way
+  files: skill.md
+  when: write a skill, make a skill, create a skill, skill for chuck, remember how to do this, always do it this way, into a skill/as a skill/a skill for chuck/skill out of, skill + write/make a/create/save this/turn
 ---
 
 # Writing a skill
@@ -39,6 +40,23 @@ Is it worth a skill? A wish that always holds ("answer in German") belongs in `~
 - One good example instead of five rules.
 - Short: one page. More goes into files beside it (`reference/…`, `template.docx`), named in the text with when to read them. What is the same each time as a script in `scripts/`.
 - No passwords or keys.
+
+## Used without being asked
+
+Chuck puts a skill before itself when an ask is plainly about it. Say what it should listen for:
+
+```
+metadata:
+  when: monthly report, sales + report/numbers/figures, export + wrong/@broken
+  files: "*.sales.csv"
+  errors: export version mismatch
+```
+
+- `when`: rules with commas between them. `+` means both must be said, `/` one of these. Sets: `@broken` (doesn't work, fails, …), `@make`, `@check`, `@get`, `@better`. Endings don't matter; `=sent` means exactly that word.
+- Write what people really type, sloppy words too, three to ten rules. A single everyday word ("report") would bring it up all the time: join it with a second.
+- `files`: once a job writes such a file. `errors`: once a command fails with these words (whole and rare ones).
+
+Without `when`, a skill is only pointed at when its name is said. Ones that came with a project are always only pointed at. Try yours with five asks it is for, and five that only sound like it.
 
 ## Keep it
 

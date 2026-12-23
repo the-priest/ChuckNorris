@@ -6,7 +6,8 @@ metadata:
   title: Sound like a person
   group: write
   credit: Siqi Chen (humanizer)
-  when: humanize, humanizer, sounds like ai, sounds like chatgpt, sound more human, sound more natural, less robotic, ai slop, rewrite this text, improve my text, proofread this, proofread my
+  hint: corrects text and makes it sound like a person
+  when: humanize, humanizer, sounds like ai, sounds like chatgpt, sound more human, sound more natural, less robotic, ai slop, rewrite this text, improve my text, proofread this, proofread my, sounds like/reads like/sound like/looks like + chatgpt/ai/a robot/a machine/robotic, text/essay/mail/letter/article/paragraph + correct, text/this/essay/mail/letter + more human/more natural/more like me/less stiff/less formal and natural/sound better/proofread/spelling and grammar/grammar, correct + my text/this text/my grammar/spelling/my english/my german, proofread, check + grammar/spelling/my english + my/this/text/mail/letter/essay, sound/sounds/read/reads/look/looks + less like/not like/as if + chatgpt/ai/robot/a machine/a bot/written by, text/this/essay/mail/letter/article + sounds robotic/so robotic/too robotic/robotic/too stiff/wooden/so stiff
 ---
 
 # Sound like a person

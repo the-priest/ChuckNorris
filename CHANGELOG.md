@@ -1,5 +1,22 @@
 # Changelog
 
+## 19.8.0
+
+- **Skills are used by themselves now, and there are 169 of them.** Say "my speakers don't make any sound" or "is this contract fair?", and
+  Chuck works by the how-to for that from its first step on. Before, it was only told that there is one, and could forget to read it. One
+  also comes up later in a job: when you add something, when it writes its first Dockerfile, when a merge stops with a conflict. "Still
+  nothing" goes on with the one the conversation was about.
+  - 114 new ones: Bluetooth, lost files, passwords, iPhone, Windows beside Linux, tidying photos; Docker, Kubernetes, databases, Python,
+    Rust, Go, Java, C++, games, phone apps, Arduino, a git mess, "production is down"; letters, complaints, translating, speeches, photos,
+    video, logos; invoices, offers, prices, negotiating, a business plan; meals, money, taxes, a flat, repairs, plants, a car, your rights,
+    "is this a scam?" and more. The list is in `docs/GUIDE.md`.
+  - The choosing is done by rules and costs nothing. An exam of 1,341 asks, written the way people type, runs with every build.
+    Everyday things start none. A skill that came with a project never comes up by itself.
+  - The AI's list of them is shorter than it was with 55.
+  - Settings › Skills has a search, folds its groups, and can switch the choosing off.
+  - Your own skills can say what they listen for: `when`, `files` and `errors`. `/write-a-skill` knows how.
+- A paused job that goes on later still has the skills it worked by.
+
 ## 19.7.1
 
 - The build of the window that brings its own GTK failed on GitHub's machine, so 19.7.0 never came out. This is it, with that put right.

@@ -77,7 +77,10 @@ pub fn press(w: &gtk::Widget, key: gdk::Key, mods: gdk::ModifierType) {
     let all = w.observe_controllers();
     for i in 0..all.n_items() {
         if let Some(k) = all.item(i).and_downcast::<gtk::EventControllerKey>() {
-            let _: bool = k.emit_by_name("key-pressed", &[&key.into_glib(), &0u32, &mods]);
+            // (as in GTK: who takes a key keeps it from the others)
+            if k.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &0u32, &mods]) {
+                break;
+            }
         }
     }
 }

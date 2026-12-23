@@ -6,7 +6,7 @@ metadata:
   title: Backups
   group: computer
   credit: Chuck
-  when: deleted by accident, accidentally deleted, recover files, recover deleted, restore files, lost my files, lost my photos, timeshift, clone my disk, set up backups, set up a backup, back up my, backup my, automatic backup, automatic backups, a backup of my, my backup, my backups
+  when: deleted by accident, accidentally deleted,  timeshift, clone my disk, set up backups, set up a backup, back up my, backup my, automatic backup, automatic backups, a backup of my, my backup, my backups, backup/backups/back up + @get/@make/everything/files/drive/disk/automatic/every night/photos/regularly/computer/laptop, saves my files/save my files/copy my files + automatically/every, never lose + photos/files/data/pictures/anything, saves my files automatically, save my files automatically, no copy/no copies/only copy/dont have a copy/never made a copy, what if/in case/if my/when my + ssd/disk/laptop/drive/computer/house + dies/breaks/fails/burns/stolen, copy/sync/save + home folder/documents/photos/files/everything + nas/external/every sunday/every week/usb disk/every night/regularly
 ---
 
 # Backups

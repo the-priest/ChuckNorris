@@ -6,7 +6,7 @@ metadata:
   title: Code review
   group: code
   credit: Matt Pocock (code-review) and Addy Osmani (code-review-and-quality)
-  when: code review, review my code, review this code, review the code, review my changes, review this branch, review the diff, review this pr, review this pull request, look over my code
+  when: code review, review my code, review this code, review the code, review my changes, review this branch, review the diff, review this pr, review this pull request, look over my code, code/changes/diff/branch/pull request/pr/commit/merge + review/look over/any good/check my/mistakes/feedback/look over my, review + before i merge/branch/changes, look at/have a look/look over/check/read + my changes/my diff/my branch/this diff/my commit/my commits/my patch/my code, before i merge/before i commit/before i push/before merging + look/check/changes/read, pull request/pr/diff/commit/changes/branch + any problems/problems with/anything wrong/ok to merge/good to merge/ready to merge/safe to merge/what do you think/feedback, diff/changes/code + tear + apart/this/my
 ---
 
 # Code review

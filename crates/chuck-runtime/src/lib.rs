@@ -135,6 +135,8 @@ pub struct RuntimeConfig {
     /// Changes that didn't help make the next one wait for its cause (see
     /// [`guess`]).
     pub find_cause: bool,
+    /// The how-to a job is plainly about is put before it without its asking (see [`skills`]).
+    pub skills_auto: bool,
 }
 
 pub fn default_store() -> PathBuf {
@@ -203,6 +205,7 @@ impl Default for RuntimeConfig {
             think_when_stuck: 0,
             check_facts: false,
             find_cause: false,
+            skills_auto: false,
         }
     }
 }

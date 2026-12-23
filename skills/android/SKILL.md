@@ -6,7 +6,7 @@ metadata:
   title: Android phones
   group: computer
   credit: Chuck
-  when: from my phone, on my phone, to my phone, adb, samsung galaxy, bloatware, phone storage, mirror my phone, photos from phone, my android, android phone, connect my phone, my phone is full, my phone is slow, back up my phone, my phone to, my smartphone, off my phone
+  when: adb, samsung galaxy, bloatware, phone storage, mirror my phone, photos from phone, my android, android phone, connect my phone, my phone is full, my phone is slow, back up my phone, my phone to, my smartphone, off my phone, phone/samsung/android/pixel/xiaomi/galaxy/smartphone + free up space/space/so full/full/pictures off/photos off/get the pictures/get the photos/junk apps/bloatware/slow/back up/remove apps/mirror/files, android + junk/bloat/@broken, off my samsung/off my phone/from my phone, free up space on my phone, space on my phone, space on my android, from my phone/on my phone/to my phone/off my phone + photos/music/app/apps/files/songs/pictures/videos/ads/contacts/notes, put/copy + songs/music/files/photos + phone, phone/samsung/pixel/xiaomi/oneplus/android/galaxy + storage/storage is full/whatsapp/pictures/photos/videos/apps/bloatware/contacts + full/move/to the pc/to my pc/to this pc/to my computer/off/from/transfer/delete/save, preinstalled/bloatware + remove/xiaomi/phone/samsung/apps/get rid
 ---
 
 # An Android phone

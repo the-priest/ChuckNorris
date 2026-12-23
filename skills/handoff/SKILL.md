@@ -6,7 +6,8 @@ metadata:
   title: Handoff
   group: think
   credit: Matt Pocock (handoff)
-  when: hand this over, pick this up later, write a handoff, handoff document, handover document, handover notes, hand this off
+  hint: notes for whoever goes on
+  when: hand this over, pick this up later, write a handoff, handoff document, handover document, handover notes, hand this off, write down where we are/where we left off/go on tomorrow/continue tomorrow/pick up tomorrow, takes over/take over/taking over + colleague/project/know/write/from me/my job, hand over/handover + @make/colleague/notes/project
 ---
 
 # Handoff

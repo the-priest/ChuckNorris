@@ -6,7 +6,7 @@ metadata:
   title: Security review
   group: code
   credit: Addy Osmani (security-and-hardening)
-  when: security review, security audit, security holes, is my code safe, is my app secure, owasp, harden my app, look for vulnerabilities, find vulnerabilities, check for vulnerabilities, for sql injection, for xss
+  when: security review, security audit, security holes, is my code safe, is my app secure, owasp, harden my app, look for vulnerabilities, find vulnerabilities, check for vulnerabilities, for sql injection, for xss, hack/hacked + this app/our app/my app/the app/into my site/api, vulnerabilities/vulnerability/security problems/security issues/security holes/exploit/exploits + code/repo/app/@check/login/api/project/look for/find, audit + repo/code/security/app, code/app/api/login + secure/insecure, break into/hack into/get into/attack/break in/steal data from + api/app/site/server/shop/endpoint/system/service/website, sql injection/sql injections/xss/csrf/vulnerabilities/vulnerability/security holes/security hole/insecure/exploitable + app/code/site/repo/project/this/any/find/fix/are there
 ---
 
 # Security review of code

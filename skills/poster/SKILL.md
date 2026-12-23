@@ -6,7 +6,8 @@ metadata:
   title: Posters and cards
   group: write
   credit: Anthropic (canvas-design)
-  when: book cover, album cover, business card, invitation card, postcard, birthday card, menu card, a poster, a flyer, a banner, an invitation, a certificate for, a brochure, make a certificate
+  hint: posters, flyers, cards
+  when: book cover, album cover, business card, invitation card, postcard, birthday card, menu card, a flyer, an invitation, a certificate for, a brochure, make a certificate, flyer/poster/invitation/brochure/leaflet/banner/certificate/business card/business cards/greeting card/birthday card/menu/voucher/place cards/thank you card + @make/for/our/my/birthday/wedding/restaurant/party/flea market/print, birthday invitation/wedding invitation/party invitation/invitation card/greeting card/business cards/business card/menu card/voucher/certificate/place cards + make/design/print/my/for/create
 ---
 
 # Posters and other printed things

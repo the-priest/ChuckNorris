@@ -6,7 +6,7 @@ metadata:
   title: Planning a trip
   group: life
   credit: Chuck
-  when: city trip, road trip, find a hotel, find a flight, honeymoon, plan a trip, plan my trip, plan our trip, plan a holiday, plan a vacation, plan my holiday, plan my vacation, plan our holiday, plan a weekend, an itinerary
+  when: city trip, road trip, find a hotel, find a flight, honeymoon, plan a trip, plan my trip, plan our trip, plan a holiday, plan a vacation, plan my holiday, plan my vacation, plan our holiday, plan a weekend, an itinerary, go to/trip to/travel to/holiday in/vacation in/weekend in/days in/visit/fly to/week in/flights to/going to/road trip + days/may/june/july/august/september/october/november/december/january/february/march/april/week/weekend/summer/winter/what can i see/find cheap/plan/hotel/cheap/itinerary/how do we get, flight/flights/hotel/hotels/hostel/airbnb + find/cheap/book/to/in/near/compare, what can i see in/what to see in/what to do in/things to do in, itinerary, days in/weekend in/week in/weeks in/trip to/holiday in/vacation in/going to/travelling to/traveling to + see/do/visit/what should/plan/what can/eat/with my/recommend/kids, what should i do in/what should we do in/where should we stay in/where to eat in/how many days in/one day in/two days in/a day in/weekend in, prague/rome/paris/london/barcelona/lisbon/tokyo/new york/vienna/berlin/amsterdam/istanbul/athens/japan/italy/spain/portugal/greece/croatia/iceland/thailand + weekend/holiday/vacation/itinerary/days/hotel/trip/visit/cheap/week
 ---
 
 # Planning a trip

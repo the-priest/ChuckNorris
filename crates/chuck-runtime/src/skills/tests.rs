@@ -213,7 +213,12 @@ fn the_built_in_ones_are_what_they_should_be() {
         if !(40..=210).contains(&n) { no(format!("{n} characters about it")) }
         if !k.about.contains("Use ") { no("doesn't say when to use it".into()) }
         if !GROUPS.iter().any(|g| g.0 == k.group) || k.title.is_empty() || k.title.len() > 30 { no(format!("stands under `{}` as `{}`", k.group, k.title)) }
-        if k.when.is_empty() { no("no words that fit it".into()) }
+        let (top, _) = front::split(files.iter().find(|f| f.0 == "SKILL.md").unwrap().1);
+        let rules: Vec<String> = top.get("metadata.when").map(|w| w.split(',').map(|w| w.trim().to_lowercase()).collect()).unwrap_or_default();
+        if rules.is_empty() { no("no words that fit it".into()) }
+        for w in &rules {
+            if let Some(why) = fit::wrong(w) { no(why) }
+        }
         for w in &k.when {
             if let Some(o) = said.insert(w, folder) { no(format!("`{w}` is {o}'s, too")) }
         }
@@ -246,37 +251,100 @@ fn the_built_in_ones_are_what_they_should_be() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(own.iter().map(|k| k.about.len() + k.name.len() + 5).sum::<usize>() < LIST - 1000, "all of them fit the prompt");
+    // every one of them is in the prompt, by its name, and together they take no more than a page
+    let i = Shelf::of(&[], None, &HashSet::new()).index();
+    for k in &own { assert!(i.contains(&format!(" {}", k.name)), "{} isn't in the list", k.name) }
+    assert!(i.len() < 7_500 && !i.contains("more:"), "{} long:\n{i}", i.len());
+    let long: Vec<&str> = own.iter().filter(|k| k.hint.chars().count() > 48).map(|k| k.name.as_str()).collect();
+    assert!(long.is_empty(), "their hints are too long: {long:?}");
 }
 
 #[test]
 fn an_ask_finds_the_skill_it_is_about() {
     let d = Dir::new("fits");
     let s = shelf(&d);
+    let mut wrong = vec![];
     for (ask, name) in [("My disk is full, help", "disk-space"), ("no sound from my headphones since yesterday", "sound"), ("there is a flaky test in ci", "debugging"),
         ("the printer won't print", "printer"), ("make my code review please? I want a code review of this branch", "code-review"), ("why is there no internet", "network"),
         ("My Wi-Fi keeps dropping", "network"), ("my laptop won’t boot after the update", "wont-boot"), ("it’s stuck at boot", "wont-boot"), ("Make my Next.js app faster", "react-best-practices"),
-        ("set up CI/CD for this", "ci-cd"), ("why is my computer so slow today? the computer is slow since monday", "slow-pc"), ("Is this phishing? look at the mail", "pc-security"), ("I think I got hacked", "pc-security"),
+        ("set up CI/CD for this", "ci-cd"), ("why is my computer so slow today? the computer is slow since monday", "slow-pc"), ("Is this phishing? look at the mail", "scam-check"), ("I think I got hacked", "pc-security"),
         ("write my CV", "job-application"), ("help me with a cover letter for the bakery", "job-application"), ("grill me on my business idea", "grill-me"), ("Plan a trip to Lisbon in May", "travel"),
         ("teach me how git works", "teach-me"), ("this text sounds like AI, fix it", "humanizer"), ("the game won't launch in Lutris", "gaming"), ("Cuphead crashes: game crashes at the start", "gaming"),
         ("my battery is empty after two hours", "battery"), ("copy the photos off my phone", "android"), ("set up backups to the usb disk", "backups"), ("I accidentally deleted my thesis", "backups"),
         ("write a commit message for this", "pull-request"), ("is my code safe?", "security-review"), ("write a README for this project", "documentation"), ("I need a landing page for a bike shop", "frontend-design"),
         ("make it accessible", "accessibility"), ("write tests for the parser", "tdd"), ("clean this csv", "spreadsheets"), ("a birthday card for my mum", "poster"), ("write a tweet about it", "social-posts"),
-        ("I set up my new laptop, what now? coming from windows", "new-pc"), ("the screen is flickering", "graphics"), ("install jellyfin on the box downstairs", "home-server"), ("find a skill for invoices", "find-skills")] {
-        assert_eq!(s.fits(ask).map(|k| k.name.as_str()), Some(name), "{ask}");
+        ("I set up my new laptop, what now? coming from windows", "new-pc"), ("the screen is flickering", "graphics"), ("install jellyfin on the box downstairs", "home-server"), ("find a skill for invoices", "find-skills"), ("write a poem about the sound of rain", "fiction"), ("look into the folder Downloads and sort it", "tidy-files"),
+        ("explain this error: borrow of moved value", "rust")] {
+        let got = s.fits(ask).0.first().map(|k| k.name.clone()).unwrap_or_default();
+        if got != name { wrong.push(format!("{name}: {ask} -> {got}")) }
     }
     // everyday sentences with the same words in them: nothing is said about a skill
-    for ask in ["hello", "what time is it", "write a poem about the sound of rain", "print hello world in python", "what is 2+2", "rename a.txt to b.txt",
+    for ask in ["hello", "what time is it", "the sound of rain is nice", "print hello world in python", "what is 2+2", "rename a.txt to b.txt",
         "so is the suspend regression fixed in the kernel I have now?", "which wine goes with fish?", "did Proton Mail raise its prices?", "resume the download", "resume where you stopped", "how many cups are in a litre",
         "open the bottles folder", "how did people react to the speech?", "renew the TLS certificate of the test server", "what is the architecture of this CPU?", "who wrote the controller class?",
         "is nvidia stock up today?", "news about the virus outbreak", "which company was hit by the vulnerability last week?", "put a snapshot of the page into the docs folder", "remove the banner component",
-        "what's the budget of the new film?", "the printing press, when was it invented?", "stop printing debug lines", "scale the image to 50%, scaling it evenly", "look into the folder Downloads and sort it",
+        "what's the budget of the new film?", "the printing press, when was it invented?", "stop printing debug lines", "scale the image to 50%, scaling it evenly",
         "when does the train to Travel Town leave?", "set this picture as my wallpaper", "the function is too complicated to test, says my boss", "tell me about the router in this express app", "add a route to the router",
-        "what's the weather, is it too hot to run?", "delete the prototype folder", "how old is Lisbon?", "what does deprecated mean?", "convert notes.md to pdf", "translate this letter into French",
+        "what's the weather, is it too hot to run?", "delete the prototype folder", "how old is Lisbon?", "what does deprecated mean?", "convert notes.md to pdf",
         "how much memory does this pc have", "play some music", "remind me at five to call mum", "who won the match?", "what changed in this repo last week?", "speakers at the conference: list them",
         "the survey says people are happy, what do you think", "post the numbers from table 3", "add dark mode", "why does int('') fail?", "bump the version", "run the tests", "what did you do yesterday?", "thanks!",
-        "is the site up?", "sum column B", "show me pictures of cats", "what's in this folder?", "how do I exit vim?", "explain this error: borrow of moved value", "make the button blue", "how tall is Mount Everest",
+        "is the site up?", "sum column B", "show me pictures of cats", "what's in this folder?", "how do I exit vim?", "make the button blue", "how tall is Mount Everest",
         "the scanner class reads tokens, extend it with floats", "sort the android icons folder by size", "the dns module of node has no types"] {
-        assert_eq!(s.fits(ask).map(|k| k.name.as_str()), None, "{ask}");
+        let got = s.fits(ask).0.iter().map(|k| k.name.clone()).collect::<Vec<_>>();
+        if !got.is_empty() { wrong.push(format!("-: {ask} -> {got:?}")) }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The exam: what people write, and the how-to it is about (`asks.txt`, written before the rules were).
+#[test]
+fn every_ask_in_the_exam_gets_the_right_one() {
+    let s = Shelf::of(&[], None, &HashSet::new());
+    let ears = fit::Ears::of(&s.skills);
+    let (mut wrong, mut n) = (vec![], 0);
+    let mut asked: HashSet<&str> = HashSet::new();
+    for l in include_str!("asks.txt").lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        let (names, ask) = l.split_once(": ").unwrap_or_else(|| panic!("{l}"));
+        let got: Vec<&str> = ears.fits(ask).0.iter().map(|k| k.name.as_str()).collect();
+        n += 1;
+        let ok = if names == "-" { got.is_empty() } else {
+            asked.extend(names.split('|'));
+            // (a second one may stand beside it, but not before it)
+            got.first().is_some_and(|g| names.split('|').any(|n| n == *g))
+        };
+        if !ok { wrong.push(format!("{l}   -> {got:?}")) }
+    }
+    wrong.extend(BUILT_IN.iter().filter(|(k, _)| !asked.contains(k)).map(|(k, _)| format!("nothing in the exam is about {k}")));
+    wrong.extend(asked.iter().filter(|a| s.get(a).is_none()).map(|a| format!("there is no {a}")));
+    assert!(wrong.is_empty(), "{} of {n}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// To see why an ask gets the one it gets: ASK="…" cargo test … why -- --ignored --nocapture
+#[test]
+#[ignore = "to look at it by hand"]
+fn why_this_one() {
+    let s = Shelf::of(&[], None, &HashSet::new());
+    let ears = fit::Ears::of(&s.skills);
+    for ask in std::env::var("ASK").unwrap_or_default().lines() {
+        let v: Vec<String> = ears.heard(ask).iter().take(4).map(|(n, at, k)| format!("{} {n} {at:?}", k.name)).collect();
+        println!("{ask}: {}", v.join(", "));
+    }
+}
+
+/// How long it takes, which every job and every thing said pays: cargo test --release … how_long -- --ignored --nocapture
+#[test]
+#[ignore = "to look at it by hand"]
+fn how_long() {
+    let t = std::time::Instant::now();
+    let s = Shelf::of(&[], None, &HashSet::new());
+    println!("open {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    let i = s.index();
+    println!("index {:?} ({} long)", t.elapsed(), i.len());
+    let t = std::time::Instant::now();
+    let e = fit::Ears::of(&s.skills);
+    println!("ears {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    e.fits("make me a landing page for my bakery and check the wifi, please");
+    println!("fits {:?}", t.elapsed());
 }

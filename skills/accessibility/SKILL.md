@@ -6,7 +6,7 @@ metadata:
   title: Accessibility
   group: code
   credit: Addy Osmani (accessibility-engineering)
-  when: accessibility, a11y, wcag, screen reader, colour contrast, color contrast, keyboard navigation, make it accessible, accessible to everyone, accessible for
+  when: accessibility, a11y, wcag, screen reader, colour contrast, color contrast, keyboard navigation, make it accessible, accessible to everyone, accessible for, blind/color blind/colour blind/colorblind/disabled/deaf/bad eyes/visually impaired + use/people/users/site/app/see, contrast + too low/low/check/text, screenreader/screen reader
 ---
 
 # Accessibility

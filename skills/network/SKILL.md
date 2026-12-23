@@ -6,7 +6,7 @@ metadata:
   title: Network
   group: computer
   credit: Chuck
-  when: no internet, internet doesn't work, internet is slow, slow internet, can't connect, connection drops, no network, vpn doesn't work, my wifi, my wi-fi, wifi doesn't, wifi drops, wifi is, wifi keeps, wi-fi is, wi-fi keeps, no wifi, no wi-fi, my router, my dns, dns doesn't work, ethernet doesn't work, vpn won't connect, slow wifi
+  when: no internet, internet doesn't work, internet is slow, slow internet, can't connect, connection drops, no network, vpn doesn't work, my wifi, my wi-fi, wifi doesn't, wifi drops, wifi is, wifi keeps, wi-fi is, wi-fi keeps, no wifi, no wi-fi, my router, my dns, dns doesn't work, ethernet doesn't work, vpn won't connect, slow wifi, wifi/internet/network/router/ethernet/lan/hotspot + @broken/no page/loads/slow/signal, download speed/upload speed + @broken/why/low, dns + error/@broken, vpn + @broken, 5ghz + network/wifi, connected + no internet/no page loads, website/websites/page/pages/youtube + dont load/doesnt load/wont load/not loading/loads forever/unreachable + some/internet/wifi/browser/others/any/no
 ---
 
 # Network

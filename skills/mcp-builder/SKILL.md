@@ -6,7 +6,8 @@ metadata:
   title: MCP servers
   group: code
   credit: Anthropic (mcp-builder)
-  when: mcp server, build an mcp, model context protocol, mcp tools, connect to ai assistants
+  hint: tools for AI assistants
+  when: mcp server, build an mcp, model context protocol, mcp tools, connect to ai assistants, mcp + server/tool/tools/build/write/make/for our
 ---
 
 # Building an MCP server

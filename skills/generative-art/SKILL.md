@@ -6,7 +6,8 @@ metadata:
   title: Art from code
   group: write
   credit: Anthropic (algorithmic-art)
-  when: generative art, algorithmic art, p5.js, flow field, particle animation, creative coding, a fractal, make a wallpaper, make me a wallpaper, draw a wallpaper
+  hint: pictures drawn by code
+  when: generative art, algorithmic art, p5.js, flow field, particle animation, creative coding, a fractal, make a wallpaper, make me a wallpaper, draw a wallpaper, abstract + picture/art/wallpaper/image/pattern, art + with code/from code/generate/generative/algorithm, fractal/mandelbrot/spirograph/flow field, wallpaper + generate/pattern/make me
 ---
 
 # Art from an algorithm

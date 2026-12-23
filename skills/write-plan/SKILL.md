@@ -6,7 +6,8 @@ metadata:
   title: A plan
   group: think
   credit: Jesse Vincent (writing-plans) and Addy Osmani (planning-and-task-breakdown)
-  when: implementation plan, make a plan, write a plan, plan this out, break it down, break this down, task breakdown, a roadmap for, make a roadmap
+  hint: steps for a bigger job
+  when: implementation plan, make a plan, write a plan, plan this out, break it down, break this down, task breakdown, a roadmap for, make a roadmap, step by step + before we start/plan/how would you/build this, how would you + build/approach/tackle/do this, roadmap/action plan/project plan/work plan + @make/for/months/next, before we start + plan/how, plan + for the project/this project/the work/how to build, small steps/steps/into tasks/roadmap + before you start/before we start/before coding/feature/break this/break down/plan
 ---
 
 # Writing a plan

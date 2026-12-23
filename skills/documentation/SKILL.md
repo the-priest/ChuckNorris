@@ -6,7 +6,7 @@ metadata:
   title: Documentation
   group: code
   credit: Addy Osmani (documentation-and-adrs)
-  when: write a readme, write the readme, better readme, readme for, write documentation, write docs, document this, decision record, write a changelog, write the changelog, write a user guide
+  when: write a readme, write the readme, better readme, readme for, write documentation, write docs, document this, decision record, write a changelog, write the changelog, write a user guide, readme + @make/better/for/update/improve, document + function/functions/api/code/class/module/project, docs/documentation + outdated/@make/up to date/missing/improve/for, changelog + write/update/keep, docstring/docstrings/jsdoc, no/without/missing/needs/lacks/write/bad + readme/documentation/docs/docstrings/comments
 ---
 
 # Documentation

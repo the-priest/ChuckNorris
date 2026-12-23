@@ -6,7 +6,8 @@ metadata:
   title: Grill me
   group: think
   credit: Matt Pocock (grill-me, grilling)
-  when: grill me, interview me, poke holes, stress test my idea, stress-test my plan, challenge my idea, question my plan, think it through with me, play devil's advocate
+  hint: hard questions about a plan
+  when: grill me, interview me, poke holes, stress test my idea, stress-test my plan, challenge my idea, question my plan, think it through with me, play devil's advocate, hard questions + ask me/plan/idea, whats wrong with my idea/whats wrong with my plan/whats wrong with this idea, honest/honestly + my idea/my plan/feedback/opinion, tear + apart/idea/plan, devils advocate, question me + plan/idea/about
 ---
 
 # Grill me

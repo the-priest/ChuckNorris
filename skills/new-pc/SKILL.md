@@ -6,7 +6,7 @@ metadata:
   title: A new computer
   group: computer
   credit: Chuck
-  when: fresh install, just installed linux, switch to linux, switching to linux, move from windows, coming from windows, set up my computer, which distro, set up my laptop, my new pc, my new laptop, my new computer, a new laptop with
+  when: fresh install, just installed linux, switch to linux, switching to linux, move from windows, coming from windows, set up my computer, which distro, set up my laptop, my new pc, my new laptop, my new computer, a new laptop with, just installed + linux/ubuntu/mint/fedora/arch/debian/cachyos/what, what should i do first + linux/ubuntu/installed, which linux + best/for me/should/windows/beginner, set up + new laptop/new computer/new pc/new machine, new laptop/new pc/new computer + set up/what now, switch + from windows to linux, switched from/came from/moved from/coming from/just switched + windows/mac/macos, new to linux/new on linux/linux beginner/never used linux/first time on linux, just installed/fresh install/freshly installed + first/what now/what next/what should/tips, new laptop/new pc/new computer/new machine/brand new laptop + ready/set up/get started/what first/prepare/install
 ---
 
 # A new computer

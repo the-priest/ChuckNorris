@@ -4,9 +4,10 @@ description: Find out why a site isn't found on Google or by AI assistants, and 
 license: MIT
 metadata:
   title: SEO check
-  group: write
+  group: work
   credit: Corey Haines (seo-audit, ai-seo, schema)
-  when: not on google, google ranking, search ranking, lost traffic, traffic dropped, meta description, my seo, the seo, seo audit, seo check, improve seo, found on google, show up on google
+  hint: found on Google
+  when: not on google, google ranking, search ranking, lost traffic, traffic dropped, meta description, my seo, the seo, seo audit, seo check, improve seo, found on google, show up on google, google/bing/search engine/search engines/search results/search + show up/rank/ranking/found/find my/visitors from/traffic/doesnt show/not indexed/indexed/lost half/rank higher + site/website/page/shop/visitors/my/we/our, seo, sitemap, higher/rank/ranking/first page/found/up/visible/top/listed/show up/appear + on google/in google/google search/search engines/in search results/on bing
 ---
 
 # SEO check

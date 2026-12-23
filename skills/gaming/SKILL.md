@@ -6,7 +6,7 @@ metadata:
   title: Games and Windows programs
   group: computer
   credit: Chuck
-  when: steam game, game doesn't start, game won't start, game crashes, game won't launch, low fps, gog game, windows program, windows games, anti-cheat, on proton, with proton, using proton, proton ge, in wine, with wine, under wine, wine prefix, on lutris, in lutris, with lutris, in bottles, on heroic, in heroic, faugus launcher, my controller, my gamepad, an exe file, the exe file, run windows programs, a windows game
+  when: steam game, game doesn't start, game won't start, game crashes, game won't launch, low fps, gog game, windows program, windows games, anti-cheat, on proton, with proton, using proton, proton ge, in wine, with wine, under wine, wine prefix, on lutris, in lutris, with lutris, in bottles, on heroic, in heroic, faugus launcher, my controller, my gamepad, an exe file, the exe file, run windows programs, a windows game, game/games/steam/proton/lutris/heroic/gog/wine + @broken/wont start/doesnt start/stutters/stutter/fps/lag/crashes/run it/get it running, controller/gamepad/joystick/xbox controller + @broken/steam/detected/game, get/run/play + running on this pc/on this pc + game/steam/cyberpunk/minecraft/fortnite/elden ring/gta, setup exe, run + exe, cyberpunk/skyrim/fallout/gta/minecraft/fortnite/valorant/witcher/baldurs gate/counter strike/cs2/diablo/roblox/world of warcraft/league of legends/hogwarts/red dead/assassins creed + run/running/play/crashes/launch/fps/install/start/mods/@broken/linux/slow
 ---
 
 # Games and Windows programs

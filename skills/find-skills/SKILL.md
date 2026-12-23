@@ -6,7 +6,7 @@ metadata:
   title: Find skills
   group: think
   credit: Vercel (find-skills)
-  when: find a skill, find skills, is there a skill, add a skill, add skills, install a skill, install skills, more skills, skills.sh
+  when: find a skill, find skills, is there a skill, add a skill, add skills, install a skill, install skills, more skills, skills.sh, skill/skills + for/find/search/are there/is there/install/more/get/add
 ---
 
 # Finding and adding skills

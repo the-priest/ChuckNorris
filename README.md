@@ -91,9 +91,9 @@ doesn't catch everything.
 deletes or writes over elsewhere is kept for 30 days first, and comes back with one click too. ([What isn't
 kept](docs/GUIDE.md#how-it-works-on-a-job), in short: caches, very big files that git ignores, and what a program deletes by itself.)
 
-**It knows how things are done.** Chuck comes with 55 **skills**, how-tos by people who know the matter: no sound, won't
-start, a CV, a poster, a hard bug, a trip. It picks up the one that fits by itself. There are thousands more to add, in the
-same open format Claude Code, Codex and Cursor use.
+**It knows how things are done.** Chuck comes with 169 **skills**, how-tos for one matter each: no sound, won't start, lost
+photos, a CV, a contract, a leaking tap, a hard bug, Docker, a trip. When what you ask is about one of them, Chuck works by it
+without being told. There are thousands more to add, in the same open format Claude Code, Codex and Cursor use.
 
 **It works with what you have.** Word, Excel, PowerPoint and PDF without Office. Scans, photos, films and recordings. Your
 mail and calendar, which it reads and drafts for, but **never sends from**. A real browser. Android phones over a cable,

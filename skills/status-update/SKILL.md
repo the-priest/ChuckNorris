@@ -4,9 +4,10 @@ description: Write the update, report or announcement that a team, boss or clien
 license: Apache-2.0
 metadata:
   title: Updates and reports
-  group: write
+  group: work
   credit: Anthropic (internal-comms)
-  when: status update, status report, weekly update, weekly report, progress report, announce to the team, write a post-mortem, write up the meeting, write the meeting minutes, write an incident report, write the standup
+  hint: reports and news for a team
+  when: status update, status report, weekly update, weekly report, progress report, announce to the team, write a post-mortem, write up the meeting, write the meeting minutes, write an incident report, write the standup, what i did/what we did/what ive done + this week/today/last week/this month/boss/team, weekly report/weekly update/monthly report/status report/project report/progress report + @make/for/boss, tell my boss/tell the team/update the team/update my boss, post mortem/incident report + @make/for/outage
 ---
 
 # Updates people read

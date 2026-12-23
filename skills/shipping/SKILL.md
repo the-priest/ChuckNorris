@@ -6,7 +6,8 @@ metadata:
   title: Going live
   group: code
   credit: Addy Osmani (shipping-and-launch)
-  when: production ready, ready for production, deploy to production, cut a release, publish the package, release checklist, launch checklist, ready to go live, before we go live, before i go live, take it live
+  hint: checks before going live
+  when: production ready, ready for production, deploy to production, cut a release, publish the package, release checklist, launch checklist, ready to go live, before we go live, before i go live, take it live, ready to go live/ready for release/ready to ship/ready to launch, before release/before the release/before we release/before launch, go live/going live + what/checklist/missing/ready/we/monday/tomorrow, release + missing/checklist/prepare/ready
 ---
 
 # Ready to go out

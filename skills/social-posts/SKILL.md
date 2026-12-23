@@ -4,9 +4,9 @@ description: Write posts for LinkedIn, X, Instagram, Reddit, Facebook or a video
 license: MIT
 metadata:
   title: Social media posts
-  group: write
+  group: work
   credit: Corey Haines (social, video)
-  when: linkedin post, twitter thread, instagram caption, facebook post, reddit post, social media post, social media posts, social media plan, content calendar, tiktok script, youtube title, video script, a tweet, write a tweet
+  when: linkedin post, twitter thread, instagram caption, facebook post, reddit post, social media post, social media posts, social media plan, content calendar, tiktok script, youtube title, video script, a tweet, write a tweet, instagram/tiktok/linkedin/facebook/twitter/mastodon/bluesky/youtube/reddit/pinterest + post/posts/caption/video/videos/ideas/thread/hashtags/profile/bio/content/write/about, social media + post/posts/plan/content/for, tweets/toots/reels/captions/hashtags/linkedin/insta/instagram + write/about/for/3/5/10/ideas/make
 ---
 
 # Posts

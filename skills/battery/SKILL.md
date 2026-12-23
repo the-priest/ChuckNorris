@@ -6,7 +6,7 @@ metadata:
   title: Battery and sleep
   group: computer
   credit: Chuck
-  when: battery life, drains fast, not charging, won't charge, doesn't wake up, won't wake up, lid closed, closing the lid, my battery, battery drains, battery is empty, battery lasts, laptop doesn't sleep, laptop won't sleep, doesn't suspend, won't suspend, wakes up by itself, doesn't hibernate, laptop battery
+  when: battery life, drains fast, not charging, won't charge, doesn't wake up, won't wake up, lid closed, closing the lid, battery drains, battery is empty, battery lasts, laptop doesn't sleep, laptop won't sleep, doesn't suspend, won't suspend, wakes up by itself, doesn't hibernate, laptop battery, battery + @broken/lasts/hour/hours/drains/percent/health/life/replace, laptop/notebook + wont charge/not charging/doesnt charge/doesnt sleep/doesnt go to sleep/wont suspend, lid + sleep/close, doesnt go to sleep, charge past, my battery + @broken/drains/hours/empty/health/save/last, @pc/battery + dies after/unplugged/off the charger/without the charger/empty after/empty in/only lasts/dead after
 ---
 
 # Battery and sleep

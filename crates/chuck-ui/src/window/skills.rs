@@ -331,11 +331,47 @@ fn found_sheet(found: Vec<get::Found>, done: Rc<dyn Fn()>, over: &impl IsA<gtk::
     d.present(Some(over));
 }
 
+/// One of them in the list: what it is for, whether it is used, and its text at a click.
+fn row(k: &Skill, shared: &Shared, again: impl Fn() + 'static) -> adw::ActionRow {
+    let row = adw::ActionRow::builder().title(md::escape(&k.title)).subtitle(md::escape(k.purpose())).activatable(true).build();
+    row.set_subtitle_lines(2);
+    if k.from == From::Yours {
+        let x = crate::icons::button("trash");
+        x.add_css_class("flat");
+        x.set_valign(gtk::Align::Center);
+        x.set_tooltip_text(Some("Remove it (kept for a month: chuck kept brings it back)"));
+        let (k, r2) = (k.clone(), row.downgrade());
+        x.connect_clicked(move |_| match get::remove(&k) {
+            Ok(()) => again(),
+            Err(e) => if let Some(r) = r2.upgrade() { r.set_subtitle(&md::escape(&e)) },
+        });
+        row.add_suffix(&x);
+    }
+    let on = gtk::Switch::builder().active(!k.off).valign(gtk::Align::Center).tooltip_text("May Chuck use it?").build();
+    let name = k.name.clone();
+    on.connect_active_notify(move |s| {
+        let _ = skills::switch(&name, s.is_active());
+        changed();
+    });
+    row.add_suffix(&on);
+    let (k, sh) = (k.clone(), shared.clone());
+    row.connect_activated(move |r| view(&k, &sh, r));
+    row
+}
+
 /// Their page in Settings.
 pub(super) fn page(shared: &Shared) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder().title("Skills").name("skills").icon_name("book").build();
     let top = adw::PreferencesGroup::builder()
-        .description("How-tos by people who know the matter. Chuck reads the one that fits a job by itself, and you can start one: type / and its name.").build();
+        .description("How-tos by people who know the matter. The one that fits is used by itself, and you can start one: type / and its name.").build();
+    let auto = adw::SwitchRow::builder().title("Use the one that fits by itself")
+        .subtitle("Off: the AI only knows that there are some, and reads one when it thinks of it")
+        .active(chuck_store::Settings::load().map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false)).build();
+    auto.connect_active_notify(|a| {
+        let mut s = chuck_store::Settings::load();
+        s.set("skills_auto", a.is_active().into());
+        let _ = s.save();
+    });
     let place = adw::EntryRow::builder().title("Add some: owner/project on GitHub, an address, a folder").show_apply_button(false).build();
     let look = small("Look");
     place.add_suffix(&look);
@@ -352,66 +388,83 @@ pub(super) fn page(shared: &Shared) -> adw::PreferencesPage {
         attach::launch(d);
     });
     state.add_suffix(&open);
+    top.add(&auto);
     top.add(&place);
     top.add(&state);
     page.add(&top);
+    let search = gtk::SearchEntry::builder().placeholder_text("Find one").hexpand(true).build();
+    search.add_css_class("find-skill");
+    let seek = adw::PreferencesGroup::new();
+    seek.add(&search);
+    page.add(&seek);
 
     let groups: Rc<RefCell<Vec<adw::PreferencesGroup>>> = Rc::default();
     let fill: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let f: Rc<dyn Fn()> = {
         // (weakly: a page that held itself would never go)
-        let (page, groups, shared, fill) = (page.downgrade(), groups.clone(), shared.clone(), Rc::downgrade(&fill));
+        let (page, groups, shared, fill, search) = (page.downgrade(), groups.clone(), shared.clone(), Rc::downgrade(&fill), search.downgrade());
         Rc::new(move || {
-            let Some(page) = page.upgrade() else { return };
+            let (Some(page), Some(search)) = (page.upgrade(), search.upgrade()) else { return };
             changed();
             for g in groups.borrow_mut().drain(..) {
                 page.remove(&g);
             }
             let folder = shared.borrow().folder.clone();
             let shelf = Shelf::open(Some(&folder));
+            search.set_placeholder_text(Some(&format!("Find one of {}", shelf.skills.len())));
             let again = { let fill = fill.clone(); move || if let Some(f) = fill.upgrade().and_then(|f| f.borrow().clone()) { crate::next(move || f()) } };
-            let mut kinds = vec![(From::Project, "", "This project's", "They came with the folder you work in. They advise; they allow nothing."),
-                                         (From::Yours, "", "Yours", "Those you added, and those Chuck wrote when it had worked something out."),
-                                         (From::Others, "", "From your other AI tools", "Kept in ~/.agents and ~/.claude, and used here, too.")];
-            kinds.extend(skills::GROUPS.iter().map(|g| (From::Chuck, g.0, g.1, "")));
-            for (from, group, title, about) in kinds {
-                let of: Vec<&Skill> = shelf.skills.iter().filter(|k| k.from == from && (group.is_empty() || k.group == group)).collect();
+            let shared = shared.clone();
+            let row = move |k: &Skill| row(k, &shared, again.clone());
+            let put = |g: adw::PreferencesGroup| {
+                page.add(&g);
+                groups.borrow_mut().push(g);
+            };
+            let said = search.text();
+            if !said.trim().is_empty() {
+                let found = shelf.find(said.trim());
+                let g = adw::PreferencesGroup::builder().title(if found.is_empty() { "None is about that" } else { "Found" }).build();
+                for k in found.iter().take(25) {
+                    g.add(&row(k));
+                }
+                return put(g);
+            }
+            for (from, title, about) in [(From::Project, "This project's", "They came with the folder you work in. They advise; they allow nothing."),
+                                         (From::Yours, "Yours", "Those you added, and those Chuck wrote when it had worked something out."),
+                                         (From::Others, "From your other AI tools", "Kept in ~/.agents and ~/.claude, and used here, too.")] {
+                let of: Vec<&Skill> = shelf.skills.iter().filter(|k| k.from == from).collect();
+                if !of.is_empty() {
+                    let g = adw::PreferencesGroup::builder().title(title).description(about).build();
+                    for k in of {
+                        g.add(&row(k));
+                    }
+                    put(g);
+                }
+            }
+            // (Chuck's own are many: a line for each kind, which opens)
+            let g = adw::PreferencesGroup::builder().title("Built in").build();
+            for (group, title) in skills::GROUPS {
+                let mut of: Vec<Skill> = shelf.skills.iter().filter(|k| k.from == From::Chuck && k.group == *group).cloned().collect();
+                // ("A slow computer" stands under S)
+                of.sort_by_key(|k| { let t = k.title.to_lowercase(); ["a ", "an ", "the "].iter().find_map(|a| t.strip_prefix(a)).unwrap_or(&t).to_string() });
                 if of.is_empty() {
                     continue;
                 }
-                let g = adw::PreferencesGroup::builder().title(title).build();
-                if !about.is_empty() {
-                    g.set_description(Some(about));
-                }
-                for k in of {
-                    let row = adw::ActionRow::builder().title(md::escape(&k.title)).subtitle(md::escape(k.purpose())).activatable(true).build();
-                    row.set_subtitle_lines(2);
-                    if from == From::Yours {
-                        let x = crate::icons::button("trash");
-                        x.add_css_class("flat");
-                        x.set_valign(gtk::Align::Center);
-                        x.set_tooltip_text(Some("Remove it (kept for a month: chuck kept brings it back)"));
-                        let (k, again, r2) = (k.clone(), again.clone(), row.clone());
-                        x.connect_clicked(move |_| match get::remove(&k) {
-                            Ok(()) => again(),
-                            Err(e) => r2.set_subtitle(&md::escape(&e)),
-                        });
-                        row.add_suffix(&x);
+                let some: Vec<&str> = of.iter().take(6).map(|k| k.title.as_str()).collect();
+                let kind = adw::ExpanderRow::builder().title(*title).subtitle(md::escape(&format!("{} …", some.join(", ")))).build();
+                kind.set_subtitle_lines(1);
+                let n = label(&of.len().to_string(), &["dim-label", "numeric"]);
+                n.set_wrap(false);
+                n.set_valign(gtk::Align::Center);
+                kind.add_suffix(&n);
+                let (row, made) = (row.clone(), Cell::new(false));
+                kind.connect_expanded_notify(move |e| if e.is_expanded() && !made.replace(true) {
+                    for k in &of {
+                        e.add_row(&row(k));
                     }
-                    let on = gtk::Switch::builder().active(!k.off).valign(gtk::Align::Center).tooltip_text("May Chuck use it?").build();
-                    let name = k.name.clone();
-                    on.connect_active_notify(move |s| {
-                        let _ = skills::switch(&name, s.is_active());
-                        changed();
-                    });
-                    row.add_suffix(&on);
-                    let (k, sh) = (k.clone(), shared.clone());
-                    row.connect_activated(move |r| view(&k, &sh, r));
-                    g.add(&row);
-                }
-                page.add(&g);
-                groups.borrow_mut().push(g);
+                });
+                g.add(&kind);
             }
+            put(g);
             if !shelf.broken.is_empty() {
                 let g = adw::PreferencesGroup::builder().title("Can't be used").build();
                 for b in shelf.broken.iter().take(20) {
@@ -432,6 +485,11 @@ pub(super) fn page(shared: &Shared) -> adw::PreferencesPage {
             f();
         }
     });
+
+    let f2 = f.clone();
+    search.connect_search_changed(move |_| f2());
+    // (Esc empties it first, and closes Settings only then)
+    search.connect_stop_search(|s| s.set_text(""));
 
     let go = {
         let (place, look, state) = (place.clone(), look.clone(), state.clone());
@@ -484,8 +542,10 @@ mod tests {
     #[test]
     fn what_is_typed_finds_its_command() {
         let first = |t: &str| matching(t).first().map(|x| x.0.clone()).unwrap_or_default();
-        assert_eq!((first("/deb"), first("/che"), first("/boot"), first("/und")), ("/debugging".into(), "/check".into(), "/wont-boot".into(), "/undo".into()));
-        assert!(matching("/").len() > 60, "all of them");
+        assert_eq!((first("/deb"), first("/che"), first("/won"), first("/und")), ("/debugging".into(), "/check".into(), "/wont-boot".into(), "/undo".into()));
+        // a word from the middle of a name does, too
+        assert_eq!(matching("/boot").into_iter().map(|x| x.0).collect::<Vec<_>>(), ["/dual-boot", "/wont-boot"]);
+        assert!(matching("/").len() > 170, "all of them");
         for none in ["", "check", "/check it", "/etc/fstab", "/zzzz", "/home/"] {
             assert!(matching(none).is_empty(), "{none}");
         }

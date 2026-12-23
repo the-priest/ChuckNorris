@@ -6,7 +6,8 @@ metadata:
   title: Upgrades and moves
   group: code
   credit: Addy Osmani (deprecation-and-migration)
-  when: upgrade to version, migrate to, migrate from, migration guide, convert the project to, upgrade the project to, port this to, switch the project to, the deprecated
+  hint: upgrades and rewrites without breakage
+  when: upgrade to version, migrate to, migrate from, migration guide, convert the project to, upgrade the project to, port this to, switch the project to, the deprecated, upgrade/update/migrate/move/port/convert/switch + python 2/python 3/to react/react 18/react 19/angular/vue 3/django/rails/laravel/spring boot 3/node 20/node 22/tailwind 4/next 15/next 16/major version/newest version of the framework/new api, port + javascript to typescript/js to ts/from python to/to rust/to go/to python, move + project from/from python 2, from javascript to typescript, migrate + to/from/database/away, breaking changes, upgrade/update/migrate/move/port + project/app/code/codebase/service/repo + from + to
 ---
 
 # Migration

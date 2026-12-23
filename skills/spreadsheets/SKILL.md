@@ -4,9 +4,9 @@ description: Turn messy data into a clean table, honest numbers and a chart, or 
 license: MIT
 metadata:
   title: Data and spreadsheets
-  group: life
+  group: work
   credit: Chuck
-  when: analyze this data, analyse this data, analyze the data, clean this csv, messy data, excel file, pivot table, household budget, data analysis, make a chart, a spreadsheet, this spreadsheet, my spreadsheet, my budget, plan my budget
+  when: analyze this data, analyse this data, analyze the data, clean this csv, messy data, excel file, pivot table, household budget, data analysis, make a chart, a spreadsheet, this spreadsheet, my spreadsheet, my budget, plan my budget, excel/spreadsheet/csv/xlsx/google sheets/libreoffice calc + @make/clean/clean up/formula/table/of my/merge/sort/fix/analyse/analyze/turn/into/sum/compare/list, table + expenses/of my/budget/costs/income/hours + @make/excel, formula + add/sums/sum/excel/column/cell, data/numbers + tell me/analyse/analyze/clean/clean up/evaluate/what does this/statistics, xlsx/xls/ods/column/columns/rows/excel list/excel lists/excel table/excel tables + add up/sum/total/per month/formula/merge/sort/filter/duplicates/compare/pivot/vlookup/average/one/into one/match
 ---
 
 # Data and spreadsheets

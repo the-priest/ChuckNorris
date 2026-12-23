@@ -4,9 +4,9 @@ description: Write or improve a CV, cover letter or profile for a real job ad, a
 license: MIT
 metadata:
   title: Applying for a job
-  group: life
+  group: work
   credit: Chuck
-  when: cover letter, job application, apply for a job, job interview, linkedin profile, motivation letter, letter of motivation, my cv, a cv, my resume, a resume, my résumé, write my cv, negotiate my salary
+  when: cover letter, job application, apply for a job, job interview, linkedin profile, motivation letter, letter of motivation, write my cv, negotiate my salary, cv/resume/résumé/curriculum vitae/cover letter + @make/update/for/fit/improve/check/this job/job ad/better, application/apply/applying + job/position/nurse/internship/apprenticeship/work as/as a/company, job interview/interview + practise/practice/prepare/thursday/tomorrow/job/with me/questions/i have
 ---
 
 # Applying for a job

@@ -110,7 +110,7 @@ and browser profiles are hidden.
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |
 | **Several at once** | helpers look into different questions at the same time and report back |
-| **Skills** | 55 how-tos built in, and as many more as you like: see below |
+| **Skills** | 169 how-tos built in, used by themselves, and as many more as you like: see below |
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
 | **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. All on your machine |
@@ -134,8 +134,19 @@ Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a pr
 
 ## Skills
 
-A skill is a how-to written by somebody who knows the matter: what to look at first, what usually goes wrong, when it is
-done. Chuck reads the one that fits a job by itself. You can start one, too: type `/` and its name, then what it's about.
+A skill is a how-to for one matter: what to look at first, what usually goes wrong, when it is done. **The one that fits is
+used by itself:**
+
+- when what you ask is about it: "my speakers don't make any sound", "is this contract fair?"
+- when it comes up later: you add something, a job writes its first Dockerfile, a merge stops with a conflict
+- when Chuck thinks of it. It knows them all by name, so it can also take one that your words didn't call for.
+
+You see "Read the skill sound" when that happens. Everyday things ("open the picture", "what's 2 + 2?") start none. A list of
+rules does the choosing, not the AI, so it costs nothing and takes no time. Asked 160 new things after the rules were
+written, it picked the right one for 118, a wrong one for 8, and left 34 to the AI. (It has learned those since.) To have only
+the AI choose, switch it off in Settings › Skills.
+
+You can start one yourself, too: type `/` and its name, then what it's about.
 
 ```
 /debugging the login test fails every third time
@@ -143,20 +154,26 @@ done. Chuck reads the one that fits a job by itself. You can start one, too: typ
 /grill-me I want to open a bike shop
 ```
 
-**55 are built in:**
+**169 are built in.** Some of them:
 
-- **The computer:** disk space, slow, won't start, Wi-Fi and network, sound, graphics, printers, battery, games, backups,
-  a new computer, Android phones, is it safe?, a home server
-- **Code:** debugging, test first, code review, security review, web and app design, interface check, React, architecture,
-  simpler code, performance, APIs, pull requests, CI, documentation, upgrades, going live, accessibility, web app tests,
-  MCP servers
-- **Thinking it through:** grill me, a plan, a spec, a prototype, a handoff, research, teach me, a questionnaire, write a
-  skill, find skills
-- **Words and pictures:** sounding like a person, copywriting, SEO, cold emails, social media, a launch, updates and
-  reports, posters, art from code
-- **Everyday things:** applying for a job, data and spreadsheets, planning a trip
+- **The computer (37):** no sound, Wi-Fi, a slow or full computer, won't start, printers, Bluetooth, battery, lost files,
+  backups, games, updates, Windows beside Linux, Android and iPhone, passwords, privacy, sorting photos, a computer for the
+  family, a home server
+- **Code (57):** debugging, tests first, reviews, security, performance, web and app design, databases, Docker, Kubernetes, CI,
+  Python, TypeScript, Rust, Go, Java, C++, shell, games, phone apps, machine learning, apps with AI in them, Arduino, 3D
+  printing, a git mess, old code, "production is down"
+- **Thinking it through (13):** research, checking a claim, a decision, ideas, a plan, being taught, being grilled
+- **Words and pictures (19):** letters, complaints, translating, stories, speeches, papers, sounding like a person, logos,
+  posters, photos, video, subtitles, charts, a book
+- **Work and business (21):** job applications, spreadsheets, slides, meetings, invoices, offers, prices, negotiating, a business
+  plan, going self-employed, an online shop, SEO, social media
+- **Everyday things (22):** a trip, meals, money, taxes, a flat, moving, repairs, plants, a car, a present, children, health
+  questions, your rights, a contract, "is this a scam?"
 
-Many rest on skills that others gave away, among them the most used ones there are. They were rewritten for Chuck, and
+They are how-tos, not experts. For health, the law and money they tell Chuck to check with official sources, and to say when a
+doctor, a lawyer or an adviser is needed. `chuck skills` or Settings › Skills lists them all, with their text.
+
+Many of those about code and writing rest on skills that others gave away, among them the most used ones there are. They were rewritten for Chuck, and
 [skills/NOTICE.md](../skills/NOTICE.md) says whose work each builds on.
 
 **It is the [open format](https://agentskills.io) that Claude Code, Codex, Cursor and others use**, so theirs work here and

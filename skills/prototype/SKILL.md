@@ -6,7 +6,8 @@ metadata:
   title: Prototype
   group: think
   credit: Matt Pocock (prototype)
-  when: proof of concept, quick demo, try out an idea, not sure how it should look, a prototype, a mockup, a mock-up
+  hint: a quick trial version
+  when: proof of concept, quick demo, try out an idea, not sure how it should look, a prototype, a mockup, a mock-up, rough version/quick mockup/quick version/quick and dirty/quick sketch/throwaway/just a demo, mockup/prototype/mock up + @make/throw together/quick/for/of, to see if it feels right/see how it feels/see if the idea works
 ---
 
 # Prototype
