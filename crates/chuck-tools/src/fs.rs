@@ -314,6 +314,26 @@ pub fn edit_office(root: &Path, rel: &str, body: &str) -> Result<(Change, String
     Ok((Change { rel: rel_of(root, &p), path: p, before, after }, said))
 }
 
+/// Changing a PDF: its form filled in, words and pictures put on its pages,
+/// its pages kept, turned or added to. (`find`: where a file named in it is)
+pub fn edit_pdf(root: &Path, rel: &str, body: &str, find: &dyn Fn(&str) -> Option<PathBuf>) -> Result<(Change, chuck_office::pdf::Edited), FsError> {
+    let p = writable(root, rel)?;
+    if !p.is_file() {
+        return Err(FsError::Refused(format!("no such file: {rel}")));
+    }
+    let pairs = edit_pairs(body);
+    // (an edit always comes as old and new from some: with nothing old, the new is what to do)
+    let lines = if pairs.is_empty() { body.to_string() } else if pairs.iter().all(|p| p.0.trim().is_empty()) {
+        pairs.into_iter().map(|p| p.1).collect::<Vec<_>>().join("\n")
+    } else {
+        return Err(FsError::Refused(chuck_office::pdf::HOW.into()));
+    };
+    let before = chuck_office::say(&p).and_then(|t| t.ok());
+    let done = chuck_office::pdf::edit(&p, &lines, find).map_err(|e| FsError::Refused(format!("{rel}: {e}")))?;
+    let after = chuck_office::say(&p).and_then(|t| t.ok());
+    Ok((Change { rel: rel_of(root, &p), path: p, before, after }, done))
+}
+
 /// SEARCH text copied from a `read` page keeps its line numbers ("  229  if
 /// (x) {"): without them, when every line has one.
 fn without_line_numbers(search: &str) -> Option<String> {

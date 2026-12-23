@@ -15,6 +15,11 @@
   losing how it looks. Nothing has to be installed for it. The few numbers that matter can stand large at
   the top of a slide or a page. Over a hundred spreadsheet functions are worked out at once (dates, look-ups,
   loans, "overdue" by today's date), and newer ones like XLOOKUP are written the way Excel wants them.
+- **PDFs are changed, not only read.** Send it a form and it fills it in: it knows what every box is for from what
+  is printed beside it, fits the letters into their boxes, ticks and chooses, and tells you which needed ones are
+  still empty. It puts your signature, a date or a few words where they belong on a page. It takes pages out (and
+  then they are really gone from the file), turns and orders them, and joins files, photos and scans into one.
+  Tried on hundreds of real files, tax forms among them. All of it on your computer.
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.

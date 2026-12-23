@@ -707,14 +707,15 @@ impl<'a> Exec<'a> {
         let t0 = Instant::now();
         self.events.emit(Event::Running { id: self.id, tool: b.tag.clone(), cmd: b.path.clone() });
         let r = match b.tag.as_str() {
-            "write" => crate::papers::write(dir, rel, &b.body, self.sandbox.access),
-            "edit" if crate::papers::editable(rel) => chuck_tools::edit_office(dir, rel, &b.body).map_err(|e| e.to_string()),
-            "edit" => Err(format!("a .{ext} isn't changed in place: ```read``` it and ```write``` it anew{}", if ext == "pdf" { " (or change the document it was made from)" } else { "" })),
+            "write" => crate::papers::write(dir, rel, &b.body, self.sandbox.access).map(|(c, s)| (c, s, None)),
+            "edit" if crate::papers::editable(rel) => crate::papers::edit(dir, rel, self.root, &b.body, self.sandbox.access),
+            "edit" => Err(format!("a .{ext} isn't changed in place: ```read``` it and ```write``` it anew")),
+            _ if ext == "pdf" => Err("a .pdf isn't added to piece by piece: ```write``` it whole; more pages go in with ```edit``` (`add other.pdf`)".into()),
             _ => Err(format!("a .{ext} isn't added to piece by piece: ```write``` it whole{}", if crate::papers::editable(rel) {
                 ", or put more into it with ```edit``` (SEARCH its last paragraph, REPLACE it with that and what follows; in a sheet, `A9 = …` lines)" } else { "" })),
         };
         match r {
-            Ok((ch, said)) => {
+            Ok((ch, said, pages)) => {
                 let (patch, added, removed) = ch.diff();
                 self.kernel.syscall(self.id, &b.tag, &ch.rel, t0.elapsed().as_secs_f64() * 1000.0, b.body.len(), false);
                 self.gate.lock().unwrap().record(self.id, all.to_vec(), EvidenceKind::Diff { files: vec![ch.rel.clone()], added, removed, patch }, true);
@@ -728,8 +729,9 @@ impl<'a> Exec<'a> {
                 if !ext.starts_with("xls") && ext != "ods" || b.tag == "write" && b.body.contains("chart:") {
                     // (changed several times in one reply: looked at once, as it is in the end)
                     let at = ch.path.display().to_string();
-                    res.lead_calls.retain(|c| c.body != MADE || c.arg != at);
-                    res.lead_calls.push(LeadCall { tag: "look".into(), arg: ch.path.display().to_string(), body: MADE.into() });
+                    res.lead_calls.retain(|c| c.body != MADE || !c.arg.starts_with(&at));
+                    let pages = pages.map(|(a, b)| format!(" {a}-{b}")).unwrap_or_default();
+                    res.lead_calls.push(LeadCall { tag: "look".into(), arg: at + &pages, body: MADE.into() });
                 }
             }
             Err(e) => {

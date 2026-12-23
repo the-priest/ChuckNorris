@@ -59,10 +59,27 @@ fn s(p: &Path) -> &str {
 
 pub const POPPLER: &str = "install poppler-utils (Arch: poppler)";
 
+/// Ask poppler; a PDF too damaged for it is mended first.
+fn poppler<T>(p: &Path, ask: impl Fn(&Path) -> Result<T, String>) -> Result<T, String> {
+    let e = match ask(p) { Err(e) => e, r => return r };
+    if e.contains("isn't installed") {
+        return Err(format!("{e}: {POPPLER}"));
+    }
+    if e.contains("Incorrect password") {
+        return Err("it is locked with a password".into());
+    }
+    if e.contains("didn't finish") {
+        return Err(e);
+    }
+    let whole = crate::pdf::mended(p)?;
+    let r = ask(&whole);
+    let _ = std::fs::remove_file(whole);
+    r.map_err(|_| e)
+}
+
 /// A PDF's words, page by page; empty when it is only pictures of pages.
 pub fn pdf_text(p: &Path) -> Result<String, String> {
-    let b = tool("pdftotext", &["-layout", "-enc", "UTF-8", s(p), "-"], 60).map_err(|e| if e.contains("isn't installed") { format!("{e}: {POPPLER}") }
-        else if e.contains("Incorrect password") { "it is locked with a password".into() } else { e })?;
+    let b = poppler(p, |p| tool("pdftotext", &["-layout", "-enc", "UTF-8", s(p), "-"], 60))?;
     let t = String::from_utf8_lossy(&b);
     let pages: Vec<&str> = t.trim_end_matches('\u{c}').split('\u{c}').collect();
     let words: usize = pages.iter().map(|p| p.chars().filter(|c| c.is_alphanumeric()).count()).sum();
@@ -94,6 +111,32 @@ pub fn pdf_text(p: &Path) -> Result<String, String> {
     Ok(o)
 }
 
+/// A word on a page, and where it is: in points, from the top left corner.
+#[derive(Clone)]
+pub struct Word {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub t: String,
+}
+
+/// Every word on these pages of a PDF, with its place; (the pages before them are empty).
+pub fn pdf_words(p: &Path, from: usize, to: usize) -> Result<Vec<Vec<Word>>, String> {
+    let b = poppler(p, |p| tool("pdftotext", &["-bbox", "-enc", "UTF-8", "-f", &from.to_string(), "-l", &to.to_string(), s(p), "-"], 60))?;
+    let mut o: Vec<Vec<Word>> = vec![vec![]; from.saturating_sub(1)];
+    for l in String::from_utf8_lossy(&b).lines().map(str::trim_start) {
+        if l.starts_with("<page ") {
+            o.push(vec![]);
+        } else if let (Some(w), Some(page)) = (l.strip_prefix("<word "), o.last_mut()) {
+            let n = |k: &str| w.split_once(k).and_then(|(_, r)| r.split_once('"')).and_then(|(n, _)| n.parse::<f64>().ok()).unwrap_or(0.0);
+            let t = w.split_once('>').and_then(|(_, t)| t.rsplit_once("</word>")).map(|(t, _)| crate::xml::unesc(t)).unwrap_or_default();
+            page.push(Word { x0: n("xMin=\""), y0: n("yMin=\""), x1: n("xMax=\""), y1: n("yMax=\""), t: t.to_string() });
+        }
+    }
+    Ok(o)
+}
+
 /// The words of a scan, where a reader of pictures (tesseract) is installed.
 pub fn ocr(picture: &Path) -> Option<String> {
     let b = tool("tesseract", &[s(picture), "-"], 60).ok()?;
@@ -102,7 +145,7 @@ pub fn ocr(picture: &Path) -> Option<String> {
 
 /// (pages, width, height in points)
 pub fn pdf_info(p: &Path) -> Result<(usize, f64, f64), String> {
-    let b = tool("pdfinfo", &[s(p)], 20).map_err(|e| if e.contains("isn't installed") { format!("{e}: {POPPLER}") } else { e })?;
+    let b = poppler(p, |p| tool("pdfinfo", &[s(p)], 20))?;
     let t = String::from_utf8_lossy(&b);
     let line = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").trim().to_string();
     let size = line("Page size:");
@@ -196,7 +239,7 @@ pub fn pdf_look(p: &Path, from: usize, to: usize) -> Result<(Vec<u8>, usize, usi
     let gap = 10;
     let cell = (SIDE / cols as f64 - gap as f64).min((SIDE / n.div_ceil(cols) as f64) * w / h).max(120.0) as usize;
     let out = scratch("pages")?;
-    tool("pdftoppm", &["-f", &from.to_string(), "-l", &to.to_string(), "-scale-to-x", &cell.to_string(), "-scale-to-y", "-1", s(p), s(&out)], 60)?;
+    poppler(p, |p| tool("pdftoppm", &["-f", &from.to_string(), "-l", &to.to_string(), "-scale-to-x", &cell.to_string(), "-scale-to-y", "-1", "-cropbox", s(p), s(&out)], 60))?;
     let dir = out.parent().ok_or("no folder")?;
     let own = format!("{}-", out.file_name().and_then(|n| n.to_str()).unwrap_or(""));
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&own))).collect();
@@ -267,29 +310,39 @@ pub fn small(p: &Path) -> Result<Option<Vec<u8>>, String> {
     if known.is_some_and(|(k, w, h)| k != "gif" && b.len() < 1_500_000 && w.max(h) <= 2600) {
         return Ok(None);
     }
+    match drawn(p, 1568) {
+        Ok(b) => Ok(Some(b)),
+        Err(_) if known.is_some() && b.len() < 7_000_000 => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A picture of any kind as a PNG, as big as it is (up to what a page can show).
+pub fn to_png(p: &Path) -> Result<Vec<u8>, String> {
+    drawn(p, 3000)
+}
+
+fn drawn(p: &Path, side: usize) -> Result<Vec<u8>, String> {
     let out = scratch("png")?;
     let (i, o) = (s(p), s(&out));
-    let side = "1568";
-    let fit = "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease";
+    let (box_, side_) = (format!("{side}x{side}>"), side.to_string());
+    let (side, fit) = (side_.as_str(), format!("scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease"));
     let svg = crate::ext(p).starts_with("svg");
-    let tries: [(&str, Vec<&str>); 6] = [("rsvg-convert", vec!["-w", "1400", "-b", "white", "-o", o, i]), ("gdk-pixbuf-thumbnailer", vec!["-s", side, i, o]), ("ffmpeg", vec!["-v", "error", "-y", "-i", i, "-frames:v", "1", "-vf", fit, o]),
-        ("magick", vec![i, "-auto-orient", "-resize", "1568x1568>", o]), ("convert", vec![i, "-auto-orient", "-resize", "1568x1568>", o]), ("heif-convert", vec![i, o])];
+    let tries: [(&str, Vec<&str>); 6] = [("rsvg-convert", vec!["-w", "1400", "-b", "white", "-o", o, i]), ("gdk-pixbuf-thumbnailer", vec!["-s", side, i, o]), ("ffmpeg", vec!["-v", "error", "-y", "-i", i, "-frames:v", "1", "-vf", &fit, o]),
+        ("magick", vec![i, "-auto-orient", "-resize", &box_, o]), ("convert", vec![i, "-auto-orient", "-resize", &box_, o]), ("heif-convert", vec![i, o])];
     let mut why = String::new();
     for (cmd, args) in tries.iter().filter(|(c, _)| (svg || *c != "rsvg-convert") && has(c)) {
         match tool(cmd, args, 40) {
             Ok(_) => if let Ok(b) = std::fs::read(&out) {
                 let _ = std::fs::remove_file(&out);
                 if crate::parts::picture(&b).is_some() {
-                    return Ok(Some(b));
+                    return Ok(b);
                 }
             },
             Err(e) => why = e,
         }
     }
     let _ = std::fs::remove_file(&out);
-    if known.is_some() && b.len() < 7_000_000 {
-        return Ok(None);
-    }
     Err(if why.is_empty() { "nothing here can open that kind of picture (install imagemagick or ffmpeg)".into() } else { why })
 }
 

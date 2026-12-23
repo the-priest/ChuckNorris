@@ -1072,8 +1072,9 @@ impl<'a> LeadRun<'a> {
                         }
                         Err(refused) => fb.push(refused),
                     }
-                } else if (self.whole || !self.mutated) && self.gate.lock().unwrap().criteria.is_empty() {
-                    // no criteria: an answer, or work on the computer (looked at before it's called done)
+                } else if self.gate.lock().unwrap().criteria.is_empty() && (self.whole || !self.mutated || self.gaps_now().is_empty()) {
+                    // no criteria: an answer, or work on the computer (looked at before it's called done), or a change
+                    // the gate asks nothing for (a document, a word in a text): ```done``` would change nothing
                     match self.finish_free(said.trim(), &fb) {
                         Ok(o) => {
                             if unsaid {

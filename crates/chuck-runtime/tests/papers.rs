@@ -96,7 +96,7 @@ fn a_pdf_is_printed_read_and_its_pages_looked_at() {
     let (second, _) = heard(&c[2]);
     assert!(second.contains("page 2 of 2") && second.contains("the river was calm") && second.contains("no such file: Documents/none.pdf"), "{second}");
     let (third, _) = heard(&c[3]);
-    assert!(third.contains("isn't changed in place"), "{third}");
+    assert!(third.contains("nothing was changed") && third.contains("printed on a page aren't changed"), "{third}");
     if chuck_web::browser::find("auto").is_ok() {
         assert!(third.contains("by hand"), "{third}");
     }
@@ -133,4 +133,37 @@ fn a_restricted_folder_shows_nothing_from_outside() {
     let (t, pics) = heard(&c[1]);
     assert!(t.contains("is outside the project") && t.contains("is outside this folder") && t.contains("created b.docx") && !d.join("a.docx").exists(), "{t}");
     assert!(pics <= 1, "only the document it made itself");
+}
+
+#[test]
+fn a_pdf_form_is_filled_in_signed_and_seen() {
+    let h = home();
+    if !(there("pdftotext") && there("pdftoppm")) {
+        return;
+    }
+    let d = h.join("Documents/forms");
+    std::fs::create_dir_all(&d).unwrap();
+    let form = "%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R]/DA(/Helv 0 Tf 0 g)>>>> endobj\n2 0 obj <</Type/Pages/Count 2/Kids[3 0 R 7 0 R]/MediaBox[0 0 300 200]/Resources<</Font<</F1 6 0 R>>>>>> endobj\n\
+        3 0 obj <</Type/Page/Parent 2 0 R/Contents 4 0 R>> endobj\n4 0 obj <</Length 50>> stream\nBT /F1 11 Tf 20 160 Td (Please read this) Tj ET\nendstream endobj\n\
+        5 0 obj <</Type/Annot/Subtype/Widget/FT/Tx/T(f1)/Rect[100 155 250 172]>> endobj\n6 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj\n\
+        7 0 obj <</Type/Page/Parent 2 0 R/Contents 8 0 R/Annots[5 0 R]>> endobj\n8 0 obj <</Length 80>> stream\nBT /F1 11 Tf 20 160 Td (Full name:) Tj 0 -60 Td (Signature:) Tj ET\nendstream endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n";
+    std::fs::write(d.join("form.pdf"), form).unwrap();
+    std::fs::write(d.join("sign.png"), chuck_office::see::png(&chuck_office::see::Image { w: 60, h: 20, rgb: [10, 20, 160].repeat(1200) })).unwrap();
+    std::fs::write(h.join("Documents/outside.png"), std::fs::read(d.join("sign.png")).unwrap()).unwrap();
+    let out = h.join("Documents/outside.png").display().to_string();
+    let model = Arc::new(Scripted::new().replies([
+        "```read form.pdf```".into(),
+        format!("```edit form.pdf\npage 2 after \"Signature:\" = {out}\n```\n```edit form.pdf\nf1 = Đorđe Šćepanović\npage 2 after \"Signature:\" = sign.png\n```"),
+        "Filled in and signed.".into(),
+    ]));
+    let (r, _) = run("form", &model, d.clone(), Access::Sandbox);
+    assert!(matches!(r.outcome, Outcome::Done { .. } | Outcome::Answered { .. }), "{:?}", r.outcome);
+    let c = model.seen.lock().unwrap();
+    let (first, _) = heard(&c[1]);
+    assert!(first.contains("p2 f1 «Full name» = \"\"") && first.contains("Please read this"), "{first}");
+    let (second, pics) = heard(&c[2]);
+    // a restricted folder uses nothing from outside it; the page that changed is shown, and only that
+    assert!(second.contains("no picture") && second.contains("f1 = Đorđe Šćepanović") && second.contains("page 2: sign.png"), "{second}");
+    assert!(pics == 1 && second.contains("(page 2 of 2)"), "{second}");
+    assert!(chuck_office::see::pdf_text(&d.join("form.pdf")).unwrap().contains("Đorđe Šćepanović"));
 }

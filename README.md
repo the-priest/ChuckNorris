@@ -45,6 +45,7 @@ model on your own machine.
 - *"Why is my phone so full?"* Plug it in and Chuck can look, and clean up.
 - *"Find the best e-bike under 1500 and make me a comparison as a PDF."*
 - *"Turn this bank export into a spreadsheet with a chart per month."*
+- *"Fill in this form with my details, sign it with signature.png and join it with the two scans."*
 - *"What does this contract say about ending it early?"* and drop the PDF or the scan on the box.
 - *"Sort my Downloads folder every Sunday evening."*
 - *"The parser crashes on empty input. Fix it and add tests."*
@@ -156,7 +157,8 @@ chuck kit /media/usb
 |---|---|
 | **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running, your screen, mouse and keyboard |
 | **Files** | any text; precise edits rather than rewrites. PDFs, scans, photos and videos, which it looks at the way you would |
-| **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, the numbers that matter large, real Office charts, and formulas it works out itself (dates, look-ups, loans, over a hundred functions), so it knows what the sheet says before you do. It fills in a form you were sent, changes a file you have without losing how it looks, and looks at the pages before it says they're done. No Office needed |
+| **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, the numbers that matter large, real Office charts, and formulas it works out itself (dates, look-ups, loans, over a hundred functions), so it knows what the sheet says before you do. It changes a file you have without losing how it looks, and looks at the pages before it says they're done. No Office needed |
+| **PDF forms and pages** | fills in a form you were sent (it knows what each box is for), puts your signature and the date where they belong, takes pages out, turns them, puts them in order, joins files and scans into one. Protected and damaged files too, in any script. Nothing goes to a website for it |
 | **The web** | search over several engines, news by date, reading pages and PDFs (it answers with links and says when they were written), and a real browser it clicks and types in. Sites stay signed in between jobs, in a profile only Chuck uses |
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |

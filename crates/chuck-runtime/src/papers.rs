@@ -14,7 +14,25 @@ pub fn is(path: &str) -> bool {
 
 /// Can it be changed in place?
 pub fn editable(path: &str) -> bool {
-    chuck_office::edit::can(&ext(Path::new(path)))
+    let e = ext(Path::new(path));
+    chuck_office::edit::can(&e) || chuck_office::pdf::can(&e)
+}
+
+/// Change a document in place. -> (its change, what came of it, the pages of a PDF to look at)
+pub type Changed = (chuck_tools::Change, String, Option<(usize, usize)>);
+pub fn edit(dir: &Path, rel: &str, root: &Path, body: &str, access: Access) -> Result<Changed, String> {
+    if !chuck_office::pdf::can(&ext(Path::new(rel))) {
+        return chuck_tools::edit_office(dir, rel, body).map(|(c, s)| (c, s, None)).map_err(|e| e.to_string());
+    }
+    // a signature, a file to add: named from the project's folder, or from where the PDF is
+    let own = chuck_tools::safe(dir, rel).map_err(|e| e.to_string())?.parent().unwrap_or(dir).to_path_buf();
+    let find = |n: &str| {
+        let n = n.trim().strip_prefix("file://").unwrap_or(n.trim());
+        let p = [place(root, n), own.join(n)].into_iter().find(|p| p.is_file())?.canonicalize().ok()?;
+        let inside = access.full() || root.canonicalize().is_ok_and(|r| p.starts_with(r));
+        (inside && !chuck_sandbox::secret_path(&p)).then_some(p)
+    };
+    chuck_tools::edit_pdf(dir, rel, body, &find).map(|(c, e)| (c, e.said, e.pages)).map_err(|e| e.to_string())
 }
 
 /// Write a document from Markdown (a PDF: or from HTML). -> (its change, what came of it)
@@ -189,7 +207,7 @@ mod tests {
     #[test]
     fn a_document_is_told_from_a_text() {
         assert!(is("a/Report.DOCX") && is("x.pdf") && !is("x.md") && !is("x.csv") && !is("docx"));
-        assert!(editable("x.xlsx") && !editable("x.pdf"));
+        assert!(editable("x.xlsx") && editable("x.pdf") && editable("x.odt") && !editable("x.doc") && !editable("x.md"));
         assert_eq!(pictures("a ![x](p 1.png) b ![](</q.jpg>) ![no"), ["p 1.png", "/q.jpg"]);
         let d = std::env::temp_dir().join(format!("chuck-papers-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

@@ -105,7 +105,7 @@ impl LeadRun<'_> {
             "screen" => self.screen(arg, &call.body),
             "look" => {
                 let made = call.body == crate::exec::MADE;
-                if made && !crate::papers::can_show(&self.ctx.cfg.models.main, std::path::Path::new(arg)) {
+                if made && !crate::papers::can_show(&self.ctx.cfg.models.main, std::path::Path::new(&crate::papers::asked(&self.root, arg).0)) {
                     return String::new();
                 }
                 let r = crate::papers::look(self.ctx, self.id, &self.root, arg);

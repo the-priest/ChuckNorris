@@ -11,6 +11,7 @@ mod functions;
 pub mod html;
 pub mod md;
 pub mod num;
+pub mod pdf;
 mod parts;
 pub mod pptx;
 pub mod read;
@@ -37,7 +38,12 @@ pub fn say(path: &Path) -> Option<Result<String, String>> {
     let e = ext(path);
     Some(match e.as_str() {
         e if read::can(e) => read::read(path),
-        "pdf" => see::pdf_text(path),
+        // (a form: what can be filled in comes first)
+        "pdf" => see::pdf_text(path).map(|t| match pdf::fields(path) {
+            Some(f) if t.is_empty() => f + "\n(its pages are pictures: what they say is seen with a look)\n",
+            Some(f) => f + "\n" + &t,
+            None => t,
+        }),
         "doc" | "xls" | "ppt" | "rtf" | "dot" | "xlt" | "pps" | "wps" | "wpd" | "pages" => see::old_text(path),
         "zip" | "jar" | "apk" | "whl" | "xpi" | "cbz" => std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| zip::list(&b)).map(|l| {
             let sum: u64 = l.iter().map(|x| x.1).sum();

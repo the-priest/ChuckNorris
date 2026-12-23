@@ -48,7 +48,7 @@ fn one(tag: &str) -> Option<Value> {
                             "from": s("instead of content: a file one of your commands made, whose text it is")}), &["path"]),
         "append" => f("append", "Add to the end of a file (a big file: write the first part, then append the rest).",
                       json!({"path": s("relative path"), "content": s("what to add")}), &["path", "content"]),
-        "edit" => f("edit", "Replace an exact, unique piece of a file.",
+        "edit" => f("edit", "Replace an exact, unique piece of a file. (A .pdf, or cells of an .xlsx: old_string empty, new_string the lines that say what to do.)",
                     json!({"path": s("relative path"), "old_string": s("the current lines, exactly"),
                            "new_string": s("what replaces them")}), &["path", "old_string", "new_string"]),
         "patch" => block("patch", "Apply a unified diff (all or nothing).", "", "the diff", &["body"]),
