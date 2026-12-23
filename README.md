@@ -11,7 +11,7 @@ Tell it what needs doing. It does it, checks it, and keeps going until it's done
 ![rust](https://img.shields.io/badge/Rust-GTK4_·_libadwaita-B47B0F?style=flat-square&labelColor=161513)
 ![licence](https://img.shields.io/badge/licence-MIT-B47B0F?style=flat-square&labelColor=161513)
 
-<img src="assets/screenshots/welcome.png" alt="Chuck's window: one box that asks what needs doing, with six ideas under it, conversations on the left and the computer's disk and memory below them" width="100%">
+<img src="assets/screenshots/welcome.png" alt="Chuck's window: one box that asks what needs doing, conversations on the left and the computer's disk and memory below them" width="100%">
 
 </div>
 

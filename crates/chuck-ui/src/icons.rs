@@ -17,6 +17,7 @@ const ICONS: &[(&str, &str)] = &[
     ("mic", r##"<rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill="#bebebe"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" fill="none" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>"##),
     ("talk", r##"<path d="M2.5 6.700v2.600M5.250 4.300v7.400M8 1.900v12.200M10.750 4.900v6.200M13.500 6.700v2.600" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linecap="round"/>"##),
     ("send", r##"<path d="M8 13.5V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="#bebebe" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"##),
+    ("fresh", r##"<path d="M8 2v7.500M4.500 6.500L8 10l3.500-3.500M3 13.250h10" fill="none" stroke="#bebebe" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"##),
     ("stop", r##"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="#bebebe"/>"##),
     ("play", r##"<path d="M4.5 2.5v11l9-5.5z" fill="#bebebe"/>"##),
     ("pause", r##"<rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="#bebebe"/><rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="#bebebe"/>"##),

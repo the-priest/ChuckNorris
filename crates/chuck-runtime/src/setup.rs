@@ -203,8 +203,8 @@ pub fn settle(m: &mut Models, account: &Account, live: &[String]) -> Result<Vec<
     let mut notes: Vec<String> = m.resolve_with(live, p.main, p.vision).into_iter().filter(|(from, _)| !from.is_empty())
         .map(|(from, to)| format!("{from} isn't on your account; using {to}")).collect();
     if m.main.is_empty() {
-        // a server of your own with none of the usual names: whatever it has
-        m.main = chuck_core::models::for_chat(live).into_iter().next().or_else(|| p.main.first().map(|m| m.to_string()))
+        // a server of your own with none of the usual names: the best it has
+        m.main = chuck_core::models::best_known(live).or_else(|| p.main.first().map(|m| m.to_string()))
             .ok_or_else(|| format!("{} has no model Chuck can use: choose one with `chuck models <name>`", p.name))?;
     }
     if m.vision.is_empty() && chuck_model::sees_images(&m.main) {

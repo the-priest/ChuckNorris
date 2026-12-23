@@ -7,35 +7,14 @@ use chuck_runtime::account;
 pub(super) struct Welcome {
     /// Over the box you type in: who this is.
     pub root: gtk::Box,
-    /// Under it: ways to begin.
-    pub ideas: gtk::Box,
     /// Hidden once an AI is connected.
     pub connect: gtk::Box,
     /// Where the key goes: the first thing to type.
     pub key: gtk::PasswordEntry,
-    /// What a very narrow window does without.
-    pub spare: Vec<gtk::Widget>,
     /// Chuck's mark, smaller there.
     pub mark: gtk::Image,
     /// The service, its key and the button: under each other there.
     pub service: gtk::Box,
-}
-
-/// (icon, what it says, what it means, what pressing it does)
-const IDEAS: &[(&str, &str, &str, Idea)] = &[
-    ("pulse", "Check this computer", "What's wrong and what's fine. Free, and it changes nothing", Idea::Run("/check")),
-    ("wrench", "Fix a problem", "Say what's wrong. It finds the cause and repairs it", Idea::Type("Fix this: ")),
-    ("search", "Find something out", "It reads the web and names its sources", Idea::Type("Find out ")),
-    ("page", "Make a document", "Documents, spreadsheets, pictures, PDFs", Idea::Type("Make me ")),
-    ("code", "Build software", "Writes it, runs it, and is done when the checks pass", Idea::Type("Build ")),
-    ("phone", "Connect a phone or PC", "Plug a phone in, or connect a laptop, and it works on that", Idea::Devices),
-];
-
-#[derive(Clone, Copy)]
-enum Idea {
-    Run(&'static str),
-    Type(&'static str),
-    Devices,
 }
 
 pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
@@ -60,64 +39,10 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     lede.set_margin_top(8);
     b.append(&lede);
     let (connect, service, key) = connect_card(slot);
-    let mut spare: Vec<gtk::Widget> = Vec::new();
     connect.set_margin_top(24);
     // (as wide as the box below it)
     b.append(&adw::Clamp::builder().maximum_size(760).tightening_threshold(760).child(&connect).build());
-    let flow = ways(slot, IDEAS.iter(), 4, &mut spare);
-    // (before there is an AI: what needs none)
-    let free = ways(slot, IDEAS.iter().filter(|i| !matches!(i.3, Idea::Type(_))), 1, &mut spare);
-    free.set_max_children_per_line(2);
-    connect.bind_property("visible", &free, "visible").sync_create().build();
-    connect.bind_property("visible", &flow, "visible").sync_create().invert_boolean().build();
-    let ideas = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    ideas.set_valign(gtk::Align::Start);
-    ideas.set_margin_top(4);
-    ideas.set_margin_bottom(24);
-    for f in [flow, free] {
-        // as wide as the box above it
-        f.set_margin_start(24);
-        f.set_margin_end(24);
-        ideas.append(&adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&f).build());
-    }
-    Welcome { root: b, ideas, connect, key, spare, mark, service }
-}
-
-/// Ways to begin, as buttons beside each other. Into `spare` go those
-/// a very narrow window does without: all after the first `keep`.
-fn ways(slot: &Rc<RefCell<Option<Shared>>>, which: impl Iterator<Item = &'static (&'static str, &'static str, &'static str, Idea)>, keep: usize, spare: &mut Vec<gtk::Widget>) -> gtk::FlowBox {
-    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).row_spacing(8).column_spacing(8)
-        .max_children_per_line(3).min_children_per_line(1).homogeneous(true).build();
-    for (at, (icon, title, what, idea)) in which.enumerate() {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
-        row.set_halign(gtk::Align::Center);
-        let pic = gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic"));
-        row.append(&pic);
-        let t = label(title, &[]);
-        t.set_wrap(false);
-        row.append(&t);
-        let btn = gtk::Button::builder().child(&row).build();
-        btn.add_css_class("idea");
-        btn.set_tooltip_text(Some(what));
-        let (slot, idea) = (slot.clone(), *idea);
-        btn.connect_clicked(move |_| {
-            let Some(sh) = slot.borrow().clone() else { return };
-            match idea {
-                Idea::Run(cmd) => start(&sh, cmd.into()),
-                Idea::Devices => settings_dialog(&sh, "devices"),
-                Idea::Type(t) => help::type_in(&sh, t),
-            }
-        });
-        flow.insert(&btn, -1);
-        // (the button takes the focus, not the cell around it)
-        if let Some(cell) = btn.parent() {
-            cell.set_focusable(false);
-            if at >= keep {
-                spare.push(cell);
-            }
-        }
-    }
-    flow
+    Welcome { root: b, connect, key, mark, service }
 }
 
 /// From nothing to a first job: which service, its key, does it work.

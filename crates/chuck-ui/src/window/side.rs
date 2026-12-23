@@ -82,25 +82,28 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         del.set_tooltip_text(Some(if works { "Stop the job in this conversation" } else if l.kind == chat::Kind::Python { "Delete this Python-app chat" }
                                   else { "Delete this conversation" }));
         let (sh, item) = (shared.clone(), l.clone());
-        del.connect_clicked(move |_| {
-            let Ok(mut st) = sh.try_borrow_mut() else { return };
-            if works {
-                st.stop_in(&item.path);
-                return;
-            }
-            let open = st.file == item.path;
-            if chat::delete(&item).is_ok() {
-                st.programs.remove(&item.path); // (what it left running ends with it)
-                st.away.retain(|t| t.file != item.path || t.running.is_some());
-                if open {
-                    st.saved = Saved::fresh();
-                    st.unsaved = false;
-                    st.redraw();
-                    st.panel.reset();
-                }
-            }
-            refresh_chats(&st, &sh);
+        del.connect_clicked(move |_| if works { sh.borrow().stop_in(&item.path) } else { delete(&sh, &item) });
+        // the other button, or the menu key: what else can be done with it
+        let press = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        let (sh, item, over) = (shared.clone(), l.clone(), open.clone());
+        press.connect_pressed(move |g, _, x, y| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            row_menu(&sh, &item, &over, x, y);
         });
+        open.add_controller(press);
+        let keys = gtk::EventControllerKey::new();
+        let (sh, item, over) = (shared.clone(), l.clone(), open.clone());
+        keys.connect_key_pressed(move |_, key, _, m| {
+            match key {
+                gdk::Key::Menu => row_menu(&sh, &item, &over, 24.0, 30.0),
+                gdk::Key::F10 if m.contains(gdk::ModifierType::SHIFT_MASK) => row_menu(&sh, &item, &over, 24.0, 30.0),
+                gdk::Key::F2 if item.kind != chat::Kind::Python => ask_name(&sh, &item),
+                gdk::Key::Delete if !works => delete(&sh, &item),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
+        open.add_controller(keys);
         row.add_overlay(&del);
         list.append(&row);
     }
@@ -111,6 +114,163 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         e.set_margin_top(6);
         list.append(&e);
     }
+}
+
+/// What can be done with a conversation in the list, where it was clicked.
+pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+    let Ok(st) = shared.try_borrow() else { return };
+    // (it hangs on what the list is in: the rows are made anew whenever something changes)
+    let Some(at) = st.ui.chats_search.parent() else { return };
+    let Some(p) = over.compute_point(&at, &gtk::graphene::Point::new(x as f32, y as f32)) else { return };
+    let works = st.marks().iter().any(|(f, m)| *f == l.path && *m != Mark::New);
+    let (pop, col) = menu();
+    let add = |icon: &str, text: &str, class: Option<&str>, run: Box<dyn Fn()>| {
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 11);
+        line.append(&gtk::Image::from_icon_name(&format!("chuck-{icon}-symbolic")));
+        line.append(&label(text, &["menu-plain"]));
+        let b = gtk::Button::builder().child(&line).build();
+        for c in ["flat", "menu-row"].into_iter().chain(class) {
+            b.add_css_class(c);
+        }
+        let pop = pop.clone();
+        b.connect_clicked(move |_| {
+            pop.popdown();
+            run();
+        });
+        col.append(&b);
+    };
+    let with = |f: fn(&Shared, &chat::Listed)| -> Box<dyn Fn()> { let (sh, l) = (shared.clone(), l.clone()); Box::new(move || f(&sh, &l)) };
+    if l.kind != chat::Kind::Python {
+        add("pencil", "Rename", None, with(ask_name));
+    }
+    add("page", "Save as a file", None, with(save_as));
+    if works {
+        add("stop", "Stop the job", None, with(|sh, l| sh.borrow().stop_in(&l.path)));
+    } else {
+        add("trash", "Delete", Some("menu-bad"), with(delete));
+    }
+    pop.set_parent(&at);
+    pop.set_position(gtk::PositionType::Bottom);
+    pop.set_halign(gtk::Align::Start);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(p.x() as i32, p.y() as i32, 1, 1)));
+    // (what it is called would come up over the menu)
+    let (tip, over) = (over.has_tooltip(), over.clone().upcast::<gtk::Widget>());
+    over.set_has_tooltip(false);
+    pop.connect_closed(move |p| {
+        over.set_has_tooltip(tip);
+        let p = p.clone();
+        crate::next(move || p.unparent());
+    });
+    pop.popup();
+}
+
+/// Ask what a conversation is to be called.
+pub(super) fn ask_name(shared: &Shared, l: &chat::Listed) {
+    let d = adw::AlertDialog::new(Some("Rename this conversation"), None);
+    let e = gtk::Entry::builder().text(&l.title).activates_default(true).max_length(120).width_chars(34).build();
+    e.add_css_class("name-entry");
+    d.set_extra_child(Some(&e));
+    d.add_responses(&[("no", "Cancel"), ("yes", "Rename")]);
+    d.set_response_appearance("yes", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("yes"));
+    d.set_close_response("no");
+    let (sh, l, typed) = (shared.clone(), l.clone(), e.clone());
+    d.connect_response(Some("yes"), move |_, _| rename(&sh, &l, &typed.text()));
+    let win = shared.borrow().ui.window.clone();
+    d.present(Some(&win));
+    e.grab_focus();
+    e.select_region(-1, 0); // (from the end: a long one is seen from its beginning)
+}
+
+/// Call it that ("": its first words again).
+pub(super) fn rename(shared: &Shared, l: &chat::Listed, name: &str) {
+    let Ok(mut st) = shared.try_borrow_mut() else { return };
+    let name = chat::name_of(name);
+    if name == l.title {
+        return;
+    }
+    // (one that is open or at work is written again from here: it has to know its name)
+    if st.file == l.path {
+        st.save();
+        st.saved.name = name.clone();
+    } else if let Some(t) = st.away.iter_mut().find(|t| t.file == l.path) {
+        if t.unsaved {
+            t.unsaved = !chat::save_to(&t.file, &t.saved);
+        }
+        t.saved.name = name.clone();
+    }
+    if !chat::rename(l, &name) {
+        st.toast("That couldn't be saved");
+    }
+    refresh_chats(&st, shared);
+}
+
+/// Delete it: gone from the disk at once, and back with a click for as long as the message stands.
+pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
+    let Ok(mut st) = shared.try_borrow_mut() else { return };
+    let open = st.file == l.path;
+    if open {
+        st.save();
+    }
+    match chat::delete(l) {
+        Ok(d) => {
+            st.programs.remove(&l.path); // (what it left running ends with it)
+            st.away.retain(|t| t.file != l.path || t.running.is_some());
+            if open {
+                st.saved = Saved::fresh();
+                st.unsaved = false;
+                st.redraw();
+                st.panel.reset();
+            }
+            st.deleted = Some(d);
+            let sh = shared.clone();
+            let t = st.toast_with("Conversation deleted", "Undo", 10, move || put_back(&sh));
+            let sh = shared.clone();
+            // (nothing keeps it once the message is gone; a later one has its own)
+            t.connect_dismissed(move |_| {
+                let sh = sh.clone();
+                glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                    if let Ok(mut st) = sh.try_borrow_mut() {
+                        st.deleted = None;
+                    }
+                });
+            });
+        }
+        Err(e) => st.toast(&format!("Couldn't delete it: {e}")),
+    }
+    refresh_chats(&st, shared);
+}
+
+/// The one that was just deleted, back where it was.
+pub(super) fn put_back(shared: &Shared) {
+    let Ok(mut st) = shared.try_borrow_mut() else { return };
+    let Some(d) = st.deleted.take() else { return };
+    match d.back() {
+        // it was the open one, and nothing has been said since: open it is again
+        Ok(p) if p == st.file && st.saved.entries.is_empty() => st.read_again(shared),
+        Ok(_) => refresh_chats(&st, shared),
+        Err(e) => st.toast(&format!("Couldn't bring it back: {e}")),
+    }
+}
+
+/// Save it as a Markdown file, where you say.
+fn save_as(shared: &Shared, l: &chat::Listed) {
+    let st = shared.borrow();
+    let text = if l.path == st.file { Some(chat::markdown(&st.saved)) } else { chat::markdown_of(l) };
+    let Some(text) = text else { return st.toast("That conversation couldn't be read") };
+    let dialog = gtk::FileDialog::builder().title("Save this conversation").initial_name(chat::file_name(&l.title)).modal(true).build();
+    let sh = shared.clone();
+    dialog.save(Some(&st.ui.window), gtk::gio::Cancellable::NONE, move |to| {
+        let Some(p) = to.ok().and_then(|f| f.path()) else { return };
+        let st = sh.borrow();
+        match std::fs::write(&p, &text) {
+            Ok(()) => {
+                let (dir, win) = (p.parent().map(Path::to_path_buf).unwrap_or_default(), st.ui.window.clone());
+                st.toast_with(&format!("Saved in {}", tilde(&dir)), "Show", 6, move || crate::media::open_uri(&gtk::gio::File::for_path(&dir).uri(), &win));
+            }
+            Err(e) => st.toast(&format!("Couldn't save it: {e}")),
+        }
+    });
 }
 
 /// Open a conversation from the list, where it was.
@@ -530,7 +690,7 @@ pub(super) fn check_device(st: &mut State, shared: &Shared, name: &str) {
     std::thread::Builder::new().name("health".into()).spawn(move || {
         let _ = tx.send(chuck_device::health::check(&d, None));
     }).ok();
-    st.say("step", format!("Checking {}. This changes nothing.", if dev.name == chuck_device::THIS { "this computer" } else { &dev.name }));
+    st.say("step", format!("A look at {}. It changes nothing.", if dev.name == chuck_device::THIS { "this computer" } else { &dev.name }));
     st.checks.push((dev.name, st.saved.id.clone(), rx));
     refresh_devices(st, shared);
 }

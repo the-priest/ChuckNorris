@@ -8,6 +8,7 @@ mod attach;
 mod aloud;
 mod cards;
 mod fold;
+mod fresh;
 mod help;
 mod menus;
 mod settings;
@@ -85,7 +86,8 @@ pub struct Options {
     /// Pictures to attach before anything is sent (as if pasted).
     pub attach: Vec<PathBuf>,
     /// What the user does after so many ms, for a scripted session: `new`,
-    /// `say <text>`, `open <words of its title>`, `unfold`, `talk`, `mic`, `stop`.
+    /// `say <text>`, `open <words of its title>`, `rename <words> as <name>`, `delete <words>`, `back`, `menu <words>`,
+    /// `unfold`, `talk`, `mic`, `stop`.
     pub then: Vec<(u64, String)>,
     /// A scripted session keeps checkpoints here, as a real one does (None: none).
     pub checkpoints: Option<PathBuf>,
@@ -152,6 +154,10 @@ struct Ui {
     /// The line of colour that moves while Chuck works.
     belt: gtk::Box,
     vitals: crate::vitals::Vitals,
+    /// A newer Chuck is out.
+    fresh: fresh::Fresh,
+    /// What is said over the window for a moment, with something to click.
+    toasts: adw::ToastOverlay,
     /// Where Chuck works, what it may do, which model thinks.
     scope_btn: gtk::MenuButton,
     scope: gtk::Label,
@@ -312,12 +318,13 @@ struct State {
     aloud: Option<aloud::Aloud>,
     /// The voice is being fetched.
     setting_up: Rc<Cell<bool>>,
+    /// The conversation that was just deleted, while it can come back.
+    deleted: Option<chat::Deleted>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
     /// Cards still being worked out off the main thread (/doctor, /update).
     later: Vec<Receiver<Entry>>,
     /// A line for the status bar from a background check (an update is out).
-    notice: Option<Receiver<String>>,
     ticks: u64,
     tokens: u64,
     spent: f64,
@@ -362,6 +369,19 @@ impl State {
             self.saved.folder = self.folder.display().to_string();
             self.unsaved = !chat::save_to(&self.file, &self.saved);
         }
+    }
+
+    /// Say it over the window for a moment.
+    fn toast(&self, text: &str) {
+        self.ui.toasts.add_toast(adw::Toast::builder().title(&*glib::markup_escape_text(text)).timeout(4).build());
+    }
+
+    /// The same, with something to click: `run`.
+    fn toast_with(&self, text: &str, button: &str, secs: u32, run: impl Fn() + 'static) -> adw::Toast {
+        let t = adw::Toast::builder().title(&*glib::markup_escape_text(text)).button_label(button).timeout(secs).build();
+        t.connect_button_clicked(move |_| run());
+        self.ui.toasts.add_toast(t.clone());
+        t
     }
 
     /// Every conversation that isn't on the disk yet. -> now all are.
@@ -1057,6 +1077,11 @@ fn tick(shared: &Shared) {
         st.models_asked = None;
         st.ai = Some(r);
         st.refresh_header();
+        // (the menu that is open says "Asking…": it has the answer now)
+        if st.ui.model_btn.is_active() {
+            let sh = shared.clone();
+            crate::next(move || menus::models_came(&sh));
+        }
     }
     let asked: Vec<String> = std::iter::once((&st.saved, &st.later)).chain(st.away.iter().map(|t| (&t.saved, &t.later)))
         .filter(|(_, l)| !l.is_empty()).map(|(s, _)| s.id.clone()).collect();
@@ -1091,12 +1116,6 @@ fn tick(shared: &Shared) {
             st.ui.trouble.set_revealed(true);
         }
         None => st.ui.trouble.set_revealed(false),
-    }
-    if let Some(line) = st.notice.as_ref().and_then(|rx| rx.try_recv().ok()) {
-        st.notice = None;
-        if st.running.is_none() {
-            st.ui.status.set_label(&line);
-        }
     }
     if let Some(run) = &st.running {
         let ps = run.kernel.as_ref().map(|k| k.ps(true)).unwrap_or_default();
@@ -1258,6 +1277,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("New conversation", "Chat", "clear fresh reset", "Ctrl+N", with(|sh| sh.borrow_mut().new_chat(sh))),
         it("Stop everything", "Chat", "cancel halt kill agents commands", "Esc", with(|sh| { let b = sh.borrow().ui.stop.clone(); b.emit_clicked(); })),
         it("Keep going: carry on the paused job", "Chat", "continue resume unfinished", "", run("/continue")),
+        it("Give this conversation a name", "Chat", "rename title call", "", run("/rename")),
         it("Save this conversation as Markdown", "Chat", "export markdown file", "", run("/export")),
         it("Check this computer", "Computer", "health diagnose wrong problems slow doctor", "", run("/check")),
         it("Fix what's wrong with this computer", "Computer", "repair health", "", run("/fix")),
@@ -1306,6 +1326,8 @@ fn chip(icon: &str, up: bool) -> (gtk::MenuButton, gtk::Label) {
     b.add_css_class("chip-btn");
     b.add_css_class("flat");
     b.set_valign(gtk::Align::Center);
+    // (what it is for is not said over the menu it opened)
+    b.connect_active_notify(|b| b.set_has_tooltip(!b.is_active()));
     (b, l)
 }
 
@@ -1314,6 +1336,19 @@ fn head_button(icon: &str, tip: &str) -> gtk::Button {
     b.add_css_class("headerbtn");
     b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(tip));
+    b
+}
+
+/// The way into a hands-free talk: with its word on it, or nobody would look for it.
+fn talk_button() -> gtk::Button {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+    line.append(&gtk::Image::from_icon_name("chuck-talk-symbolic"));
+    let l = label("Talk", &["chip-text"]);
+    l.set_wrap(false);
+    line.append(&l);
+    let b = gtk::Button::builder().child(&line).valign(gtk::Align::Center).build();
+    b.add_css_class("talkbtn");
+    b.set_tooltip_text(Some("Talk with Chuck, hands free, like a call: it answers aloud, then listens again (Ctrl+T)"));
     b
 }
 
@@ -1466,7 +1501,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     stack.add_named(&first_scroll(&first.root), Some("welcome"));
     stack.add_named(&overlay, Some("chat"));
     stack.set_vexpand(true);
-    let below = first_scroll(&first.ideas);
+    // (as much room under what you type as over who this is)
+    let below = gtk::Box::builder().orientation(gtk::Orientation::Vertical).vexpand(true).height_request(48).build();
 
     // the composer: what you type, and under it what goes with it
     let input = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).accepts_tab(false).hexpand(true)
@@ -1505,7 +1541,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let mic = head_button("mic", "Say it instead of typing it (Ctrl+M). Heard on this computer, never uploaded");
     mic.add_css_class("micbtn");
     row.append(&mic);
-    let talk_btn = head_button("talk", "Talk with Chuck, hands free: it answers aloud, then listens again (Ctrl+T)");
+    let talk_btn = talk_button();
     row.append(&talk_btn);
     let stop = gtk::Button::from_icon_name("chuck-stop-symbolic");
     stop.add_css_class("sendbtn");
@@ -1545,7 +1581,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&stack);
     column.append(&bclamp);
-    // on the first screen what you type is in the middle, with ideas under it; in a conversation it's at the foot
+    // on the first screen what you type is in the middle; in a conversation it's at the foot
     column.append(&below);
     let main = gtk::Overlay::new();
     main.set_child(Some(&field.area));
@@ -1611,6 +1647,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     chats_box.append(&chats_scroll);
     let vitals = crate::vitals::Vitals::new();
     vitals.root.set_margin_top(6);
+    let fresh = fresh::Fresh::new();
+    fresh.root.set_margin_top(6);
+    chats_box.append(&fresh.root);
     chats_box.append(&vitals.root);
     let gear = side_row("settings", "Settings", "", "");
     gear.set_margin_top(4);
@@ -1675,8 +1714,11 @@ pub fn build(app: &adw::Application, opts: Options) {
             b.add_setter(s, "collapsed", Some(&true.to_value()));
         }
         if width == 560.0 {
-            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), meter_box.upcast_ref()].into_iter().chain(first.spare.iter()) {
+            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), meter_box.upcast_ref()] {
                 b.add_setter(w, "visible", Some(&false.to_value()));
+            }
+            if let Some(word) = talk_btn.child().and_then(|l| l.last_child()) {
+                b.add_setter(&word, "visible", Some(&false.to_value()));
             }
             // (its name has the room its picture took)
             if let Some(pic) = scope.prev_sibling() {
@@ -1688,7 +1730,9 @@ pub fn build(app: &adw::Application, opts: Options) {
         window.add_breakpoint(b);
     }
 
-    window.set_content(Some(&outer));
+    let toasts = adw::ToastOverlay::new();
+    toasts.set_child(Some(&outer));
+    window.set_content(Some(&toasts));
 
     // where: asked for, else the project this was started in, else where you were last, else the whole computer
     let home = chuck_sandbox::jail::home();
@@ -1697,7 +1741,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
     let ui = Ui { window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
-                  status, meter, belt, vitals, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
+                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
@@ -1717,9 +1761,9 @@ pub fn build(app: &adw::Application, opts: Options) {
         inbox: chuck_daemon::Inbox::load(&chuck_daemon::Inbox::default_path(), 200), daemon_live: HashMap::new(), turn: None,
         daemon_check: None, devices: vec![chuck_device::Device::this()], device_notes: Vec::new(), device_news: None,
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
-        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)),
+        voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: None,
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        later: Vec::new(), notice: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false,
+        later: Vec::new(), ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false,
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)
@@ -1934,16 +1978,12 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     let sh = shared.clone();
     glib::timeout_add_local_once(Duration::from_secs(3), move || daemon_tick(&sh));
-    // once a day: is there a newer Chuck? (Settings can turn this off; scripted runs never ask)
-    if opts.model.is_none() && chuck_runtime::update::due() {
-        let (tx, rx) = channel();
-        std::thread::Builder::new().name("update-check".into()).spawn(move || {
-            if let Ok(chuck_runtime::update::Found::Newer { latest, .. }) = chuck_runtime::update::check() {
-                let _ = tx.send(format!("A newer Chuck is out ({}): type /update to install it", &latest[..10.min(latest.len())]));
-            }
-        }).ok();
-        shared.borrow_mut().notice = Some(rx);
+    // is there a newer Chuck? (Settings can turn this off; scripted runs never ask)
+    if opts.model.is_none() {
+        fresh::watch(&shared);
     }
+    let sh = shared.clone();
+    shared.borrow().ui.fresh.root.connect_clicked(move |_| fresh::clicked(&sh));
 
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
@@ -2031,6 +2071,17 @@ pub fn build(app: &adw::Application, opts: Options) {
             ("say", text) => start(&sh, text.into()),
             ("talk", _) => aloud::talk_clicked(&sh),
             ("mic", _) => mic_clicked(&sh),
+            ("rename", to) => if let Some((l, name)) = to.split_once(" as ").and_then(|(t, n)| Some((chat::list(400).into_iter().find(|l| l.title.contains(t))?, n))) {
+                rename(&sh, &l, name);
+            },
+            ("delete", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+                delete(&sh, l);
+            },
+            ("menu", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+                let near = sh.borrow().ui.chats.clone();
+                row_menu(&sh, l, &near, 40.0, 60.0);
+            },
+            ("back", _) => put_back(&sh),
             ("unfold", _) => {
                 fn all(w: &gtk::Widget) {
                     if let Some(e) = w.downcast_ref::<gtk::Expander>() {

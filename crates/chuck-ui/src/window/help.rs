@@ -24,6 +24,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ]),
     ("This conversation", &[
         ("Start a new one", "This one stays in the list on the left", "/clear", "/clear"),
+        ("Give it a name", "Or right-click it in the list", "/rename", "/rename "),
         ("Save it as a file", "As Markdown, in the folder you're in", "/export", "/export"),
         ("What it cost", "This window, today and this month", "/cost", "/cost"),
     ]),
@@ -33,7 +34,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
         ("What it may do without asking", "", "/access", "/access"),
         ("Does everything it needs work?", "", "/doctor", "/doctor"),
         ("What keeps getting in its way", "", "/snags", "/snags"),
-        ("Get the newest version", "Then /restart", "/update", "/update"),
+        ("Get the newest version", "A row on the left says when there is one", "/update", "/update"),
     ]),
 ];
 

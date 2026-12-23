@@ -9,7 +9,7 @@
 
 mod anthropic;
 mod net;
-pub use net::roots;
+pub use net::{follow, roots};
 mod ollama;
 mod openai;
 pub mod pricing;

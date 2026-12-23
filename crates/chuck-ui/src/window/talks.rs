@@ -143,6 +143,14 @@ impl State {
         self.show(shared);
     }
 
+    /// The open conversation, from its file once more.
+    pub(super) fn read_again(&mut self, shared: &Shared) {
+        self.saved = chat::load(&self.folder).unwrap_or_default().known();
+        self.redraw();
+        self.panel.restore(&self.saved.progress);
+        self.show(shared);
+    }
+
     /// Put the conversation that was swapped in on the screen.
     fn show(&mut self, shared: &Shared) {
         self.stage.set_child(Some(&self.ui.transcript));

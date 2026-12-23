@@ -269,7 +269,7 @@ scrollbar { background: transparent; border: none; }
 scrollbar slider { background-color: alpha(@ink, 0.18); min-width: 6px; min-height: 6px; }
 scrollbar slider:hover { background-color: alpha(@ink, 0.34); }
 button:focus-visible, .chip-btn > button:focus-visible, entry:focus-within { outline: 2px solid alpha(@accent, 0.75); outline-offset: 1px; }
-entry:focus-within { outline-offset: -2px; }
+entry:focus-within, .chat-open:focus-visible, .side-row:focus-visible, .vitals:focus-visible, .fresh:focus-visible, .menu-row:focus-visible { outline-offset: -2px; }
 button.suggested-action { background-color: @accent; color: @on_accent; background-image: none; box-shadow: none; }
 button.suggested-action:hover { background-color: @accent_hi; background-image: none; }
 button.suggested-action:disabled { background-color: @surface3; color: @mute; opacity: 1; }
@@ -346,6 +346,13 @@ button.destructive-action { background-color: @bad; color: @bg; background-image
 .chat-row:hover .chat-del, .chat-del:focus-visible { opacity: 1; background-color: @surface3; }
 .chat-row:hover .chat-meta { opacity: 0; }
 .chat-del:hover { opacity: 1; color: @bad; }
+.fresh { border-radius: 12px; padding: 10px 12px; background-color: @accent_bg; box-shadow: none; border: none; font-weight: 400; }
+.fresh:hover { background-color: alpha(@accent, 0.24); }
+.fresh-icon, .fresh spinner { color: @accent_hi; }
+.fresh-name { color: @ink; font-size: 13.5px; font-weight: 600; }
+.fresh-sub { color: @mute; font-size: 12px; }
+toast button { border-radius: 9px; }
+toast { background-color: @surface3; color: @ink; border-radius: 13px; border: 1px solid @line2; box-shadow: 0 10px 30px @shade; }
 .vitals { border-radius: 12px; padding: 10px 12px; background-color: alpha(@ink, 0.045); box-shadow: none; border: none; font-weight: 400; }
 .vitals:hover { background-color: alpha(@ink, 0.08); }
 .vitals-name { color: @ink; font-size: 13px; font-weight: 600; }
@@ -528,14 +535,23 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .chip-btn > button:hover, .chip-btn > button:checked { background-color: alpha(@ink, 0.07); color: @ink; }
 .chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; }
 .chip-text { font-size: 13px; }
+.talkbtn { background-color: alpha(@ink, 0.06); border-radius: 11px; padding: 0 12px 0 10px; margin: 0 4px 0 2px; min-height: 34px; color: @body; font-weight: 500; box-shadow: none; border: none; }
+.talkbtn:hover { background-color: @accent_bg; color: @accent_hi; }
 .scope-chip .chip-text { font-size: 14px; }
 .scope-chip > button { color: @body; }
 .chip-full > button { color: @warn; }
+/* (what hangs in the left side gets its colour from the theme, and stood in a block of it) */
+popover, popover.background { background: none; }
 popover.menu > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; box-shadow: 0 14px 40px @shade; }
 popover.menu > arrow { background: none; border: none; }
+.menu-find { margin: 4px 4px 2px 4px; }
 .menu-row { padding: 8px 12px 8px 9px; border-radius: 9px; font-weight: 400; background: transparent; box-shadow: none; }
 .menu-row:hover { background-color: alpha(@ink, 0.07); }
 .menu-tick { color: @accent_hi; }
+.menu-plain { color: @ink; font-size: 13.5px; }
+.menu-row image { color: @mute; }
+.menu-row .menu-tick { color: @accent_hi; }
+.menu-bad:hover, .menu-bad:hover label, .menu-bad:hover image { color: @bad; }
 .menu-title { color: @ink; font-size: 14px; font-weight: 600; }
 .menu-sub { color: @mute; font-size: 13px; }
 .menu-head { color: @faint; font-size: 12px; font-weight: 600; margin: 10px 12px 4px 12px; }
@@ -589,11 +605,6 @@ expander-widget.panel-row > box > title { padding: 3px 0; }
 .hero    { font-weight: 700; color: @ink; font-size: 32px; letter-spacing: -0.6px; }
 .lede    { color: @mute; font-size: 15px; }
 flowboxchild { padding: 0; background: transparent; }
-.idea { background-color: alpha(@surface, 0.9); border: 1px solid @line; border-radius: 12px; padding: 8px 14px; box-shadow: none;
-        font-weight: 500; font-size: 13.5px; color: @body; }
-.idea image { color: @mute; }
-.idea:hover { background-color: @surface2; color: @ink; }
-.idea:hover image { color: @accent_hi; }
 .idea-title { color: @ink; font-size: 15px; font-weight: 700; }
 .connect { background-color: @surface; border: 1px solid alpha(@accent, 0.5); border-radius: 16px; padding: 18px 20px; }
 .formula { color: @ink; font-size: 17px; }

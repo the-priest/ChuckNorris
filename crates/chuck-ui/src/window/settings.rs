@@ -316,7 +316,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
 fn devices_page(shared: &Shared) -> adw::PreferencesPage {
     let page = page("Devices", "devices", "phone");
     let list = adw::PreferencesGroup::builder().title("Connected")
-        .description("Chuck can check these and work on them: ask for it by name, or type /check NAME.").build();
+        .description("Chuck can check these and work on them: ask for it by name, or type /\u{2060}check and its name.").build();
     page.add(&list);
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     let fill: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
@@ -618,7 +618,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let sources = adw::SpinRow::with_range(1.0, 10.0, 1.0);
     sources.set_title("Results per search");
     sources.set_value(s.num("research_sources", 6.0, 1.0, 10.0));
-    let browsers = [("auto", "Chuck chooses"), ("camoufox", "Camoufox"), ("brave", "Brave"),
+    let browsers = [("auto", "Automatic"), ("camoufox", "Camoufox"), ("brave", "Brave"),
                     ("chromium", "Chromium"), ("chrome", "Chrome")];
     let pref = chuck_runtime::setup::browser_pref(&s);
     use chuck_web::browser::{pick, Purpose};
@@ -893,8 +893,8 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let look = look_page(&s);
 
     let about_page = page("About", "about", "info");
-    let updates = adw::SwitchRow::builder().title("Check for a new version once a day")
-        .subtitle("The newest one is installed with /update, or: chuck update")
+    let updates = adw::SwitchRow::builder().title("Look for new versions")
+        .subtitle("Every few hours. When there is one, a row on the left says so, and a click puts it in")
         .active(s.map.get("check_updates").and_then(|v| v.as_bool()) != Some(false)).build();
     let about = adw::PreferencesGroup::new();
     let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -917,22 +917,28 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     about_page.add(&known);
     about.add(&updates);
     let debug_row = adw::SwitchRow::builder().title("Debug mode")
-        .subtitle("Chuck notes whatever slows it down or goes wrong (/snags), for it to be fixed")
+        .subtitle("Chuck notes whatever slows it down or goes wrong (/\u{2060}snags), for it to be fixed")
         .active(s.map.get("debug").and_then(|v| v.as_bool()) == Some(true)).build();
     about.add(&debug_row);
     let doctor = adw::ActionRow::builder().title("Does everything work?").subtitle("Checks the AI, the web, the sandbox, the voice").build();
     let run = side_button("Check Chuck");
     doctor.add_suffix(&run);
     about.add(&doctor);
+    let newest = adw::ActionRow::builder().title("Is this the newest Chuck?").subtitle("If not, the newest is put in").build();
+    let look_now = side_button("Look now");
+    newest.add_suffix(&look_now);
+    about.add(&newest);
     about_page.add(&about);
 
     let dialog = paged(&[&ai, &jobs, &devices, &web, &talk, &tools, &look, &about_page], at);
-    let (d2, sh2) = (dialog.clone(), shared.clone());
-    run.connect_clicked(move |_| {
-        d2.close();
-        let sh = sh2.clone();
-        crate::next(move || start(&sh, "/doctor".into()));
-    });
+    for (b, cmd) in [(&run, "/doctor"), (&look_now, "/update")] {
+        let (d2, sh2) = (dialog.clone(), shared.clone());
+        b.connect_clicked(move |_| {
+            d2.close();
+            let sh = sh2.clone();
+            crate::next(move || start(&sh, cmd.into()));
+        });
+    }
     let sh = shared.clone();
     dialog.connect_closed(move |_| {
         let before = account::account(&Settings::load()).ok();

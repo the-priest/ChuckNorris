@@ -244,8 +244,10 @@ fn code_copy(lang: &str, text: &str) -> gtk::Button {
     let copy = copy_button(text);
     copy.add_css_class("code-copy");
     copy.set_halign(gtk::Align::End);
-    copy.set_valign(gtk::Align::Start);
-    copy.set_margin_top(5);
+    // (beside a single line, in the corner of more)
+    let one = text.trim_end().lines().count() < 2;
+    copy.set_valign(if one { gtk::Align::Center } else { gtk::Align::Start });
+    copy.set_margin_top(if one { 0 } else { 5 });
     copy.set_margin_end(5);
     copy.set_tooltip_text(Some(&if lang.is_empty() { "Copy".to_string() } else { format!("Copy ({lang})") }));
     copy
@@ -657,7 +659,7 @@ impl AtWork {
 
 /// The picture beside a turn the job took.
 fn turn(words: &str) -> &'static str {
-    let named = [("Checking the answer", "chuck-book-symbolic"), ("Checking", "chuck-pulse-symbolic"), ("Working in", "chuck-folder-symbolic"), ("Finding the cause", "chuck-search-symbolic"),
+    let named = [("the answer", "chuck-book-symbolic"), ("Checking", "chuck-pulse-symbolic"), ("A look at", "chuck-pulse-symbolic"), ("Working in", "chuck-folder-symbolic"), ("Finding the cause", "chuck-search-symbolic"),
                  ("starting again", "chuck-undo-symbolic"), ("repeating itself", "chuck-undo-symbolic"), ("notes", "chuck-list-symbolic"), ("used up", "chuck-clock-symbolic")];
     named.iter().find(|n| words.contains(n.0)).map_or("chuck-info-symbolic", |n| n.1)
 }

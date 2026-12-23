@@ -97,7 +97,7 @@ const STILL: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
 /// kept as if it were whole.
 pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false)
+        .timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).max_redirects(0)
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
         .build().into();
     let tmp = PathBuf::from(format!("{}.part", dest.display()));
@@ -132,11 +132,11 @@ pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str), stop: &
 #[allow(clippy::too_many_arguments)]
 fn part(agent: &ureq::Agent, url: &str, f: &mut std::fs::File, got: &mut u64, total: &mut u64, label: &str, say: &dyn Fn(&str), stop: &dyn Fn() -> bool)
         -> Result<(), (bool, String)> {
-    let mut r = agent.get(url).header("User-Agent", "chuck");
-    if *got > 0 {
-        r = r.header("Range", format!("bytes={got}-"));
-    }
-    let r = r.call().map_err(|e| (true, e.to_string()))?;
+    let from = *got;
+    let r = chuck_model::follow(url, |u| {
+        let r = agent.get(u).header("User-Agent", "chuck");
+        if from > 0 { r.header("Range", format!("bytes={from}-")) } else { r }.call()
+    }).map_err(|e| (true, e.to_string()))?;
     let code = r.status().as_u16();
     if !r.status().is_success() {
         return Err((matches!(code, 408 | 429 | 500..), format!("{label}: the server answered {}", r.status())));

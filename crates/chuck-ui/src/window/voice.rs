@@ -84,15 +84,15 @@ pub(super) fn can(shared: &Shared, talk: bool) -> bool {
     d.set_default_response(Some("yes"));
     d.set_close_response("no");
     let sh = shared.clone();
-    d.connect_response(Some("yes"), move |_, _| set_up(&sh, ear.clone()));
+    d.connect_response(Some("yes"), move |_, _| set_up(&sh, ear.clone(), talk));
     let win = st.ui.window.clone();
     drop(st);
     d.present(Some(&win));
     false
 }
 
-/// Fetch the voice and the ear, and say how far that is.
-fn set_up(shared: &Shared, ear: chuck_voice::Ear) {
+/// Fetch the voice and the ear, say how far that is, and offer what they were fetched for.
+fn set_up(shared: &Shared, ear: chuck_voice::Ear, talk: bool) {
     let busy = shared.borrow().setting_up.clone();
     if busy.replace(true) {
         return;
@@ -113,7 +113,21 @@ fn set_up(shared: &Shared, ear: chuck_voice::Ear) {
                     busy.set(false);
                     if wrong.is_empty() {
                         st.voice.warm(&chuck_voice::Prefs::from(&Settings::load()));
-                        st.ui.status.set_label("The voice is ready: click the microphone and talk, or the wave beside it for a hands-free talk");
+                        if st.running.is_none() {
+                            st.ui.status.set_label("");
+                        }
+                        // (what you pressed the button for, minutes ago: it waits until you want it)
+                        let sh2 = sh.clone();
+                        let (say, go) = if talk { ("The voice is ready", "Start talking") } else { ("Chuck can hear you now", "Say something") };
+                        st.toast_with(say, go, 0, move || {
+                            let sh = sh2.clone();
+                            crate::next(move || if sh.borrow().aloud.is_none() {
+                                if talk { super::aloud::talk_clicked(&sh) } else { mic_clicked(&sh) }
+                            });
+                        });
+                        if !st.ui.window.is_active() {
+                            notify(&st, "chuck-voice", "Chuck: the voice is ready", "You can talk with Chuck now: press Talk, or Ctrl+T");
+                        }
                     } else {
                         st.ui.status.set_label("");
                         let d = adw::AlertDialog::new(Some("The voice couldn't be set up"), Some(&wrong.join("\n\n")));

@@ -43,6 +43,28 @@ pub fn agent(base: &str, stall: Duration) -> ureq::Agent {
     cfg.build().new_agent()
 }
 
+/// Ask `url`, and wherever it sends us on to. The agent asked mustn't do that
+/// itself (`max_redirects(0)`): ureq takes a redirect whose long header comes
+/// in two pieces (GitHub's does) for a whole one, and the rest for its body.
+pub fn follow(url: &str, ask: impl Fn(&str) -> Result<Reply, ureq::Error>) -> Result<Reply, ureq::Error> {
+    let mut at = url.to_string();
+    for _ in 0..10 {
+        let r = ask(&at)?;
+        let on = r.headers().get("location").and_then(|l| l.to_str().ok()).filter(|_| r.status().is_redirection());
+        let Some(on) = on.and_then(|l| onward(&at, l)) else { return Ok(r) };
+        at = on;
+    }
+    Err(ureq::Error::TooManyRedirects)
+}
+
+/// Where a `Location` leads from `at`: never from a guarded address to an open one.
+fn onward(at: &str, to: &str) -> Option<String> {
+    let (scheme, rest) = at.split_once("://")?;
+    let to = if to.contains("://") { to.to_string() } else if let Some(host) = to.strip_prefix("//") { format!("{scheme}://{host}") }
+        else if to.starts_with('/') { format!("{scheme}://{}{to}", rest.split(['/', '?', '#']).next()?) } else { return None };
+    (to.starts_with("https://") || scheme == "http" && to.starts_with("http://")).then_some(to)
+}
+
 pub fn net_err(e: ureq::Error) -> ModelError {
     match e {
         ureq::Error::Timeout(_) => ModelError::Timeout,
@@ -258,4 +280,47 @@ pub fn parts(content: &Value) -> (String, Vec<(String, String)>) {
         }
     }
     (text, pics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn a_redirect_that_comes_in_pieces_is_followed() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut line = String::new();
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                r.read_line(&mut line).unwrap();
+                let mut rest = String::new();
+                while r.read_line(&mut rest).is_ok_and(|n| n > 2) {}
+                if line.starts_with("GET /here") {
+                    let _ = s.write_all(b"HTTP/1.1 302 Found\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nLocation: /there\r\nX-Long: a");
+                    let _ = s.flush();
+                    std::thread::sleep(Duration::from_millis(120));
+                    let _ = s.write_all(b"bc\r\nX-More: d\r\n\r\n0\r\n\r\n");
+                } else {
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\nhello");
+                }
+            }
+        });
+        let a = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).proxy(None).build().new_agent();
+        let mut r = follow(&format!("{at}/here"), |u| a.get(u).call()).unwrap();
+        assert_eq!((r.status().as_u16(), r.body_mut().read_to_string().unwrap().as_str()), (200, "hello"));
+    }
+
+    #[test]
+    fn a_redirect_leads_on_and_never_out_into_the_open() {
+        let on = |l: &str| onward("https://a.example/x/y?z", l);
+        assert_eq!(on("https://b.example/q").as_deref(), Some("https://b.example/q"));
+        assert_eq!(on("/q").as_deref(), Some("https://a.example/q"));
+        assert_eq!(on("//b.example/q").as_deref(), Some("https://b.example/q"));
+        assert_eq!((on("http://b.example/q"), on("file:///etc/passwd")), (None, None));
+        assert_eq!(onward("http://a.example", "http://b.example/").as_deref(), Some("http://b.example/"));
+    }
 }

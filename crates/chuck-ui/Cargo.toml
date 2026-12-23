@@ -60,3 +60,7 @@ harness = false
 [[test]]
 name = "folding"
 harness = false
+
+[[test]]
+name = "names"
+harness = false

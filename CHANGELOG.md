@@ -17,7 +17,11 @@
   shows each look before you pick it, Ctrl+K has a picture and a place for every command, Ctrl and + or − changes the size
   of the text, and the window works down to the width of a phone. The first start points straight at the one thing it
   needs, a key. `/help` opens every command and key in a window of its own, and a click uses one.
-- **Talk to it, hands-free.** Ctrl+T starts a talk: you speak, it notices when you have finished, does the work and
+- **Your conversations, in order.** Right-click one in the list to rename it, save it as a file or delete it. A deleted one
+  can be brought back for ten seconds. The name is found by the search, and Chuck knows it too.
+- **Updates with one click.** When a new version is ready a row on the left says so; a click puts it in, the next one opens
+  it, and every conversation is where it was. An update over SSH keeps the window you had.
+- **Talk to it, hands-free.** The Talk button (or Ctrl+T) starts a talk: you speak, it notices when you have finished, does the work and
   answers aloud, and listens again. You can cut in while it speaks, answer its questions by voice, and pause it with
   the space bar. Ctrl+M still just writes down what you say. Understanding what you said happens on your computer too, with a model that
   knows the punctuation as well as the words, and what it isn't sure of is marked so you can look before you send.

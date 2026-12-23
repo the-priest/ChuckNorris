@@ -103,6 +103,9 @@ pub struct Saved {
     /// paused in it is carried on in it.
     #[serde(default)]
     pub id: String,
+    /// The name you gave it ("": its first words are its name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// What the Lead is told of earlier turns: (role, text).
     pub history: Vec<(String, String)>,
     pub entries: Vec<Entry>,
@@ -348,10 +351,10 @@ fn from_python(v: &serde_json::Value) -> Saved {
 }
 
 fn summary(s: &Saved) -> (String, String) {
-    let title = s.entries.iter().find_map(|e| match e {
+    let title = Some(s.name.clone()).filter(|n| !n.trim().is_empty()).or_else(|| s.entries.iter().find_map(|e| match e {
         Entry::User { text } if !text.starts_with('/') => Some(text.clone()),
         _ => None,
-    }).or_else(|| s.entries.iter().find_map(|e| match e {
+    })).or_else(|| s.entries.iter().find_map(|e| match e {
         Entry::Health { report } => Some(if report.device == chuck_device::THIS { "Health check".into() } else { format!("Health check of {}", report.device) }),
         _ => None,
     })).unwrap_or_else(|| "New conversation".into());
@@ -467,9 +470,66 @@ pub fn day(t: std::time::SystemTime) -> &'static str {
     }
 }
 
-/// Delete a conversation for good.
-pub fn delete(l: &Listed) -> std::io::Result<()> {
-    std::fs::remove_file(&l.path)
+/// A deleted conversation, for as long as it can be brought back. Only this
+/// has it: on the disk it is gone at once.
+pub struct Deleted {
+    path: PathBuf,
+    modified: std::time::SystemTime,
+    text: Vec<u8>,
+}
+
+pub fn delete(l: &Listed) -> std::io::Result<Deleted> {
+    let text = std::fs::read(&l.path)?;
+    std::fs::remove_file(&l.path)?;
+    Ok(Deleted { path: l.path.clone(), modified: l.modified, text })
+}
+
+impl Deleted {
+    /// Put it back where it was (beside what has taken its place since). -> where.
+    pub fn back(&self) -> std::io::Result<PathBuf> {
+        let to = if self.path.exists() { aside(&self.path) } else { self.path.clone() };
+        chuck_store::write_whole(&to, &self.text)?;
+        dated(&to, self.modified);
+        Ok(to)
+    }
+}
+
+/// Last changed `at`: a change that is none (a new name, coming back) leaves
+/// a conversation where it was in the list.
+fn dated(p: &Path, at: std::time::SystemTime) {
+    if let Ok(f) = std::fs::File::options().write(true).open(p) {
+        let _ = f.set_modified(at);
+    }
+    SEEN.with(|s| s.borrow_mut().remove(p));
+}
+
+/// Call a kept conversation `name` ("": its first words again). -> it is called that.
+pub fn rename(l: &Listed, name: &str) -> bool {
+    let Some(mut s) = std::fs::read_to_string(&l.path).ok().and_then(|t| serde_json::from_str::<Saved>(&t).ok()) else { return false };
+    s.name = name_of(name);
+    let done = save_to(&l.path, &s);
+    dated(&l.path, l.modified);
+    done
+}
+
+/// A name as it is kept: on one line, and no longer than anyone reads.
+pub fn name_of(typed: &str) -> String {
+    typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect()
+}
+
+/// A kept conversation as Markdown.
+pub fn markdown_of(l: &Listed) -> Option<String> {
+    let text = std::fs::read_to_string(&l.path).ok()?;
+    let s = if l.kind == Kind::Python { from_python(&serde_json::from_str(&text).ok()?) } else { serde_json::from_str(&text).ok()? };
+    Some(markdown(&s))
+}
+
+/// What a file about a conversation is called: its title, as a file's name.
+pub fn file_name(title: &str) -> String {
+    let t: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+    let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    let t = t.trim_matches(|c: char| c == '.' || c == ' ');
+    format!("{}.md", if t.is_empty() { "conversation" } else { t })
 }
 
 /// "3 min ago", "yesterday", "12 Mar".
@@ -498,7 +558,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
         let folder = home.join("proj");
-        let s = Saved { folder: folder.display().to_string(), id: "one".into(), history: vec![("user".into(), "hi".into())],
+        let s = Saved { folder: folder.display().to_string(), id: "one".into(), name: String::new(), history: vec![("user".into(), "hi".into())],
                         entries: vec![Entry::User { text: "hi".into() },
                                       Entry::Lead { text: "**hello**".into(), model: "m".into() },
                                       Entry::Health { report: chuck_device::health::Report { device: "phone".into(), ..Default::default() } },
@@ -525,6 +585,20 @@ mod tests {
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         assert_eq!((l.kind, reopen(&l).unwrap()), (Kind::Archived, (home.clone(), None)));
         assert_eq!(load(&home).unwrap().entries[1], Entry::Lead { text: "t".into(), model: "m".into() });
+        // a name of its own: listed and found by it, in the same place in the list; and its first words again
+        let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
+        assert!(rename(&l, "  The   printer \n"));
+        let n = list(10).into_iter().find(|n| n.path == l.path).unwrap();
+        assert_eq!((n.title.as_str(), n.modified, n.matches("printer"), n.matches("q")), ("The printer", l.modified, true, true));
+        assert!(rename(&n, " ") && list(10).iter().any(|l| l.title == "q"));
+        // deleted, and brought back as it was; then beside what has taken its place
+        let d = delete(&l).unwrap();
+        assert!(!l.path.exists() && !list(10).iter().any(|l| l.title == "q"));
+        assert_eq!(d.back().unwrap(), l.path);
+        assert_eq!(list(10).into_iter().find(|n| n.title == "q").unwrap().modified, l.modified);
+        assert_ne!(d.back().unwrap(), l.path);
+        assert_eq!(list(10).iter().filter(|l| l.title == "q").count(), 2);
+        assert_eq!((file_name("a/b: what?").as_str(), file_name("...").as_str()), ("a b what.md", "conversation.md"));
         let _ = std::fs::remove_dir_all(&home);
     }
 }

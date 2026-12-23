@@ -660,14 +660,14 @@ impl<'a> LeadRun<'a> {
         if found.is_empty() {
             self.standing = Some(Held { text: answer.to_string(), good: true, asked: false });
             self.think_hard = self.think_hard.max(CHECKING);
-            self.ctx.events.emit(Event::Step { id: self.id, text: "Checking the answer against the pages it read".into() });
+            self.ctx.events.emit(Event::Step { id: self.id, text: "A second look at the answer, against the pages it came from".into() });
             return Some(format!("[before the user relies on that{}: hold it against what you read, statement by statement: {HOLD}?\nAll of it holds: reply with \
                 just OK, and it goes out as it is. Else look up what is missing, or put right what doesn't hold (say plainly what couldn't be confirmed), and give \
                 the whole answer again: the user hasn't seen that one]", if self.paper { " (and on the document you wrote)" } else { "" }));
         }
         self.standing = Some(Held { text: answer.to_string(), good: false, asked: false });
         crate::snag(&self.ctx.events, self.id, "lead", "doubt", &found.join(" / "));
-        self.ctx.events.emit(Event::Step { id: self.id, text: "Checking the answer before you see it".into() });
+        self.ctx.events.emit(Event::Step { id: self.id, text: "A second look at the answer before you see it".into() });
         Some(format!("[before the user relies on that:\n- {}\nThen give the whole answer again, right this time (the user hasn't seen that one). What was \
             right after all stays as it was{}]", found.join("\n- "),
             if research { format!("; and hold the rest against what you read, statement by statement: {HOLD}?") } else { String::new() }))

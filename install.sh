@@ -63,10 +63,14 @@ if [ -z "$WINDOW" ]; then
     WINDOW=1
   else
     WINDOW=0
-    info "no desktop here: the Chuck for the terminal"
   fi
-  # an update keeps what is there
-  if [ "${CHUCK_DEPS:-1}" = "0" ] && "${HOME}/.local/bin/chuck" version 2>/dev/null | grep -q '(terminal)'; then WINDOW=0; fi
+  # what is there stays what it is: an update over SSH doesn't take the window away
+  HERE="$("${HOME}/.local/bin/chuck" version 2>/dev/null || true)"
+  case "$HERE" in
+    *"(terminal)"*) if [ "${CHUCK_DEPS:-1}" = "0" ]; then WINDOW=0; fi ;;
+    "chuck "*) WINDOW=1 ;;
+  esac
+  if [ "$WINDOW" = "0" ] && [ -z "$HERE" ]; then info "no desktop here: the Chuck for the terminal"; fi
 fi
 
 # ── the newest build that passed its tests ─────────────────────────────────

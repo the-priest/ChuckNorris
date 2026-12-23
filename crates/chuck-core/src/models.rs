@@ -90,9 +90,32 @@ impl Models {
     }
 }
 
-/// The models of a list one can chat with (to choose from).
+/// The models of a list one can chat with, by name (to choose from).
 pub fn for_chat(live: &[String]) -> Vec<String> {
-    live.iter().filter(|m| !other_kind(m)).cloned().collect()
+    let mut l: Vec<String> = live.iter().filter(|m| !other_kind(m)).cloned().collect();
+    l.sort_by_cached_key(|m| m.rsplit('/').next().unwrap_or(m).to_lowercase());
+    l
+}
+
+/// For a service nobody told Chuck about: the model of its list that is best
+/// known to see long work with tools through. DeepSeek V4.1 before all, open
+/// models before those that cost many times as much, none of the tiny ones
+/// while there is another.
+pub fn best_known(live: &[String]) -> Option<String> {
+    const GOOD: &[&str] = &["deepseek-v4", "glm-5", "kimi-k2", "qwen3.5", "minimax-m", "qwen3-coder", "gpt-oss-120b", "claude-sonnet", "claude-opus", "gpt-6",
+                            "gpt-5", "gemini", "deepseek", "glm", "qwen3", "gpt-oss", "mistral-large", "devstral", "llama"];
+    best_deepseek(live).or_else(|| {
+        let chat = for_chat(live);
+        let rank = |m: &String| {
+            let id = m.rsplit('/').next().unwrap_or(m).to_lowercase();
+            // `-8b`, `:4b`: how many billions it has
+            let size = id.split(['-', ':', '_']).filter_map(|p| p.strip_suffix('b')?.parse::<f32>().ok()).fold(f32::MAX, f32::min);
+            let small = size < 12.0 || ["-mini", "-nano", "-lite", "-tiny"].iter().any(|k| id.contains(k)) || id.contains(":free");
+            (small, GOOD.iter().position(|g| id.starts_with(g)).unwrap_or(GOOD.len()))
+        };
+        // (of one family the newest: the last by name)
+        chat.iter().rev().min_by_key(|m| rank(m)).cloned()
+    })
 }
 
 fn strsim(a: &str, b: &str) -> usize {
@@ -134,6 +157,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_service_starts_with_a_model_that_can_work() {
+        let best = |l: &[&str]| best_known(&l.iter().map(|m| m.to_string()).collect::<Vec<_>>());
+        let many = ["MiniMaxAI/MiniMax-M2.5", "Qwen/Qwen3-8B", "Qwen/Qwen3.5-397B-A17B", "zai-org/GLM-4.6", "zai-org/GLM-5", "BAAI/bge-reranker"];
+        assert_eq!(best(&many).unwrap(), "zai-org/GLM-5");
+        assert_eq!(best(&[&many[..], &["deepseek-ai/DeepSeek-V4-Flash", "deepseek-ai/DeepSeek-V4.1-Flash"]].concat()).unwrap(), "deepseek-ai/DeepSeek-V4.1-Flash");
+        assert_eq!(best(&["llama3.2:3b", "qwen3-coder:30b", "glm-5:4b"]).unwrap(), "qwen3-coder:30b", "not a tiny one");
+        assert_eq!(best(&["phi-4:3b", "text-embedding-3"]).unwrap(), "phi-4:3b", "whatever it has");
+        assert_eq!(best(&["text-embedding-3"]), None);
+        assert_eq!(for_chat(&many.map(String::from)), ["zai-org/GLM-4.6", "zai-org/GLM-5", "MiniMaxAI/MiniMax-M2.5", "Qwen/Qwen3-8B", "Qwen/Qwen3.5-397B-A17B"]);
+    }
+
+    #[test]
     fn another_services_models_are_picked_from_its_own_list() {
         let live: Vec<String> = ["gpt-6.2-sol-audio", "gpt-6.2-sol", "gpt-6-luna", "text-embedding-3"].map(String::from).into();
         let mut m = Models { main: String::new(), vision: String::new() };
@@ -146,7 +181,7 @@ mod tests {
         // a model of the user's own choice that nothing on the list resembles stays theirs
         let mut m = Models { main: "my-tune".into(), vision: String::new() };
         assert!(m.resolve_with(&live, &[], &[]).is_empty());
-        assert_eq!(for_chat(&live), vec!["gpt-6.2-sol", "gpt-6-luna"]);
+        assert_eq!(for_chat(&live), vec!["gpt-6-luna", "gpt-6.2-sol"]);
         assert_eq!(family("claude-opus-5-6"), "claude-opus-5-6", "a version isn't a date");
     }
 }

@@ -133,6 +133,24 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 fmt_tokens(st.tokens), fmt_usd(st.spent), fmt_usd(spend.today(now)), lim(s.num("budget_day_usd", 0.0, 0.0, 1e5)),
                 fmt_usd(spend.month(now)), lim(s.num("budget_month_usd", 0.0, 0.0, 1e6)))));
         }
+        "/rename" => {
+            let name = chat::name_of(arg);
+            if name.is_empty() {
+                let sh = shared.clone();
+                crate::next(move || {
+                    let l = { let st = sh.borrow(); chat::list(400).into_iter().find(|l| l.path == st.file) };
+                    if let Some(l) = l {
+                        ask_name(&sh, &l);
+                    }
+                });
+                return true;
+            }
+            st.saved.name = name;
+            st.save();
+            refresh_chats(st, shared);
+            let e = card("Renamed", "info-card", format!("This conversation is called “{}” now.", md::escape(&st.saved.name)));
+            st.add(e);
+        }
         "/export" => {
             let dir = if arg.is_empty() { st.folder.clone() }
                 else { PathBuf::from(arg) };
@@ -164,7 +182,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             }
         }
         "/doctor" => {
-            st.say("step", "Checking what Chuck needs. This changes nothing.");
+            st.say("step", "A look at what Chuck needs. It changes nothing.");
             let (tx, rx) = channel();
             let (folder, mcp) = (Some(st.folder.clone()), st.mcp.clone());
             std::thread::Builder::new().name("doctor".into()).spawn(move || {
@@ -180,49 +198,15 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             }
             st.add(card("Updating", "info-card", "Looking for a newer Chuck…".into()));
             let (tx, rx) = channel();
-            let (ntx, nrx) = channel();
-            std::thread::Builder::new().name("update".into()).spawn(move || {
-                let done = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
-                let e = match chuck_runtime::update::check() {
-                    Err(e) => done("UPDATE", "gap-card", format!("Couldn't ask GitHub: {e}")),
-                    Ok(chuck_runtime::update::Found::UpToDate(_)) => done("UP TO DATE", "done-card", "This is the newest Chuck.".into()),
-                    Ok(_) => match chuck_runtime::update::run(&mut |l| { let _ = ntx.send(l.chars().take(140).collect()); }) {
-                        Ok(()) => done("UPDATED", "done-card", "The newest Chuck is installed. Type `/restart` to open it \
-                            (your conversation is saved).".into()),
-                        Err(e) => done("UPDATE FAILED", "gap-card", format!("{e}\n\nNothing changed: this Chuck still works. \
-                            The full installer is: `curl -fsSL https://raw.githubusercontent.com/{}/{}/install.sh | bash`",
-                            chuck_runtime::update::REPO, chuck_runtime::update::BRANCH)),
-                    },
-                };
-                let _ = tx.send(e);
-            }).ok();
             st.later.push(rx);
-            st.notice = Some(nrx);
+            fresh::bring(st, Some(tx));
         }
         "/restart" => {
             if st.any_running() || st.behind {
                 st.add(card("Not now", "gap-card", "A job is running: stop it first (Esc).".into()));
                 return true;
             }
-            let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
-                .or_else(|| std::env::current_exe().ok());
-            if let Some(exe) = exe {
-                use std::os::unix::process::CommandExt;
-                let mut c = std::process::Command::new(exe);
-                // the new Chuck is not this one's: it must outlive the quit below
-                c.env_remove(chuck_tools::SESSION_VAR);
-                unsafe {
-                    c.pre_exec(|| {
-                        libc::setsid();
-                        Ok(())
-                    });
-                }
-                if c.spawn().is_ok() {
-                    let w = st.ui.window.clone();
-                    let sh = shared.clone();
-                    crate::next(move || quit(&w, &sh));
-                }
-            }
+            fresh::restart(st, shared);
         }
         _ => return false,
     }

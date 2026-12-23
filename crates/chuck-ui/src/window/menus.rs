@@ -48,7 +48,7 @@ fn row(title: &str, sub: &str, on: bool, pop: &gtk::Popover, run: impl Fn() + 's
     b
 }
 
-fn menu() -> (gtk::Popover, gtk::Box) {
+pub(super) fn menu() -> (gtk::Popover, gtk::Box) {
     let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
     col.set_margin_top(4);
     col.set_margin_bottom(4);
@@ -98,7 +98,7 @@ fn scope_menu(shared: &Shared) -> gtk::Popover {
         recent.insert(0, here.clone());
     }
     if !recent.is_empty() {
-        col.append(&label("PROJECTS", &["menu-head"]));
+        col.append(&label("Projects", &["menu-head"]));
     }
     for p in recent.into_iter().take(10) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
@@ -135,8 +135,8 @@ fn access_menu(shared: &Shared) -> gtk::Popover {
         (st.folder.clone(), st.whole())
     };
     let now = setup::access_of(&Settings::load(), &folder);
-    col.append(&label(&if whole { "WITHOUT ASKING, CHUCK MAY".to_string() } else {
-        format!("IN {}, CHUCK MAY", folder.file_name().unwrap_or_default().to_string_lossy().to_uppercase()) }, &["menu-head"]));
+    col.append(&label(&if whole { "Without asking, Chuck may".to_string() } else {
+        format!("In {}, Chuck may", folder.file_name().unwrap_or_default().to_string_lossy()) }, &["menu-head"]));
     for (a, name, what) in ACCESS {
         let boxed = matches!(a, Access::Sandbox | Access::SandboxNet);
         if boxed && (whole || chuck_sandbox::bwrap().is_none()) {
@@ -177,8 +177,56 @@ pub(super) fn load_models(st: &mut State) {
     st.models_asked = Some(rx);
 }
 
+/// The menu again, with the models in it.
+pub(super) fn models_came(shared: &Shared) {
+    let b = shared.borrow().ui.model_btn.clone();
+    b.set_popover(Some(&model_menu(shared)));
+    b.popup();
+}
+
+/// Above a long list of models: what is typed leaves only those it fits, and
+/// Return takes the first. `rest` is not about models: it is away meanwhile.
+fn find_model(pop: &gtk::Popover, col: &gtk::Box, models: Vec<(String, gtk::Button)>, rest: Vec<gtk::Widget>) {
+    let find = gtk::SearchEntry::builder().placeholder_text("Find a model").build();
+    find.add_css_class("menu-find");
+    let none = label("No model is called that", &["menu-sub"]);
+    none.set_margin_start(12);
+    none.set_margin_top(8);
+    none.set_margin_bottom(8);
+    none.set_visible(false);
+    col.append(&none);
+    let models = Rc::new(models);
+    let all = models.clone();
+    find.connect_search_changed(move |f| {
+        // (it stays as wide as it is while the list gets shorter)
+        if let Some(all) = f.parent().filter(|w| w.width_request() < 0) {
+            all.set_size_request(all.width(), -1);
+        }
+        let q = f.text().to_lowercase();
+        let fits = |name: &str| q.split_whitespace().all(|w| name.contains(w));
+        all.iter().for_each(|(name, row)| row.set_visible(fits(name)));
+        rest.iter().for_each(|w| w.set_visible(q.trim().is_empty()));
+        none.set_visible(!all.iter().any(|(name, _)| fits(name)));
+    });
+    find.connect_activate(move |_| {
+        if let Some((_, row)) = models.iter().find(|(_, row)| row.get_visible()) {
+            row.emit_clicked();
+        }
+    });
+    let p = pop.clone();
+    find.connect_stop_search(move |_| p.popdown());
+    if let Some(sc) = pop.child() {
+        pop.set_child(gtk::Widget::NONE);
+        let all = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        all.append(&find);
+        all.append(&sc);
+        pop.set_child(Some(&all));
+    }
+}
+
 fn model_menu(shared: &Shared) -> gtk::Popover {
     let (pop, col) = menu();
+    let mut models = Vec::new();
     let s = Settings::load();
     let sh = shared.clone();
     let settings = move |what: &'static str| {
@@ -205,16 +253,20 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
                     });
                 }
             };
-            col.append(&label(&ai.service.to_uppercase(), &["menu-head"]));
+            col.append(&label(&ai.service, &["menu-head"]));
             col.append(&row("The best one", &if picked.is_empty() { format!("Chuck chooses: {}", short(&ai.model)) } else {
                 "Chuck chooses the newest that suits it".into() }, picked.is_empty(), &pop, choose(String::new())));
-            for m in ai.models.iter().take(60) {
-                let price = match chuck_model::price_for(m) {
+            // (what an unknown service asks for a model, nobody here knows)
+            let known = account::chosen(&s).is_some_and(|p| p.id != "custom");
+            for m in &ai.models {
+                let price = match chuck_model::price_for(m).filter(|_| known) {
                     Some((i, _, o)) if i + o > 0.0 => format!("${i:.2} in, ${o:.2} out per million tokens"),
                     Some(_) => "free".into(),
                     None => String::new(),
                 };
-                col.append(&row(short(m), &price, *m == picked, &pop, choose(m.clone())));
+                let b = row(short(m), &price, *m == picked, &pop, choose(m.clone()));
+                col.append(&b);
+                models.push((m.to_lowercase(), b));
             }
         }
         Some(Err(e)) => col.append(&row("Not connected", &e, false, &pop, settings("ai"))),
@@ -226,7 +278,7 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
         }
     }
     let now = setup::thinking(&s);
-    col.append(&label("THINKING", &["menu-head"]));
+    col.append(&label("Thinking", &["menu-head"]));
     for (t, name, what) in [
         (Thinking::Smart, "When it helps", "Plans real work and thinks failures through; quick things stay quick"),
         (Thinking::Always(8192), "Every job", "Slower. For hard work, whatever the question"),
@@ -251,5 +303,16 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
         let sh = sh.clone();
         crate::next(move || settings_dialog(&sh, "ai"));
     }));
+    if models.len() > 10 {
+        let mut rest = Vec::new();
+        let mut w = col.first_child();
+        while let Some(x) = w {
+            w = x.next_sibling();
+            if !models.iter().any(|(_, b)| *b == x) {
+                rest.push(x);
+            }
+        }
+        find_model(&pop, &col, models, rest);
+    }
     pop
 }

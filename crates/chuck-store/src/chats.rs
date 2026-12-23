@@ -20,6 +20,8 @@ pub struct Talk {
     /// What it is asked for by.
     pub id: String,
     pub folder: String,
+    /// The name the user gave it.
+    pub name: String,
     pub at: SystemTime,
     /// (the user?, what was said)
     pub turns: Vec<(bool, String)>,
@@ -37,8 +39,11 @@ pub struct Hit {
 }
 
 impl Talk {
-    /// Its first words.
+    /// What it is called, or its first words.
     pub fn title(&self) -> String {
+        if !self.name.is_empty() {
+            return cut(&self.name, 100);
+        }
         let t = self.turns.iter().find(|(u, t)| *u && !t.starts_with('/')).map_or("", |(_, t)| t);
         cut(&t.split_whitespace().collect::<Vec<_>>().join(" "), 100)
     }
@@ -87,7 +92,8 @@ fn read(p: &Path, at: SystemTime) -> Option<Talk> {
     turns.retain(|(_, t)| !t.trim().is_empty());
     let name = p.file_name()?.to_string_lossy().into_owned();
     let folder = v["folder"].as_str().or(v["workspace"].as_str()).unwrap_or("").to_string();
-    (!turns.is_empty()).then(|| Talk { id: crate::checkpoint::sha1_hex(name.as_bytes())[..6].to_string(), folder, at, turns })
+    let called = v["name"].as_str().or(v["title"].as_str()).unwrap_or("").to_string();
+    (!turns.is_empty()).then(|| Talk { id: crate::checkpoint::sha1_hex(name.as_bytes())[..6].to_string(), folder, name: called, at, turns })
 }
 
 /// Every conversation kept under `data`, newest first.
@@ -119,9 +125,11 @@ pub fn search(talks: &[Talk], words: &str, most: usize) -> Vec<Hit> {
     for (i, t) in talks.iter().enumerate() {
         let mut asked = String::new();
         let mut said = String::new();
+        // (its name leads to where it begins)
+        let mut name = t.name.as_str();
         let mut close = |asked: &mut String, said: &mut String| {
             if !asked.is_empty() || !said.is_empty() {
-                let s = stems(&format!("{asked} {said}")).into_iter().collect();
+                let s = stems(&format!("{} {asked} {said}", std::mem::take(&mut name))).into_iter().collect();
                 places.push((i, std::mem::take(asked), std::mem::take(said), s));
             }
         };
@@ -163,7 +171,11 @@ pub fn keep(data: &Path, folder: &Path, begun: &str, turns: &[(bool, String)], m
     let entries: Vec<Value> = turns.iter().map(|(u, t)| if *u { serde_json::json!({"k": "user", "text": t}) } else {
         serde_json::json!({"k": "lead", "text": t, "model": model}) }).collect();
     let history: Vec<Value> = turns.iter().map(|(u, t)| serde_json::json!([if *u { "user" } else { "lead" }, t])).collect();
-    let v = serde_json::json!({"folder": folder.to_string_lossy(), "history": history, "entries": entries});
+    let mut v = serde_json::json!({"folder": folder.to_string_lossy(), "history": history, "entries": entries});
+    // (a name the window gave it meanwhile stays)
+    if let Some(name) = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["name"].as_str().map(String::from)) {
+        v["name"] = name.into();
+    }
     let _ = crate::write_whole(&p, v.to_string().as_bytes());
 }
 
@@ -197,6 +209,15 @@ mod tests {
         }
         let open = t.iter().find(|t| t.id == h[0].id).unwrap();
         assert_eq!((open.turns.len(), open.title().as_str()), (4, "the printer prints blank pages"));
+        // a name of its own: it is called that, found by it, and keeps it when its terminal goes on
+        let p = std::fs::read_dir(d.join("fleet-chats")).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("20260102")).unwrap().path();
+        let named = std::fs::read_to_string(&p).unwrap().replacen('{', r#"{"name":"Checkout rework","#, 1);
+        std::fs::write(&p, named).unwrap();
+        keep(&d, Path::new("/home/x/shop"), "20260102-000000", &say(&[("add a cart to the shop", "Added in cart.js; tests pass."), ("and a button", "Done.")]), "m");
+        let t = all(&d);
+        let h = search(&t, "the checkout thing", 5);
+        assert_eq!((h.len(), h[0].folder.as_str()), (1, "/home/x/shop"), "{h:?}");
+        assert_eq!(t.iter().find(|t| t.id == h[0].id).map(|t| (t.title(), t.turns.len())), Some(("Checkout rework".to_string(), 4)));
         use std::os::unix::fs::PermissionsExt;
         for e in std::fs::read_dir(d.join("fleet-chats")).unwrap().flatten() {
             assert_eq!(e.metadata().unwrap().permissions().mode() & 0o777, 0o600);
