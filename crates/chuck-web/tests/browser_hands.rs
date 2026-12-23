@@ -34,7 +34,7 @@ $('box').ondrop = e => { e.preventDefault(); $('box').textContent = 'got ' + e.d
 let held = null; $('knob').onpointerdown = e => { held = e.clientX }; onpointermove = e => { if (held !== null) $('knob').style.left = Math.max(0, e.clientX - held) + 'px' }; onpointerup = () => { held = null };
 $('pick').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => { $('pick').textContent = [...i.files].map(f => f.name).join('+') }; i.click() };
 $('twice').ondblclick = () => log.push('double'); $('ctx').oncontextmenu = e => { e.preventDefault(); log.push('right') };
-setTimeout(() => { $('later').disabled = false }, 1200); $('later').onclick = () => log.push('later');
+document.forms[0].about.addEventListener('input', () => setTimeout(() => { $('later').disabled = false }, 900)); $('later').onclick = () => log.push('later');
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'k') log.push('ctrl-k') });
 $('f').age.oninput = e => { e.target.value = e.target.value.replace(/\D/g, '') };</script>"##;
 
