@@ -542,8 +542,13 @@ pub fn chat_cmd(args: &[String]) -> i32 {
 }
 
 fn rewind(folder: &Path, sha: &str) {
-    match chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|sh| sh.restore(sha)) {
-        Ok((undo, changed)) => eprintln!("{} put back. To undo that:  chuck rewind -C {} {}", match changed.len() { 1 => "1 file".to_string(), n => format!("{n} files") }, look::typed(folder), &undo[..10]),
+    match chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|sh| Ok((sh.restore(sha)?, sh.lost_said(sha)))) {
+        Ok(((undo, changed), lost)) => {
+            eprintln!("{} put back. To undo that:  chuck rewind -C {} {}", match changed.len() { 1 => "1 file".to_string(), n => format!("{n} files") }, look::typed(folder), &undo[..10]);
+            if let Some(l) = lost {
+                eprintln!("{}", l.replace('`', ""));
+            }
+        }
         Err(e) => eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&e.to_string())),
     }
 }

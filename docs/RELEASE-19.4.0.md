@@ -1,5 +1,6 @@
 The version that was attacked on purpose. New tests press, type, kill, damage and delete at random, over many starts and in
-several windows at once, and everything they broke is fixed. And Chuck has a new icon.
+several windows at once, and everything they broke is fixed. Undo is written anew and gives back every byte. And Chuck has a
+new icon.
 
 ## Install or update
 
@@ -16,10 +17,14 @@ cheap), or a model on your own machine.
 - **New icons**: Chuck's own, on a dark squircle with a gold rim, and squircles for the buttons and marks in the window.
 - **A crash is gone** that could end the window at any moment. It was in the way GTK keeps icons, and Chuck no longer
   uses that.
+- **Undo gives back exactly what was there**: line endings, links, empty folders, repositories inside your project, and small
+  files like `.env`. It works after a power cut, with a full disk and while a program is still writing. What it couldn't keep
+  a copy of, it names.
 - **Nothing you wrote gets lost.** Unsent text is still in its box after a restart or a crash, and what you say in the very
   moment a job is stopped is kept.
 - **Two windows with the same conversation** add to it together, and neither writes over the other.
 - **Undo brings back every conversation you deleted**, not only the last. One in which a job works isn't deleted at all.
+- **The installer** no longer fetches what you have already, and says when a newer version is on its way.
 - **Commands** work while a job runs, a mistyped one is pointed out, and `/folder`, `/model` and `/access` take what you want
   right behind them.
 - **Reminders** are understood the way you'd say them: "me to call Mum tomorrow at 9".
@@ -42,9 +47,9 @@ The installer picks the right one for you. By hand:
 
 | File | For |
 |---|---|
-| `chuck-19.3.0-linux-x86_64.tar.gz` | a PC with a desktop (needs GTK 4.14+ and libadwaita 1.5+) |
-| `chuck-19.3.0-linux-aarch64.tar.gz` | the same, on ARM |
-| `chuck-19.3.0-linux-x86_64-terminal.tar.gz` | any Linux PC or server: one file that needs nothing installed |
-| `chuck-19.3.0-linux-aarch64-terminal.tar.gz` | the same, on ARM (a 64-bit Raspberry Pi, for example) |
+| `chuck-19.4.0-linux-x86_64.tar.gz` | a PC with a desktop (needs GTK 4.14+ and libadwaita 1.5+) |
+| `chuck-19.4.0-linux-aarch64.tar.gz` | the same, on ARM |
+| `chuck-19.4.0-linux-x86_64-terminal.tar.gz` | any Linux PC or server: one file that needs nothing installed |
+| `chuck-19.4.0-linux-aarch64-terminal.tar.gz` | the same, on ARM (a 64-bit Raspberry Pi, for example) |
 
 Unpack it and run `./chuck`. `SHA256SUMS` has their checksums.

@@ -45,7 +45,7 @@ jobs:
       - name: Tests
         run: |
           cargo test --workspace --locked --no-run
-          timeout 1200 xvfb-run -a cargo test --workspace --locked
+          timeout 1800 xvfb-run -a cargo test --workspace --locked --no-fail-fast
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
 

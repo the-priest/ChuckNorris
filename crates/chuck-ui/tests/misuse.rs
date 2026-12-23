@@ -118,14 +118,16 @@ fn times(v: &Value, kind: &str, what: &str) -> usize {
 /// Commands typed while a job runs are commands: carried out, and nothing the AI hears about.
 fn commands(h: &Home) {
     let other = h.0.join("code/other");
-    h.window(&format!("300 say job slow: go; 800 say /cost; 900 say /halp; 1000 say /remind in 3 hours to water the plants; 1100 say /continue; 1200 say and be brief; \
-                       3400 say what did I say while you worked?; 4300 say job slow: again; 4900 say /folder {}; 5200 say job quick: there", other.display()), 7600);
+    h.window(&format!("300 say job slow: go; 800 say /cost; 900 say /halp; 1000 say /remind in 3 hours to water the plants; 1100 say /continue; 1200 say and be brief; 1400 done slow; \
+                       2000 idle; 2200 say what did I say while you worked?; 2400 idle; 2500 undone slow; 2600 say job slow: again; 3200 say /folder {}; 3500 say job quick: there; 3600 done slow; 3700 idle", other.display()), 4400);
     let told = h.told();
     for cmd in ["/folder", "/cost", "/halp", "water the plants", "/continue"] {
         assert!(!told.contains(cmd), "{cmd} went to the AI: {told}");
     }
     let slow = h.chat("job slow: go");
-    assert_eq!((times(&slow, "lead", "Slow is done"), times(&slow, "lead", "You said to be brief"), times(&slow, "card", "isn't one"), times(&slow, "steer", "be brief")), (2, 1, 1, 1), "{slow:#}");
+    // (it is said as an answer, or on the card of a job that was checked)
+    let done = |v: &Value| times(v, "lead", "Slow is done") + times(v, "card", "Slow is done");
+    assert_eq!((done(&slow), times(&slow, "lead", "You said to be brief"), times(&slow, "card", "isn't one"), times(&slow, "steer", "be brief")), (2, 1, 1, 1), "{slow:#}");
     let set = std::fs::read_to_string(h.0.join(".config/chucknorris/daemons.json")).unwrap_or_default();
     assert!(set.contains("water the plants"), "{set} {slow:#}");
     // another folder while a job runs: that one goes on where it was, and what is said next is said there
@@ -135,7 +137,7 @@ fn commands(h: &Home) {
 
 /// The same while it waits for an answer: only an answer is one. And what was answered is known in the next job.
 fn asked(h: &Home) {
-    let (_, screen) = h.window("300 say job ask: paint it; 1100 say /cost; 1200 say /halp; 1500 say the blue one; 2600 say what colour was it?", 4000);
+    let (_, screen) = h.window("300 say job ask: paint it; 1100 say /cost; 1200 say /halp; 1500 say the blue one; 1700 idle; 1900 say what colour was it?; 2100 idle", 2800);
     let v = h.chat("job ask");
     let all = v["entries"].to_string();
     assert!(times(&v, "card", "**You:** the blue one") == 1 && times(&v, "lead", "Painted blue") == 1 && !h.told().contains("/cost") && !h.told().contains("/halp"), "{all}");
@@ -151,39 +153,47 @@ fn stopped(h: &Home) {
     assert_eq!((times(&v, "steer", "make it green"), h.told().contains("make it green")), (usize::from(!back), false), "{v:#}");
     let (left, _) = h.window("500 open job slow; 900 type and blue; 1100 new; 1200 type another thing; 1400 open job slow", 1900);
     assert_eq!(left, "and blue");
-    let (left, _) = h.window("400 open job slow; 800 say /continue", 3400);
+    let (left, _) = h.window("400 open job slow; 800 say /continue; 1000 done slow; 1100 idle", 1500);
     assert_eq!((left.as_str(), draft(&h.chat("job slow")).as_str()), ("and blue", "and blue"), "what is typed stays while a job goes on");
     assert!(back || h.told().contains("make it green"), "{}", h.told());
 }
 
 /// Killed with a message half written: it is in the box the next time, in a conversation that was begun and in one that wasn't.
 fn killed(h: &Home) {
-    let kill = |acts: &str, ms: u64| {
-        let mut c = h.start(acts, 60_000);
-        std::thread::sleep(Duration::from_millis(ms));
+    // (once `with` is on the disk, and a moment later)
+    let kill = |acts: &str, with: &str| {
+        let mut c = h.start(acts, 100_000);
+        let of = |d: &str| std::fs::read_dir(h.0.join(".local/share/chucknorris").join(d)).into_iter().flatten().flatten();
+        let kept = || of("fleet-chats").chain(of("fleet-drafts")).any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t.contains(with)));
+        assert!((0..600).any(|_| { std::thread::sleep(Duration::from_millis(100)); kept() }), "{with} was never kept");
+        std::thread::sleep(Duration::from_millis(100));
         let _ = c.kill();
         let _ = c.wait();
     };
-    kill("500 type a thought half wri", 4000);
+    kill("500 type a thought half wri", "a thought half wri");
     assert!(h.chats("").is_empty(), "nothing was said yet");
     let (left, _) = h.window("", 1500);
     assert_eq!(left, "a thought half wri");
     // (it is one thought: a second window has a box of its own)
-    let mut one = h.start("", 2500);
-    std::thread::sleep(Duration::from_millis(900));
+    let mut one = h.start("", 100_000);
+    let on = || std::fs::read_to_string(h.0.join(format!("box.{}", one.id()))).is_ok_and(|t| t.contains("a thought"));
+    assert!((0..600).any(|_| { std::thread::sleep(Duration::from_millis(100)); on() }), "it isn't in the first window's box");
     let two = h.window("", 1200);
-    one.wait().unwrap();
+    let _ = one.kill();
+    let _ = one.wait();
     assert_eq!((h.seen(one.id()).0.as_str(), two.0.as_str()), ("a thought half wri", ""));
-    kill("300 say job slow: go; 700 say a word in between; 1000 type and then", 3600);
+    kill("300 say job slow: go; 700 say a word in between; 1000 type and then", "and then");
+    // (what a killed one left running, the next one ends)
+    h.window("", 1200);
     let v = h.chat("job slow");
     assert!(times(&v, "steer", "a word in between") == 1 && draft(&v) == "and then", "what was said is there before the job is over: {v:#}");
 }
 
 /// One conversation in two windows, and something said in both: all of it is there, and each has it when it is looked at.
 fn twice(h: &Home) {
-    h.window("300 say job quick: one", 1500);
-    let mut a = h.start("400 open job quick; 1500 say job quick: from the first; 3300 say job quick: from the first again", 5200);
-    let mut b = h.start("400 open job quick; 2400 say job quick: from the second; 4200 say job quick: from the second again", 5600);
+    h.window("300 say job quick: one; 500 idle", 900);
+    let mut a = h.start("400 open job quick; 1500 say job quick: from the first; 1600 till from the second; 2300 say job quick: from the first again; 2500 till from the second again; 2600 idle", 3000);
+    let mut b = h.start("400 open job quick; 1500 till from the first; 2200 say job quick: from the second; 2300 till from the first again; 3000 say job quick: from the second again; 3200 idle", 4000);
     assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
     let v = h.chat("job quick: one");
     let said: Vec<&str> = v["entries"].as_array().unwrap().iter().filter(|e| e["k"] == "user").filter_map(|e| e["text"].as_str()).collect();
@@ -193,9 +203,9 @@ fn twice(h: &Home) {
 
 /// Its folder was deleted since: it can be read, and gone on with.
 fn gone(h: &Home) {
-    h.window(&format!("200 say /folder {}; 500 say job quick: in there", h.0.join("code/other").display()), 1900);
+    h.window(&format!("200 say /folder {}; 500 say job quick: in there; 700 idle", h.0.join("code/other").display()), 1200);
     std::fs::remove_dir_all(h.0.join("code/other")).unwrap();
-    let (_, screen) = h.window("400 open in there; 1000 say job quick: once more", 2500);
+    let (_, screen) = h.window("400 open in there; 1000 say job quick: once more; 1200 idle", 1900);
     assert!(screen.contains("job quick: in there") && screen.contains("job quick: once more"), "{screen}");
     let v = h.chat("in there");
     assert_eq!((times(&v, "user", "once more"), times(&v, "lead", "Quick is done")), (1, 2), "{v:#}");
@@ -203,11 +213,12 @@ fn gone(h: &Home) {
 
 /// Deleted while Chuck works in it: not until it is stopped. Deleted, and gone on with in another window: nothing said is lost.
 fn deleted(h: &Home) {
-    let (_, screen) = h.window("300 say job slow: go; 900 delete job slow; 1100 new; 1300 delete job slow; 3600 open job slow", 4300);
+    let (_, screen) = h.window("300 say job slow: go; 900 delete job slow; 1100 new; 1300 delete job slow; 1400 done slow; 1500 idle; 1800 open job slow", 2600);
     assert!(screen.contains("Slow is done"), "{screen}");
-    assert_eq!(times(&h.chat("job slow"), "lead", "Slow is done"), 1);
-    let mut a = h.start("400 open job slow; 1800 say job quick: still here", 3600);
-    let mut b = h.start("1200 delete job slow; 3000 back", 4200);
+    let v = h.chat("job slow");
+    assert_eq!(times(&v, "lead", "Slow is done") + times(&v, "card", "Slow is done"), 1, "{v:#}");
+    let mut a = h.start("400 open job slow; 500 till Slow is done; 600 done open; 700 after deleted; 800 say job quick: still here; 900 till Quick is done; 1000 idle; 1300 done said", 1500);
+    let mut b = h.start("400 after open; 500 delete job slow; 700 done deleted; 800 after said; 900 back", 1500);
     assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
     let v = h.chat("job slow");
     assert_eq!((times(&v, "user", "job slow"), times(&v, "user", "still here"), times(&v, "lead", "Quick is done")), (1, 1, 1), "{v:#}");
@@ -218,7 +229,7 @@ fn deleted(h: &Home) {
 
 /// Choices made in words, right and wrong ones.
 fn choices(h: &Home) {
-    let (_, screen) = h.window("200 say /access look; 400 say /access everything; 600 say /folder /none/such; 800 say /model none; 1000 say /access ask; 1200 say job quick: go; 1900 say /new; 2100 say /clear", 2600);
+    let (_, screen) = h.window("200 say /access look; 400 say /access everything; 600 say /folder /none/such; 800 say /model none; 1000 say /access ask; 1200 say job quick: go; 1400 idle; 1600 say /new; 1800 say /clear", 2400);
     let s: Value = serde_json::from_str(&std::fs::read_to_string(h.0.join(".config/chucknorris/settings.json")).unwrap()).unwrap();
     assert!(s.to_string().contains("guarded") || s.to_string().contains("ask"), "{s:#}");
     let v = h.chat("/none/such");
@@ -250,7 +261,7 @@ fn window(acts: &str) {
         let mine: Vec<String> = r.messages.iter().filter(|m| m["role"] == "user").map(of).collect();
         told(&h3, &mine);
         let last = mine.iter().rev().find(|m| m.contains("job ") || m.contains("what ")).cloned().unwrap_or_default();
-        let done = mine.last().is_some_and(|m| m.contains("exit 0") || m.contains("slept"));
+        let done = mine.iter().rev().take_while(|m| !m.contains("job ")).any(|m| m.contains("exit 0") || m.contains("slept"));
         let all = mine.join("\n");
         match () {
             _ if last.contains("what did I say while") => if all.contains("and be brief") { "You said to be brief.".into() } else { "I don't know.".into() },
@@ -258,7 +269,8 @@ fn window(acts: &str) {
             _ if last.contains("job quick") => "Quick is done.".into(),
             _ if last.contains("job ask") => if all.contains("the blue one") { "Painted blue.".into() } else { "```ask\nWhich colour?\n```".into() },
             _ if done => "Slow is done.".into(),
-            _ => "```bash\nsleep 1.6; echo slept\n```".into(),
+            // (until the one at the window says so)
+            _ => "```bash\nfor i in $(seq 1500); do [ -e ~/slow ] && break; sleep 0.04; done; echo slept\n```".into(),
         }
     });
     let then = acts.split("; ").filter_map(|a| { let (ms, what) = a.trim().split_once(' ')?; Some((ms.parse().unwrap(), what.to_string())) }).collect();

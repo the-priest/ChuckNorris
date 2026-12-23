@@ -80,17 +80,24 @@ fn spans(s: &str, look: &str, out: &mut Vec<(String, String)>) {
     out.push((s[at..].to_string(), look.to_string()));
 }
 
+/// What a line's words are and how they look; `\\*` is a star.
+fn looks(s: &str, look: &str) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    spans(&chuck_core::escapes::hold(s), look, &mut v);
+    for (t, _) in &mut v {
+        if let std::borrow::Cow::Owned(o) = chuck_core::escapes::put(t, |c| c.to_string()) { *t = o }
+    }
+    v
+}
+
 /// One line as it looks, not broken.
 fn inline(s: &str, look: &str) -> String {
-    let mut v = Vec::new();
-    spans(s, look, &mut v);
-    v.iter().map(|(t, l)| paint(l, t)).collect()
+    looks(s, look).iter().map(|(t, l)| paint(l, t)).collect()
 }
 
 /// A paragraph's line broken between words; what follows its first line stands under its text.
 fn wrapped(first: &str, rest: &str, s: &str, look: &str, wide: usize) -> String {
-    let mut v = Vec::new();
-    spans(s, look, &mut v);
+    let v = looks(s, look);
     let room = wide.saturating_sub(width(rest)).max(20);
     // (each line in pieces that look the same)
     let mut lines: Vec<Vec<(String, String)>> = vec![Vec::new()];
@@ -339,6 +346,12 @@ mod tests {
 
     fn plain(s: &str) -> String {
         Regex::new("\x1b\\[[0-9;]*m").unwrap().replace_all(s, "").into_owned()
+    }
+
+    #[test]
+    fn an_escaped_mark_is_only_its_character() {
+        assert_eq!(plain(&whole(r"5 \* 3 \* 2 and snake\_case, **\*so\***, `a\*b`, C:\Users\_new", 80)), r"5 * 3 * 2 and snake_case, *so*, a\*b, C:\Users\_new");
+        assert_eq!(plain(&whole(r"1\. no list", 80)), "1. no list");
     }
 
     #[test]

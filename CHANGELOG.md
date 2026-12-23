@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.4.0
+
+- **Undo gives back exactly what was there.** It is written anew and tested on folders made to be as awkward as possible. Every byte comes back:
+  line endings, odd characters in names, links, which files can be run, empty folders, repositories inside the folder with their own history,
+  and small files that git is told to ignore (such as `.env`). Before, some of these were left out or came back changed.
+- What Undo couldn't keep a copy of (a very big file, or one it may not read) it names, instead of leaving you to find out.
+- Going back works while a program is still writing into the folder, after a power cut, after Chuck was killed halfway, with a full disk and with
+  folders that can't be written to. A full disk or a damaged copy leaves the folder as it is, and Chuck says why.
+- Files are put back in the background, so the window doesn't stand still. What you send meanwhile waits in the box until they are there.
+- The copies are tidied up by themselves, and those of a folder nobody worked in for 90 days are deleted.
+- **A deleted conversation comes back whenever you ask for it**: with a full disk Chuck keeps it and tries again, and closing the window asks
+  first when something isn't saved.
+- A conversation whose file was cut off by a crash is put together from what the AI was told, and written back whole.
+- Escaped signs (`\*`, `snake\_case`) are shown as what they are, in the window and in the terminal, and a `&` in a card no longer turns into `&amp;`.
+- **The installer doesn't fetch what you have already.** It and the window say which version is on its way and in how many minutes.
+- The tests no longer depend on how fast the computer is, which is why 19.3.0 never came out: it was ready, but one test was too impatient
+  for GitHub's slow computers. All of it is in this version.
+
 ## 19.3.0
 
 - **New icons.** Chuck's own is drawn anew: the white gi, cut out cleanly, on a dark squircle with a gold rim, sharp in every size. The buttons

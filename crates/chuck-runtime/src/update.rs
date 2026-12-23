@@ -79,11 +79,53 @@ pub fn latest() -> Result<Build, String> {
     Ok(Build { sha, ..Build::default() })
 }
 
-/// Is one newer than the newest that is ready being built and tested now?
-pub fn coming() -> bool {
+/// "2026-12-23T16:03:47Z" in seconds since 1970.
+fn utc(s: &str) -> Option<f64> {
+    let n: Vec<i64> = s.strip_suffix('Z')?.split(['-', 'T', ':']).map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let [y, m, d, h, mi, s] = n[..] else { return None };
+    if !(1970..3000).contains(&y) || !(1..13).contains(&m) || !(1..32).contains(&d) {
+        return None;
+    }
+    // (a year that begins in March has its leap day at the end)
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d - 1 - 719_468;
+    Some((days * 86_400 + h * 3600 + mi * 60 + s) as f64)
+}
+
+/// One newer than the newest that is ready, being built and tested now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coming {
+    pub build: Build,
+    /// Until it is ready, about.
+    pub minutes: u32,
+}
+
+impl Coming {
+    pub fn said(&self) -> String {
+        format!("{} is being tested right now and should be ready in about {} minutes", self.build.name(), self.minutes)
+    }
+
+    /// What GitHub says of the newest push, and how long it has been at it.
+    fn told(runs: &str, now: f64) -> Option<Coming> {
+        let v: serde_json::Value = serde_json::from_str(runs).ok()?;
+        let r = &v["workflow_runs"][0];
+        let sha = r["head_sha"].as_str().filter(|s| is_sha(s))?;
+        r["status"].as_str().filter(|s| *s != "completed")?;
+        let began = ["run_started_at", "created_at"].iter().find_map(|k| utc(r[*k].as_str()?)).unwrap_or(now);
+        // (building and testing it takes a quarter of an hour)
+        let minutes = (15.0 - (now - began) / 60.0).clamp(2.0, 15.0).ceil() as u32;
+        Some(Coming { build: Build { sha: sha.into(), version: String::new() }, minutes })
+    }
+}
+
+pub fn coming() -> Option<Coming> {
     let runs = get(&format!("https://api.github.com/repos/{REPO}/actions/runs?branch={BRANCH}&event=push&per_page=1"), "application/vnd.github+json");
-    let Ok((200, t)) = runs else { return false };
-    serde_json::from_str::<serde_json::Value>(&t).is_ok_and(|v| v["workflow_runs"][0]["status"].as_str().is_some_and(|s| s != "completed"))
+    let mut c = Coming::told(&runs.ok().filter(|r| r.0 == 200)?.1, chuck_daemon::now())?;
+    // (its number, as its own files say it)
+    if let Ok((200, t)) = get(&format!("https://raw.githubusercontent.com/{REPO}/{}/Cargo.toml", c.build.sha), "*/*") {
+        c.build.version = t.lines().find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"')).unwrap_or("").into();
+    }
+    Some(c)
 }
 
 /// What an update check found.
@@ -97,7 +139,7 @@ pub enum Found {
 
 pub fn check() -> Result<Found, String> {
     let latest = latest()?;
-    let _ = mark_checked(&latest);
+    let _ = mark_checked(&latest, None);
     Ok(match installed() {
         Some(i) if latest.sha.starts_with(&i) || i.starts_with(&latest.sha) => Found::UpToDate(i),
         Some(i) => Found::Newer { installed: i, latest },
@@ -124,11 +166,18 @@ pub fn due() -> bool {
     on && !(0.0..CHECK_EVERY).contains(&ago)
 }
 
-/// The quiet check: only a build that is ready counts, and no answer is no news.
+/// The quiet check: only a build that is ready counts, and no answer is no
+/// news. One that is on its way is looked for again when it should be there.
 pub fn look() {
     if let Some(b) = ready() {
-        let _ = mark_checked(&b);
+        let next = if newer(installed(), b.clone()).is_none() { coming() } else { None };
+        let _ = mark_checked(&b, next.as_ref());
     }
+}
+
+/// The one that was said to be on its way: look for it when it should be there.
+pub fn expect(c: &Coming) {
+    let _ = mark_checked(&last().1, Some(c));
 }
 
 /// The newer build the last check found, if it isn't in yet.
@@ -141,12 +190,14 @@ fn newer(installed: Option<String>, latest: Build) -> Option<Build> {
     (is_sha(&latest.sha) && !latest.sha.starts_with(&i) && !i.starts_with(&latest.sha)).then_some(latest)
 }
 
-fn mark_checked(latest: &Build) -> std::io::Result<()> {
+fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
     let p = state_path();
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, serde_json::json!({"checked": chuck_daemon::now(), "latest": latest.sha, "version": latest.version}).to_string())
+    // (as if it had been looked at so long ago that it is time again then)
+    let checked = chuck_daemon::now() - next.map_or(0.0, |c| CHECK_EVERY - 60.0 * f64::from(c.minutes));
+    std::fs::write(p, serde_json::json!({"checked": checked, "latest": latest.sha, "version": latest.version}).to_string())
 }
 
 /// Download the branch's installer and run it (no system packages, no voice
@@ -212,7 +263,7 @@ fn strip_ansi(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::Build;
+    use super::{utc, Build, Coming};
 
     #[test]
     fn colours_are_dropped_from_the_installer_output() {
@@ -228,6 +279,17 @@ mod tests {
         assert_eq!(super::newer(Some(a[..12].into()), build(&a)), None);
         // built by hand, or never looked
         assert_eq!((super::newer(None, build(&b)), super::newer(Some(b), Build::default())), (None, None));
+    }
+
+    #[test]
+    fn one_on_its_way_says_when() {
+        let runs = |status: &str| format!(r#"{{"workflow_runs":[{{"head_sha":"{}","status":"{status}","run_started_at":"2026-12-23T16:03:47Z"}}]}}"#, "e".repeat(40));
+        let at = utc("2026-12-23T16:03:47Z").unwrap();
+        assert_eq!(at, 1_798_041_827.0);
+        let left = |after: f64| Coming::told(&runs("in_progress"), at + after * 60.0).unwrap();
+        assert_eq!((left(0.0).minutes, left(5.5).minutes, left(40.0).minutes, left(-9.0).minutes), (15, 10, 2, 15));
+        assert_eq!(left(5.0).said(), "A new Chuck is being tested right now and should be ready in about 10 minutes");
+        assert!(Coming::told(&runs("completed"), at).is_none() && Coming::told("<html>", at).is_none() && Coming::told(r#"{"workflow_runs":[]}"#, at).is_none());
     }
 
     #[test]

@@ -155,7 +155,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
     if list {
         let st = look::style();
         for (n, p) in pts.iter().enumerate().take(20) {
-            let differ = match sh.changed_since(&p.sha).len() { 0 => "as it is now".to_string(), 1 => "1 file is different now".into(), k => format!("{k} files are different now") };
+            let differ = match sh.changed_since(&p.sha).len() { 0 if sh.is_as_it_was(&p.sha) => "as it is now".to_string(), 0 => "only what git ignores is different now".into(), 1 => "1 file is different now".into(), k => format!("{k} files are different now") };
             println!("{}", look::row(&format!("{:>3}  {:<13}", n + 1, ago(p.at)), &format!("{}  {}", p.label.trim_start_matches("chuck: "), st.dim(&format!("{differ} · {}", &p.sha[..10]))), 20, look::wide()));
         }
         println!("\n{}", st.dim("chuck rewind N puts the folder back to one of them"));
@@ -173,6 +173,9 @@ fn cmd_rewind(args: &[String]) -> i32 {
         Ok((undo, changed)) => {
             look::say(&format!("{} is as it was {} ({}): {} put back.", sh.work.display(), match ago(p.at) { a if a == "just now" => "a moment ago".into(), a => a }, p.label.trim_start_matches("chuck: "),
                                match changed.len() { 1 => "1 file".into(), n => format!("{n} files") }));
+            if let Some(l) = sh.lost_said(&p.sha) {
+                look::say(&l.replace('`', ""));
+            }
             println!("To undo that:  chuck rewind -C {} {}", look::typed(&sh.work), &undo[..10]);
             0
         }
@@ -442,7 +445,7 @@ fn main() {
         Some("update") => match chuck_runtime::update::check() {
             Err(e) => fail(&format!("couldn't ask GitHub: {e}")),
             Ok(chuck_runtime::update::Found::UpToDate(_)) => {
-                println!("This is the newest Chuck that is ready ({VERSION}).{}", if chuck_runtime::update::coming() { "\nA newer one is being tested right now: try again in about 15 minutes." } else { "" });
+                println!("This is the newest Chuck that is ready ({VERSION}).{}", chuck_runtime::update::coming().map_or(String::new(), |c| format!("\n{}. Run this again then.", c.said())));
                 0
             }
             Ok(chuck_runtime::update::Found::Newer { latest, .. } | chuck_runtime::update::Found::Unknown { latest }) => {

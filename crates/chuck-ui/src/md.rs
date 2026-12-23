@@ -2,6 +2,8 @@
 //! lists, quotes, tables, **bold**, *italic*, `code`, links and fenced code
 //! blocks.
 
+use chuck_core::escapes;
+
 /// A reply split into prose (as Pango markup) and code blocks.
 #[derive(Debug, PartialEq)]
 pub enum Part {
@@ -313,7 +315,7 @@ pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
     let (text, formulas) = crate::formula::hold(&chuck_tools::close_up(&crate::shown(text)));
     let text = text.as_str();
-    let cell = |c: &String| inline(&escape(&unhtml(c)));
+    let cell = |c: &String| inline(&escape(&unhtml(&escapes::hold(c))));
     let mut parts = Vec::new();
     let mut prose: Vec<String> = Vec::new();
     let mut lines = text.lines().peekable();
@@ -361,7 +363,7 @@ pub fn parse(text: &str) -> Vec<Part> {
             parts.extend(fenced(line, ticks, &mut lines));
             continue;
         }
-        let e = escape(&unhtml(line));
+        let e = escape(&unhtml(&escapes::hold(line)));
         let te = e.trim_start();
         let depth = ((e.len() - te.len()) / 2).min(4);
         let numbered = te.split_once(['.', ')']).filter(|(n, r)| !n.is_empty() && n.len() <= 3
@@ -416,11 +418,17 @@ pub fn parse(text: &str) -> Vec<Part> {
         }
     }
     flush(&mut prose, &mut parts);
+    let whole = |m: &mut String| {
+        if let std::borrow::Cow::Owned(t) = escapes::put(m, |c| escape(&c.to_string())) {
+            *m = t;
+        }
+        formulas.put(m, false);
+    };
     for p in &mut parts {
         match p {
-            Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => formulas.put(m, false),
-            Part::List(l) => l.iter_mut().for_each(|i| formulas.put(&mut i.2, false)),
-            Part::Table { head, rows, .. } => head.iter_mut().chain(rows.iter_mut().flatten()).for_each(|c| formulas.put(c, false)),
+            Part::Prose(m) | Part::Quote(m) | Part::Heading { text: m, .. } => whole(m),
+            Part::List(l) => l.iter_mut().for_each(|i| whole(&mut i.2)),
+            Part::Table { head, rows, .. } => head.iter_mut().chain(rows.iter_mut().flatten()).for_each(whole),
             Part::Code { text, .. } => formulas.put(text, true),
             Part::Rule | Part::Formula(_) => {}
         }
@@ -430,6 +438,26 @@ pub fn parse(text: &str) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn escaped_marks_are_drawn_as_what_they_are() {
+        let one = |s: &str| match &super::parse(s)[..] { [super::Part::Prose(p)] => p.clone(), o => panic!("{s}: {o:?}") };
+        for (written, drawn) in [
+            (r"5 \* 3 \* 2, snake\_case\_name and \*not leaning\*", "5 * 3 * 2, snake_case_name and *not leaning*"),
+            (r"**\*bold star\*** and `a\*b`", r"<b>*bold star*</b> and <tt>a\*b</tt>"),
+            (r"a \< b \& c", "a &lt; b &amp; c"), (r"1\. no list", "1. no list"), (r"\- no item", "- no item"), (r"\# no heading", "# no heading"),
+            (r"C:\Users\_new", r"C:\Users\_new"), (r"see https://a.org/x\_y here", "see <a href=\"https://a.org/x_y\">https://a.org/x_y</a> here"),
+            ("There is no folder `a&b`.", "There is no folder <tt>a&amp;b</tt>."),
+        ] {
+            assert_eq!(one(written), drawn, "{written}");
+        }
+        // a title in a card: only words, whatever is in it
+        for t in ["m1m code **bold", "a_b_c & <b>d</b> &amp;", "[x](a.org) [1] `y` $5 $6"] {
+            assert_eq!(one(&format!("One is in **{}**: open it.", chuck_core::escapes::plain(t))), format!("One is in <b>{}</b>: open it.", super::escape(t)));
+        }
+        let table = super::parse("| a |\n|---|\n| x\\_y\\* |");
+        assert!(matches!(&table[..], [super::Part::Table { rows, .. }] if rows[0][0] == "x_y*"), "{table:?}");
+    }
+
     use super::*;
     use chuck_core::Lean;
 

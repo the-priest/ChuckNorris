@@ -444,6 +444,7 @@ impl Runtime {
             _ => None,
         };
         self.events.emit(Event::Finished(outcome.clone()));
+        run.tidy();
         JobReport { outcome, gate, lead, folder: run.root.clone(), tokens, usd, checkpoint, resume, unheard }
     }
 }

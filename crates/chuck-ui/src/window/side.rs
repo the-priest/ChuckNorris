@@ -237,17 +237,18 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
             // (each time has a number of its own: the same one may be deleted again a moment later)
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = N.fetch_add(1, Ordering::Relaxed);
-            st.deleted.push((n, d, open));
+            st.deleted.push((n, d, open, false));
             let sh = shared.clone();
             let t = st.toast_with(&format!("Deleted “{}”", chuck_core::evidence::clip(&crate::shown(&l.title), 40)), "Undo", 10, move || put_back(&sh, n));
             // (nothing keeps it once its message is gone)
             let sh = shared.clone();
             t.connect_dismissed(move |_| {
                 let sh = sh.clone();
-                glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                    if let Ok(mut st) = sh.try_borrow_mut() {
-                        st.deleted.retain(|x| x.0 != n);
-                    }
+                // (while it fades it can still be clicked, and a busy computer takes its time over that)
+                glib::timeout_add_local(Duration::from_secs(20), move || {
+                    let Ok(mut st) = sh.try_borrow_mut() else { return glib::ControlFlow::Continue };
+                    st.deleted.retain(|x| x.0 != n || x.3);
+                    glib::ControlFlow::Break
                 });
             });
         }
@@ -258,17 +259,37 @@ pub(super) fn delete(shared: &Shared, l: &chat::Listed) {
 
 /// What was deleted the `n`th time, back where it was.
 pub(super) fn put_back(shared: &Shared, n: u64) {
-    let Ok(mut st) = shared.try_borrow_mut() else { return };
+    let Ok(mut st) = shared.try_borrow_mut() else {
+        let sh = shared.clone();
+        glib::timeout_add_local_once(Duration::from_millis(30), move || put_back(&sh, n));
+        return;
+    };
     let Some(i) = st.deleted.iter().position(|x| x.0 == n) else { return };
-    let (_, d, open) = st.deleted.remove(i);
-    match d.back() {
-        // it was the open one, and nothing has been said since: open it is again
-        Ok(p) if open && st.running.is_none() && st.saved.entries.is_empty() => {
-            let folder = st.folder.clone();
-            st.open_talk(folder, p.to_path_buf(), shared);
-        }
-        Ok(_) => refresh_chats(&st, shared),
-        Err(e) => st.toast(&chuck_runtime::words::unnumbered(&format!("Couldn't bring it back: {e}"))),
+    // (a message that fades can be clicked once more, and the same conversation may be deleted a second time by then,
+    // here or in another window: whichever it was, it is there again, with all that was in it)
+    let path = st.deleted[i].1.path().to_path_buf();
+    let mut back = Ok(());
+    for d in st.deleted.iter_mut().filter(|d| d.1.path() == path) {
+        let r = d.1.back();
+        // (a full disk, say: only the window still has it, and it stays until it is on the disk again)
+        d.3 = r.is_err();
+        back = back.and(r);
+    }
+    if let Err(e) = back {
+        let sh = shared.clone();
+        st.toast_with(&chuck_runtime::words::unnumbered(&format!("Couldn't bring it back: {e}")), "Try again", 0, move || put_back(&sh, n));
+        return;
+    }
+    let mut was_open = false;
+    for d in st.deleted.iter_mut().filter(|d| d.1.path() == path) {
+        was_open |= std::mem::take(&mut d.2);
+    }
+    // it was the open one, and nothing has been said since: open it is again
+    if was_open && st.running.is_none() && st.saved.entries.is_empty() {
+        let folder = st.folder.clone();
+        st.open_talk(folder, path, shared);
+    } else {
+        refresh_chats(&st, shared);
     }
 }
 
@@ -317,7 +338,7 @@ pub(super) fn refresh_checkpoints(st: &State, shared: &Shared) {
     let points = st.project().and_then(|f| chuck_store::Shadow::new(&f, &chuck_store::checkpoint::default_store()).ok())
         .map(|sh| sh.points(15)).unwrap_or_default();
     let sh = shared.clone();
-    st.panel.set_checkpoints(&points, st.running.is_some(), Rc::new(move |sha: String| rewind(&sh, &sha)));
+    st.panel.set_checkpoints(&points, st.running.is_some() || st.putting_back, Rc::new(move |sha: String| rewind(&sh, &sha)));
 }
 
 pub(super) fn rewind(shared: &Shared, sha: &str) {
@@ -331,24 +352,54 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
             files back would take its changes with it. Stop it first, or wait until it's done.".into(), opens: vec![] });
         return;
     }
-    let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.restore(sha));
-    let (kind, class, text) = match r {
-        Ok((_, changed)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(&folder))),
-        Ok((_, changed)) => {
-            let mut names: Vec<String> = changed.iter().take(8).map(|f| format!("- `{f}`")).collect();
-            if changed.len() > 8 {
-                names.push(format!("- and {} more", changed.len() - 8));
-            }
-            ("Put back", "info-card", format!("{} in `{}`:\n\n{}\n\nWant it back after all? The newest point under **Go back to**, on the right, has \
-                everything as it was a moment ago.", if changed.len() == 1 { "One file".to_string() } else { format!("{} files", changed.len()) },
-                tilde(&folder), names.join("\n")))
-        }
-        Err(e) => ("Couldn't put it back", "gap-card", e.to_string()),
-    };
-    st.add(Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] });
-    st.save();
+    if st.putting_back {
+        st.toast("Chuck is putting files back: one moment");
+        return;
+    }
+    st.putting_back = true;
     refresh_checkpoints(&st, shared);
-    refresh_chats(&st, shared);
+    let (tx, rx) = channel();
+    let sha = sha.to_string();
+    std::thread::Builder::new().name("put-back".into()).spawn(move || {
+        let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| Ok((s.restore(&sha)?.1, s.lost_said(&sha))));
+        let (kind, class, mut text, lost) = match r {
+            Ok((changed, lost)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(&folder)), lost),
+            Ok((changed, lost)) => {
+                let mut names: Vec<String> = changed.iter().take(8).map(|f| format!("- `{f}`")).collect();
+                if changed.len() > 8 {
+                    names.push(format!("- and {} more", changed.len() - 8));
+                }
+                ("Put back", "info-card", format!("{} in `{}`:\n\n{}\n\nWant it back after all? The newest point under **Go back to**, on the right, has \
+                    everything as it was a moment ago.", if changed.len() == 1 { "One file".to_string() } else { format!("{} files", changed.len()) },
+                    tilde(&folder), names.join("\n")), lost)
+            }
+            Err(e) => ("Couldn't put it back", "gap-card", e.to_string(), None),
+        };
+        if let Some(l) = lost {
+            text = format!("{text}\n\n{l}");
+        }
+        let _ = tx.send(Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] });
+    }).ok();
+    // (it is said in the conversation it was asked in, whichever is open then)
+    let (sh, id) = (shared.clone(), st.saved.id.clone());
+    glib::timeout_add_local(Duration::from_millis(40), move || {
+        use std::sync::mpsc::TryRecvError::Empty;
+        let r = rx.try_recv();
+        if matches!(r, Err(Empty)) {
+            return glib::ControlFlow::Continue;
+        }
+        let mut st = sh.borrow_mut();
+        st.putting_back = false;
+        if let Ok(card) = r {
+            within(&mut st, &id, |st| {
+                st.add(card);
+                st.save();
+            });
+        }
+        refresh_checkpoints(&st, &sh);
+        refresh_chats(&st, &sh);
+        glib::ControlFlow::Break
+    });
 }
 
 /// What jobs left running, in the panel: this conversation's first.

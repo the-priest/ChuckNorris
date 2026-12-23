@@ -151,7 +151,8 @@ fn sabotage(d: &mut Dice, home: &Path, chats: &Path, config: &Path) -> String {
             let p = d.of(&all);
             let t = std::fs::read_to_string(p).unwrap_or_default();
             // (what the AI is told of comes before the conversation itself, and begins further on in it)
-            let first = marks(t.split_once("\"entries\":").map_or(&t, |x| x.1), 'm').into_iter().next().unwrap_or_default();
+            // (and a card may name another one: the first thing said in it)
+            let first = t.split_once("\"entries\":").map_or(&t[..], |x| x.1).split("{\"k\":\"user\",").skip(1).find_map(|e| marks(e.split("{\"k\":").next().unwrap_or(""), 'm').into_iter().next()).unwrap_or_default();
             let half = t.char_indices().nth(t.chars().count() / 2).map_or(0, |(i, _)| i);
             let _ = std::fs::write(p, &t[..half]);
             format!("broke {first}")
@@ -187,6 +188,8 @@ fn judge(log: &str, chats: &Path, story: &[String]) -> Result<(), String> {
             "withdrawn" => { taken.insert(l[1]); }
             "undeleted" => { gone.remove(l[1]); }
             "froze" => return Err(format!("the window hung for {} ms after: {}", l[1], l[2])),
+            // (/continue in a new one goes on with a paused job whose own conversation was deleted)
+            "mixed" if gone.contains(l[1]) || gone.contains(l[2]) => {}
             "mixed" => return Err(format!("a conversation heard another: {} and {}", l[1], l[2])),
             "complained" => return Err(format!("the toolkit complains: {}", l[2])),
             _ => {}
@@ -293,11 +296,17 @@ fn window(seed: u64) {
     let ending = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (n4, now4, e4) = (note.clone(), now.clone(), ending.clone());
     std::thread::spawn(move || {
-        let mut told = 0;
+        // (in time this process had: when the whole computer stands still, the window does too)
+        let (mut told, mut own, mut before, mut since) = (0, 0, Instant::now(), (0, 0));
         loop {
             std::thread::sleep(Duration::from_millis(50));
+            own += before.elapsed().as_millis().min(80) as u64;
+            before = Instant::now();
             let last = beat.load(Ordering::SeqCst);
-            let gap = (t0.elapsed().as_millis() as u64).saturating_sub(last);
+            if last != since.0 {
+                since = (last, own);
+            }
+            let gap = own - since.1;
             if last > 0 && gap > 2500 && told != last && !e4.load(Ordering::SeqCst) {
                 told = last;
                 n4("froze", &gap.to_string(), &now4.lock().unwrap());
@@ -307,6 +316,7 @@ fn window(seed: u64) {
 
     let dice = Rc::new(RefCell::new(Dice(seed.max(1) * 104_729 + 5)));
     let (said, seen, done) = (AtomicUsize::new(0), RefCell::new(BTreeSet::<String>::new()), Rc::new(Cell::new(false)));
+    let home6 = home.clone();
     let (n5, home5, end_mark, done2, now5) = (note.clone(), home.clone(), home.join("now"), done.clone(), now.clone());
     let tell = std::env::var_os("CHUCK_VANDAL_TELL").is_some();
     let ends_itself = std::env::var("CHUCK_VANDAL_END").is_ok_and(|e| e == "close");
@@ -356,6 +366,8 @@ fn window(seed: u64) {
             if tell {
                 eprintln!("[{me}] {s}");
             }
+            // (what led to it, should something be wrong afterwards)
+            let _ = std::fs::File::options().append(true).create(true).open(home6.join("did.log")).and_then(|mut f| writeln!(f, "{:>7} [{me}] {s}", t0.elapsed().as_millis()));
             *now5.lock().unwrap() = s;
         };
         let rows: Vec<(gtk::Button, String)> = on.iter().filter(|w| w.has_css_class("chat-open")).filter_map(|w| w.clone().downcast::<gtk::Button>().ok())

@@ -139,7 +139,7 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
     enum Said {
         Line(String),
         /// (true: it is in; false: there is none newer, and what is on its way)
-        End(Result<bool, String>, bool),
+        End(Result<bool, String>, Option<update::Coming>),
     }
     let f = &st.ui.fresh;
     let before = f.stage.get();
@@ -156,7 +156,10 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
             Ok(update::Found::UpToDate(_)) => Ok(false),
             Ok(_) => update::run(&mut |l| { let _ = tx.send(Said::Line(l.trim_start_matches(['▸', '✓', ' ']).chars().take(140).collect())); }).map(|_| true),
         };
-        let coming = matches!(end, Ok(false)) && update::coming();
+        let coming = if matches!(end, Ok(false)) { update::coming() } else { None };
+        if let Some(c) = &coming {
+            update::expect(c);
+        }
         let _ = tx.send(Said::End(end, coming));
     }).ok();
     let (row, win) = (f.clone(), st.ui.window.clone());
@@ -177,7 +180,7 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
                     let e = match end {
                         Ok(true) => card("UPDATED", "done-card", "The newest Chuck is in. Type `/restart` to open it, or click **Updated** on the left. Your conversations stay.".into()),
                         Ok(false) => card("UP TO DATE", "done-card", format!("This is the newest Chuck that is ready ({}).{}", env!("CARGO_PKG_VERSION"),
-                                                                                     if coming { " A newer one is being tested right now: look again in about 15 minutes." } else { "" })),
+                                                                                     coming.map_or(String::new(), |c| format!(" {}. It shows on the left then, and one click puts it in.", c.said())))),
                         Err(e) => card("UPDATE FAILED", "gap-card", format!("{e}\n\nNothing changed: this Chuck still works. \
                             The full installer is: `curl -fsSL https://raw.githubusercontent.com/{}/{}/install.sh | bash`", update::REPO, update::BRANCH)),
                     };

@@ -55,6 +55,8 @@ pub struct LeadRun<'a> {
     /// The folder's rewind history (the window's shadow repo).
     pub(crate) shadow: Option<chuck_store::Shadow>,
     pub first_checkpoint: Option<String>,
+    /// The last one couldn't be taken: no more are tried.
+    no_more_points: bool,
     /// The user's words while the job runs.
     pub steer: Option<Receiver<String>>,
     /// What came in while something was waited for, not read yet.
@@ -255,7 +257,7 @@ impl<'a> LeadRun<'a> {
         LeadRun { ctx, id, root: root.to_path_buf(), gate: Arc::new(Mutex::new(gate)),
                   answers: answers.map(|a| Arc::new(Mutex::new(a))), store, mutated: false,
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
-                  first_checkpoint: None, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
+                  first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, think_hard: 0, scheduled: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new() }
@@ -324,7 +326,7 @@ impl<'a> LeadRun<'a> {
         }
         let (shadow, job) = Self::guard(self.ctx, &root, &self.store);
         (self.shadow, self.snapshot_job) = (shadow, job);
-        self.first_checkpoint = None;
+        (self.first_checkpoint, self.no_more_points) = (None, false);
         self.root = root.clone();
         self.whole = false;
         {
@@ -344,14 +346,15 @@ impl<'a> LeadRun<'a> {
     /// checkpoints off for this job (said once), never the job itself.
     fn checkpoint(&mut self, label: &str) {
         self.checkpointed();
-        let Some(sh) = &self.shadow else { return };
+        let Some(sh) = self.shadow.as_ref().filter(|_| !self.no_more_points) else { return };
         match sh.snapshot(&format!("chuck: {label}")) {
             Ok(sha) => {
                 self.first_checkpoint.get_or_insert(sha);
             }
+            // (how the job found it is kept, and can still be gone back to)
             Err(e) => {
-                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("rewind is off for this folder: {e}") });
-                self.shadow = None;
+                self.no_more_points = true;
+                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("from here on there are no points to go back to but the start of this job: {e}") });
             }
         }
     }
@@ -445,7 +448,7 @@ impl<'a> LeadRun<'a> {
                 self.first_checkpoint.get_or_insert(sha);
             }
             Ok(Err(e)) => {
-                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("rewind is off for this folder: {e}") });
+                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("what this job changes can't be put back with undo: {e}") });
                 self.shadow = None;
             }
             Err(_) => self.shadow = None,
@@ -465,12 +468,19 @@ impl<'a> LeadRun<'a> {
         (!same).then_some(cp)
     }
 
+    /// The job is over: its checkpoints are put in order, while nothing waits for them.
+    pub fn tidy(&self) {
+        if let (Some(sh), Some(store)) = (self.shadow.clone(), self.ctx.cfg.checkpoints.clone()) {
+            std::thread::Builder::new().name("chuck-tidy".into()).spawn(move || chuck_store::Shadow::tidy(&store, Some(&sh))).ok();
+        }
+    }
+
     /// The real change to the folder since the job began: against the
     /// checkpoint it started from (a continued job's too), else the copy.
     pub(crate) fn measure(&mut self) -> Option<(String, usize)> {
         self.checkpointed();
         if let (Some(sh), Some(cp)) = (&self.shadow, &self.first_checkpoint) {
-            let d = sh.diff_since(cp, 400_000);
+            let d = sh.diff_since(cp, 400_000).ok()?;
             let lines = d.lines().filter(|l| (l.starts_with('+') && !l.starts_with("+++"))
                 || (l.starts_with('-') && !l.starts_with("---"))).count();
             return Some((d, lines));

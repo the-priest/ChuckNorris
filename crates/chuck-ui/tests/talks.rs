@@ -36,7 +36,7 @@ fn main() {
         }
     });
     let then = [(700, "new"), (900, "say job beta: paint it"), (1900, "new"), (2100, "say job gamma: say hello"), (3000, "open beta"),
-                (3300, "say blue please"), (4500, "open alpha")].map(|(ms, s)| (ms, s.to_string())).to_vec();
+                (3010, "till which colour"), (3300, "say blue please"), (4000, "idle"), (4500, "open alpha")].map(|(ms, s)| (ms, s.to_string())).to_vec();
     let code = chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(model)), folder: Some(proj.clone()), send: Some("job alpha: make a.txt".into()),
                                                  shot: Some((home.join("end.png"), 6500)), width: 1280, height: 860, open: Some(vec!["gate".into()]),
                                                  then, ..Default::default() });

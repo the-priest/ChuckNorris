@@ -1,6 +1,7 @@
 //! What a message that starts with a slash does.
 
 use super::*;
+use chuck_core::escapes::{code, plain};
 use chuck_runtime::account;
 use chuck_sandbox::Access;
 
@@ -55,7 +56,7 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
     match cmd {
         "/folder" | "/open" if !arg.is_empty() => {
             let Some(to) = chuck_sandbox::resolve(arg, &st.folder).filter(|p| p.is_dir()).and_then(|p| p.canonicalize().ok()) else {
-                st.add(card("No such folder", "gap-card", format!("There is no folder `{}`.", md::escape(arg))));
+                st.add(card("No such folder", "gap-card", format!("There is no folder {}.", code(arg))));
                 return Slash::Done;
             };
             let sh = shared.clone();
@@ -91,11 +92,11 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
                     account::put(&mut s, p.id, "model", m);
                     let _ = s.save();
                     load_models(st);
-                    card("Another AI", "info-card", format!("`{}` thinks from the next message on.", md::escape(short(m))))
+                    card("Another AI", "info-card", format!("{} thinks from the next message on.", code(short(m))))
                 }
                 _ if have.is_empty() => card("Not connected", "gap-card", "Which models there are is known once Chuck is connected: `/connect`.".into()),
-                _ if fits.is_empty() => card("No such model", "gap-card", format!("Your account has no model called `{}`. `/model` alone lists them.", md::escape(arg))),
-                _ => card("Which one?", "gap-card", format!("{}\n\nSay `/model` and enough of its name.", fits.iter().take(12).map(|m| format!("- `{}`", md::escape(m))).collect::<Vec<_>>().join("\n"))),
+                _ if fits.is_empty() => card("No such model", "gap-card", format!("Your account has no model called {}. `/model` alone lists them.", code(arg))),
+                _ => card("Which one?", "gap-card", format!("{}\n\nSay `/model` and enough of its name.", fits.iter().take(12).map(|m| format!("- {}", code(m))).collect::<Vec<_>>().join("\n"))),
             };
             st.add(e);
             return Slash::Done;
@@ -179,7 +180,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             } else {
                 let mut t = format!("{} snags recorded, most often first:\n\n", all.len());
                 for (kind, n, last) in chuck_store::snags::summary(&all).into_iter().take(15) {
-                    t.push_str(&format!("- **{kind}** ×{n}, last: {}\n", md::escape(&one_line(&last, 220))));
+                    t.push_str(&format!("- **{kind}** ×{n}, last: {}\n", plain(&one_line(&last, 220))));
                 }
                 t.push_str(&format!("\nThe whole log: `{}`.", p.display()));
                 t
@@ -210,7 +211,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             st.saved.name = name;
             st.save();
             refresh_chats(st, shared);
-            let e = card("Renamed", "info-card", format!("This conversation is called “{}” now.", md::escape(&st.saved.name)));
+            let e = card("Renamed", "info-card", format!("This conversation is called “{}” now.", plain(&st.saved.name)));
             st.add(e);
         }
         "/export" => {
@@ -237,10 +238,16 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 let sh = shared.clone();
                 crate::next(move || rewind(&sh, &cp));
             } else {
-                let diff = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store())
-                    .map(|s| s.diff_since(&cp, 60_000)).unwrap_or_else(|e| format!("(couldn't read the checkpoint: {e})"));
-                st.add(card("Changes since the last job started", "info-card", if diff.trim().is_empty() {
-                    "Nothing has changed.".into() } else { crate::code::told(diff.trim_end()) }));
+                let (tx, rx) = channel();
+                std::thread::Builder::new().name("diff".into()).spawn(move || {
+                    let diff = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.diff_since(&cp, 60_000));
+                    let _ = tx.send(match diff {
+                        Ok(d) if d.trim().is_empty() => card("Changes since the last job started", "info-card", "Nothing has changed.".into()),
+                        Ok(d) => card("Changes since the last job started", "info-card", crate::code::told(d.trim_end())),
+                        Err(e) => card("Couldn't compare", "gap-card", format!("What changed can't be told right now: {e}.")),
+                    });
+                }).ok();
+                st.later.push(rx);
             }
         }
         "/doctor" => {

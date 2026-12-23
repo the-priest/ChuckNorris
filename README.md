@@ -93,8 +93,11 @@ when nothing it tries works, or when you stop it. Then it says what is missing, 
 exactly there, even after a restart.
 
 **It can go back.** Before each step that changes a project, Chuck takes a snapshot, kept outside your project and your
-own git. `/diff` shows every change, and `/undo` puts it all back. That covers the project's files. A program it
-installed or a setting it changed elsewhere on the computer is undone by asking for it.
+own git. `/diff` shows every change, and `/undo` puts it all back, byte for byte: files, folders, links, rights, and
+git repositories inside the project with their history. What git ignores comes back too, as long as it is small. Big
+ignored files, and what can be made again (`node_modules`, `target`), aren't kept, and Chuck says so when one is missing.
+It covers the project's files: a program it installed, or a setting it changed elsewhere on the computer, is undone by
+asking for it. It is no backup: the snapshots are on the same disk, and those nobody used for 90 days are deleted.
 
 ## What it may do without asking
 

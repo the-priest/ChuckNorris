@@ -89,7 +89,7 @@ pub struct Options {
     pub attach: Vec<PathBuf>,
     /// What the user does after so many ms, for a scripted session: `new`,
     /// `say <text>`, `open <words of its title>`, `rename <words> as <name>`, `delete <words>`, `back`, `menu <words>`,
-    /// `unfold`, `talk`, `mic`, `stop`.
+    /// `unfold`, `talk`, `mic`, `stop`; `idle` waits until no job runs, `till <words>` until they are on the screen (or in the conversation's file).
     pub then: Vec<(u64, String)>,
     /// A scripted session keeps checkpoints here, as a real one does (None: none).
     pub checkpoints: Option<PathBuf>,
@@ -323,12 +323,15 @@ struct State {
     /// The voice is being fetched.
     setting_up: Rc<Cell<bool>>,
     /// The conversations that were just deleted, each for as long as its
-    /// message stands, and whether it was the open one.
-    deleted: Vec<(u64, chat::Deleted, bool)>,
+    /// message stands, whether it was the open one, and whether it is wanted
+    /// back and couldn't be written (nothing but this has it then).
+    deleted: Vec<(u64, chat::Deleted, bool, bool)>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
     /// Cards still being worked out off the main thread (/doctor, /update).
     later: Vec<Receiver<Entry>>,
+    /// Files are being put back (/undo): no job starts in the middle of that.
+    putting_back: bool,
     /// A line for the status bar from a background check (an update is out).
     ticks: u64,
     tokens: u64,
@@ -400,7 +403,8 @@ impl State {
         for t in self.away.iter_mut().filter(|t| t.unsaved && !t.saved.empty()) {
             t.unsaved = !chat::save(&t.file, &t.saved, &mut t.kept);
         }
-        !self.unsaved && !self.away.iter().any(|t| t.unsaved && !t.saved.empty())
+        self.deleted.retain(|d| !d.3 || d.1.back().is_err());
+        !self.unsaved && !self.away.iter().any(|t| t.unsaved && !t.saved.empty()) && !self.deleted.iter().any(|d| d.3)
     }
 
     /// What is in the box is kept: with its conversation, or by itself while nothing was said yet.
@@ -968,6 +972,14 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     if text.is_empty() {
         return;
     }
+    if st.putting_back {
+        // (what is asked now is about the files as they will be in a moment)
+        let (sh, id) = (shared.clone(), st.saved.id.clone());
+        glib::timeout_add_local_once(Duration::from_millis(60), move || {
+            within(&mut sh.borrow_mut(), &id, |st| begin(st, &sh, text, images));
+        });
+        return;
+    }
     if let Some(open) = slash::opener(&text).filter(|_| images.is_empty() && !st.behind) {
         let sh = shared.clone();
         crate::next(move || open(&sh));
@@ -1059,7 +1071,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             None => {
                 let other = chuck_runtime::resume::load(&st.folder).and_then(|r| chat::known_by(&r.thread)).filter(|l| l.id != st.saved.id);
                 st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(), text: match other {
-                    Some(l) => format!("No job is paused in this conversation. One is in **{}**: open it in the list on the left.", md::escape(&l.title)),
+                    Some(l) => format!("No job is paused in this conversation. One is in **{}**: open it in the list on the left.", chuck_core::escapes::plain(&l.title)),
                     None => "No job is paused here. Say what you'd like done.".into(),
                 }, opens: vec![] });
                 st.save();
@@ -1247,7 +1259,11 @@ fn tick(shared: &Shared) {
             st.ui.trouble.set_title(&unkept(&why, talk));
             st.ui.trouble.set_revealed(true);
         }
-        None => st.ui.trouble.set_revealed(false),
+        None if st.ui.trouble.is_revealed() => {
+            st.ui.trouble.set_revealed(false);
+            refresh_chats(&st, shared); // (what couldn't be kept until now is in the list from here on)
+        }
+        None => {}
     }
     if let Some(run) = &st.running {
         let ps = run.kernel.as_ref().map(|k| k.ps(true)).unwrap_or_default();
@@ -1811,9 +1827,11 @@ pub fn build(app: &adw::Application, opts: Options) {
     content.add_top_bar(&trouble);
     let sh = slot.clone();
     trouble.connect_button_clicked(move |t| {
-        if let Some(Ok(mut st)) = sh.borrow().as_ref().map(|s| s.try_borrow_mut()) {
+        let Some(sh) = sh.borrow().clone() else { return };
+        if let Ok(mut st) = sh.try_borrow_mut() {
             t.set_revealed(!st.save_all());
-        }
+            refresh_chats(&st, &sh);
+        };
     });
     content.set_content(Some(&split));
     let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&pane)
@@ -1897,7 +1915,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        later: Vec::new(), ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
+        later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)
@@ -1943,9 +1961,29 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
 
     let submit = {
-        let sh = shared.clone();
+        let (sh, send, waits) = (shared.clone(), send.downgrade(), Rc::new(Cell::new(false)));
         move || {
             if send_said(&sh) {
+                return;
+            }
+            if sh.borrow().putting_back {
+                // (it is about the files as they will be in a moment: it stays in the box, and goes by itself then)
+                if waits.replace(true) {
+                    return;
+                }
+                sh.borrow().toast("Chuck is putting files back. This is sent as soon as they are there");
+                let (sh, send, waits, id) = (sh.clone(), send.clone(), waits.clone(), sh.borrow().saved.id.clone());
+                glib::timeout_add_local(Duration::from_millis(40), move || {
+                    let (busy, here) = sh.try_borrow().map_or((true, true), |st| (st.putting_back, st.saved.id == id));
+                    if busy && here {
+                        return glib::ControlFlow::Continue;
+                    }
+                    waits.set(false);
+                    if let Some(b) = send.upgrade().filter(|_| here) {
+                        b.emit_clicked();
+                    }
+                    glib::ControlFlow::Break
+                });
                 return;
             }
             let buf = sh.borrow().ui.input.buffer();
@@ -2220,73 +2258,122 @@ pub fn build(app: &adw::Application, opts: Options) {
         let sh = shared.clone();
         glib::timeout_add_local_once(Duration::from_millis(150), move || start(&sh, text));
     }
-    for (ms, what) in opts.then.clone() {
-        let sh = shared.clone();
-        glib::timeout_add_local_once(Duration::from_millis(ms), move || match what.split_once(' ').unwrap_or((&what, "")) {
-            ("new", _) => sh.borrow_mut().new_chat(&sh),
-            ("say", text) => start(&sh, text.into()),
-            ("type", text) => sh.borrow().ui.input.buffer().set_text(text),
-            ("talk", _) => aloud::talk_clicked(&sh),
-            ("mic", _) => mic_clicked(&sh),
-            ("rename", to) => if let Some((l, name)) = to.split_once(" as ").and_then(|(t, n)| Some((chat::list(400).into_iter().find(|l| l.title.contains(t))?, n))) {
-                rename(&sh, &l, name);
-            },
-            ("delete", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
-                delete(&sh, l);
-            },
-            ("menu", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
-                let near = sh.borrow().ui.chats.clone();
-                row_menu(&sh, l, &near, 40.0, 60.0);
-            },
-            ("back", _) => {
-                let last = sh.borrow().deleted.last().map(|d| d.0);
-                if let Some(n) = last {
-                    put_back(&sh, n);
-                }
-            }
-            ("unfold", _) => {
-                fn all(w: &gtk::Widget) {
-                    if let Some(e) = w.downcast_ref::<gtk::Expander>() {
-                        e.set_expanded(true);
-                    } else if let Some(b) = w.downcast_ref::<gtk::Button>().filter(|b| b.has_css_class("did")) {
-                        b.emit_clicked();
-                    }
-                    let mut next = w.first_child();
-                    while let Some(c) = next {
-                        next = c.next_sibling();
-                        all(&c);
-                    }
-                }
-                let chat = sh.borrow().ui.transcript.clone();
-                all(chat.upcast_ref());
-            }
-            ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
-                open_chat(&sh, l);
-            },
-            _ => {
-                let b = sh.borrow().ui.stop.clone();
-                b.emit_clicked();
-            }
-        });
+    if !opts.then.is_empty() || opts.shot.is_some() {
+        scripted(&shared, &window, opts.then.clone(), opts.shot.clone());
     }
-    if let Some((path, ms)) = opts.shot.clone() {
-        let w = window.clone();
-        let sh = shared.clone();
-        glib::timeout_add_local_once(Duration::from_millis(ms), move || {
+}
+
+/// What happens in a scripted session, each in its time. That time stands still while the computer is too busy to
+/// keep up, and while something is waited for: a slow computer does the same as a fast one, only later.
+fn scripted(shared: &Shared, window: &adw::ApplicationWindow, mut acts: Vec<(u64, String)>, mut shot: Option<(PathBuf, u64)>) {
+    acts.sort_by_key(|a| a.0);
+    let mut acts = std::collections::VecDeque::from(acts);
+    let (sh, w) = (shared.clone(), window.clone());
+    let (mut clock, mut last, mut waits) = (Duration::ZERO, std::time::Instant::now(), Duration::ZERO);
+    glib::timeout_add_local(Duration::from_millis(10), move || {
+        let gone = last.elapsed();
+        last = std::time::Instant::now();
+        while let Some((ms, what)) = acts.front().filter(|a| u128::from(a.0) <= clock.as_millis()).cloned() {
+            let there = match what.split_once(' ').unwrap_or((&what, "")) {
+                ("idle", _) => sh.try_borrow().is_ok_and(|st| !st.any_running() && !st.behind),
+                ("till", words) => sh.try_borrow().is_ok_and(|st| std::fs::read_to_string(&st.file).is_ok_and(|t| t.contains(words))) || shows(w.upcast_ref(), words),
+                // (another window, or a program that a job started, says so)
+                ("after", what) => chuck_sandbox::jail::home().join(what).exists(),
+                _ => true,
+            };
+            if !there && waits < Duration::from_secs(60) {
+                waits += gone;
+                return glib::ControlFlow::Continue;
+            }
+            if !there {
+                eprintln!("scripted: waited a minute for `{what}` ({ms})");
+            }
+            waits = Duration::ZERO;
+            acts.pop_front();
+            act(&sh, &what);
+        }
+        if let Some((path, _)) = shot.take_if(|s| u128::from(s.1) <= clock.as_millis()) {
             tick(&sh);
-            let (w2, sh2) = (w.clone(), sh.clone());
+            let (w, sh) = (w.clone(), sh.clone());
             // (between a change and its layout there is nothing to draw: tried again a moment later)
             let mut tries = 20;
             glib::timeout_add_local(Duration::from_millis(250), move || {
                 tries -= 1;
-                match save_shot(&w2, &path) {
+                match save_shot(&w, &path) {
                     Ok(()) => eprintln!("saved {}", path.display()),
                     Err(_) if tries > 0 => return glib::ControlFlow::Continue,
                     Err(e) => eprintln!("screenshot failed: {e}"),
                 }
-                quit(&w2, &sh2);
+                quit(&w, &sh);
                 glib::ControlFlow::Break
             });
-        });
+        }
+        clock += gone.min(Duration::from_millis(40));
+        if acts.is_empty() && shot.is_none() { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+    });
+}
+
+/// Are these words on the screen?
+fn shows(w: &gtk::Widget, words: &str) -> bool {
+    let mut next = w.first_child();
+    while let Some(c) = next {
+        if c.is_mapped() && (c.downcast_ref::<gtk::Label>().is_some_and(|l| l.text().contains(words)) || shows(&c, words)) {
+            return true;
+        }
+        next = c.next_sibling();
+    }
+    false
+}
+
+/// One thing the user of a scripted session does.
+fn act(sh: &Shared, what: &str) {
+    match what.split_once(' ').unwrap_or((what, "")) {
+        ("idle" | "till" | "after", _) => {}
+        ("undone", what) => drop(std::fs::remove_file(chuck_sandbox::jail::home().join(what))),
+        ("done", what) => drop(std::fs::write(chuck_sandbox::jail::home().join(what), "")),
+        ("new", _) => sh.borrow_mut().new_chat(sh),
+        ("say", text) => start(sh, text.into()),
+        ("type", text) => sh.borrow().ui.input.buffer().set_text(text),
+        ("talk", _) => aloud::talk_clicked(sh),
+        ("mic", _) => mic_clicked(sh),
+        ("rename", to) => if let Some((l, name)) = to.split_once(" as ").and_then(|(t, n)| Some((chat::list(400).into_iter().find(|l| l.title.contains(t))?, n))) {
+            rename(sh, &l, name);
+        },
+        ("delete", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+            delete(sh, l);
+        },
+        ("menu", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+            let near = sh.borrow().ui.chats.clone();
+            row_menu(sh, l, &near, 40.0, 60.0);
+        },
+        ("back", _) => {
+            let last = sh.borrow().deleted.last().map(|d| d.0);
+            if let Some(n) = last {
+                put_back(sh, n);
+            }
+        }
+        ("unfold", _) => {
+            fn all(w: &gtk::Widget) {
+                if let Some(e) = w.downcast_ref::<gtk::Expander>() {
+                    e.set_expanded(true);
+                } else if let Some(b) = w.downcast_ref::<gtk::Button>().filter(|b| b.has_css_class("did")) {
+                    b.emit_clicked();
+                }
+                let mut next = w.first_child();
+                while let Some(c) = next {
+                    next = c.next_sibling();
+                    all(&c);
+                }
+            }
+            let chat = sh.borrow().ui.transcript.clone();
+            all(chat.upcast_ref());
+        }
+        ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
+            open_chat(sh, l);
+        },
+        _ => {
+            let b = sh.borrow().ui.stop.clone();
+            b.emit_clicked();
+        }
     }
 }

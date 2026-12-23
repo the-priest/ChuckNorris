@@ -3,6 +3,7 @@
 //! gate that decides when work is finished.
 
 pub mod donegate;
+pub mod escapes;
 pub mod evidence;
 pub mod kernel;
 pub mod lean;

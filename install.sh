@@ -110,9 +110,19 @@ get_ready() {
   fi
   mkdir -p "${TMP}/${kind}" && tar -xzf "${TMP}/${name}" -C "${TMP}/${kind}" && [ -x "${TMP}/${kind}/chuck" ]
 }
+# have_it: the one that is installed is of this kind and starts (then it is the "download")
+have_it() {
+  local here="${HOME}/.local/bin/chuck" v
+  v="$("$here" version 2>/dev/null)" || return 1
+  case "$v" in *"(terminal)"*) [ "$K" = "terminal" ] || return 1 ;; "chuck "*) [ "$K" = "window" ] || return 1 ;; *) return 1 ;; esac
+  mkdir -p "${TMP}/${K}" && cp "$here" "${TMP}/${K}/chuck"
+}
 HAVE_READY=0
 if [ "$WINDOW" = "1" ]; then K=window; else K=terminal; fi
-if [ -n "$COMMIT" ]; then
+if [ -n "$COMMIT" ] && [ "$COMMIT" = "$HAD" ] && have_it; then
+  # the newest that is ready is here already: nothing to download
+  HAVE_READY=1
+elif [ -n "$COMMIT" ]; then
   step "getting Chuck ${NUMBER:-(${COMMIT:0:12})}"
   if get_ready "$K"; then HAVE_READY=1; ok "downloaded, and its checksum is right"; else info "no ready-made build for this computer (${ARCH})"; fi
 fi
@@ -221,7 +231,7 @@ place() { # replace, never swap under a running copy: a new file, then a rename
   if [ -n "$COMMIT" ]; then printf '%s\n' "$COMMIT" > "${DATA_DIR}/rust-commit"; else rm -f "${DATA_DIR}/rust-commit"; fi
   OK=1
   if [ -n "$COMMIT" ] && [ "$COMMIT" = "$HAD" ]; then
-    ok "$("${HOME}/.local/bin/chuck" version) is the newest that is ready, and you had it already"
+    ok "you have the newest that is ready: $("${HOME}/.local/bin/chuck" version)"
   else
     ok "$("${HOME}/.local/bin/chuck" version) installed"
   fi
@@ -230,12 +240,19 @@ place() { # replace, never swap under a running copy: a new file, then a rename
 # Every version is built and tested before it is handed out, which takes a while:
 # someone who comes for the newest hears that it is on its way.
 being_tested() {
-  local run sha
+  local run sha new began left
   [ "$HAVE_READY" = "1" ] && [ "${CHUCK_DEPS:-1}" != "0" ] || return 0
   run="$(curl -fsSL --max-time 8 "https://api.github.com/repos/${REPO}/actions/runs?branch=${BRANCH}&event=push&per_page=1" 2>/dev/null)" || return 0
   sha="$(printf '%s' "$run" | grep -o '"head_sha": *"[0-9a-f]*"' | head -n 1 | grep -o '[0-9a-f]\{40\}')" || return 0
   if [ "$sha" != "$COMMIT" ] && printf '%s' "$run" | grep -o '"status": *"[a-z_]*"' | head -n 1 | grep -qE 'in_progress|queued|pending|waiting'; then
-    info "a newer one is being tested right now. In about 15 minutes, run this again, or: chuck update"
+    new="$(curl -fsSL --max-time 8 "https://raw.githubusercontent.com/${REPO}/${sha}/Cargo.toml" 2>/dev/null | sed -n 's/^version = "\([0-9][0-9A-Za-z.-]*\)"$/\1/p' | head -n 1)" || true
+    began="$(printf '%s' "$run" | sed -n 's/.*"run_started_at": *"\([0-9TZ:-]*\)".*/\1/p' | head -n 1)"
+    left=$(( 15 - ( $(date +%s) - $(date -d "${began:-now}" +%s 2>/dev/null || date +%s) ) / 60 ))
+    [ "$left" -ge 2 ] || left=2; [ "$left" -le 15 ] || left=15
+    info "${new:+Chuck }${new:-a newer one} came out moments ago and is being tested: ready in about ${left} minutes"
+    if [ "$WINDOW" = "1" ]; then info "Chuck shows it on the left then, and one click puts it in"; else info "then: chuck update"; fi
+    # (so that the window looks for it at its next start, and again when it should be there)
+    rm -f "${HOME}/.config/chucknorris/rust-update.json"
   fi
 }
 if [ "$HAVE_READY" = "1" ]; then

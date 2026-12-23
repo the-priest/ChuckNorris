@@ -13,12 +13,12 @@ use std::sync::Arc;
 type Opened = (&'static str, &'static [(u64, &'static str)], u64);
 
 const WINDOWS: &[Opened] = &[
-    ("ask", &[(200, "say job one: remember my printer")], 1900),
-    ("look", &[(200, "say what printer do I have?")], 1500),
+    ("ask", &[(200, "say job one: remember my printer"), (400, "idle")], 900),
+    ("look", &[(200, "say what printer do I have?"), (400, "idle")], 900),
     ("nothing", &[(300, "say /cost")], 900),
-    ("back", &[(300, "say thanks for that")], 1500),
-    ("stop", &[(200, "say job three: a long one"), (1500, "stop")], 2900),
-    ("go on", &[(300, "say /continue")], 3000),
+    ("back", &[(300, "say thanks for that"), (500, "idle")], 1000),
+    ("stop", &[(200, "say job three: a long one"), (1500, "stop"), (1600, "idle")], 2200),
+    ("go on", &[(300, "say /continue"), (500, "idle")], 1000),
 ];
 
 fn main() {

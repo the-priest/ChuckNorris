@@ -182,7 +182,14 @@ Everything under `~/.config/chucknorris` (settings, keys, rules, devices, schedu
 sign-ins) is readable only by the user. `~/.cache/chuck` can be deleted at any time.
 
 The ledger is a hash chain: each entry carries the hash of the one before, so a changed or missing entry
-shows. Checkpoints are a git repository of Chuck's own, never the project's.
+shows.
+
+Checkpoints are a git repository of Chuck's own for each folder, never the project's, and none of anybody's
+git settings count in it. Beside each point stands what git has no words for: ignored files, empty folders,
+rights, repositories inside. Going back writes everything out next to the project first, then moves it into
+place, so a full disk or a crash in the middle leaves the project as it was or as it is to be. The store is
+packed when it has grown, cut at its oldest points beyond 1 GB, and deleted after 90 days without use.
+`crates/chuck-store/tests/undo.rs` attacks all of it, with random changes too (`CHUCK_UNDO_SEEDS=1000`).
 
 ## Tests
 

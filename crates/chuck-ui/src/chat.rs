@@ -346,8 +346,28 @@ fn salvage(text: &str) -> Option<Saved> {
         let i = text.find(&format!("\"{key}\":\""))? + key.len() + 3;
         serde_json::Deserializer::from_str(&text[i..]).into_iter::<String>().next()?.ok()
     };
-    let s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), ..Saved::default() };
+    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), ..Saved::default() };
+    remembered(&mut s);
     (!s.entries.is_empty()).then_some(s)
+}
+
+/// What was said comes twice in a file: as it was on the screen, and as the AI is told of it. What the first
+/// has lost at its end is put there from the second.
+fn remembered(s: &mut Saved) {
+    let of = |text: &str| s.history.iter().rposition(|(who, t)| who == "user" && !text.trim().is_empty() && t.trim_start().starts_with(text.trim()));
+    let known = s.entries.iter().enumerate().rev().find_map(|(i, e)| match e {
+        Entry::User { text } => of(text).map(|h| (i, h)),
+        _ => None,
+    });
+    let from = match known {
+        // (its answer is there already, or the beginning of it)
+        Some((i, h)) => h + 1 + usize::from(s.entries[i..].iter().any(|e| matches!(e, Entry::Lead { text, .. } if s.history.get(h + 1).is_some_and(|(_, t)| t.contains(text.trim()))))),
+        // (nothing but commands is left of the screen's)
+        None if s.entries.iter().all(|e| !matches!(e, Entry::User { text } if !text.starts_with('/'))) => 0,
+        None => return,
+    };
+    let more: Vec<Entry> = s.history.iter().skip(from).map(|(who, t)| if who == "user" { Entry::User { text: t.clone() } } else { Entry::Lead { text: t.clone(), model: String::new() } }).collect();
+    s.entries.extend(more);
 }
 
 /// One that can't be read is set aside, not written over; what can be read of
@@ -356,6 +376,13 @@ fn get(p: &Path) -> Option<Saved> {
     let (s, whole) = read(&std::fs::read(p).ok()?);
     if !whole {
         chuck_store::whole::set_aside(p);
+        if let Some(s) = &s {
+            // (from here on it is whole again, whatever comes next, and stands where it was in the list)
+            let at = std::fs::metadata(p).and_then(|m| m.modified());
+            if save_to(p, s) {
+                at.into_iter().for_each(|at| dated(p, at));
+            }
+        }
     }
     s
 }
@@ -720,6 +747,12 @@ fn both(mut a: Saved, b: &Saved) -> Saved {
         }).cloned().collect();
         a.extend(more);
     }
+    // (said to a job that was over before it heard it, and said again since: once is enough)
+    let again: Vec<&str> = b.entries.iter().filter(|e| !a.entries.contains(e)).filter_map(|e| match e {
+        Entry::User { text } => Some(text.as_str()),
+        _ => None,
+    }).collect();
+    a.entries.retain(|e| !matches!(e, Entry::Steer { text } if again.iter().any(|t| t.contains(text.trim())) && !b.entries.contains(e)));
     add(&mut a.entries, &b.entries);
     add(&mut a.history, &b.history);
     add(&mut a.drafts, &b.drafts);
@@ -727,8 +760,12 @@ fn both(mut a: Saved, b: &Saved) -> Saved {
 }
 
 impl Deleted {
-    /// Put it back where it was. -> where.
-    pub fn back(&self) -> std::io::Result<&Path> {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Put it back where it was.
+    pub fn back(&self) -> std::io::Result<()> {
         let _alone = chuck_store::whole::hold(&dir().join("chats"));
         // (another window that had it open may have gone on in it, and written what it had: all of both)
         match (read(&self.text).0, std::fs::read(&self.path).ok().and_then(|raw| read(&raw).0)) {
@@ -743,7 +780,7 @@ impl Deleted {
         if let Some((p, text)) = &self.job {
             chuck_store::write_whole(p, text)?;
         }
-        Ok(&self.path)
+        Ok(())
     }
 }
 
@@ -856,11 +893,11 @@ mod tests {
         let job = chuck_runtime::resume::path_in(&chuck_runtime::resume::default_dir(), &folder, "one");
         chuck_store::write_whole(&job, b"{}").unwrap();
         let d = delete(&l).unwrap();
-        assert!(!one.exists() && !job.exists() && known_by("one").is_none() && d.back().unwrap() == one && job.exists() && one.exists());
+        assert!(!one.exists() && !job.exists() && known_by("one").is_none() && d.back().is_ok() && job.exists() && one.exists());
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         let d = delete(&l).unwrap();
         assert!(!l.path.exists() && !list(10).iter().any(|l| l.title == "q"));
-        assert_eq!(d.back().unwrap(), l.path);
+        d.back().unwrap();
         assert_eq!(list(10).into_iter().find(|n| n.title == "q").unwrap().modified, l.modified);
         assert_eq!((file_name("a/b: what?").as_str(), file_name("...").as_str()), ("a b what.md", "conversation.md"));
         // two windows go on in the same one, one after the other and again: all of it is kept, once
@@ -912,7 +949,7 @@ mod tests {
         let cut = whole.find("\"b2\"}").unwrap();
         std::fs::write(&one, &whole[..cut]).unwrap();
         let some = had(&one).unwrap();
-        assert_eq!((some.id.as_str(), some.entries.len(), &some.entries[was]), ("one", was + 2, &said("a1")));
+        assert_eq!((some.id.as_str(), &some.entries[was..]), ("one", &["a1", "b1", "b2", "a2", "a3", "b3"].map(said)[..]));
         assert!(std::fs::read_dir(dir()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".bad-")));
         assert!(list(10).iter().any(|l| l.path == one));
         std::fs::write(&one, whole.replace(r#"{"k":"user","text":"b1"}"#, r#"{"k":"hologram","of":[1,2,{"x":"\\"}]}"#)).unwrap();
@@ -934,6 +971,31 @@ mod tests {
         std::fs::write(&one, &whole[..cut]).unwrap();
         o.entries.push(said("o2"));
         assert!(save(&one, &o, &mut ko) && had(&one).unwrap().entries == o.entries);
+        // what the screen's part of it has lost, the AI's still has
+        let lead = |t: &str| Entry::Lead { text: t.into(), model: String::new() };
+        let turns = |n: usize| (0..n).flat_map(|i| [("user".to_string(), format!("q{i}\n\n(while you worked I said:) x")), ("lead".to_string(), format!("r{i}"))]).collect::<Vec<_>>();
+        let full = Saved { history: turns(3), entries: vec![said("/undo"), said("q0"), lead("r0"), said("q1"), lead("r1"), said("q2"), lead("r2")], id: "one".into(), ..Saved::default() };
+        let text = serde_json::to_string(&full).unwrap();
+        for (cut, has) in [("\"r1\",\"model", vec!["/undo", "q0", "r0", "q1", "r1", "q2\n\n(while you worked I said:) x", "r2"]), ("\"/undo\"}", vec!["q0\n\n(while you worked I said:) x", "r0", "q1\n\n(while you worked I said:) x", "r1", "q2\n\n(while you worked I said:) x", "r2"]),
+                           ("\"r1\"]", vec!["q0\n\n(while you worked I said:) x", "r0", "q1\n\n(while you worked I said:) x"])] {
+            std::fs::write(&one, &text[..text.find(cut).unwrap()]).unwrap();
+            let s = had(&one).unwrap();
+            assert_eq!(s.entries.iter().map(|e| match e { Entry::User { text } | Entry::Lead { text, .. } => text.as_str(), _ => "" }).collect::<Vec<_>>(), has, "cut before {cut}");
+        }
+        // told to a job too late and said again in another window, while this one had deleted it: it comes back with it once
+        std::fs::write(&one, &whole).unwrap();
+        let steer = |t: &str| Entry::Steer { text: t.into() };
+        (o, ko) = load(&one).unwrap();
+        o.entries.extend([steer("wait"), steer("the blue one")]);
+        assert!(save(&one, &o, &mut ko));
+        let d = delete(&known_by("one").unwrap()).unwrap();
+        for _ in 0..2 {
+            let e = o.entries.pop().unwrap();
+            ko.without(o.entries.len(), e);
+        }
+        o.entries.push(said("wait\n\nthe blue one"));
+        assert!(save(&one, &o, &mut ko) && d.back().is_ok());
+        assert_eq!(had(&one).unwrap().entries, o.entries);
         for junk in ["", "{", "[]", "null", "\"entries\":[", r#"{"entries":[{"k":"user"#, r#"{"entries":[{"k":"user","text":"x"},"#, "\0\0\0"] {
             std::fs::write(&one, junk).unwrap();
             assert_eq!(had(&one).map_or(0, |s| s.entries.len()), usize::from(junk.ends_with("},")), "{junk:?}");
