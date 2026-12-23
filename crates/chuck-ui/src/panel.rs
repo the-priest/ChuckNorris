@@ -319,7 +319,7 @@ impl Panel {
 
     /// The command that has run the longest, if one runs now.
     pub fn now(&self) -> Option<String> {
-        self.running.values().min_by_key(|c| c.started).map(|c| one_line(&c.cmd, 90))
+        self.running.values().min_by_key(|c| c.started).map(|c| one_line(chuck_runtime::words::command(&c.cmd), 90))
     }
 
     /// How many commands of this conversation run.
@@ -426,7 +426,7 @@ impl Panel {
         for c in cmds {
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             head.append(&icon("now", &["step-icon", "now"]));
-            let what = label(&one_line(&c.cmd, 90), &["cmd-line"]);
+            let what = label(&one_line(chuck_runtime::words::command(&c.cmd), 90), &["cmd-line"]);
             what.set_wrap(false);
             what.set_ellipsize(pango::EllipsizeMode::End);
             what.set_hexpand(true);
@@ -460,7 +460,7 @@ impl Panel {
                 let (ok, sum) = c.result.clone().unwrap_or((true, String::new()));
                 let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 head.append(&icon(if ok { "check" } else { "warn" }, &["step-icon", if ok { "ok" } else { "no" }]));
-                let what = label(&one_line(&c.cmd, 90), &["cmd-line"]);
+                let what = label(&one_line(chuck_runtime::words::command(&c.cmd), 90), &["cmd-line"]);
                 what.set_wrap(false);
                 what.set_ellipsize(pango::EllipsizeMode::End);
                 head.append(&what);

@@ -19,6 +19,7 @@ mod hints;
 pub mod lead;
 pub mod loops;
 mod make;
+pub mod apps;
 pub mod papers;
 pub mod programs;
 pub mod prompts;

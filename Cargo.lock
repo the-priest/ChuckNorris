@@ -194,6 +194,7 @@ name = "chuck-device"
 version = "18.0.0"
 dependencies = [
  "chuck-daemon",
+ "chuck-office",
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",

@@ -103,7 +103,10 @@ pub fn view(ctx: &Ctx, id: AgentId, path: &Path, about: &str) -> String {
     }
     match std::fs::read(path).map_err(|e| e.to_string()).and_then(|png| see(ctx, id, &png, LOOK_PROMPT, about)) {
         Ok(t) => format!("What it looks like (a vision model's description):\n{t}"),
-        Err(e) => format!("[nobody could look at the picture: {e}]"),
+        Err(e) => match chuck_office::see::ocr(path) {
+            Some(t) => format!("[nobody could look at the picture: {e}]\nThe words on it (read by a program: a letter may be wrong):\n{t}"),
+            None => format!("[nobody could look at the picture: {e}]"),
+        },
     }
 }
 

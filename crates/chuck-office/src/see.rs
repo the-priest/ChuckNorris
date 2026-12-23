@@ -139,8 +139,59 @@ pub fn pdf_words(p: &Path, from: usize, to: usize) -> Result<Vec<Vec<Word>>, Str
 
 /// The words of a scan, where a reader of pictures (tesseract) is installed.
 pub fn ocr(picture: &Path) -> Option<String> {
-    let b = tool("tesseract", &[s(picture), "-"], 60).ok()?;
+    let b = tool("tesseract", &[s(picture), "-", "-l", languages()?], 60).ok()?;
     Some(String::from_utf8_lossy(&b).trim().to_string()).filter(|t| t.len() > 3)
+}
+
+/// What the reader of pictures reads here: the user's language, and English. None: there is no reader.
+fn languages() -> Option<&'static str> {
+    static L: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        let b = tool("tesseract", &["--list-langs"], 10).ok()?;
+        let has: Vec<String> = String::from_utf8_lossy(&b).lines().skip(1).map(|l| l.trim().to_string()).collect();
+        let user = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or_default();
+        Some(wanted(&user, &has).join("+")).filter(|l| !l.is_empty())
+    }).as_deref()
+}
+
+/// Of the languages it `has`, those for a user of `locale` (`de_AT.UTF-8`).
+fn wanted<'a>(locale: &str, has: &'a [String]) -> Vec<&'a str> {
+    const NAMES: &str = "de deu fr fra es spa it ita pt por nl nld pl pol cs ces sk slk sl slv hr hrv bs bos sr srp ru rus uk ukr bg bul mk mkd \
+        sv swe da dan nb nor nn nor fi fin et est lv lav lt lit hu hun ro ron el ell tr tur ar ara he heb fa fas hi hin bn ben th tha vi vie id ind \
+        ms msa ja jpn ko kor zh chi_sim ca cat eu eus gl glg is isl ga gle cy cym sq sqi ka kat hy hye az aze kk kaz";
+    let short = locale.split(['_', '.', '@']).next().unwrap_or("");
+    let names: Vec<&str> = NAMES.split_whitespace().collect();
+    let own = if locale.starts_with("zh_TW") || locale.starts_with("zh_HK") { "chi_tra" } else { names.chunks(2).find(|c| c[0] == short).map_or("eng", |c| c[1]) };
+    let mut out: Vec<&str> = has.iter().map(String::as_str).filter(|l| *l == own || *l == "eng").collect();
+    out.sort_by_key(|l| *l != own);
+    if out.is_empty() {
+        out.extend(has.iter().map(String::as_str).find(|l| *l != "osd"));
+    }
+    out
+}
+
+/// Can words on pictures be read here (is tesseract installed)?
+pub fn reads_pictures() -> bool {
+    languages().is_some()
+}
+
+/// The words on a picture that is one column of lines, and where they stand.
+pub fn places(picture: &Path) -> Option<Vec<Word>> {
+    let b = tool("env", &["OMP_THREAD_LIMIT=1", "tesseract", s(picture), "-", "--psm", "6", "-l", languages()?, "tsv"], 15).ok()?;
+    Some(surely(&String::from_utf8_lossy(&b)))
+}
+
+/// Of tesseract's table (level page block par line word left top width
+/// height sureness text) the words it is sure enough of.
+fn surely(tsv: &str) -> Vec<Word> {
+    tsv.lines().filter_map(|l| {
+        let c: Vec<&str> = l.splitn(12, '\t').collect();
+        let n = |i: usize| c.get(i).and_then(|x| x.trim().parse::<f64>().ok()).unwrap_or(0.0);
+        let t = c.get(11).map_or("", |t| t.trim());
+        // (an icon is read as a sign or a letter: only what is surely one is taken)
+        let needs = match t.chars().filter(|x| x.is_alphanumeric()).count() { 0 => return None, 1 => 80.0, 2 => 65.0, _ => 50.0 };
+        (n(0) == 5.0 && n(10) >= needs).then(|| Word { x0: n(6), y0: n(7), x1: n(6) + n(8), y1: n(7) + n(9), t: t.to_string() })
+    }).collect()
 }
 
 /// (pages, width, height in points)
@@ -361,6 +412,16 @@ pub fn film(p: &Path) -> Result<(Vec<u8>, f64), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_on_a_picture_are_taken_when_they_are_sure() {
+        let row = |x: u32, sure: f32, t: &str| format!("5\t1\t1\t1\t1\t1\t{x}\t10\t20\t12\t{sure}\t{t}\n");
+        let t = ["level\tpage_num\tx\n4\t1\t1\t1\t1\t0\t0\t0\t9\t9\t-1\t\n".to_string(), row(5, 96.0, "Open"), row(30, 91.0, "©"), row(60, 50.0, "o"), row(90, 90.0, "7")].concat();
+        let w = surely(&t);
+        assert_eq!(w.iter().map(|w| (w.t.as_str(), w.x0, w.x1, w.y1)).collect::<Vec<_>>(), [("Open", 5.0, 25.0, 22.0), ("7", 90.0, 110.0, 22.0)]);
+        let has: Vec<String> = ["deu", "eng", "fra", "osd"].map(String::from).to_vec();
+        assert_eq!((wanted("de_AT.UTF-8", &has), wanted("C.UTF-8", &has), wanted("nl_NL", &has[2..])), (vec!["deu", "eng"], vec!["eng"], vec!["fra"]));
+    }
 
     #[test]
     fn a_picture_is_put_together() {

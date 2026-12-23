@@ -465,9 +465,11 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
     };
     row.append(&one(&d.verb, &["did-verb"]));
     if !d.what.is_empty() {
-        let code = matches!(tool, "bash" | "sh" | "pc" | "test" | "on" | "write" | "append" | "edit" | "patch" | "read") || tool.starts_with("on ");
+        let code = matches!(tool, "bash" | "sh" | "pc" | "test" | "on" | "write" | "append" | "edit" | "patch" | "read" | "look" | "grep" | "glob" | "def" | "refs" | "rename") || tool.starts_with("on ");
         let w = one(&d.what, if code { &["did-what", "did-code"] } else { &["did-what"] });
-        w.set_ellipsize(pango::EllipsizeMode::End);
+        // (of a file's place the end says the most)
+        let file = matches!(tool, "read" | "look" | "write" | "append" | "edit" | "patch");
+        w.set_ellipsize(if file { pango::EllipsizeMode::Middle } else { pango::EllipsizeMode::End });
         row.append(&w);
     }
     let result = if !ok && d.result.is_empty() { "didn't work" } else { &d.result };
@@ -545,7 +547,7 @@ impl AtWork {
         let v = label(match tool { "test" => "Checking", _ => "Running" }, &["did-verb"]);
         v.set_wrap(false);
         row.append(&v);
-        let w = label(&one_line(cmd, 160), &["did-what", "did-code"]);
+        let w = label(&one_line(chuck_runtime::words::command(cmd), 160), &["did-what", "did-code"]);
         w.set_wrap(false);
         w.set_ellipsize(pango::EllipsizeMode::End);
         row.append(&w);
@@ -586,43 +588,60 @@ fn note_row(kind: &str, words: &gtk::Label) -> gtk::Box {
     row
 }
 
-/// The files a job made or changed that open by themselves (a page, a
-/// picture, a document): buttons that open them, and the folder, at the foot
-/// of the card that says it is done.
-pub(super) fn result_buttons(foot: &gtk::Box, folder: &Path, gate: &chuck_core::DoneGate) {
-    let mut files: Vec<String> = Vec::new();
+/// Does it open by itself (a page, a picture, a document, a film)?
+fn opens(f: &Path) -> bool {
+    let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    ["html", "htm", "svg", "png", "jpg", "jpeg", "gif", "webp", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub",
+     "mp4", "webm", "mkv", "mov", "avi", "mp3", "m4a", "ogg", "opus", "flac", "wav"].contains(&ext.as_str())
+}
+
+/// What a job made or changed that opens by itself: what it wrote, and what
+/// it says it made (a command did) if that is `since` it began. The folder
+/// comes last, if anything changed there.
+pub(super) fn made(folder: &Path, gate: &chuck_core::DoneGate, said: &str, since: std::time::SystemTime) -> Vec<String> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut wrote = false;
+    let mut add = |p: PathBuf| {
+        if opens(&p) && p.is_file() && !files.contains(&p) {
+            files.push(p);
+        }
+    };
     for e in &gate.evidence {
         if let chuck_core::EvidenceKind::Diff { files: f, .. } = &e.kind {
-            for x in f {
-                if !files.contains(x) {
-                    files.push(x.clone());
-                }
-            }
+            wrote |= !f.is_empty();
+            f.iter().for_each(|x| add(folder.join(x)));
         }
     }
-    let opens = |f: &str| {
-        let ext = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-        ["html", "htm", "svg", "png", "jpg", "jpeg", "gif", "webp", "pdf"].contains(&ext.as_str())
-    };
-    let shown: Vec<&String> = files.iter().filter(|f| opens(f) && folder.join(f).is_file()).take(4).collect();
-    if files.is_empty() {
-        return;
+    // (names stand in `…` or **…**, or as a word)
+    let marked = said.split("**").flat_map(|t| t.split('`'));
+    let words = said.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '/' | '~' | '.' | '_')).trim_end_matches('.'));
+    for name in marked.chain(words).map(str::trim).filter(|n| n.len() < 300 && opens(Path::new(n))) {
+        let p = chuck_sandbox::resolve(name, folder).unwrap_or_else(|| folder.join(name));
+        if p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= since) {
+            add(p);
+        }
     }
-    for f in shown {
-        let b = gtk::Button::with_label(&format!("Open {}", Path::new(f).file_name().map(|n| n.to_string_lossy())
-            .unwrap_or_default()));
-        b.add_css_class("suggested-action");
+    files.truncate(4);
+    // (of a whole computer the folder is the one the file is in)
+    let dir = if chuck_sandbox::whole_computer(folder) { files.first().and_then(|f| f.parent()).map(Path::to_path_buf) } else { (wrote || !files.is_empty()).then(|| folder.to_path_buf()) };
+    files.iter().chain(&dir).map(|p| p.display().to_string()).collect()
+}
+
+/// Buttons that open what a job made, at the foot of the card that says it is done.
+fn open_buttons(foot: &gtk::Box, what: &[String]) {
+    for (i, p) in what.iter().map(PathBuf::from).enumerate().filter(|(_, p)| p.exists()) {
+        let dir = p.is_dir();
+        let name = if dir { "Open the folder".to_string() } else { format!("Open {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()) };
+        let l = gtk::Label::builder().label(crate::shown(&name)).ellipsize(pango::EllipsizeMode::Middle).max_width_chars(34).build();
+        let b = gtk::Button::builder().child(&l).build();
         b.add_css_class("card-btn");
-        b.set_tooltip_text(Some(&folder.join(f).display().to_string()));
-        let p = folder.join(f);
+        if i == 0 && !dir {
+            b.add_css_class("suggested-action");
+        }
+        b.set_tooltip_text(Some(&p.display().to_string()));
         b.connect_clicked(move |_| launch(p.clone()));
         foot.append(&b);
     }
-    let dir = gtk::Button::with_label("Open the folder");
-    dir.add_css_class("card-btn");
-    let p = folder.to_path_buf();
-    dir.connect_clicked(move |_| launch(p.clone()));
-    foot.append(&dir);
 }
 
 /// Why a job paused, first and plainly, then what was still open.
@@ -766,7 +785,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
             crate::next(move || {
                 answered(&f, &format!("You said {said}."));
                 within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind, class: if critical { "crit-card".into() } else { "ask-card".into() },
-                                                                               text: format!("```\n{cmd}\n```\n\nYou said **{said}**.") }));
+                                                                               text: format!("```\n{cmd}\n```\n\nYou said **{said}**."), opens: vec![] }));
             });
         });
         foot.append(&b);
@@ -877,7 +896,7 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
         crate::next(move || {
             answered(&f2, &format!("You said: {a}"));
             within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(),
-                                                                           text: format!("{q}\n\n**You:** {a}") }));
+                                                                           text: format!("{q}\n\n**You:** {a}"), opens: vec![] }));
         });
     });
     for o in &options {
@@ -1234,7 +1253,7 @@ impl State {
                 self.lane = None;
             }
             Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
-            Entry::Card { kind, class, text } => {
+            Entry::Card { kind, class, text, opens } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });
                 body.append(&render(text));
@@ -1249,6 +1268,7 @@ impl State {
                     }
                     foot.append(&b);
                 }
+                open_buttons(&foot, opens);
                 self.append(&c);
                 self.lane = None;
             }
@@ -1334,12 +1354,34 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::typed_grant;
+    use super::*;
 
     #[test]
     fn a_typed_yes_is_a_yes_and_anything_else_is_heard() {
         assert_eq!(["Yes!", "ok, do it", "go ahead please", "for this job", "Nope.", "don't"].map(typed_grant),
                    [Some("yes"), Some("yes"), Some("yes"), Some("always"), Some("no"), Some("no")]);
         assert_eq!(["use trash instead", "yes but only the logs", ""].map(typed_grant), [None; 3]);
+    }
+
+    #[test]
+    fn what_a_job_made_is_one_click_away() {
+        let d = std::env::temp_dir().join(format!("chuck-made-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Videos")).unwrap();
+        for f in ["Videos/my film.mp4", "old.mp4", "a.html", "a.css", "data.sqlite"] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        let now = std::time::SystemTime::now();
+        std::fs::File::options().write(true).open(d.join("old.mp4")).unwrap().set_modified(now - Duration::from_secs(9000)).unwrap();
+        let since = now - Duration::from_secs(60);
+        let mut gate = chuck_core::DoneGate::new("x", chuck_core::Scale::Small);
+        let p = |f: &str| d.join(f).display().to_string();
+        // made by a command, and named in what it says; not what was there before, and nothing it doesn't have
+        let said = "It is in **Videos/my film.mp4**, out of old.mp4 (none.mp4 is gone), see a.html.";
+        assert_eq!(made(&d, &gate, said, since), [p("Videos/my film.mp4"), p("a.html"), d.display().to_string()]);
+        assert!(made(&d, &gate, "All is well.", since).is_empty());
+        let files = vec!["a.css".to_string(), "a.html".to_string()];
+        gate.record(chuck_core::AgentId(1), vec![], chuck_core::EvidenceKind::Diff { files, added: 1, removed: 0, patch: String::new() }, true);
+        assert_eq!(made(&d, &gate, "`a.html` is ready", since), [p("a.html"), d.display().to_string()]);
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

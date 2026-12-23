@@ -622,7 +622,9 @@ impl Progress {
         }
         self.idle_turns += 1;
         let why = if repeat && self.idle_turns >= 2 {
-            format!("the same actions twice in a row ({})", actions.join(", "))
+            // (named in a few words: a whole script needn't come back)
+            let named: Vec<String> = actions.iter().take(4).map(|a| crate::evidence::clip(&a.trim().replace('\n', "; "), 80)).collect();
+            format!("the same actions again and again ({})", named.join(", "))
         } else if self.idle_turns >= 3 {
             format!("{} turns without changing, verifying or looking at anything new", self.idle_turns)
         } else {

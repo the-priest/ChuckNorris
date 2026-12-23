@@ -23,7 +23,15 @@
 - **Several jobs at once.** Every conversation can have a job at work in it. Start another while one runs;
   the list shows which are working, which need you and which are finished. In a terminal and the window
   together, too: undo and spending no longer trip over each other.
-- **Type your answer.** When it asks something, what you type in the message box is the answer.
+- **Type your answer.** When it asks something, what you type in the message box is the answer. And what you
+  type while it works is always read: said in the very moment it finishes, the job goes on with it.
+- **What it made is one click away.** A film, a document, a page or a picture has its button on the card that
+  says "Done", also when a command made it, and it is still there when you open the conversation again.
+- **It works your screen like you do.** It reads what stands where, in a fraction of a second and on your computer,
+  and clicks "Save" because it says Save, not because it guessed a spot. It looks closer where something is small.
+  That also makes the screen usable for an AI that can't look at pictures.
+- **What it opens for you stays open.** A program with a window (an editor, a film, a PDF) is yours from then on: it no
+  longer closes when the job ends or when you close Chuck.
 - **It sees files.** Scans, photos, slides, PDFs and videos are looked at; searches find words inside PDFs
   and Office files too.
 - **It finds its way in big code.** The map of a project puts what matters first, and looking up a name
@@ -112,9 +120,10 @@
 - **The voice pauses where a sentence ends**, and no longer in the middle of one. Installing it again
   brings an older voice up to date.
 - **The terminal** has it all: `chuck "what to do"`, `chuck chat`, `setup`, `check`, `fix`, `devices`,
-  `access`, `watch`.
+  `access`, `watch`. Each of them tells what it is for with `--help`.
 - **Faster:** less said to the model on every turn, nearly all of it from the cache, helpers and searches
-  side by side.
+  side by side. What a program only says by routine (sixty lines of "Compiling …") is cut short before the AI
+  reads it, so it finds the error sooner.
 - **Safer:** Chuck's folders are closed to other users of the computer (copies of projects weren't). A key
   you typed is hidden in the output shown and kept, not only in what the AI reads.
 - Fixed: a word at the end of a sentence was never found again in memory or earlier conversations, and

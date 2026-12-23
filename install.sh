@@ -112,7 +112,19 @@ fi
 # ── what it uses ───────────────────────────────────────────────────────────
 # Packages already here are left alone, and without any missing nothing asks
 # for a password. One that a release doesn't have never stops the install.
-if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then SHOT=grim; else SHOT=scrot; fi
+# (for the screen: what takes its picture, what moves the mouse, and what reads the words on it)
+if [ "$SESS" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then SHOT="grim ydotool"; else SHOT="scrot xdotool"; fi
+if command -v pacman >/dev/null; then SHOT="$SHOT tesseract tesseract-data-eng"; READS="tesseract-data-"
+elif command -v dnf >/dev/null; then SHOT="$SHOT tesseract"; READS="tesseract-langpack-"
+else SHOT="$SHOT tesseract-ocr"; READS="tesseract-ocr-"; fi
+case "${LC_ALL:-${LANG:-}}" in # (in the user's language too; openSUSE spells these out: English there)
+  de*) READS="${READS}deu" ;; fr*) READS="${READS}fra" ;; es*) READS="${READS}spa" ;; it*) READS="${READS}ita" ;; pt*) READS="${READS}por" ;;
+  nl*) READS="${READS}nld" ;; pl*) READS="${READS}pol" ;; cs*) READS="${READS}ces" ;; ru*) READS="${READS}rus" ;; uk*) READS="${READS}ukr" ;;
+  hr*) READS="${READS}hrv" ;; sl*) READS="${READS}slv" ;; sr*) READS="${READS}srp" ;; sv*) READS="${READS}swe" ;; tr*) READS="${READS}tur" ;;
+  hu*) READS="${READS}hun" ;; ro*) READS="${READS}ron" ;; ja*) READS="${READS}jpn" ;; ko*) READS="${READS}kor" ;; *) READS="" ;;
+esac
+if command -v zypper >/dev/null; then READS=""; fi
+SHOT="$SHOT $READS"
 [ "$WINDOW" = "1" ] || SHOT=""
 want() { # want <what for> <package>…: install those that are missing
   local why="$1" p missing=""; shift

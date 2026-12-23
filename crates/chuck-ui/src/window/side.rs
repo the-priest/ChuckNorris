@@ -153,7 +153,7 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
     let Some(folder) = st.project() else { return };
     if st.away.iter().any(|t| t.running.is_some() && (t.folder == folder || t.saved.progress.work.as_deref() == folder.to_str())) {
         st.add(Entry::Card { kind: "Not now".into(), class: "gap-card".into(), text: "Another conversation is working in this folder: putting \
-            files back would take its changes with it. Stop it first, or wait until it's done.".into() });
+            files back would take its changes with it. Stop it first, or wait until it's done.".into(), opens: vec![] });
         return;
     }
     let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| s.restore(sha));
@@ -162,7 +162,7 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
             list (`{}`).", folder.display(), changed.len(), if changed.len() == 1 { "" } else { "s" }, &undo[..10.min(undo.len())]),
         Err(e) => format!("Couldn't rewind: {e}"),
     };
-    st.add(Entry::Card { kind: "Rewound".into(), class: "info-card".into(), text });
+    st.add(Entry::Card { kind: "Rewound".into(), class: "info-card".into(), text, opens: vec![] });
     st.save();
     refresh_checkpoints(&st, shared);
     refresh_chats(&st, shared);
@@ -316,7 +316,7 @@ pub(super) fn wake(st: &mut State, id: i64, why: &str) {
     if d.kind() == "remind" {
         let text = d.brief().trim().to_string();
         st.inbox.file(&d, &chuck_daemon::describe(d.when()), &text, serde_json::json!({"status": 0}), false);
-        st.add(Entry::Card { kind: "Reminder".into(), class: "info-card".into(), text: text.clone() });
+        st.add(Entry::Card { kind: "Reminder".into(), class: "info-card".into(), text: text.clone(), opens: vec![] });
         speak(st, &format!("Reminder: {text}"));
         st.save();
         notify(st, &format!("chuck-remind-{id}"), "Reminder", &text);
@@ -458,7 +458,7 @@ pub(super) fn devices_poll(st: &mut State, shared: &Shared) {
                 st.health.insert(name, report.clone());
                 Entry::Health { report }
             }
-            Err(e) => Entry::Card { kind: format!("Couldn't check {}", if name == chuck_device::THIS { "this computer" } else { &name }), class: "gap-card".into(), text: e },
+            Err(e) => Entry::Card { kind: format!("Couldn't check {}", if name == chuck_device::THIS { "this computer" } else { &name }), class: "gap-card".into(), text: e, opens: vec![] },
         };
         // where it was asked for (gone since: here)
         let e2 = e.clone();
@@ -507,7 +507,7 @@ pub(super) fn check_device(st: &mut State, shared: &Shared, name: &str) {
     let Some(dev) = found else {
         let have: Vec<String> = st.devices.iter().map(|d| d.name.clone()).collect();
         st.add(Entry::Card { kind: "No such device".into(), class: "gap-card".into(), text: format!("No device is called {name}. There is: {}.\n\n\
-            Connect another one in Settings › Devices.", have.join(", ")) });
+            Connect another one in Settings › Devices.", have.join(", ")), opens: vec![] });
         return;
     };
     if st.checks.iter().any(|c| c.0 == dev.name) {

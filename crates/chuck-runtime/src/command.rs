@@ -146,21 +146,6 @@ fn jailed_out(out: &str) -> bool {
      "No such device", "Cannot connect to the Docker daemon", "Failed to connect to system bus"].iter().any(|m| out.contains(m))
 }
 
-/// A command that only opens an app or a file for the user, made to stay
-/// open: on its own, away from Chuck's pipes, watched for the first seconds
-/// (an app that can't start says so at once). None: it does anything else.
-fn opened(cmd: &str) -> Option<String> {
-    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let r = R.get_or_init(|| regex::Regex::new(concat!(r"^\s*(?:setsid\s+(?:-f\s+)?|nohup\s+)?((?:xdg-open|gio\s+(?:open|launch)|gtk-launch|kioclient|",
-        r"kstart|firefox|chromium|google-chrome\S*|brave|brave-browser|vlc|code|nautilus|dolphin|thunar)\b[^|;&<>\n]*?)",
-        r"\s*(?:(?:&?>|[12]>)\s*(?:/dev/null|&1)\s*)*&?\s*$")).expect("valid regex"));
-    let app = r.captures(cmd)?.get(1)?.as_str();
-    let quoted = app.replace('\'', r"'\''");
-    Some(format!("L=$(mktemp) || exit 1; setsid -f bash -c '{quoted}; echo \"ended with $?\"' >\"$L\" 2>&1 </dev/null\n\
-        for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3; grep -q '^ended with ' \"$L\" && break; done\n\
-        head -c 1500 \"$L\"; if grep -q '^ended with [1-9]' \"$L\"; then rm -f \"$L\"; exit 1; fi; rm -f \"$L\"; echo '(open)'"))
-}
-
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
     password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
 
@@ -247,7 +232,7 @@ impl Exec<'_> {
     }
 
     fn place(&self, tag: &str, cmd: &str) -> Place {
-        let (root, about) = (root_word(cmd).is_some(), about_the_computer(cmd));
+        let (root, about) = (root_word(cmd).is_some(), about_the_computer(cmd).or_else(|| crate::apps::opens(cmd).then_some("it opens a program on your screen")));
         // with full access, a command that names files elsewhere is about those, not about the project
         let elsewhere = || self.sandbox.access.full() && !chuck_sandbox::outside_paths(cmd, self.root).is_empty();
         if tag != "pc" && !self.whole && !root && about.is_none() && !elsewhere() {
@@ -392,7 +377,7 @@ impl Exec<'_> {
             res.feedback.push(format!("[{tag}: no command given]"));
             return;
         }
-        res.actions.push(format!("{tag} {}", cmd.lines().next().unwrap_or("")));
+        res.actions.push(crate::exec::step(tag, &cmd));
         if let Err(e) = self.allowed("bash", &cmd) {
             res.feedback.push(e);
             return;
@@ -419,8 +404,10 @@ impl Exec<'_> {
             Err((short, told)) => return self.refuse(tag, &cmd, &short, told, res),
         };
         let real = matches!(place, Place::Computer(_));
+        // (a window it opens is the user's: it stays)
+        let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| cmd.clone());
         let (script, stdin) = if real && root_word(&cmd).is_some() {
-            match self.as_root(&cmd) {
+            match self.as_root(&runs) {
                 Ok(s) => s,
                 Err(e) => {
                     res.refused.push(clip(&cmd, 160));
@@ -428,7 +415,7 @@ impl Exec<'_> {
                 }
             }
         } else {
-            (cmd.clone(), None)
+            (runs, None)
         };
         // (a whole computer isn't fingerprinted: what changes it is known by where it ran)
         let watch = !self.whole && place != Place::Look;
@@ -443,7 +430,6 @@ impl Exec<'_> {
             self.gate.lock().unwrap().criteria.iter()
                 .any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
         };
-        let script = if real { opened(&cmd).unwrap_or(script) } else { script };
         let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
         let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), format!("set -x\n{script}")));
         let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, real);
@@ -506,7 +492,9 @@ impl Exec<'_> {
         }
         let place = self.place("bash", cmd);
         let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
-        let (script, stdin) = if matches!(place, Place::Computer(_)) && root_word(cmd).is_some() { self.as_root(cmd)? } else { (cmd.to_string(), None) };
+        let real = matches!(place, Place::Computer(_));
+        let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| cmd.to_string());
+        let (script, stdin) = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { (runs, None) };
         Ok((wrap, script, stdin))
     }
 
@@ -730,21 +718,6 @@ mod tests {
         for c in ["test -z \"$(make)\"", "npm test", "test -e x || touch x", "test $(rm x) = y"] {
             assert!(!only_asks(c), "{c}");
         }
-    }
-
-    #[test]
-    fn what_opens_an_app_stays_open_and_nothing_else_is_touched() {
-        for c in ["xdg-open ~/a.pdf", "firefox https://x.org &", "setsid -f vlc 'my film.mkv' >/dev/null 2>&1", "gio open x.odt"] {
-            assert!(opened(c).is_some_and(|s| s.contains("setsid -f bash -c") && !s.contains("&1 &1")), "{c}: {:?}", opened(c));
-        }
-        for c in ["firefox --version | cat", "ls; xdg-open x", "xdg-mime default a b", "echo firefox", "codespell x"] {
-            assert!(opened(c).is_none(), "{c}");
-        }
-        // what it opened failing at once is said
-        let s = opened("xdg-open /no/such/file").unwrap().replace("xdg-open /no/such/file", "ls /no/such/file");
-        let d = std::env::temp_dir();
-        let r = bash(&s, RunOpts::new(&d));
-        assert!(r.exit == 1 && r.output.contains("No such file"), "{r:?}");
     }
 
     #[test]

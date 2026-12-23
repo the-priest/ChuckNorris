@@ -1,0 +1,264 @@
+//! Programs with a window that are opened for the user: from then on they are
+//! the user's. They stay when the job ends and when Chuck is closed (what else
+//! Chuck starts ends with it), so nothing typed into one is lost.
+
+use regex::Regex;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
+
+/// Those that open something else, or go by a name the menu doesn't have.
+const KNOWN: &[&str] = &["xdg-open", "gtk-launch", "kioclient", "kstart", "exo-open", "firefox", "chromium", "chromium-browser", "google-chrome", "brave",
+    "brave-browser", "vlc", "code", "nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm", "libreoffice", "soffice", "lowriter", "localc", "loimpress", "gimp",
+    "evince", "okular", "eog", "gedit", "kate", "mousepad"];
+/// Mostly a window, when they are put in the background.
+const LIKELY: &[&str] = &["wine", "wine64", "umu-run", "proton", "gamescope", "gamemoderun", "mangohud", "zenity", "yad", "kdialog"];
+/// In the menu too, and they run other programs.
+const RUNS_OTHERS: &[&str] = &["sh", "bash", "zsh", "fish", "env", "java", "perl", "ruby", "node", "wine", "flatpak", "snap", "sudo", "pkexec"];
+
+/// The programs in this computer's menu, by the command that starts each.
+/// Read again when something was installed.
+fn menu() -> HashSet<String> {
+    static M: Mutex<(Vec<Option<SystemTime>>, Option<HashSet<String>>)> = Mutex::new((Vec::new(), None));
+    let home = chuck_sandbox::jail::home();
+    let set = |k: &str, or: String| std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or(or);
+    let mut at = vec![set("XDG_DATA_HOME", home.join(".local/share").display().to_string()), home.join(".local/share/flatpak/exports/share").display().to_string(),
+                      "/var/lib/flatpak/exports/share".into(), "/var/lib/snapd/desktop".into()];
+    at.extend(set("XDG_DATA_DIRS", "/usr/local/share:/usr/share".into()).split(':').map(String::from));
+    let at: Vec<PathBuf> = at.iter().map(|d| Path::new(d).join("applications")).collect();
+    let when: Vec<Option<SystemTime>> = at.iter().map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect();
+    let mut m = M.lock().unwrap_or_else(|e| e.into_inner());
+    if m.0 != when || m.1.is_none() {
+        let files = at.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop"));
+        *m = (when, Some(files.filter_map(|p| started_by(&std::fs::read_to_string(p).ok()?)).collect()));
+    }
+    m.1.clone().unwrap_or_default()
+}
+
+/// The program a menu entry starts, if it has a window of its own.
+fn started_by(entry: &str) -> Option<String> {
+    let main = entry.split("\n[").next()?; // (what follows are more ways to start it)
+    let get = |k: &str| main.lines().find_map(|l| l.trim().strip_prefix(k)?.trim_start().strip_prefix('=').map(str::trim));
+    if get("Terminal").is_some_and(|t| t.eq_ignore_ascii_case("true")) || get("Type").is_some_and(|t| t != "Application") {
+        return None;
+    }
+    let name = name(get("Exec")?)?;
+    (!RUNS_OTHERS.contains(&name.as_str()) && !name.starts_with("python")).then_some(name)
+}
+
+/// What comes before a program's own name: `env A=b`, `nohup`, `setsid -f`…
+fn bare(cmd: &str) -> &str {
+    static BEFORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r#"^\s*(?:(?:nohup|exec|command|env|setsid(?:\s+(?:-\w+|--\w+))*|dbus-run-session(?:\s+--)?|\w+=(?:'[^']*'|"[^"]*"|[^\s'"]*))\s+)*"#).expect("valid regex"));
+    &cmd[BEFORE.find(cmd).map_or(0, |m| m.end())..]
+}
+
+/// `/usr/bin/mousepad ~/a.txt` → `mousepad`
+fn name(cmd: &str) -> Option<String> {
+    let first = bare(cmd).split_whitespace().next()?.trim_matches(['"', '\'']);
+    first.rsplit('/').next().filter(|n| !n.is_empty()).map(String::from)
+}
+
+/// Does this one command open a window? `behind`: it is put in the background.
+fn window(cmd: &str, behind: bool) -> bool {
+    // asked for something else than its window
+    static NOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"\s(?:-[abcefhiIlopqsvVwx]|-nw|-pt|--(?:help|version|headless|convert|export|print|screenshot|dump|batch|install|uninstall|",
+        r"list|wait|no-?gui|no-?window|quit|shutdown|check|test|query|cli|render|background|script|eval|json|info|create|silent|daemon|gapplication-service|intf|pipe|accept)[\w-]*)(?:[\s=]|$)"))
+        .expect("valid regex"));
+    let Some(name) = name(cmd) else { return false };
+    let rest = &bare(cmd)[bare(cmd).find(char::is_whitespace).unwrap_or(bare(cmd).len())..];
+    let next = rest.split_whitespace().next().unwrap_or("");
+    let is = match name.as_str() {
+        "gio" => matches!(next, "open" | "launch"),
+        "flatpak" | "snap" => next == "run",
+        n if KNOWN.contains(&n) => true,
+        n if behind && (LIKELY.contains(&n) || n.to_lowercase().ends_with(".appimage")) => true,
+        n => n.chars().next().is_some_and(char::is_alphanumeric) && menu().contains(n),
+    };
+    is && !NOT.is_match(rest)
+}
+
+/// One command of a line: where it is, and what ends it.
+struct Part<'a> {
+    at: usize,
+    text: &'a str,
+    end: &'a str,
+}
+
+/// A script cut into its commands. None: it holds something that can't be
+/// cut that simply (a text in it, a quote that isn't closed).
+fn parts(cmd: &str) -> Option<Vec<Part<'_>>> {
+    if cmd.contains("<<") {
+        return None;
+    }
+    let b = cmd.as_bytes();
+    let (mut out, mut from, mut i, mut quote) = (Vec::new(), 0, 0, 0u8);
+    while i < b.len() {
+        let c = b[i];
+        if quote != 0 {
+            i += if c == b'\\' && quote == b'"' { 1 } else { 0 };
+            quote = if c == quote { 0 } else { quote };
+        } else if c == b'\\' {
+            i += 1;
+        } else if matches!(c, b'"' | b'\'') {
+            quote = c;
+        } else if c == b'#' && (i == 0 || b[i - 1].is_ascii_whitespace()) {
+            while i + 1 < b.len() && b[i + 1] != b'\n' { i += 1; }
+        } else if matches!(c, b';' | b'\n' | b'|' | b'&') {
+            // (`2>&1`, `&>file` and `<&3` are no ends)
+            if c == b'&' && (b.get(i + 1) == Some(&b'>') || i > 0 && matches!(b[i - 1], b'>' | b'<')) {
+                i += 1;
+                continue;
+            }
+            let n = if matches!(c, b'|' | b'&') && b.get(i + 1) == Some(&c) { 2 } else { 1 };
+            out.push(Part { at: from, text: &cmd[from..i], end: &cmd[i..i + n] });
+            i += n;
+            from = i;
+            continue;
+        }
+        i += 1;
+    }
+    if quote != 0 {
+        return None;
+    }
+    out.push(Part { at: from, text: &cmd[from..], end: "" });
+    Some(out)
+}
+
+/// Where it is to write: nowhere, or as the shell says.
+fn without_nowhere(cmd: &str) -> String {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*(?:(?:&|[012])?>{1,2}\s*(?:/dev/null|&\s?\d)|<\s*/dev/null)").expect("valid regex"));
+    R.replace_all(cmd, "").trim().to_string()
+}
+
+/// Is a window opened here (and not only named)?
+pub fn opens(cmd: &str) -> bool {
+    kept(cmd, false).is_some()
+}
+
+/// The program a command opens for the user, when that is all it does.
+pub fn opened(cmd: &str) -> Option<String> {
+    let all = parts(cmd)?;
+    let mut there = all.iter().filter(|p| !p.text.trim().is_empty() && !before(p.text));
+    let one = there.next().filter(|p| window(p.text, p.end == "&"))?;
+    there.next().is_none().then(|| without_nowhere(bare(one.text)))
+}
+
+/// `cd x`, `export A=b`, `A=b`: goes before a command.
+fn before(cmd: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^\s*(?:cd(?:\s.*)?|export\s.*|disown.*|(?:\w+=(?:'[^']*'|"[^"]*"|[^\s'"]*)\s*)+)$"#).expect("valid regex"));
+    R.is_match(cmd)
+}
+
+/// The same script, with each window it opens (as its last command, or in
+/// the background) made to stay: in a session of its own, away from Chuck's
+/// pipes, watched for the first seconds (one that can't start says so at
+/// once). None: it opens none. `behind`: the whole of it is left running.
+pub fn kept(cmd: &str, behind: bool) -> Option<String> {
+    static VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$\{?([A-Za-z_]\w*)").expect("valid regex"));
+    let all = parts(cmd)?;
+    let last = all.iter().rposition(|p| !p.text.trim().is_empty() && !before(p.text))?;
+    // (`app | cat` wants what it says)
+    let piped = |i: usize| all[i].end == "|" || i > 0 && all[i - 1].end == "|";
+    let stays = |i: usize| !piped(i) && (all[i].end == "&" || i == last) && window(all[i].text, behind || all[i].end == "&");
+    if !(0..all.len()).any(stays) {
+        return None;
+    }
+    let mut out = OPEN.to_string();
+    for (i, p) in all.iter().enumerate() {
+        if !stays(i) {
+            out.push_str(&cmd[p.at..p.at + p.text.len() + p.end.len()]);
+            continue;
+        }
+        let app = without_nowhere(p.text);
+        let vars: HashSet<&str> = VAR.captures_iter(&app).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
+        let vars = if vars.is_empty() { String::new() } else { format!("export {}; ", vars.into_iter().collect::<Vec<_>>().join(" ")) };
+        // (`cd x && app`: the export is part of what comes after the &&)
+        out.push_str(&format!("{{ {vars}__open '{}'; }}", app.replace('\'', r"'\''")));
+        out.push_str(if p.end == "&" { "\n" } else { p.end });
+    }
+    Some(out)
+}
+
+/// Starts one: its first lines are read for three seconds, then it is on its own.
+const OPEN: &str = concat!(r#"__open() {
+  local L P i; L=$(mktemp) || return 1
+  env -u CHUCK_SESSION setsid -f bash -c 'exec 3>"$2" </dev/null; echo $$ >&3; { eval "$1"; echo "ended with $?"; } 2>&1 | { n=0
+    while IFS= read -r l; do n=$((n+1)); [ $n -gt 200 ] || printf "%s\n" "$l" >&3; done; }' _ "$1" "$L" >/dev/null 2>&1
+  for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3; grep -q '^ended with ' "$L" && break; done
+  P=$(head -n 1 "$L"); i=400; grep -q '^ended with [1-9]' "$L" && i=1500
+  tail -n +2 "$L" | head -c $i; echo
+  if [ $i = 1500 ]; then rm -f "$L"; return 1; fi
+  if grep -q '^ended with ' "$L"; then echo '(open)'; else echo "(open, and it stays open for the user after this. To close it: kill -- -$P)"; fi
+  rm -f "$L"
+}
+"#);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chuck_tools::{bash, RunOpts};
+
+    #[test]
+    fn a_window_is_told_from_a_program_that_only_answers() {
+        for c in ["xdg-open ~/a.pdf", "firefox https://x.org", "setsid -f vlc 'my film; the & end.mkv'", "gio open x.odt", "/usr/bin/gimp a.png", "env LANG=C libreoffice --writer a.odt",
+                  "flatpak run org.gimp.GIMP", "DISPLAY=:0 mousepad a.txt", "dbus-run-session -- mousepad a.txt", "code ."] {
+            assert!(window(c, false), "{c}");
+        }
+        for c in ["firefox --version", "libreoffice --headless --convert-to pdf a.odt", "soffice --convert-to pdf a.odt", "gimp -i -b '(gimp-quit 0)'", "chromium --headless --dump-dom x", "code --install-extension x",
+                  "gio info x", "flatpak install x", "echo firefox", "codespell x", "wine setup.exe", "python3 a.py", "ls", ""] {
+            assert!(!window(c, false), "{c}");
+        }
+        assert!(window("wine game.exe", true) && window("./Tool-1.2.AppImage", true) && !window("./server", true));
+    }
+
+    #[test]
+    fn the_menu_says_what_has_a_window() {
+        assert_eq!(started_by("[Desktop Entry]\nType=Application\nName=Pad\nExec=env GDK=x11 /usr/bin/pad %U\nTerminal=false\n[Desktop Action new]\nExec=other\n").as_deref(), Some("pad"));
+        assert_eq!(started_by("[Desktop Entry]\nExec=vim %F\nTerminal=true\n"), None);
+        assert_eq!(started_by("[Desktop Entry]\nExec=/usr/bin/python3.12 %f\n"), None);
+        assert_eq!(started_by("[Desktop Entry]\nType=Link\nURL=x\n"), None);
+    }
+
+    #[test]
+    fn only_the_window_is_taken_out_of_a_script() {
+        let k = |c: &str| kept(c, false).map(|s| s.replace(OPEN, ""));
+        assert_eq!(k("cd ~/x && mousepad 'a b.txt' >/dev/null 2>&1 &\nsleep 2; echo \"a; vlc &\"").unwrap(), "cd ~/x &&{ __open 'mousepad '\\''a b.txt'\\'''; }\n\nsleep 2; echo \"a; vlc &\"");
+        assert_eq!(k("F=a.pdf\nxdg-open \"$F\"").unwrap(), "F=a.pdf\n{ export F; __open 'xdg-open \"$F\"'; }");
+        for c in ["cat > run.sh <<'E'\nmousepad x &\nE", "firefox x | cat", "mousepad a.txt; rm a.txt", "echo 'open it with: mousepad &'", "ls # mousepad &", "npm run dev &", "firefox --version"] {
+            assert_eq!(k(c), None, "{c}");
+        }
+        assert!(kept("wine game.exe", true).is_some() && kept("wine game.exe", false).is_none());
+        assert_eq!(opened("cd ~/x && mousepad 'a b.txt' >/dev/null 2>&1 &").as_deref(), Some("mousepad 'a b.txt'"));
+        assert_eq!(opened("ls; mousepad a"), None);
+    }
+
+    /// It outlives what started it, without Chuck's mark, and one that fails says so.
+    #[test]
+    fn what_is_opened_stays_and_what_fails_says_so() {
+        let d = std::env::temp_dir().join(format!("chuck-apps-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let run = |c: &str| {
+            let mut o = RunOpts::new(&d);
+            o.theirs = true;
+            bash(&kept(c, false).unwrap().replace("xdg-open", "bash"), o)
+        };
+        std::fs::write(d.join("app.sh"), "echo hello there; echo $$ > pid; for i in $(seq 40); do echo tick; sleep 0.5; done").unwrap();
+        let r = run("F=app.sh\nxdg-open \"$F\" &");
+        assert!(r.exit == 0 && r.output.contains("hello there") && r.output.contains("it stays open"), "{r:?}");
+        let pid: i32 = std::fs::read_to_string(d.join("pid")).unwrap().trim().parse().unwrap();
+        let there = || std::fs::read(format!("/proc/{pid}/environ")).ok().filter(|e| !e.is_empty());
+        assert!(!chuck_tools::run::session_pids().contains(&pid));
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let env = there().expect("it goes on");
+        assert!(!String::from_utf8_lossy(&env).contains("CHUCK_SESSION"));
+        let close = r.output.split("To close it: ").nth(1).unwrap().trim().trim_end_matches(')').to_string();
+        bash(&close, RunOpts::new(&d));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(there().is_none(), "{close}");
+        let r = run("xdg-open /no/such/file");
+        assert!(r.exit == 1 && r.output.contains("No such file") && !r.output.contains("(open"), "{r:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -28,6 +28,19 @@ fn change(summary: &str) -> Option<(String, String)> {
     Some((path.trim().to_string(), count.to_string()))
 }
 
+/// What a command is about: where it goes to first, its settings and its
+/// remarks aside (`cd x && make` -> `make`).
+pub fn command(cmd: &str) -> &str {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(concat!(r#"^\s*(?:#[^\n]*(?:\n|$)|cd\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)\s*(?:&&|;|\n)|set\s+[-+][^\n;]*(?:;|\n)|"#,
+        r#"(?:export\s+)?\w+=(?:"[^"\n]*"|'[^'\n]*'|\$\([^\n]*\)|[^\s;&|()]*)\s*(?:;|\n))"#)).expect("valid regex"));
+    let mut at = cmd;
+    while let Some(m) = r.find(at) {
+        at = &at[m.end()..];
+    }
+    if at.trim().is_empty() { cmd } else { at.trim_start() }
+}
+
 /// An action (as [`crate::Event::Action`] tells it) in words.
 pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     let (arg, summary) = (arg.trim(), summary.trim());
@@ -44,8 +57,11 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         return d("pause", "Held back until the cause is known:", arg, "");
     }
     match tool {
-        "bash" | "sh" | "pc" => d("terminal", "Ran", arg, &exit(summary)),
-        "test" => d("check", either("Checked", "Check failed:"), arg, &exit(summary)),
+        "bash" | "sh" | "pc" => match crate::apps::opened(arg).filter(|_| ok) {
+            Some(app) => d("computer", "Opened", ["xdg-open ", "gio open ", "gtk-launch "].iter().find_map(|t| app.strip_prefix(t)).unwrap_or(&app), &exit(summary)),
+            None => d("terminal", "Ran", command(arg), &exit(summary)),
+        },
+        "test" => d("check", either("Checked", "Check failed:"), command(arg), &exit(summary)),
         "on" => d("computer", &format!("Ran on {first}"), rest, &exit(summary)),
         t if t.starts_with("on ") => d("computer", &format!("Ran on {}", &t[3..]), arg, &exit(summary)),
         "write" | "append" | "edit" | "patch" => match change(summary) {
@@ -74,6 +90,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             let (verb, name) = (first, rest.split_whitespace().next().unwrap_or(""));
             let more = rest[name.len()..].trim();
             match verb {
+                "start" if ok && summary == "open" => d("computer", "Opened", if more.is_empty() { name } else { more }, ""),
                 "start" => d("terminal", "Started", &if more.is_empty() { name.to_string() } else { format!("{name}: {more}") }, &exit(summary)),
                 "stop" => d("terminal", "Stopped", name, ""),
                 "send" => d("terminal", &format!("Typed into {name}:"), more, ""),
@@ -96,8 +113,10 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "push" => d("phone", "Copied to", arg, &exit(summary)),
         "pull" => d("phone", "Copied from", arg, &exit(summary)),
         "check" => d("pulse", "Checked the health of", if arg.is_empty() { "this computer" } else { arg }, summary),
-        "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary),
-        "screen" => d("eye", "Looked at the screen", arg, ""),
+        "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary.trim_end_matches(", twelve moments of it in order")),
+        "screen" if !ok => d("eye", "Couldn't use the screen", arg, summary),
+        "screen" if matches!(summary, "" | "seen") => d("eye", "Looked at the screen", arg, ""),
+        "screen" => d("computer", "Used the screen:", summary, ""),
         "skill" => d("book", "Read how to", arg, ""),
         "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary.trim_start_matches("made ") } else { arg }, if ok { "" } else { summary }),
         "secret" => d("key", either("Got", "Wasn't given"), arg, ""),
@@ -191,6 +210,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_command_is_told_by_what_it_does() {
+        for (c, what) in [("cd \"Videos/My Holiday\" && for f in *; do ls; done", "for f in *; do ls; done"), ("cd ~/x\nF=$(fc-match -f '%{file}' Sans)\nfit=\"a:b,c d\"\nffmpeg -y", "ffmpeg -y"),
+                          ("set -euo pipefail\n# get it\nexport A=1; make", "make"), ("make && cd x", "make && cd x"), ("cd x", "cd x"), ("A=1 make", "A=1 make"), ("cd 'a b'; ls", "ls"), ("X=1", "X=1"), ("", "")] {
+            assert_eq!(command(c), what, "{c}");
+        }
+        assert_eq!(did("look", "a.mp4", true, "a film of 0:25, twelve moments of it in order").result, "a film of 0:25");
+    }
+
+    #[test]
     fn a_search_says_how_much_it_found_and_where() {
         assert_eq!(tally("grep", "no matches for /x/\n[hidden folders weren't searched]"), "nothing");
         assert_eq!(tally("grep", "src/a.rs:12: let x = 1: 2;"), "src/a.rs:12");
@@ -209,6 +237,8 @@ mod tests {
             [d.verb, d.what, d.result].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ")
         };
         assert_eq!(say("bash", "cargo build", true, "exit 0"), "Ran cargo build");
+        assert_eq!(say("pc", "xdg-open ~/a.pdf &", true, "exit 0"), "Opened ~/a.pdf");
+        assert_eq!(say("bg", "start pad mousepad a.txt", true, "open"), "Opened mousepad a.txt");
         assert_eq!(say("pc", "systemctl restart cups", false, "exit 5"), "Ran systemctl restart cups exit 5");
         assert_eq!(say("edit", "src/a.rs", true, "changed src/a.rs (+2 -0)"), "Edited src/a.rs +2");
         assert_eq!(say("write", "b.py", true, "created b.py (+10 −3)"), "Wrote b.py +10 −3");

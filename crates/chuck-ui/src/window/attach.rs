@@ -5,7 +5,18 @@ use super::*;
 /// Open a file with the desktop's app for it.
 pub(super) fn launch(p: PathBuf) {
     let f = gtk::gio::File::for_path(&p);
-    gtk::FileLauncher::new(Some(&f)).launch(None::<&gtk::Window>, gtk::gio::Cancellable::NONE, |_| {});
+    gtk::FileLauncher::new(Some(&f)).launch(None::<&gtk::Window>, gtk::gio::Cancellable::NONE, move |r| {
+        let Err(e) = r else { return };
+        // (the window that asks which program was closed)
+        if e.matches(gtk::DialogError::Dismissed) || e.matches(gtk::gio::IOErrorEnum::Cancelled) {
+            return;
+        }
+        let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
+        let why = if p.exists() { format!("{}.\n\nThere may be no program for it here. Ask Chuck to put one on.", e.message().trim_end_matches('.')) } else { "It isn't there any more.".to_string() };
+        let d = adw::AlertDialog::new(Some(&format!("{name} couldn't be opened")), Some(&why));
+        d.add_response("ok", "OK");
+        d.present(gtk::gio::Application::default().and_downcast::<gtk::Application>().and_then(|a| a.active_window()).as_ref());
+    });
 }
 
 /// Where pasted screenshots are kept (outside every project).

@@ -587,7 +587,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
             let title = match d.sort() { _ if waits => "Paused until you resume it", "reminder" => "Reminder set", "job" => "Job scheduled", _ => "Watcher set" };
             st.add(Entry::Card { kind: title.into(), class: "info-card".into(),
-                                 text: format!("{}: {what}{}", chuck_daemon::describe(d.when()), slash::only_open()) });
+                                 text: format!("{}: {what}{}", chuck_daemon::describe(d.when()), slash::only_open()), opens: vec![] });
             refresh_daemons(st, shared);
         }
         // written down for Chuck to be improved (chuck_store::snags), not shown
@@ -681,13 +681,9 @@ fn finished(st: &mut State, report: JobReport, shared: &Shared) {
         if report.resume.is_some() {
             st.add(Entry::Paused { head, text });
         } else {
-            st.add(Entry::Card { kind: head, class: class.into(), text });
-        }
-        // what it made, one click away: a page or a picture opens, the folder too
-        if matches!(report.outcome, Outcome::Done { .. }) {
-            if let Some(foot) = st.ui.transcript.last_child().and_then(|c| c.last_child()).and_downcast::<gtk::Box>() {
-                result_buttons(&foot, &report.folder, &report.gate);
-            }
+            let since = std::time::SystemTime::now() - std::time::Duration::from_secs(took + 3);
+            let opens = if matches!(report.outcome, Outcome::Done { .. }) { made(&report.folder, &report.gate, &reply, since) } else { vec![] };
+            st.add(Entry::Card { kind: head, class: class.into(), text, opens });
         }
     }
     // keep going on its own when only the job's budget ran out, if the user turned that on (never past the daily limit)
@@ -826,7 +822,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             Some(r) => Some((r, rest.trim().to_string())),
             None => {
                 st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(),
-                                     text: "No job is paused here. Say what you'd like done.".into() });
+                                     text: "No job is paused here. Say what you'd like done.".into(), opens: vec![] });
                 st.save();
                 return;
             }
@@ -860,7 +856,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     });
     if scripted.is_none() {
         if let Err(e) = chuck_runtime::account::account(&settings) {
-            st.add(Entry::Card { kind: "Not connected".into(), class: "gap-card".into(), text: e });
+            st.add(Entry::Card { kind: "Not connected".into(), class: "gap-card".into(), text: e, opens: vec![] });
             st.save();
             return;
         }
@@ -933,7 +929,7 @@ fn pump(st: &mut State, shared: &Shared) -> bool {
             st.set_running(false);
             // it was never answered: the next message doesn't build on it
             st.saved.history.pop();
-            st.add(Entry::Card { kind: "Can't start".into(), class: "gap-card".into(), text: e });
+            st.add(Entry::Card { kind: "Can't start".into(), class: "gap-card".into(), text: e, opens: vec![] });
             st.save();
             return false;
         }

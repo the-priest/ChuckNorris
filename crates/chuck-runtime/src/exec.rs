@@ -22,6 +22,19 @@ pub struct LeadCall {
     pub body: String,
 }
 
+impl LeadCall {
+    /// The call as one step is told from another: all that was asked.
+    pub fn step(&self) -> String {
+        step(&self.tag, &format!("{}\n{}", self.arg, self.body))
+    }
+}
+
+/// What was done, whole: two scripts that begin alike are two steps.
+pub(crate) fn step(tag: &str, what: &str) -> String {
+    let lines: Vec<&str> = what.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    format!("{tag} {}", lines.join("\n"))
+}
+
 /// Web calls answered ahead of their turn: (tool, argument) → (what the call gave, ms).
 type Ready = std::collections::HashMap<(String, String), ((bool, String, String), f64)>;
 
@@ -101,7 +114,7 @@ fn in_turn(before: usize, res: &mut StepResult, now: &mut Option<Now>) {
         if let Some(now) = now.as_mut() {
             let call = res.lead_calls.pop().expect("just pushed");
             let line = now(&call, res);
-            res.actions.push(format!("{} {}", call.tag, call.arg));
+            res.actions.push(call.step());
             if !line.is_empty() {
                 res.feedback.push(line);
             }
@@ -306,6 +319,8 @@ impl<'a> Exec<'a> {
     pub(crate) fn act(&self, tool: &str, arg: &str, ok: bool, summary: &str) {
         // what reaches the window is text it can show (a NUL from a binary file would bring GTK down)
         let shown = |s: &str, n: usize| s.chars().filter(|c| *c != '\0').take(n).collect();
+        // (a command is told by what it does, not by the folder it goes to first: only its start is shown)
+        let arg = if matches!(tool, "bash" | "sh" | "pc" | "test") || tool.starts_with("on ") { crate::words::command(arg) } else { arg };
         self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, 200), ok,
                                          summary: shown(summary, 300) });
     }

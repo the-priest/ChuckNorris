@@ -28,8 +28,9 @@ pub enum Entry {
     Note { kind: String, text: String },
     /// A line of the work lane as an older Chuck kept it (Pango markup).
     Act { markup: String },
-    /// A card: DONE, INCOMPLETE, a question and its answer, a rewind.
-    Card { kind: String, class: String, text: String },
+    /// A card: DONE, INCOMPLETE, a question and its answer, a rewind. `opens`: what a job made that
+    /// opens by itself, and last the folder it is in.
+    Card { kind: String, class: String, text: String, #[serde(default, skip_serializing_if = "Vec::is_empty")] opens: Vec<String> },
     /// What the Lead saw in the browser.
     Browser(Box<Browsed>),
     /// A job that paused: what's missing, and a button that carries it on.
@@ -504,7 +505,7 @@ mod tests {
                                       Entry::Act { markup: "<b>x</b>".into() },
                                       Entry::Did { tool: "bash".into(), arg: "ls".into(), ok: true, summary: "exit 0".into(), out: "a".into() },
                                       Entry::Note { kind: "warn".into(), text: "slow".into() },
-                                      Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into() }],
+                                      Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into(), opens: vec![] }],
                         progress: Progress { finished: true, ..Default::default() } };
         save(&folder, &s);
         assert_eq!(load(&folder), Some(s.clone()));

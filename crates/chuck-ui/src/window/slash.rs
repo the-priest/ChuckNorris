@@ -92,10 +92,10 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
                 _ => ("WATCHER SET", format!("I'll look {when}: {what}\n\nIt costs nothing while it waits. When it wakes it only looks, \
                     and files a report in the Inbox on the right.")),
             };
-            Entry::Card { kind: title.into(), class: "info-card".into(), text: format!("{say}{}", only_open()) }
+            Entry::Card { kind: title.into(), class: "info-card".into(), text: format!("{say}{}", only_open()), opens: vec![] }
         }
         Err(e) => Entry::Card { kind: "Not set".into(), class: "gap-card".into(), text: format!("{e}\n\nFor example: \
-            `{cmd} in 20m: check the oven`, `{cmd} every day at 9: check the disk`, `{cmd} when a service fails: find out why`.") },
+            `{cmd} in 20m: check the oven`, `{cmd} every day at 9: check the disk`, `{cmd} when a service fails: find out why`."), opens: vec![] },
     };
     st.add(card);
     refresh_daemons(st, shared);
@@ -103,7 +103,7 @@ fn remind(st: &mut State, shared: &Shared, cmd: &str, arg: &str) {
 
 /// The rest of them. True: it was one.
 fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
-    let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text };
+    let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
     match cmd {
         "/help" | "/?" => st.add(card("Commands", "info-card", HELP.into())),
         "/clear" | "/new" => {
@@ -179,7 +179,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 let bad = checks.iter().filter(|c| c.state != chuck_runtime::doctor::State::Ok).count();
                 let _ = tx.send(Entry::Card { kind: if bad == 0 { "ALL GOOD".into() } else { format!("{bad} TO LOOK AT") },
                                               class: if bad == 0 { "done-card".into() } else { "gap-card".into() },
-                                              text: chuck_runtime::doctor::report(&checks) });
+                                              text: chuck_runtime::doctor::report(&checks), opens: vec![] });
             }).ok();
             st.later.push(rx);
         }
@@ -192,7 +192,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             let (tx, rx) = channel();
             let (ntx, nrx) = channel();
             std::thread::Builder::new().name("update".into()).spawn(move || {
-                let done = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text };
+                let done = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
                 let e = match chuck_runtime::update::check() {
                     Err(e) => done("UPDATE", "gap-card", format!("Couldn't ask GitHub: {e}")),
                     Ok(chuck_runtime::update::Found::UpToDate(_)) => done("UP TO DATE", "done-card", "This is the newest Chuck.".into()),

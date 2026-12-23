@@ -46,6 +46,24 @@ fn a_program_that_asks_is_answered_in_its_terminal() {
     let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
+/// The same tool with something else in it is another step; the same step
+/// again and again is a circle.
+#[test]
+fn only_the_same_step_again_is_a_circle() {
+    let dir = tmp("circle");
+    for (tool, what, warned) in [("on nowhere", ["ls", "pwd", "id", "date"], false), ("on nowhere", ["ls"; 4], true),
+                                 ("bash", ["cd /\nls", "cd /\npwd", "cd /\nid", "cd /\ndate"], false), ("bash", ["cd /\nls"; 4], true)] {
+        let mut replies: Vec<String> = what.iter().map(|c| format!("```{tool}\n{c}\n```")).collect();
+        replies.push("It says nothing.".into());
+        let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+        let (t, _, _) = run(&dir, RuntimeConfig::default(), &replies, "what does the machine called nowhere say?");
+        assert_eq!(t.iter().any(|t| t.contains("going in circles")), warned, "{tool} {what:?}: {t:#?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(dir.with_extension("store"));
+    let _ = std::fs::remove_dir_all(dir.with_extension("data"));
+}
+
 #[test]
 fn it_waits_for_what_a_program_says() {
     let dir = tmp("wait");

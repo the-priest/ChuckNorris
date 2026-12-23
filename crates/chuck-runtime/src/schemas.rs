@@ -86,7 +86,8 @@ fn one(tag: &str) -> Option<Value> {
         "remind" => block("remind", "Remind the user.", "`<when>: <what>`", "", &["arg"]),
         "daemon" => block("daemon", "Keep an eye on something and report.", "`<when>: <what to look at>`", "", &["arg"]),
         "routine" => block("routine", "Schedule a whole job: it's done then by itself, with nobody there.", "`<when>: <the task, in full>`", "", &["arg"]),
-        "pc" => f("pc", "Run shell commands on the real computer: software, services, devices, files anywhere; sudo works (the user is asked).",
+        "pc" => f("pc", "Run shell commands on the real computer: software, services, devices, files anywhere; sudo works (the user is asked). \
+            A program with a window opens on their screen and stays there for them.",
                   json!({"command": s("the commands")}), &["command"]),
         "folder" => block("folder", "Open a project folder (made if new) and work in it from now on.", "its path", "", &["arg"]),
         "team" => block("team", "Helpers look into several questions at the same time and report.", "", "one per line: `- <question>`", &["body"]),
@@ -96,7 +97,8 @@ fn one(tag: &str) -> Option<Value> {
         "pull" => block("pull", "Copy a file from a device.", "device, path there, path here", "", &["arg"]),
         "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
         "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one (optional)",
-                          "optional action lines: click <x,y>, double <x,y>, right <x,y>, drag <x,y x,y>, type <text>, press <keys>, scroll <n>, wait <ms>", &[]),
+                          "optional action lines: click <x,y> or click \"words on it\" (double, right, move likewise), drag <x,y x,y>, type <text>, press <keys>, scroll <n>, \
+                          wait <ms>, zoom <x,y x,y> (see that part from near)", &[]),
         "look" => block("look", "See a file as a person does: a picture, pages of a PDF, a Word document or slides, moments of a film.",
                         "the file, and optionally its pages: `report.pdf 3-5`", "", &["arg"]),
         "bg" => block("bg", "Keep a program running: a server, a watcher, or (in a terminal) one that asks and answers.", "`start <name> [terminal]`, `send <name>`, \

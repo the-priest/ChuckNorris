@@ -41,6 +41,7 @@ Three ideas hold it together:
 | `facts` | holds an answer against what was run and read, before the user sees it |
 | `hints` | the fact that goes with a failure: who holds the port, what the command is called |
 | `hands` | other devices, the screen, health checks, programs left running, the plan |
+| `apps` | programs with a window: they are started apart from Chuck, and stay when it ends |
 | `browse` | the browser, open for the whole job |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
@@ -135,7 +136,8 @@ its headings are, and a search can ask for news or for the last week.
 This computer, any PC over SSH, an Android phone over adb, an iPhone (looking only). `health` asks a fixed
 set of questions and judges the answers by fixed rules, so a check costs nothing and says the same thing
 every time. `kit` is the same check on a USB stick. `screen` shows and works a desktop or an Android
-screen. Commands travel encoded, so no shell on the way can change what they say.
+screen; `letters` cuts its picture into the bits that hold text and has `tesseract` (if it is there) read them, a few
+at a time side by side, so that a click can name the words it is for. Commands travel encoded, so no shell on the way can change what they say.
 
 ## Later (`chuck-daemon`)
 

@@ -1000,7 +1000,7 @@ impl<'a> LeadRun<'a> {
                     Some(0) => self.failed = None,
                     Some(_) if !got.looked && (got.computer > 0 || got.mutated || got.changes > 0) => {
                         self.failed = got.actions.iter().rev().find(|a| ["bash ", "sh ", "pc "].iter().any(|t| a.starts_with(t)))
-                            .map(|a| a.split_once(' ').map_or("", |x| x.1).to_string());
+                            .map(|a| clip(&a.split_once(' ').map_or("", |x| x.1).replace('\n', "; "), 200));
                     }
                     _ => {}
                 }
@@ -1113,14 +1113,19 @@ impl<'a> LeadRun<'a> {
                 self.tell(&said);
             }
             let acts: Vec<String> = r.actions.iter().cloned()
-                .chain(r.lead_calls.iter().map(|c| format!("{} {}", c.tag, c.arg))).collect();
+                .chain(r.lead_calls.iter().map(LeadCall::step)).collect();
             if let Some(last) = acts.last() {
                 self.scheduled = ["remind ", "daemon ", "routine "].iter().any(|t| last.starts_with(t));
             }
-            tried.extend(acts.iter().map(|a| clip(a, 160)));
+            tried.extend(acts.iter().map(|a| clip(&a.replace('\n', "; "), 160)));
             let from = tried.len().saturating_sub(12);
             tried.drain(..from);
-            if let Stall::Replan(why) = progress.turn(r.mutated || r.computer > 0 || r.changes > 0, r.verified, &acts) {
+            // (the same key pressed again is no circle while the screen goes on changing)
+            let mut steps: Vec<String> = acts.clone();
+            if r.lead_calls.iter().any(|c| c.tag == "screen") {
+                steps.push(format!("screen {:x}", self.held.screen));
+            }
+            if let Stall::Replan(why) = progress.turn(r.mutated || r.computer > 0 || r.changes > 0, r.verified, &steps) {
                 if progress.stalls() > MAX_STALLS {
                     gave_up = Some(format!("Chuck is stuck: {} times in a row it made no progress after \
                         being told to replan ({why})", progress.stalls()));

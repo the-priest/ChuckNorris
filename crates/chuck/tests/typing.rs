@@ -179,6 +179,14 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.key("/stop\r");
     c.wait("stopped by you", 3);
     c.wait("/check [device]", 1);
+    // what it was told and never got to read is back on the line; the first Ctrl-C empties that
+    let n = c.text().matches("Ctrl-C again").count();
+    std::thread::sleep(Duration::from_millis(300));
+    let after_help = c.text().rsplit("/quit").next().unwrap_or("").to_string();
+    assert!(after_help.contains("/nope"), "{after_help:?}");
+    c.key("\x03");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(c.text().matches("Ctrl-C again").count(), n);
     c.key("\x03");
     c.wait("Ctrl-C again", 1);
     c.key("\x03");

@@ -32,15 +32,16 @@ Much data, or it comes out of a program: have a command print that same text int
 RUN
 ```bash``` + commands + ```                  shell commands
 ```pc``` + commands + ```                    the same, on the real computer: software, services, devices, the user's logins \
-and files anywhere; `sudo` works (the user is asked; no password in the command)
+and files anywhere; `sudo` works (the user is asked; no password in the command). A program with a window (`gimp a.png`) opens on their screen \
+and stays there for them
 ```test <command> [for c1,c2]```             a check that must pass (exit 0), when you want its result before ```done```
 ```bg start <name>``` + command + ```  ```bg log <name>```  ```bg stop <name>```   servers and watchers that keep running; the user can open what one serves after the job, while Chuck is open \
 (to have it always, make it a systemd user service)
 ```bg start <name> terminal``` + command + ```   an interactive program in a real terminal (python3, a debugger, ssh, an installer that asks); \
 ```bg send <name> <text or $KEY>``` types into it (several lines in the body), ```bg key <name> down enter``` (ctrl-c, tab, esc…)
 ```bg wait <name> <words it should say> [for 5m]```   wait for a server to be up or a long build to end (no words: until it ends), never by sleeping
-```screen``` + optional lines (click <x,y>, double <x,y>, right <x,y>, move <x,y>, drag <x,y x,y>, type <text>, press <keys>, \
-scroll <n>, wait <ms>) + ```   see and use the user's desktop
+```screen``` + optional lines (click <x,y> or click \"words on it\", double, right, move likewise, drag <x,y x,y>, type <text>, press <keys>, \
+scroll <n>, wait <ms>, zoom <x,y x,y> to see that part from near) + ```   see and use the user's desktop
 ```check```   a full health check of this computer (disk, memory, heat, services, updates, security, battery…)
 ```on <device>``` + commands + ```   run on a phone or another computer (```devices``` lists them; ```screen @<device>``` too; \
 ```push <device> <local> <remote>```  ```pull <device> <remote> <local>``` copy files)
