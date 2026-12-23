@@ -503,9 +503,11 @@ fn a_fix_is_not_guessed() {
         let heard = said(req);
         match step.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
             // straight to a change
-            0 => "```pc\ntouch ~/guess/restarted\n```".into(),
+            0 => "```pc\ntouch ~/guess/restarted\n```\n```append guess/app.sh\necho more\n```\n```pc\nsh ~/guess/app.sh\n```".into(),
             1 => {
-                assert!(heard.contains("nothing has shown what is wrong"), "{heard}");
+                assert!(heard.matches("nothing has shown what is wrong").count() == 2, "{heard}");
+                assert!(heard.contains("error: no key file") && !std::fs::read_to_string(home().join("guess/app.sh")).unwrap().contains("more"),
+                        "running it to see is let through, a change to it isn't: {heard}");
                 "```pc\nsh ~/guess/app.sh\n```".into()
             }
             2 => "```pc\ntouch ~/guess/one; sh ~/guess/app.sh\n```".into(),

@@ -34,19 +34,21 @@ pub fn names_cause(reply: &str) -> bool {
     CAUSE.is_match(&chuck_tools::prose(reply, crate::exec::LEAD_TAGS))
 }
 
-/// Did it change anything on the computer? A program run again to see what it
-/// says isn't a change, though nobody can promise that it wasn't one.
+/// Did it change anything on the computer?
 pub fn altered(acts: &[String], results: &[String]) -> bool {
     static RAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)^(?:RAN|TEST|ON [^`]*?) ?`(.*?)` → ").expect("valid regex"));
+    acts.iter().any(|a| ["write ", "append ", "edit ", "patch", "push ", "rename ", "undo "].iter().any(|t| a.starts_with(t)))
+        || results.iter().filter_map(|r| RAN.captures(r)).any(|c| alters(&c[1]))
+}
+
+/// Is this a command that changes something? A program run to see what it
+/// says isn't one, though nobody can promise that it changes nothing.
+pub fn alters(cmd: &str) -> bool {
     static CHANGES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])(?:(?:rm|mv|cp|ln|touch|mkdir|rmdir|chmod|chown|install|kill|pkill|killall|tee|dd|patch|unzip|make|crontab|xdg-settings|update-\w+)\s|sed\s+(?:-\w+\s+)*-i|(?:npm|pnpm|yarn|pip3?|pipx|cargo|gem|go)\s+(?:i|ci|install|add|remove|uninstall|update|upgrade)\b|git\s+(?:checkout|apply|reset|pull|clone|stash|merge|restore)\b|(?:gsettings|dconf|xfconf-query|kwriteconfig\d?)\s+(?:set|write|reset|--)|systemctl\s+(?:--\w+\s+)*(?:start|stop|restart|reload|enable|disable|mask|unmask|daemon-reload|edit)\b)").expect("valid regex"));
     static NOWHERE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9&]?>{1,2}\s*(?:/dev/null|&\d)").expect("valid regex"));
     static INTO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:^|\s)[0-9&]?>{1,2}\s*["']?[\w~./$]"#).expect("valid regex"));
-    acts.iter().any(|a| ["write ", "append ", "edit ", "patch", "push ", "rename ", "undo "].iter().any(|t| a.starts_with(t)))
-        || results.iter().filter_map(|r| RAN.captures(r)).any(|c| {
-            let cmd = &c[1];
-            chuck_sandbox::root_word(cmd).is_some() || CHANGES.is_match(cmd) || INTO.is_match(&NOWHERE.replace_all(cmd, " "))
-                || chuck_sandbox::about_the_computer(cmd).is_some_and(|w| w.starts_with("it installs"))
-        })
+    chuck_sandbox::root_word(cmd).is_some() || CHANGES.is_match(cmd) || INTO.is_match(&NOWHERE.replace_all(cmd, " "))
+        || chuck_sandbox::about_the_computer(cmd).is_some_and(|w| w.starts_with("it installs"))
 }
 
 /// What came of one reply.
@@ -120,7 +122,7 @@ impl Guesses {
             return None;
         }
         Some(match w {
-            Wait::Look => Hold { files: false, why: "[not run yet: nothing has shown what is wrong. First see it (what you looked at in this reply is \
+            Wait::Look => Hold { files: false, why: "[not done yet: nothing has shown what is wrong. First see it (what you looked at in this reply is \
                 in these results), then say it in a line `Cause: <what is wrong> (<what shows it>)`, with the change it calls for]".into() },
             Wait::Cause => Hold { files: true, why: "[not done: the last two changes didn't help, and this one doesn't say why it would. Find the cause \
                 first, then write it in a line `Cause: <what is wrong> (<what shows it>)` in the reply that makes the change]".into() },
@@ -197,7 +199,7 @@ impl Guesses {
 /// Changes of a reply that wait, and what it hears for each.
 #[derive(Clone, Debug)]
 pub struct Hold {
-    /// Files too, not only commands on the computer.
+    /// New files too, not only changes to what is there.
     pub files: bool,
     pub why: String,
 }

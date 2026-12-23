@@ -157,7 +157,7 @@ chuck kit /media/usb
 | **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running, your screen, mouse and keyboard |
 | **Files** | any text; precise edits rather than rewrites. PDFs, scans, photos and videos, which it looks at the way you would |
 | **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, the numbers that matter large, real Office charts, and formulas it works out itself (dates, look-ups, loans, over a hundred functions), so it knows what the sheet says before you do. It fills in a form you were sent, changes a file you have without losing how it looks, and looks at the pages before it says they're done. No Office needed |
-| **The web** | search over several engines, reading pages, and a real browser it clicks and types in. Sites stay signed in between jobs, in a profile only Chuck uses |
+| **The web** | search over several engines, news by date, reading pages and PDFs (it answers with links and says when they were written), and a real browser it clicks and types in. Sites stay signed in between jobs, in a profile only Chuck uses |
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |
 | **Several at once** | helpers look into different questions at the same time and report back |

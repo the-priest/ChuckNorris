@@ -104,8 +104,10 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
             out.push(format!("these dates are in nothing you read: {}. Look at the page again: when was it?", days.join(", ")));
         }
     }
+    let mut named = HashSet::new();
     let versions: Vec<String> = VERSION.captures_iter(&CODE.replace_all(answer, " ")).map(|c| c[1].to_string())
-        .filter(|v| !seen.text.contains(v.as_str()) && !seen.own.contains(v.as_str()) && !v.starts_with("127.") && !v.starts_with("0.0.0")).take(4).collect();
+        .filter(|v| !seen.text.contains(v.as_str()) && !seen.own.contains(v.as_str()) && !v.starts_with("127.") && !v.starts_with("0.0.0"))
+        .filter(|v| named.insert(v.clone())).take(4).collect();
     if !versions.is_empty() {
         out.push(format!("you name {}, which nothing you ran or read says: look, or leave it out", versions.join(", ")));
     }
@@ -155,14 +157,46 @@ fn unseen_days(answer: &str, text: &str) -> Vec<String> {
     let known: HashSet<(u32, u32)> = chuck_web::dates::all_in(text).into_iter().map(|(_, w)| (w.month, w.day)).collect();
     let today = chuck_web::dates::today();
     // ("3 days ago", "last Tuesday" on the page: the day was worked out)
-    let relative = text.contains(" ago") || text.contains("esterday");
+    let relative = days_ago(text);
     let year = chuck_web::dates::day(today).year;
     let mut out: Vec<String> = said.into_iter().filter(|(_, w)| {
         let n = chuck_web::dates::When { year: if w.year == 0 { year } else { w.year }, ..*w }.day_number();
-        !known.contains(&(w.month, w.day)) && !(-2..=1).contains(&(n - today)) && !(relative && (0..=45).contains(&(today - n)))
+        !known.contains(&(w.month, w.day)) && !(-2..=1).contains(&(n - today)) && !relative.iter().any(|r| r.contains(&(today - n)))
     }).map(|(s, _)| s).collect();
-    out.dedup();
+    let mut once = HashSet::new();
+    out.retain(|s| once.insert(s.clone()));
     out.truncate(4);
+    out
+}
+
+/// The days a text means without naming them, counted back from today:
+/// "3 weeks ago", "yesterday", "on Tuesday". (Where Chuck itself has put how
+/// long ago a date is, the date stands beside it.)
+fn days_ago(text: &str) -> Vec<std::ops::RangeInclusive<i64>> {
+    static TOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?, (?:\d+ (?:day|month|year)s ago|yesterday|today)").unwrap());
+    static AGO: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r"(?i)\b(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|a few|several)\+?[ \u{a0}]?(m|h|d|w|mo|min(?:ute)?s?|hours?|hrs?|days?|weeks?|months?)[ \u{a0}]ago\b").unwrap());
+    static WEEKDAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:last|on|this) (?:mon|tues|wednes|thurs|fri|satur|sun)day\b").unwrap());
+    let text = TOLD.replace_all(text, " ");
+    let mut out: Vec<_> = AGO.captures_iter(&text).take(200).map(|c| {
+        let n = match c[1].to_lowercase().as_str() {
+            "a" | "an" | "one" => 1, "two" => 2, "three" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10,
+            "a few" | "several" => 4,
+            n => n.parse().unwrap_or(1),
+        };
+        match c[2].to_lowercase().as_str() {
+            "mo" | "month" | "months" => (n * 30 - 16)..=(n * 31 + 16),
+            w if w.starts_with('w') => (n * 7 - 4)..=(n * 7 + 7),
+            d if d.starts_with('d') => (n - 1)..=(n + 1),
+            _ => 0..=(n / 24 + 1),
+        }
+    }).collect();
+    if text.contains("esterday") {
+        out.push(0..=2);
+    }
+    if WEEKDAY.is_match(&text) {
+        out.push(0..=8);
+    }
     out
 }
 
@@ -304,6 +338,18 @@ mod tests {
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
         Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()] }
+    }
+
+    #[test]
+    fn a_day_nobody_wrote_is_caught_whatever_chuck_says_of_the_others() {
+        let today = chuck_web::dates::today();
+        let (on, wrong) = (chuck_web::dates::day(today - 6), chuck_web::dates::day(today - 4));
+        let page = format!("1. Out now ({})\nposted 3 weeks ago", on.told(today));
+        let day = |w: &chuck_web::dates::When| format!("It came out on {:04}-{:02}-{:02}.", w.year, w.month, w.day);
+        assert_eq!(unseen_days(&day(&on), &page), Vec::<String>::new());
+        assert_eq!(unseen_days(&day(&wrong), &page).len(), 1);
+        assert_eq!(unseen_days(&day(&chuck_web::dates::day(today - 20)), &page), Vec::<String>::new(), "worked out from \"3 weeks ago\"");
+        assert_eq!(unseen_days(&day(&wrong), &format!("{page}\nupdated 4 days ago")), Vec::<String>::new());
     }
 
     #[test]

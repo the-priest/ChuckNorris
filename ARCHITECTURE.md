@@ -116,6 +116,20 @@ a job that needs a plan, after something failed, and when the model asks for it 
 it is off, because there it costs most of the time. How thinking is switched differs per service, and
 `openai.rs` knows each one's way (`Dial`).
 
+## Finding out (`chuck-runtime::facts`, `guess`, `chuck-web`)
+
+A model left alone answers from memory and fixes by trying. Two small, plain pieces of code stand against that:
+
+- `facts` holds an answer against what the job really read and ran: links, files, numbers, versions, dates,
+  quotations, claims of work done. What nothing bears out goes back once, with why. An answer that was
+  researched goes back once more to be held against its pages; "OK" sends it out as it was.
+- `guess` counts changes that left the same error. A request about something broken gets a look before its
+  first change; two misses, and the next change needs a line `Cause: …`; a wrong cause, and it needs a look-up.
+  Nothing waits longer than one reply, so a guard can slow a job down and never stop it.
+
+`dates` reads when a page was written (meta tags, JSON-LD, `<time>`), `html` keeps where it leads and where
+its headings are, and a search can ask for news or for the last week.
+
 ## Machines (`chuck-device`)
 
 This computer, any PC over SSH, an Android phone over adb, an iPhone (looking only). `health` asks a fixed

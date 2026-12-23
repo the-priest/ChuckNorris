@@ -149,8 +149,11 @@ pub fn of_page(raw: &str) -> (Option<When>, Option<When>) {
         kept(&c[1].to_lowercase(), &c[2], &mut made, &mut changed);
     }
     if made.is_none() && changed.is_none() {
-        made = TIME.get_or_init(|| Regex::new(r#"(?is)<time\b[^>]*\bdatetime\s*=\s*["']([^"']{4,40})["']"#).unwrap())
-            .captures(raw).and_then(|c| parse(&c[1]));
+        let times: Vec<When> = TIME.get_or_init(|| Regex::new(r#"(?is)<time\b[^>]*\bdatetime\s*=\s*["']([^"']{4,40})["']"#).unwrap())
+            .captures_iter(raw).filter_map(|c| parse(&c[1])).collect();
+        // (a list of things has a day for each: none of them is the page's own)
+        let days: std::collections::HashSet<i64> = times.iter().map(When::day_number).collect();
+        made = times.first().copied().filter(|_| days.len() == 1 || times.len() <= 2);
     }
     (made, changed)
 }
@@ -224,6 +227,8 @@ mod tests {
         assert_eq!(told(a, b, today).unwrap(), "written 2026-12-18 09:30, 4 days ago; changed 2026-12-20 10:00, 2 days ago");
         let (a, b) = of_page(r#"<p>By Ann</p><time class="x" datetime="2026-12-01">1 December</time>"#);
         assert_eq!(told(a, b, today).unwrap(), "written 2026-12-01, 21 days ago");
+        let (a, b) = of_page(r#"<time datetime="2026-12-01">a</time><time datetime="2026-12-02">b</time><time datetime="2026-12-09">c</time>"#);
+        assert_eq!(told(a, b, today), None, "a list");
         let (a, b) = of_page("<p>nothing</p>");
         assert_eq!(told(a, b, today), None);
     }

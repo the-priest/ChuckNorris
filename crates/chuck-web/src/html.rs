@@ -10,33 +10,51 @@ fn re(p: &str) -> Regex {
     Regex::new(p).expect("valid regex")
 }
 
-const DROP_TAGS: &[&str] = &["head", "title", "template", "script", "style", "nav", "footer", "header", "form", "aside", "noscript", "svg"];
+/// Never read.
+const ALWAYS: &[&str] = &["head", "title", "template", "script", "style", "noscript", "svg", "nav", "aside", "select"];
+/// A page's furniture where they stand by themselves; inside an article they
+/// are its own headline, its date, who wrote it.
+const FRAME: &[&str] = &["header", "footer"];
+/// A form smaller than this is a search box; a bigger one is the page (some
+/// sites put all of it in one).
+const FORM: usize = 400;
 
 /// Remove `<script>…</script>`, `<nav>…</nav>` and the like in ONE pass.
 /// Each tag's closing positions are found once, so a broken page of
 /// thousands of unclosed `<nav>`s costs a scan, not a scan per tag.
 pub fn drop_tags(raw: &str) -> String {
     static OPEN: OnceLock<Regex> = OnceLock::new();
-    let open = OPEN.get_or_init(|| re(&format!(r"(?i)<({})\b[^>]*>", DROP_TAGS.join("|"))));
+    let open = OPEN.get_or_init(|| re(&format!(r"(?i)<(/?)({}|{}|form|article|main|section)\b[^>]*>", ALWAYS.join("|"), FRAME.join("|"))));
     let low = raw.to_ascii_lowercase();
     let mut closes: HashMap<String, Vec<usize>> = HashMap::new();
     let mut out = String::with_capacity(raw.len());
-    let mut pos = 0;
+    let (mut pos, mut inside) = (0, 0usize);
     for m in open.captures_iter(raw) {
         let whole = m.get(0).unwrap();
         if whole.start() < pos {
             continue; // inside a block already dropped
         }
-        out.push_str(&raw[pos..whole.start()]);
-        let tag = m[1].to_ascii_lowercase();
+        let (closing, tag) = (!m[1].is_empty(), m[2].to_ascii_lowercase());
+        if matches!(tag.as_str(), "article" | "main" | "section") {
+            inside = if closing { inside.saturating_sub(1) } else { inside + 1 };
+            continue;
+        }
+        if closing || inside > 0 && FRAME.contains(&tag.as_str()) {
+            continue;
+        }
         let list = closes.entry(tag.clone()).or_insert_with(|| {
             let needle = format!("</{tag}");
             low.match_indices(&needle).map(|(i, _)| i).collect()
         });
         let k = list.partition_point(|&i| i < whole.end());
-        match list.get(k) {
+        let end = list.get(k).copied();
+        if tag == "form" && end.is_some_and(|e| strip(&raw[whole.end()..e]).chars().count() >= FORM) {
+            continue;
+        }
+        out.push_str(&raw[pos..whole.start()]);
+        match end {
             None => pos = whole.end(), // never closed: drop just the tag
-            Some(&end) => {
+            Some(end) => {
                 pos = low[end..].find('>').map_or(raw.len(), |c| end + c + 1);
                 out.push(' ');
             }
@@ -78,6 +96,25 @@ fn named(n: &str) -> Option<char> {
         "zwnj" => '\u{200c}', "thinsp" => '\u{2009}', "ensp" => '\u{2002}', "emsp" => '\u{2003}',
         "eacute" => 'é', "egrave" => 'è', "aacute" => 'á', "agrave" => 'à', "ouml" => 'ö',
         "uuml" => 'ü', "auml" => 'ä', "szlig" => 'ß', "ntilde" => 'ñ', "ccedil" => 'ç',
+        "MediumSpace" | "emsp13" | "emsp14" | "hairsp" | "numsp" | "puncsp" | "NonBreakingSpace" | "Tab" | "NewLine" => ' ',
+        "ZeroWidthSpace" | "NoBreak" | "lrm" | "rlm" | "zwsp" => '\u{200b}',
+        "check" | "checkmark" => '✓', "cross" => '✗', "star" | "starf" => '★', "hearts" => '♥', "infin" => '∞', "asymp" => '≈', "micro" => 'µ',
+        "frasl" => '⁄', "sup2" => '²', "sup3" => '³', "sbquo" => '‚', "bdquo" => '„', "lsaquo" => '‹', "rsaquo" => '›', "dagger" => '†', "permil" => '‰',
+        "prime" => '′', "Prime" => '″', "oline" => '‾', "colon" => ':', "comma" => ',', "period" => '.', "excl" => '!', "quest" => '?', "lpar" => '(',
+        "rpar" => ')', "lbrack" | "lsqb" => '[', "rbrack" | "rsqb" => ']', "lbrace" | "lcub" => '{', "rbrace" | "rcub" => '}', "sol" => '/', "bsol" => '\\',
+        "lowbar" => '_', "ast" => '*', "num" => '#', "percnt" => '%', "commat" => '@', "dollar" => '$', "equals" => '=', "plus" => '+', "grave" => '`',
+        "verbar" | "vert" => '|', "semi" => ';', "Hat" => '^', "tilde" => '˜', "circ" => 'ˆ', "not" => '¬', "curren" => '¤', "ordm" => 'º', "ordf" => 'ª',
+        "ecirc" => 'ê', "acirc" => 'â', "icirc" => 'î', "ocirc" => 'ô', "ucirc" => 'û', "euml" => 'ë', "iuml" => 'ï', "iacute" => 'í', "oacute" => 'ó',
+        "uacute" => 'ú', "ograve" => 'ò', "igrave" => 'ì', "ugrave" => 'ù', "atilde" => 'ã', "otilde" => 'õ', "aring" => 'å', "aelig" => 'æ', "oslash" => 'ø',
+        "oelig" => 'œ', "yacute" => 'ý', "eth" => 'ð', "thorn" => 'þ', "scaron" => 'š', "Scaron" => 'Š', "ccaron" => 'č', "Ccaron" => 'Č', "cacute" => 'ć',
+        "Cacute" => 'Ć', "zcaron" => 'ž', "Zcaron" => 'Ž', "dstrok" => 'đ', "Dstrok" => 'Đ', "lstrok" => 'ł', "Lstrok" => 'Ł', "eogon" => 'ę', "aogon" => 'ą',
+        "sacute" => 'ś', "zacute" => 'ź', "zdot" => 'ż', "nacute" => 'ń', "ecaron" => 'ě', "rcaron" => 'ř', "uring" => 'ů', "odblac" => 'ő', "udblac" => 'ű',
+        "Eacute" => 'É', "Egrave" => 'È', "Aacute" => 'Á', "Agrave" => 'À', "Ouml" => 'Ö', "Uuml" => 'Ü', "Auml" => 'Ä', "Ntilde" => 'Ñ', "Ccedil" => 'Ç',
+        "Aring" => 'Å', "AElig" => 'Æ', "Oslash" => 'Ø', "Oacute" => 'Ó', "Uacute" => 'Ú', "Iacute" => 'Í',
+        "alpha" => 'α', "beta" => 'β', "gamma" => 'γ', "delta" => 'δ', "Delta" => 'Δ', "epsilon" => 'ε', "theta" => 'θ', "lambda" => 'λ', "mu" => 'μ',
+        "pi" => 'π', "sigma" => 'σ', "Sigma" => 'Σ', "tau" => 'τ', "phi" => 'φ', "omega" => 'ω', "Omega" => 'Ω', "sum" => '∑', "radic" => '√', "part" => '∂',
+        "int" => '∫', "isin" => '∈', "cap" => '∩', "cup" => '∪', "sub" => '⊂', "sup" => '⊃', "and" => '∧', "or" => '∨', "forall" => '∀', "exist" => '∃',
+        "harr" => '↔', "rArr" => '⇒', "lArr" => '⇐', "hArr" => '⇔', "equiv" => '≡', "loz" => '◊', "nabla" => '∇', "prod" => '∏', "prop" => '∝',
         "iexcl" => '¡', "iquest" => '¿', "frac12" => '½', "frac14" => '¼', "frac34" => '¾',
         _ => return None,
     })
@@ -109,6 +146,12 @@ fn main_part(raw: &str) -> &str {
 
 /// The readable text of a page, at most `limit` characters.
 pub fn readable(raw: &str, limit: usize) -> String {
+    readable_with(raw, limit).0
+}
+
+/// The same, and where in it (counted in characters) the places are that a
+/// link can lead to: `…#installation`.
+pub fn readable_with(raw: &str, limit: usize) -> (String, Vec<(String, usize)>) {
     static CELL: OnceLock<Regex> = OnceLock::new();
     static BLOCK: OnceLock<Regex> = OnceLock::new();
     static SPACES: OnceLock<Regex> = OnceLock::new();
@@ -116,15 +159,57 @@ pub fn readable(raw: &str, limit: usize) -> String {
     let raw = cut(raw, crate::MAX_PAGE_BYTES);
     let raw = drop_tags(raw);
     let body = main_part(&raw);
-    let body = CELL.get_or_init(|| re(r"(?i)</t[dh]>")).replace_all(body, " | ");
+    static PLACE: OnceLock<Regex> = OnceLock::new();
+    static MARK: OnceLock<Regex> = OnceLock::new();
+    let mut left = 4000;
+    let body = PLACE.get_or_init(|| re(r#"(?is)<(?:h[1-6]|section|dt|dl|a|div|span|li|p|article)\b[^>]*?\s(?:id|name)\s*=\s*["']?([^"'\s>]{1,120})[^>]*>"#)).replace_all(body, |c: &regex::Captures| {
+        left -= 1;
+        if left < 0 { c[0].to_string() } else { format!("{}\u{e012}{}\u{e013}", &c[0], unescape(&c[1])) }
+    });
+    let body = body.as_ref();
+    // code keeps its layout: put aside while everything else is made one flow
+    static PRE: OnceLock<Regex> = OnceLock::new();
+    static BESIDE: OnceLock<Regex> = OnceLock::new();
+    let mut code: Vec<String> = Vec::new();
+    let body = PRE.get_or_init(|| re(r"(?is)<pre\b[^>]*>(.*?)</pre>")).replace_all(body, |c: &regex::Captures| {
+        static BR: OnceLock<Regex> = OnceLock::new();
+        static TAG: OnceLock<Regex> = OnceLock::new();
+        let inner = BR.get_or_init(|| re(r"(?i)<br\s*/?>")).replace_all(&c[1], "\n");
+        let inner = unescape(&TAG.get_or_init(|| re(r"<[^>]+>")).replace_all(&inner, ""));
+        code.push(inner.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim_matches('\n').to_string());
+        format!("\n\u{e010}{}\u{e011}\n", code.len() - 1)
+    });
+    // (two links side by side are two words, whatever draws the space between them)
+    let body = BESIDE.get_or_init(|| re(r"(?i)</(a|button|time|label)><(a|button|time|label|span|div|svg|img)\b")).replace_all(&body, "</$1> <$2");
+    let body = CELL.get_or_init(|| re(r"(?i)</t[dh]>")).replace_all(&body, " | ");
     let body = BLOCK.get_or_init(|| re(r"(?is)<br\s*/?>|</(?:p|div|li|h[1-6]|tr|section|article|dt|dd|ul|ol|table|pre|blockquote)>"))
         .replace_all(&body, "\n");
     let text = strip(&body);
     let text = SPACES.get_or_init(|| re(r"[ \t\u{a0}]+")).replace_all(&text, " ");
     let text = GAPS.get_or_init(|| re(r"\n[ \t]*(?:\n[ \t]*)+")).replace_all(&text, "\n\n");
     let text: String = text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
-    let text = text.trim();
-    text.chars().take(limit).collect()
+    let mut text = text.trim().to_string();
+    for (i, c) in code.iter().enumerate() {
+        text = text.replacen(&format!("\u{e010}{i}\u{e011}"), c, 1);
+    }
+    // the places, taken out again
+    let (mut out, mut places, mut from, mut at) = (String::with_capacity(text.len()), Vec::new(), 0, 0);
+    for c in MARK.get_or_init(|| re("\u{e012}([^\u{e013}\n]*)\u{e013}")).captures_iter(&text) {
+        let m = c.get(0).unwrap();
+        at += text[from..m.start()].chars().count();
+        out.push_str(&text[from..m.start()]);
+        places.push((c[1].to_string(), at));
+        from = m.end();
+    }
+    out.push_str(&text[from..]);
+    if !places.is_empty() {
+        // (a mark that stood alone on its line leaves an empty one)
+        let lead = out.chars().take_while(|c| c.is_whitespace()).count();
+        places.iter_mut().for_each(|p| p.1 = p.1.saturating_sub(lead));
+        out = out.trim().to_string();
+    }
+    places.retain(|p| p.1 < limit);
+    (out.chars().take(limit).collect(), places)
 }
 
 /// Where a page leads: its links with words to them (a headline, a chapter, a
@@ -149,7 +234,12 @@ pub(crate) fn keep_link(out: &mut Vec<(String, String)>, words: &str, href: &str
     {
         return;
     }
-    let url = crate::join(base, href).split('#').next().unwrap_or("").to_string();
+    let url = crate::join(base, href);
+    // (a place in a page isn't another page; `#!group/x` and `#/route` are where some sites keep theirs)
+    let url = match url.split_once('#') {
+        Some((page, place)) if !place.starts_with(['!', '/']) => page.to_string(),
+        _ => url,
+    };
     if url.trim_end_matches('/') != base.trim_end_matches('/') && url.len() < 400 && !out.iter().any(|(_, u)| *u == url) {
         out.push((cut(words, 160).to_string(), url));
     }
@@ -232,6 +322,32 @@ mod tests {
         // a page whose only <article>s are teaser cards: the whole page is read
         let t = readable("<article>card</article><p>the real body</p>", 1000);
         assert!(t.contains("the real body") && t.contains("card"));
+    }
+
+    #[test]
+    fn an_articles_own_head_and_foot_are_read_and_the_pages_are_not() {
+        let card = |t: &str, d: &str| format!("<article><header><h3>{t}</h3></header><p>text</p><footer><time datetime=\"{d}\">{d}</time></footer></article>");
+        let t = readable(&format!("<header>The Site <a>Log in</a></header>{}{}<footer>© The Site</footer>", card("One happened", "2026-12-17"), card("Two happened", "2026-12-16")), 1000);
+        assert!(t.contains("One happened") && t.contains("2026-12-17") && t.contains("Two happened") && t.contains("2026-12-16"), "{t}");
+        assert!(!t.contains("The Site") && !t.contains("Log in"), "{t}");
+        // the whole page in one form (an old habit), and a search box
+        let t = readable(&format!("<form><input><button>Search</button></form><form id=aspnetForm><p>{}</p></form>", "Opening hours of the office. ".repeat(20)), 9000);
+        assert!(t.contains("Opening hours") && !t.contains("Search"), "{t}");
+    }
+
+    #[test]
+    fn code_keeps_its_layout() {
+        let t = readable("<p>Like   this:</p><pre class=x><code><span>def</span> f(x):\n    if x &lt; 2:\n        <span>return</span> 1\n</code></pre><p>Done.</p><a href=/a>One</a><a href=/b>Two</a>", 1000);
+        assert_eq!(t, "Like this:\n\ndef f(x):\n    if x < 2:\n        return 1\nDone.\nOne Two");
+    }
+
+    #[test]
+    fn a_link_into_a_page_finds_its_place() {
+        let page = format!("<main><h1 id='top'>Guide</h1><p>{}</p><h2 class=x id=\"install\">Install it</h2><p>Run this.</p><dl><dt id=\"os.path.join\">join</dt></dl></main>", "word ".repeat(200));
+        let (t, places) = readable_with(&page, 9000);
+        assert!(!t.contains(['\u{e012}', '\u{e013}']) && t.starts_with("Guide"), "{t}");
+        let at = |id: &str| places.iter().find(|p| p.0 == id).map(|p| t.chars().skip(p.1).take(10).collect::<String>());
+        assert_eq!((at("top").as_deref(), at("install").as_deref(), at("os.path.join").as_deref()), (Some("Guide\nword"), Some("Install it"), Some("join")));
     }
 
     #[test]

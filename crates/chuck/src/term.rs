@@ -118,6 +118,8 @@ impl View {
                     (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
                 })
             }
+            // (the notice that follows says it to the user; this is what the AI is told)
+            Event::Snag { kind, .. } if matches!(kind.as_str(), "doubt" | "guessing") => return,
             Event::Snag { who, kind, text, .. } => st.dim(&format!("  ⚠ {who} · {kind}: {}", one_line(text, 140))),
             Event::Gallery { query, items } => {
                 let mut s = format!("  {} {query}", st.accent(&format!("◉ {} pictures", items.len())));

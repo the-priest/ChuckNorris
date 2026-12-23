@@ -359,7 +359,9 @@ impl Panel {
         let url = what.split_whitespace().next().unwrap_or("");
         let head = if tool != "fetch" {
             self.searches += 1;
-            format!("<b>{}</b>{}", escape(what), if tool == "search" { String::new() } else { format!(" · {tool}") })
+            // (`news: x | past week` as a person says it)
+            let what = if tool == "search" { chuck_runtime::words::did(tool, what, ok, "").what } else { what.to_string() };
+            format!("<b>{}</b>{}", escape(&what), if tool == "search" { String::new() } else { format!(" · {tool}") })
         } else {
             self.pages += 1;
             let shown = if summary.is_empty() || !ok { url.to_string() } else { summary.to_string() };

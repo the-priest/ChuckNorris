@@ -8,7 +8,8 @@ LOOK
 ```look <file> [3-5]```   see a file as a person does: pictures, a PDF's or document's pages, slides
 ```grep <regex> [path]```  ```glob <pattern> [path]```   search files (in PDFs and Office files too)
 ```search <query>```  ```search news: <query>```  ```search <query> | past week```   the web, results with their dates (past day, week, month, year)
-```fetch <url> [part]```   read a page (a PDF too): its text, when it was written, where it links to. What it says counts, not the line in a result
+```fetch <url> [part]```  ```fetch <url> <words to find on it>```   read a page (a PDF too): its text, when it was written, where it links to. What it says \
+counts, not the line in a result
 ```team``` + lines `- <a question>` + ```   helpers look into each at the same time and report (they only look): several \
 things to research or a big codebase to explore, at once
 THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)

@@ -154,6 +154,60 @@ pub struct Page {
     pub when: Option<String>,
     /// Where it leads: what the link says, and the address.
     pub links: Vec<(String, String)>,
+    /// Places in it a link can lead to (`#installation`), counted in characters.
+    pub places: Vec<(String, usize)>,
+}
+
+impl Page {
+    /// Where the place an address ends in (`…#installation`) is in the text.
+    pub fn place(&self, url: &str) -> Option<usize> {
+        let id = url.split_once('#')?.1.split(":~:").next()?;
+        let id = dec(&id.replace('+', "%2B"));
+        // (GitHub shows `#install` for `user-content-install`)
+        self.places.iter().find(|p| p.0 == id || p.0.strip_prefix("user-content-") == Some(&id)).map(|p| p.1)
+    }
+
+    /// What stands around these words: each place they are at, with some of
+    /// what is before and after, in at most `room` characters. The phrase as
+    /// it is, else lines with all of the words, else those with most of them.
+    pub fn around(&self, words: &str, room: usize) -> (usize, String) {
+        let lines: Vec<&str> = self.text.lines().collect();
+        let low: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
+        let phrase = words.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+        let each: Vec<&str> = phrase.split(' ').filter(|w| w.chars().count() > 2 || w.chars().any(|c| c.is_ascii_digit())).collect();
+        let mut hits: Vec<usize> = (0..lines.len()).filter(|&i| low[i].contains(&phrase)).collect();
+        if hits.is_empty() && each.len() > 1 {
+            let count = |i: usize| each.iter().filter(|w| low[i].contains(**w)).count();
+            let best = (0..lines.len()).map(count).max().unwrap_or(0);
+            if best > 0 && best * 2 >= each.len() {
+                hits = (0..lines.len()).filter(|&i| count(i) == best).collect();
+            }
+        }
+        let found = hits.len();
+        let (mut out, mut shown, mut used) = (String::new(), 0, 0);
+        for i in hits {
+            if i < shown {
+                continue;
+            }
+            // (a heading's own text follows it; a long paragraph is its own surroundings)
+            let long = lines[i].len() > 600;
+            let (from, to) = (i.saturating_sub(if long { 0 } else { 2 }).max(shown), (i + if long { 1 } else { 9 }).min(lines.len()));
+            let piece: String = lines[from..to].iter().filter(|l| !l.trim().is_empty()).map(|l| {
+                let n = l.chars().count();
+                if n <= 1200 { format!("{l}\n") } else {
+                    let at = l.to_lowercase().find(&phrase).map_or(0, |b| l.get(..b).map_or(0, |s| s.chars().count())).saturating_sub(500);
+                    format!("…{}…\n", l.chars().skip(at).take(1100).collect::<String>())
+                }
+            }).collect();
+            used += piece.chars().count();
+            if used > room && !out.is_empty() {
+                break;
+            }
+            out.push_str(&format!("{}{piece}", if out.is_empty() { "" } else { "···\n" }));
+            shown = to;
+        }
+        (found, out)
+    }
 }
 
 /// Why a fetch read nothing.
@@ -424,7 +478,7 @@ impl Web {
         }
         let text: String = r.text.chars().take(MAX_TEXT).collect();
         Some(Ok(Page { url: if r.final_url.starts_with("http") { r.final_url } else { url.into() },
-                       title: Some(r.title).filter(|t| !t.trim().is_empty()), text, via: Some(name), when, links }))
+                       title: Some(r.title).filter(|t| !t.trim().is_empty()), text, via: Some(name), when, links, places: Vec::new() }))
     }
 
     fn fetch_now(&self, start: &str) -> Result<Page, Why> {
@@ -612,16 +666,16 @@ fn read(url: &str, raw: &str, mime: &str) -> Result<Page, Why> {
     let markup = mime.is_empty() && raw.trim_start().starts_with('<') || mime.contains("html") || mime.contains("xml");
     if !markup {
         let text = html::cut(raw, MAX_TEXT * 4).chars().take(MAX_TEXT).collect::<String>();
-        return Ok(Page { url: url.into(), title: None, text: text.trim().to_string(), via: None, when: None, links: Vec::new() });
+        return Ok(Page { url: url.into(), title: None, text: text.trim().to_string(), via: None, when: None, links: Vec::new(), places: Vec::new() });
     }
-    let text = html::readable(raw, MAX_TEXT);
+    let (text, places) = html::readable_with(raw, MAX_TEXT);
     // a plain string: `\` at a line's end continues it (in a raw string it wouldn't, and the
     // alternatives after it could only match after a line break)
     let wall = WALL.get_or_init(|| regex::Regex::new(
         "(?i)<title>\\s*(?:just a moment\\.\\.\\.|attention required|access denied|are you a robot|security check|please wait)\
          |cf-browser-verification|challenge-platform|cf_chl_opt|captcha-delivery\\.com|px-captcha|_incapsula_resource\
          |enable javascript and cookies to continue").unwrap());
-    if wall.is_match(html::cut(raw, 200_000)) && text.chars().count() < 1500 {
+    if text.chars().count() < 1500 && (wall.is_match(html::cut(raw, 200_000)) || browser::challenged(&format!("{}\n{text}", html::title(raw).unwrap_or_default()))) {
         return Err(Why::Blocked(0));
     }
     let shell = SHELL.get_or_init(|| regex::Regex::new(
@@ -631,7 +685,7 @@ fn read(url: &str, raw: &str, mime: &str) -> Result<Page, Why> {
     }
     let (made, changed) = dates::of_page(raw);
     Ok(Page { url: url.into(), title: html::title(raw), text, via: None, when: dates::told(made, changed, dates::today()),
-              links: html::links(raw, url, MAX_LINKS) })
+              links: html::links(raw, url, MAX_LINKS), places })
 }
 
 /// http(s) only; a bare "example.com/x" is read as https.
@@ -934,6 +988,20 @@ mod tests {
             Hit { title: "Two".into(), url: "https://two.org/b".into(), snippet: "".into(), when: None },
             Hit { title: "Three".into(), url: "https://three.org/c".into(), snippet: "third snippet".into(), when: None },
         ]);
+    }
+
+    #[test]
+    fn words_are_found_on_a_page() {
+        let text = format!("Intro\n{}Timeouts\n\nThe default timeout is 30 seconds.\n{}Other timeouts are set by hand.\n", "filler\n".repeat(50), "more\n".repeat(50));
+        let p = Page { url: "https://x.org/a".into(), title: None, text, via: None, when: None, links: vec![], places: vec![("time outs".into(), 5)] };
+        let (n, t) = p.around("Default Timeout", 4000);
+        assert!(n == 1 && t.contains("30 seconds") && t.contains("Timeouts") && !t.contains("Intro"), "{t}");
+        let (n, t) = p.around("timeout", 4000);
+        assert!(n == 3 && t.contains("···") && t.contains("by hand"), "{n} {t}");
+        assert_eq!(p.around("seconds default", 4000).0, 1, "the words in another order");
+        assert_eq!(p.around("banana split", 4000), (0, String::new()));
+        assert_eq!(p.place("https://x.org/a#time%20outs"), Some(5));
+        assert_eq!(p.place("https://x.org/a"), None);
     }
 
     #[test]

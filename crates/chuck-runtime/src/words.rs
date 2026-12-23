@@ -40,6 +40,9 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     // a plain success says nothing more
     let exit = |s: &str| if ok && (s.is_empty() || s.starts_with("exit 0") || s == "ok") { String::new() } else { s.to_string() };
     let either = |a: &'static str, b: &'static str| if ok { a } else { b };
+    if !ok && summary == "first the cause" {
+        return d("pause", "Held back until the cause is known:", arg, "");
+    }
     match tool {
         "bash" | "sh" | "pc" => d("terminal", "Ran", arg, &exit(summary)),
         "test" => d("check", either("Checked", "Check failed:"), arg, &exit(summary)),
@@ -55,7 +58,13 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "map" => d("list", "Looked over the code", "", ""),
         "def" => d("code", "Looked up", arg, summary),
         "refs" => d("code", "Found the uses of", arg, summary),
-        "search" => d("globe", "Searched the web for", arg, summary),
+        "search" => {
+            let q = chuck_web::Query::parse(arg);
+            let since = match q.days { None => "", Some(..=1) => ", past day", Some(2..=7) => ", past week", Some(8..=31) => ", past month", Some(_) => ", past year" };
+            // ("the news for news about X" says it twice)
+            let news = q.news && arg.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("news:"));
+            d("globe", if news { "Searched the news for" } else { "Searched the web for" }, &format!("{}{since}", q.words), summary)
+        }
         "fetch" if ok => d("globe", "Read", if summary.is_empty() { arg } else { summary }, &chuck_web::domain(first)),
         "fetch" => d("globe", "Couldn't open", arg, summary),
         "images" => d("image", "Looked for pictures of", arg, summary),
@@ -159,6 +168,7 @@ mod tests {
         assert_eq!(say("write", "b.py", true, "created b.py (+10 −3)"), "Wrote b.py +10 −3");
         assert_eq!(say("on", "pixel ls /sdcard", true, "exit 0"), "Ran on pixel ls /sdcard");
         assert_eq!(say("search", "cups blank pages", true, "8 results"), "Searched the web for cups blank pages 8 results");
+        assert_eq!(say("search", "news: node.js | past month", true, "8 results"), "Searched the news for node.js, past month 8 results");
         assert_eq!(say("fetch", "https://www.cups.org/doc", true, "CUPS help"), "Read CUPS help cups.org");
         assert_eq!(say("bg", "send py print(1)", true, "sent"), "Typed into py: print(1)");
         assert_eq!(say("bg", "start web npm run dev", true, ""), "Started web: npm run dev");

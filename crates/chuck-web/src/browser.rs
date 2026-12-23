@@ -1010,14 +1010,19 @@ fn collect(events: &[Value]) -> (Vec<String>, Vec<String>, Vec<String>, Vec<Stri
 pub(crate) const CHALLENGE: &str = "(?i)just a moment\\.\\.\\.|checking (?:if the site connection is secure|your browser)\
     |attention required! \\| cloudflare|cf-browser-verification|challenge-platform\
     |enable javascript and cookies to continue|please enable js and disable any ad blocker|captcha-delivery|px-captcha\
-    |verify (?:that )?you are (?:a )?human|are you a robot";
+    |verify (?:that )?you(?: a|')re (?:a )?human|are you a (?:robot|human)|robot or human|client challenge|a required part of this site couldn.t load\
+    |pardon our interruption|human verification|access to this page has been denied|vercel security checkpoint|making sure you're not a bot\
+    |performing security verification|unusual traffic from your computer|ddos-guard|enter the characters you see below|bot verification";
+
+/// Longer than this, a page that says such words is one about them.
+const WALL_MOST: usize = 2500;
 
 pub fn challenged(text: &str) -> bool {
     static RX: OnceLock<regex::Regex> = OnceLock::new();
     RX.get_or_init(|| regex::Regex::new(CHALLENGE).unwrap()).is_match(text)
 }
 
-pub(crate) const CHALLENGE_PROBE: &str = "document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 3000) : '')";
+pub(crate) const CHALLENGE_PROBE: &str = "(t => t.length > 2500 ? '' : document.title + '\\n' + t)(document.body ? document.body.innerText : '')";
 /// The readable part: an <article> or <main> when the page has one.
 pub const READER_JS: &str = r#"(() => {
     const at = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role=main]') || document.body;
@@ -1029,8 +1034,9 @@ pub const READER_JS: &str = r#"(() => {
     }
     for (const s of document.querySelectorAll('script[type="application/ld+json"]'))
         for (const m of s.textContent.matchAll(/"(datePublished|dateModified)"\s*:\s*"([^"]{4,40})"/g)) more.dates.push([m[1], m[2]]);
-    const t = !more.dates.length && document.querySelector('time[datetime]');
-    if (t) more.dates.push(['date', t.getAttribute('datetime')]);
+    const times = [...document.querySelectorAll('time[datetime]')].map(t => t.getAttribute('datetime'));
+    // (a list of things has a day for each: none of them is the page's own)
+    if (!more.dates.length && times.length && (times.length < 3 || new Set(times.map(t => t.slice(0, 10))).size < 2)) more.dates.push(['date', times[0]]);
     for (const a of at.querySelectorAll('a[href]')) {
         if (more.links.length >= 120) break;
         if (!a.closest('nav, footer')) more.links.push([a.innerText.replace(/\s+/g, ' ').trim().slice(0, 200), a.href.slice(0, 500)]);
@@ -1599,9 +1605,10 @@ pub fn read_page(url: &str, o: &Options) -> Result<Reading, String> {
     }
     static SP: OnceLock<regex::Regex> = OnceLock::new();
     static NL: OnceLock<regex::Regex> = OnceLock::new();
-    let t = SP.get_or_init(|| regex::Regex::new(r"[ \t\u{a0}]+").unwrap()).replace_all(&r.text, " ");
+    // (what begins a line is how code is laid out: it stays)
+    let t = SP.get_or_init(|| regex::Regex::new(r"(\S)[ \t\u{a0}]+").unwrap()).replace_all(&r.text, "$1 ");
     r.text = NL.get_or_init(|| regex::Regex::new(r"\n\s*\n+").unwrap()).replace_all(&t, "\n\n").trim().to_string();
-    let blocked = challenged(&format!("{}\n{}", r.title, html::cut(&r.text, 3000)));
+    let blocked = r.text.chars().count() <= WALL_MOST && challenged(&format!("{}\n{}", r.title, r.text));
     Ok(Reading { report: r, blocked, when, links })
 }
 
@@ -1687,6 +1694,9 @@ mod tests {
         assert!(challenged("<div class=\"cf-browser-verification\">"));
         assert!(challenged("Please enable JS and disable any ad blocker"));
         assert!(challenged("Are you a robot?"));
+        for w in ["Client Challenge", "Making sure you're not a bot!", "Pardon Our Interruption...", "Verify you are human by completing the action below.", "Verify you're human"] {
+            assert!(challenged(w), "{w}");
+        }
         assert!(!challenged("An article about moments"));
         assert!(!challenged("just a moment, please"), "the three dots are literal");
     }

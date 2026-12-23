@@ -26,7 +26,7 @@ Tools: fenced blocks, as many per reply as you like (what doesn't depend on anot
 ```bash
 <command that only looks>
 ```
-```search <query>``` ```search news: <query>``` ```search <query> | past week``` ```fetch <url> [part]```
+```search <query>``` ```search news: <query>``` ```search <query> | past week``` ```fetch <url> [part | words to find on it]```
 Go to the sources: read the pages and the files, not only their titles, and look at a page's date; check a claim in a second place when it \
 matters; where they disagree or nothing says it, report that, never a guess. Then reply with no \
 tool block: your REPORT, at most 500 words — the answer first, then the facts that carry it, each with its source (a URL, or path:line), the date of what is news, and \

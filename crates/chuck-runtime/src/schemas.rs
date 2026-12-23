@@ -62,7 +62,7 @@ fn one(tag: &str) -> Option<Value> {
                         &["arg"]),
         "rename" => block("rename", "Rename a symbol and its real uses everywhere.", "old new", "", &["arg"]),
         "search" => f("search", "Search the web.", json!({"query": s("the query; `news: <query>` for the news; `<query> | past week` for what is that new")}), &["query"]),
-        "fetch" => f("fetch", "Read a web page (or a PDF on the web) as text, with its date and its links.", json!({"url": s("the address"), "part": s("which part (optional)")}),
+        "fetch" => f("fetch", "Read a web page (or a PDF on the web) as text, with its date and its links.", json!({"url": s("the address"), "part": s("which part of a long page, or words to find on it (optional)")}),
                      &["url"]),
         "images" => block("images", "Show the user pictures.", "what of", "", &["arg"]),
         "videos" => block("videos", "Show the user videos.", "what of", "", &["arg"]),

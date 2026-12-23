@@ -56,6 +56,14 @@
   read: links that lead nowhere, files that aren't there, numbers from nowhere, "the latest" with nothing
   looked up, "done" when the last thing it tried failed. What doesn't hold goes back to be put right
   (Settings › AI › Check answers before you see them).
+- **It finds out, instead of guessing.** Asked about the world, it searches first, opens the pages and answers from
+  them, with links and dates. It can ask news engines and for "the past week" only; results and pages say when they
+  were written; it finds the right place in a long page, reads PDFs on the web, and sees that a bot check isn't the
+  page. Quotes nobody said, versions and dates that are on no page, and news told from memory go back before you see
+  them, and a researched answer is held once more against the pages it came from.
+- **It finds the cause before it fixes.** When something is broken, nothing is changed before it was looked at. After
+  two changes that leave the same error, the next one has to say what the cause is and what shows it; if that wasn't
+  it, it is looked up first (Settings › AI › Find the cause before fixing).
 - **Light on memory.** The window stays small through a job of hundreds of steps, and helpers for code
   that nobody has asked anything for five minutes are closed.
 - **It isn't held back.** Full access is how it starts: it asks only before what nothing could bring back,

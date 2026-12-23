@@ -177,8 +177,14 @@ pub(crate) fn ends_looking(cmd: &str) -> bool {
             return !writes.is_match(cmd);
         }
     }
-    let last = cmd.trim_end().rsplit(['\n', ';']).next().unwrap_or("").rsplit("&&").next().unwrap_or("").trim();
-    !last.is_empty() && !proves_nothing(last) && chuck_daemon::read_only_problem(last, true).is_empty()
+    // (`…; echo "exit $?"` says how the one before it went)
+    let last = cmd.trim_end().rsplit(['\n', ';']).flat_map(|p| p.rsplit("&&")).map(str::trim)
+        .find(|p| !p.is_empty() && !(p.starts_with("echo ") && p.contains("$?"))).unwrap_or("");
+    // a program of the user's own, asked what it has: `notes.py list`, `myapp --version`
+    static ASKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let asks = ASKS.get_or_init(|| regex::Regex::new(r"(?i)\s(?:-{0,2}(?:list|status|show|info|version|check|help|print|dump|test|dry-run|state|is-active|is-enabled)|ls|-V|-l)(?:\s|$)").expect("valid regex"));
+    !last.is_empty() && !proves_nothing(last)
+        && (chuck_daemon::read_only_problem(last, true).is_empty() || asks.is_match(last) && !crate::guess::alters(last))
 }
 
 /// Can it run once more with nothing changed by it? (What is inside `$(…)`
@@ -371,7 +377,7 @@ impl Exec<'_> {
         };
         let access = self.sandbox.access;
         let place = self.place(tag, &cmd);
-        if let Some(h) = self.hold.as_ref().filter(|_| matches!(place, Place::Computer(_))) {
+        if let Some(h) = self.hold.as_ref().filter(|_| matches!(place, Place::Computer(_)) && crate::guess::alters(&cmd)) {
             res.waiting += 1;
             return self.refuse(tag, &cmd, "first the cause", h.why.clone(), res);
         }
@@ -663,6 +669,8 @@ mod tests {
         assert!(ends_looking("python3 -c 'print(open(\"a\").read())'") && ends_looking("cp a b; ls -la b"));
         assert!(!ends_looking("python3 - <<'E'\nopen('a','w').write('x'); print('ok')\nE"));
         assert!(!ends_looking("python3 - <<'E'\nprint(1)\nE\nsystemctl restart nginx") && !ends_looking("cp a b"));
+        assert!(ends_looking("mv a b && python3 ~/notes/notes.py list; echo \"exit $?\"") && ends_looking("sudo systemctl restart x; myapp --version"));
+        assert!(!ends_looking("python3 ~/notes/notes.py add milk") && !ends_looking("make install; echo $?") && !ends_looking("rm list; rm -r list"));
     }
 
     #[test]
