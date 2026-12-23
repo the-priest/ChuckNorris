@@ -262,8 +262,8 @@ expander-widget > box > title:hover > expander { color: @ink; }
 
 .code-block { background-color: @term; border: 1px solid @line; border-radius: 12px; }
 .code-lang  { color: @faint; font-size: 12px; }
-.code-copy  { min-height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: @mute; background: transparent; box-shadow: none; }
-.code-copy:hover { background-color: alpha(@ink, 0.07); color: @ink; }
+.code-copy  { min-height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: @mute; background-image: none; background-color: @term; box-shadow: none; }
+.code-copy:hover { background-color: @surface2; color: @ink; }
 .code-body  { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 13px; line-height: 1.12;
               color: @ink; padding: 10px 14px 12px 14px; }
 .live-write { border-color: alpha(@accent, 0.4); }

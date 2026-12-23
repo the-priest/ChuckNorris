@@ -35,6 +35,10 @@
 - **Nothing you told it gets lost.** Settings, reminders, jobs, memory and conversations are written whole or not
   at all, also when a window and a terminal write at the same moment; a file that got damaged is kept beside and
   you are told, never written over.
+- **Nothing is too wide for the window.** A table of thirty columns moves sideways, a key or an address of a
+  thousand letters no longer freezes the window (it took half a minute to draw, now it's there at once), pictures
+  are shown whole, right-to-left lists read right to left, and all of it fits a window as narrow as a phone.
+  Hidden marks that turn writing round can't pass one command off as another.
 - **Nothing throws it off.** Its tests feed it an AI that answers nonsense, a service that breaks off, stalls and
   refuses, files and pages that are damaged or made to do harm, and a user who presses everything at random.
   When SiliconFlow is out of credit it says that, not that your key is bad.

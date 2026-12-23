@@ -70,6 +70,13 @@ pub(super) fn markup(m: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+/// What a piece of Pango markup says, without its marks.
+fn plain(m: &str) -> String {
+    let mut inside = false;
+    let t: String = m.chars().filter(|c| match c { '<' => { inside = true; false } '>' => { let was = inside; inside = false; !was } _ => !inside }).collect();
+    t.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
 /// A reply's words, lists, code and tables, as widgets.
 pub(super) fn render(text: &str) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -94,17 +101,22 @@ pub(super) fn render(text: &str) -> gtk::Box {
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 5);
                 for (depth, mark, m) in items {
                     // the words hang beside their mark, however long they run
-                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    // (a grid: a box asks what is in it how wide it would be at each height, one box in
+                    // another again, and a long word took it half a minute)
+                    let row = gtk::Grid::builder().column_spacing(8).build();
                     row.set_margin_start(4 + depth as i32 * 22);
+                    let l = words(&m);
+                    if crate::from_right(&l.text()) {
+                        row.set_direction(gtk::TextDirection::Rtl);
+                    }
                     let k = label(&mark, &["prose"]);
                     k.set_wrap(false);
                     k.set_width_chars(2);
                     k.set_xalign(if mark.ends_with('.') { 1.0 } else { 0.5 });
                     k.set_valign(gtk::Align::Start);
-                    row.append(&k);
-                    let l = words(&m);
+                    row.attach(&k, 0, 0, 1, 1);
                     l.set_hexpand(true);
-                    row.append(&l);
+                    row.attach(&l, 1, 0, 1, 1);
                     col.append(&row);
                 }
                 b.append(&col);
@@ -142,30 +154,52 @@ pub(super) fn render(text: &str) -> gtk::Box {
             Part::Table { head, rows } => {
                 let grid = gtk::Grid::builder().column_spacing(18).row_spacing(0).build();
                 grid.add_css_class("md-table");
-                let cell = |m: &str, head: bool| {
+                // what each column needs: its longest word at least, its longest line at best
+                let rows_of = |c: usize| std::iter::once(&head).chain(&rows).filter_map(move |r| r.get(c)).map(|m| plain(m));
+                let across = rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1);
+                let cols: Vec<(usize, usize)> = (0..across).map(|c| rows_of(c).fold((1, 1), |(w, l), m| (
+                    m.split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).clamp(w, 16.max(w)),
+                    m.lines().map(|x| x.chars().count()).max().unwrap_or(0).clamp(l, 28.max(l))))).collect();
+                // more columns than fit side by side: it is as wide as it is, and moves sideways
+                let wide = cols.iter().map(|c| c.0 + 3).sum::<usize>() > 72;
+                let cell = |m: &str, c: usize, head: bool| {
                     let l = markup(&if head { format!("<b>{m}</b>") } else { m.to_string() }, &["prose", "md-cell"]);
                     l.set_selectable(true);
                     l.set_max_width_chars(28);
+                    if wide {
+                        let w = cols[c].1.min(28) as i32;
+                        l.set_width_chars(w);
+                        l.set_max_width_chars(w);
+                    }
                     l.set_valign(gtk::Align::Start);
                     l
                 };
+                if rows.iter().chain([&head]).flatten().find(|m| plain(m).contains(char::is_alphabetic)).is_some_and(|m| crate::from_right(&plain(m))) {
+                    grid.set_direction(gtk::TextDirection::Rtl);
+                }
                 // (one line under all of the head, however many lines its cells have)
                 let line = gtk::Separator::new(gtk::Orientation::Horizontal);
                 line.add_css_class("md-rule");
-                grid.attach(&line, 0, 1, head.len().max(1) as i32, 1);
+                grid.attach(&line, 0, 1, across as i32, 1);
                 for (c, h) in head.iter().enumerate() {
-                    grid.attach(&cell(h, true), c as i32, 0, 1, 1);
+                    grid.attach(&cell(h, c, true), c as i32, 0, 1, 1);
                 }
                 for (r, row) in rows.iter().enumerate() {
                     for (c, v) in row.iter().enumerate() {
-                        grid.attach(&cell(v, false), c as i32, r as i32 + 2, 1, 1);
+                        grid.attach(&cell(v, c, false), c as i32, r as i32 + 2, 1, 1);
                     }
                 }
                 // framed, as wide as it needs up to the chat's width (long cells wrap)
                 let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 frame.add_css_class("md-table-frame");
                 frame.set_halign(gtk::Align::Start);
-                frame.append(&grid);
+                if wide {
+                    let all = gtk::Viewport::builder().hscroll_policy(gtk::ScrollablePolicy::Natural).child(&grid).build();
+                    frame.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic)
+                        .vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_width(true).child(&all).build());
+                } else {
+                    frame.append(&grid);
+                }
                 b.append(&frame);
             }
         }
@@ -999,6 +1033,7 @@ impl State {
                 }
                 self.append(&row);
             }
+            Entry::User { text } if chuck_tools::close_up(text).trim().is_empty() => {}
             Entry::User { text } | Entry::Steer { text } => {
                 let steer = matches!(e, Entry::Steer { .. });
                 let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -1023,14 +1058,14 @@ impl State {
             // (nothing in it to read: nothing to draw)
             Entry::Lead { text, .. } if chuck_tools::close_up(text).is_empty() => {}
             Entry::Lead { text, model } => {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                let row = gtk::Grid::builder().column_spacing(12).build();
                 row.add_css_class("bot-row");
                 let body = render(text);
                 body.set_hexpand(true);
-                row.append(&body);
+                row.attach(&body, 0, 0, 1, 1);
                 let t = tools(self, text);
                 t.set_tooltip_text(Some(model).filter(|m| !m.is_empty()).map(|m| format!("Written by {m}")).as_deref());
-                row.append(&t);
+                row.attach(&t, 1, 0, 1, 1);
                 self.append(&row);
                 self.lane = None;
             }

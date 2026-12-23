@@ -16,13 +16,55 @@ mod window;
 
 pub use window::Options;
 
-/// Text a GTK widget can take: GTK refuses a NUL (a panic, and the window
-/// gone), whatever a model, a command or a file put in it.
+use adw::prelude::*;
+use gtk::pango;
+
+/// Text a GTK widget can take, whatever a model, a command or a file put in
+/// it: GTK refuses a NUL (a panic, and the window gone), what steers a
+/// terminal would be little boxes, and marks that turn the writing round
+/// could pass one command off as another.
 pub(crate) fn shown(s: &str) -> std::borrow::Cow<'_, str> {
-    if s.contains('\0') { s.replace('\0', "").into() } else { s.into() }
+    let steers = |c: char| matches!(c, '\0'..='\x08' | '\x0b' | '\x0c' | '\x0e'..='\x1f' | '\x7f'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if !s.contains(steers) {
+        return s.into();
+    }
+    static COLOURS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
+        regex::Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_])").expect("a fixed pattern"));
+    COLOURS.replace_all(s, "").replace(steers, "").into()
 }
 
-use adw::prelude::*;
+/// Is it written from right to left? Its first letter says.
+pub(crate) fn from_right(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'))
+}
+
+/// Words on the screen, as wide as their place lets them be.
+pub(crate) fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = gtk::Label::builder().label(&*shown(text)).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
+    // (a hyphen where a key or an address is broken would look like a part of it)
+    let plain = pango::AttrList::new();
+    plain.insert(pango::AttrInt::new_insert_hyphens(false));
+    l.set_attributes(Some(&plain));
+    for c in classes {
+        l.add_css_class(c);
+    }
+    steady(&l);
+    l.connect_label_notify(steady);
+    // (one line, cut where its place ends, needs none of it)
+    l.connect_wrap_notify(|l| if !l.wraps() { l.set_width_chars(-1) });
+    l
+}
+
+/// How narrow a label with a word of hundreds of letters (a key, a hash, an
+/// address) could get is worked out letter by letter, for up to a second,
+/// again and again: such a one gets a least width.
+fn steady(l: &gtk::Label) {
+    // (a table's cell stands beside others)
+    let least = if l.has_css_class("md-cell") { 12 } else { 24 };
+    if l.width_chars() < least && l.wraps() && l.text().split(char::is_whitespace).any(|w| w.len() > 120 && w.chars().count() > 120) {
+        l.set_width_chars(least);
+    }
+}
 
 /// Open the window; returns when it's closed — and nothing Chuck started
 /// is left running.

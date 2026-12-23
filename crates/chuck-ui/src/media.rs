@@ -29,8 +29,15 @@ fn whole(path: &Path, w: i32, h: i32) -> gtk::Widget {
         let (pw, ph) = (p.intrinsic_width().max(1) as f64, p.intrinsic_height().max(1) as f64);
         // (a small one isn't blown up more than twice)
         let k = (w as f64 / pw).min(h as f64 / ph).min(2.0);
-        t.set_size_request((pw * k).max(48.0) as i32, (ph * k).max(48.0) as i32);
+        let (pw, ph) = ((pw * k).max(48.0) as i32, (ph * k).max(48.0) as i32);
+        // (a large one gets narrower with a narrow window)
+        t.set_size_request(pw.min(300), ph);
+        if let Some(p) = t.downcast_ref::<gtk::Picture>() {
+            p.set_content_fit(gtk::ContentFit::Contain);
+        }
+        return adw::Clamp::builder().maximum_size(pw).tightening_threshold(pw).child(&t).build().upcast();
     }
+    t.set_size_request(-1, -1);
     t
 }
 
@@ -66,6 +73,9 @@ pub fn gallery(body: &gtk::Box, items: &[Picture]) {
         let page = if own { gio::File::for_path(if it.page.is_empty() { &it.path } else { &it.page }).uri().to_string() } else { it.page.clone() };
         btn.set_tooltip_text(Some(&if own { "Open it".to_string() } else { format!("Open {page}") }));
         btn.connect_clicked(move |b| open_uri(&page, b));
+        if one {
+            btn.set_halign(gtk::Align::Start);
+        }
         cell.append(&btn);
         cell.append(&caption(&if own {
             Path::new(if it.page.is_empty() { &it.path } else { &it.page }).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -155,13 +165,10 @@ pub fn videos(body: &gtk::Box, items: &[Video], proxy: Option<String>) {
         }
         let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
         col.set_hexpand(true);
-        let title = gtk::Label::builder().label(if v.title.is_empty() { &v.url } else { &v.title }).xalign(0.0).wrap(true)
-            .wrap_mode(pango::WrapMode::WordChar).build();
-        title.add_css_class("video-title");
-        col.append(&title);
+        col.append(&crate::label(if v.title.is_empty() { &v.url } else { &v.title }, &["video-title"]));
         let meta = gtk::Label::builder().label(format!("{}{}", chuck_web::domain(&v.url),
                                                        v.length.as_ref().map(|l| format!(" · {l}")).unwrap_or_default()))
-            .xalign(0.0).build();
+            .xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
         meta.add_css_class("panel-dim");
         col.append(&meta);
         let btns = gtk::Box::new(gtk::Orientation::Horizontal, 8);

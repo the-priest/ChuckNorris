@@ -44,3 +44,7 @@ harness = false
 [[test]]
 name = "closing"
 harness = false
+
+[[test]]
+name = "wide"
+harness = false

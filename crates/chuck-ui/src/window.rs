@@ -15,6 +15,7 @@ mod voice;
 mod welcome;
 
 use crate::chat::{self, Entry, Saved};
+use crate::label;
 use crate::md::{self, Part};
 use crate::panel::Panel;
 use adw::prelude::*;
@@ -276,15 +277,6 @@ struct Live {
     daemon: chuck_daemon::Daemon,
 }
 
-fn label(text: &str, classes: &[&str]) -> gtk::Label {
-    let text = crate::shown(text);
-    let l = gtk::Label::builder().label(&*text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
-}
-
 fn short(model: &str) -> &str {
     model.rsplit('/').next().unwrap_or(model)
 }
@@ -417,7 +409,10 @@ impl State {
                     if s.width() == 0 {
                         return glib::ControlFlow::Continue;
                     }
-                    b.set_active(true);
+                    // (how wide the window is, is known only now)
+                    if !s.is_collapsed() {
+                        b.set_active(true);
+                    }
                     glib::ControlFlow::Break
                 });
             } else {
@@ -1744,6 +1739,8 @@ pub fn build(app: &adw::Application, opts: Options) {
             }
         });
     }
+    // (before it is there: the first words of a reopened conversation would be selected else)
+    gtk::prelude::GtkWindowExt::set_focus(&window, Some(&input));
     window.present();
     input.grab_focus();
     // a damaged settings file: where what was in it went, or "not connected" would be all there is to read

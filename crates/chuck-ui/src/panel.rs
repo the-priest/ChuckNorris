@@ -2,6 +2,7 @@
 //! when you want them. Each shows a one-line summary while closed; a section with nothing
 //! in it yet stays out of sight. What you opened is remembered.
 
+use crate::label;
 use crate::md::escape;
 use chuck_core::{AgentId, ProcInfo};
 use chuck_model::{fmt_tokens, fmt_usd};
@@ -13,15 +14,6 @@ use std::time::Instant;
 
 const RECENT_KEEP: usize = 60;
 const TAIL_BYTES: usize = 6_000;
-
-fn label(text: &str, classes: &[&str]) -> gtk::Label {
-    let text = crate::shown(text);
-    let l = gtk::Label::builder().label(&*text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
-}
 
 fn mono(text: &str) -> gtk::Label {
     let l = label(text, &["panel-mono"]);

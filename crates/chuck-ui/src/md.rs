@@ -16,6 +16,17 @@ pub enum Part {
     Table { head: Vec<String>, rows: Vec<Vec<String>> },
 }
 
+/// What a line quotes: `> so`, `>so`, `>> what they quoted`. None: it is no
+/// quote (`>50%`).
+fn quoted(line: &str) -> Option<&str> {
+    let q = line.strip_prefix("&gt;")?;
+    if q.starts_with(|c: char| !c.is_whitespace() && !c.is_alphabetic() && !matches!(c, '&' | '*' | '`' | '"' | '[')) {
+        return None;
+    }
+    let q = q.trim_start();
+    Some(quoted(q).unwrap_or(q))
+}
+
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -275,7 +286,7 @@ pub fn parse(text: &str) -> Vec<Part> {
             let h = h.trim();
             let h = h.strip_prefix("**").and_then(|x| x.strip_suffix("**")).filter(|x| !x.contains("**")).unwrap_or(h);
             parts.push(Part::Heading { level: n as u8, text: inline(h) });
-        } else if let Some(q) = te.strip_prefix("&gt; ").or_else(|| (te == "&gt;").then_some("")) {
+        } else if let Some(q) = quoted(te) {
             let more = prose.iter().all(|l| l.trim().is_empty());
             flush(&mut prose, &mut parts);
             match parts.last_mut() {
@@ -356,6 +367,8 @@ mod tests {
                    vec![Part::List(vec![item(0, "•", "one"), item(1, "•", "deeper\nand on"), item(0, "☑", "two")])]);
         assert_eq!(parse("- one\nthen\n- two").len(), 3);
         assert_eq!(parse("> a\n> b"), vec![Part::Quote("a\nb".into())]);
+        assert_eq!(parse("> a\n>> b\n>\n> > c\n>d"), vec![Part::Quote("a\nb\n\nc\nd".into())]);
+        assert_eq!(parse(">50% of them"), vec![Part::Prose("&gt;50% of them".into())]);
     }
 
     #[test]
