@@ -70,7 +70,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     match newest {
         Ok(crate::update::Found::UpToDate(_)) => out.push(c("Updates", State::Ok, "this is the newest version")),
         Ok(crate::update::Found::Newer { latest, .. }) => out.push(c("Updates", State::Warn,
-            format!("a newer Chuck is out ({}): /update installs it", &latest[..10.min(latest.len())]))),
+            format!("{} is out: /update installs it", latest.name()))),
         Ok(crate::update::Found::Unknown { .. }) => out.push(c("Updates", State::Ok, "built from source: update with git pull")),
         Err(e) => out.push(c("Updates", State::Warn, format!("couldn't ask GitHub: {e}"))),
     }

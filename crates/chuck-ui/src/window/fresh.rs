@@ -53,12 +53,12 @@ impl Fresh {
     fn stage(&self, s: Stage) {
         self.stage.set(s);
         let (name, sub) = match s {
-            Stage::None => ("", ""),
-            Stage::Out => ("A new Chuck is ready", "Click to update"),
-            Stage::Coming => ("Updating", "This takes a few seconds"),
-            Stage::In => ("Updated", "Click to open the new one"),
+            Stage::None => (String::new(), ""),
+            Stage::Out => (format!("{} is ready", update::waiting().unwrap_or_default().name()), "Click to update"),
+            Stage::Coming => ("Updating".into(), "This takes a few seconds"),
+            Stage::In => ("Updated".into(), "Click to open the new one"),
         };
-        self.name.set_label(name);
+        self.name.set_label(&name);
         self.sub.set_label(sub);
         self.root.set_visible(s != Stage::None);
         self.root.set_tooltip_text(match s {
@@ -174,7 +174,7 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
                     let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
                     let e = match end {
                         Ok(true) => card("UPDATED", "done-card", "The newest Chuck is in. Type `/restart` to open it, or click **Updated** on the left. Your conversations stay.".into()),
-                        Ok(false) => card("UP TO DATE", "done-card", "This is the newest Chuck.".into()),
+                        Ok(false) => card("UP TO DATE", "done-card", format!("This is the newest Chuck ({}).", env!("CARGO_PKG_VERSION"))),
                         Err(e) => card("UPDATE FAILED", "gap-card", format!("{e}\n\nNothing changed: this Chuck still works. \
                             The full installer is: `curl -fsSL https://raw.githubusercontent.com/{}/{}/install.sh | bash`", update::REPO, update::BRANCH)),
                     };

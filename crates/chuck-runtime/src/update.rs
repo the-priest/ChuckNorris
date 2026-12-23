@@ -39,41 +39,60 @@ fn is_sha(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-/// The newest commit there is a tested, ready-made build of: what the
-/// installer puts in.
-fn ready() -> Option<String> {
+/// A Chuck there is: the commit it was built from, and its version ("": not said).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Build {
+    pub sha: String,
+    pub version: String,
+}
+
+impl Build {
+    /// What `latest`, beside the ready-made builds, says.
+    fn told(t: &str) -> Option<Build> {
+        let sha = t.lines().next()?.strip_prefix("commit ")?.trim();
+        let version = t.lines().find_map(|l| l.strip_prefix("version ")).map(str::trim).filter(|v| v.len() < 20 && v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c)));
+        is_sha(sha).then(|| Build { sha: sha.into(), version: version.unwrap_or("").into() })
+    }
+
+    /// "Chuck 19.0.4"; without a number that says something new, "A new Chuck".
+    pub fn name(&self) -> String {
+        if self.version.is_empty() || self.version == env!("CARGO_PKG_VERSION") { "A new Chuck".into() } else { format!("Chuck {}", self.version) }
+    }
+}
+
+/// The newest one that is tested and ready made: what the installer puts in.
+fn ready() -> Option<Build> {
     let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
-    let sha = t.lines().next()?.strip_prefix("commit ")?.trim();
-    (status == 200 && is_sha(sha)).then(|| sha.to_string())
+    Build::told(&t).filter(|_| status == 200)
 }
 
 /// That one, else the branch's newest.
-pub fn latest() -> Result<String, String> {
-    if let Some(sha) = ready() {
-        return Ok(sha);
+pub fn latest() -> Result<Build, String> {
+    if let Some(b) = ready() {
+        return Ok(b);
     }
     let (status, body) = get(&format!("https://api.github.com/repos/{REPO}/commits/{BRANCH}"), "application/vnd.github.sha")?;
     let sha = body.trim().to_string();
     if status != 200 || !is_sha(&sha) {
         return Err(format!("GitHub answered HTTP {status}"));
     }
-    Ok(sha)
+    Ok(Build { sha, ..Build::default() })
 }
 
 /// What an update check found.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {
     UpToDate(String),
-    Newer { installed: String, latest: String },
+    Newer { installed: String, latest: Build },
     /// This binary wasn't installed by the installer: there's nothing to compare.
-    Unknown { latest: String },
+    Unknown { latest: Build },
 }
 
 pub fn check() -> Result<Found, String> {
     let latest = latest()?;
     let _ = mark_checked(&latest);
     Ok(match installed() {
-        Some(i) if latest.starts_with(&i) || i.starts_with(&latest) => Found::UpToDate(i),
+        Some(i) if latest.sha.starts_with(&i) || i.starts_with(&latest.sha) => Found::UpToDate(i),
         Some(i) => Found::Newer { installed: i, latest },
         None => Found::Unknown { latest },
     })
@@ -84,9 +103,10 @@ fn state_path() -> PathBuf {
 }
 
 /// What the last check left: when it was, and the newest build there was.
-fn last() -> (f64, String) {
+fn last() -> (f64, Build) {
     let v = std::fs::read_to_string(state_path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
-    (v["checked"].as_f64().unwrap_or(0.0), v["latest"].as_str().unwrap_or("").to_string())
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    (v["checked"].as_f64().unwrap_or(0.0), Build { sha: s("latest"), version: s("version") })
 }
 
 /// Hours since the last check (and checking is on).
@@ -99,27 +119,27 @@ pub fn due() -> bool {
 
 /// The quiet check: only a build that is ready counts, and no answer is no news.
 pub fn look() {
-    if let Some(sha) = ready() {
-        let _ = mark_checked(&sha);
+    if let Some(b) = ready() {
+        let _ = mark_checked(&b);
     }
 }
 
 /// The newer build the last check found, if it isn't in yet.
-pub fn waiting() -> Option<String> {
+pub fn waiting() -> Option<Build> {
     newer(installed(), last().1)
 }
 
-fn newer(installed: Option<String>, latest: String) -> Option<String> {
+fn newer(installed: Option<String>, latest: Build) -> Option<Build> {
     let i = installed?;
-    (is_sha(&latest) && !latest.starts_with(&i) && !i.starts_with(&latest)).then_some(latest)
+    (is_sha(&latest.sha) && !latest.sha.starts_with(&i) && !i.starts_with(&latest.sha)).then_some(latest)
 }
 
-fn mark_checked(latest: &str) -> std::io::Result<()> {
+fn mark_checked(latest: &Build) -> std::io::Result<()> {
     let p = state_path();
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, serde_json::json!({"checked": chuck_daemon::now(), "latest": latest}).to_string())
+    std::fs::write(p, serde_json::json!({"checked": chuck_daemon::now(), "latest": latest.sha, "version": latest.version}).to_string())
 }
 
 /// Download the branch's installer and run it (no system packages, no voice
@@ -185,6 +205,8 @@ fn strip_ansi(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::Build;
+
     #[test]
     fn colours_are_dropped_from_the_installer_output() {
         assert_eq!(super::strip_ansi("\u{1b}[38;5;42m✓ chuck installed\u{1b}[0m"), "✓ chuck installed");
@@ -193,10 +215,23 @@ mod tests {
     #[test]
     fn a_newer_build_is_one_that_is_not_in() {
         let (a, b) = ("a".repeat(40), "b".repeat(40));
-        assert_eq!(super::newer(Some(a.clone()), b.clone()), Some(b.clone()));
-        assert_eq!(super::newer(Some(a.clone()), a.clone()), None);
-        assert_eq!(super::newer(Some(a[..12].into()), a), None);
+        let build = |sha: &str| Build { sha: sha.into(), version: "99.1.0".into() };
+        assert_eq!(super::newer(Some(a.clone()), build(&b)), Some(build(&b)));
+        assert_eq!(super::newer(Some(a.clone()), build(&a)), None);
+        assert_eq!(super::newer(Some(a[..12].into()), build(&a)), None);
         // built by hand, or never looked
-        assert_eq!((super::newer(None, b.clone()), super::newer(Some(b), String::new())), (None, None));
+        assert_eq!((super::newer(None, build(&b)), super::newer(Some(b), Build::default())), (None, None));
+    }
+
+    #[test]
+    fn a_build_says_its_version() {
+        let sha = "c".repeat(40);
+        let b = Build::told(&format!("commit {sha}\nversion 99.0.4\n{}  chuck-window-x86_64-cccc.tar.gz\n", "d".repeat(64))).unwrap();
+        assert_eq!((b.sha.as_str(), b.name().as_str()), (sha.as_str(), "Chuck 99.0.4"));
+        // one from before they said it, one with this version's number, and something that is no list of builds
+        assert_eq!(Build::told(&format!("commit {sha}\n")).unwrap().name(), "A new Chuck");
+        assert_eq!(Build { sha: sha.clone(), version: env!("CARGO_PKG_VERSION").into() }.name(), "A new Chuck");
+        assert_eq!(Build::told(&format!("commit {sha}\nversion <b>9</b>\n")).unwrap().version, "");
+        assert_eq!(Build::told("Not Found"), None);
     }
 }

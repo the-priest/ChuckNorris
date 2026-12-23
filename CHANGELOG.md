@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — an agent for the whole computer
+## 19.0.0 — an agent for the whole computer
 
 - **A new window.** Drawn around the gi, the black belt and the gold line of its icon. One box in the
   middle that asks what needs doing; conversations and the computer's disk, memory and last check on the

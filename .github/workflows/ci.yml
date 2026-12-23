@@ -98,7 +98,8 @@ jobs:
       - name: Publish
         run: |
           cd dist
-          { echo "commit $GITHUB_SHA"; cat ./*.line; } > latest
+          v="$(gh api "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' | grep -m1 '^version = ' | cut -d'"' -f2)"
+          { echo "commit $GITHUB_SHA"; echo "version $v"; cat ./*.line; } > latest
           cat latest
           rm ./*.line
           gh release view builds >/dev/null 2>&1 || gh release create builds --prerelease --target "$GITHUB_SHA" --title "Ready-made builds" \
@@ -106,6 +107,7 @@ jobs:
           # what `latest` names is there before it says so
           gh release upload builds ./*.tar.gz --clobber
           gh release upload builds latest --clobber
+          gh release edit builds --title "Chuck $v, ready made"
           # the last three commits' builds stay; older ones go
           gh release view builds --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[12:] | .[].name' \
             | while read -r old; do gh release delete-asset builds "$old" --yes; done

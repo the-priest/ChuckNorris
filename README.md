@@ -7,7 +7,7 @@
 **An AI agent for your computer, and the phones and PCs around it.**
 Tell it what needs doing. It does it, checks it, and keeps going until it's done.
 
-![version](https://img.shields.io/badge/version-18.0.0-B47B0F?style=flat-square&labelColor=161513)
+![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=flat-square&labelColor=161513)
 ![rust](https://img.shields.io/badge/Rust-GTK4_·_libadwaita-B47B0F?style=flat-square&labelColor=161513)
 ![licence](https://img.shields.io/badge/licence-MIT-B47B0F?style=flat-square&labelColor=161513)
 

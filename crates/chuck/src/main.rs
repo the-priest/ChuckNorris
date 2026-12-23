@@ -433,16 +433,19 @@ fn main() {
         Some("update") => match chuck_runtime::update::check() {
             Err(e) => fail(&format!("couldn't ask GitHub: {e}")),
             Ok(chuck_runtime::update::Found::UpToDate(_)) => {
-                println!("This is the newest Chuck.");
+                println!("This is the newest Chuck ({VERSION}).");
                 0
             }
-            Ok(_) => match chuck_runtime::update::run(&mut |l| println!("  {l}")) {
-                Ok(()) => {
-                    println!("Updated. Open Chuck again to use the new version.");
-                    0
+            Ok(chuck_runtime::update::Found::Newer { latest, .. } | chuck_runtime::update::Found::Unknown { latest }) => {
+                println!("{} is out. This one is {VERSION}.", latest.name());
+                match chuck_runtime::update::run(&mut |l| println!("  {l}")) {
+                    Ok(()) => {
+                        println!("Updated. Open Chuck again to use the new version.");
+                        0
+                    }
+                    Err(e) => fail(&e),
                 }
-                Err(e) => fail(&e),
-            },
+            }
         },
         Some("voice") => cmd_voice(args.get(1).map(String::as_str), args.get(2..).unwrap_or(&[])),
         Some(k @ ("remind" | "job")) => cmd_later(k, &args[1..]),
