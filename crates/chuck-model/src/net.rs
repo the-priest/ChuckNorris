@@ -52,10 +52,36 @@ pub fn net_err(e: ureq::Error) -> ModelError {
     }
 }
 
+/// A short question (a list, a picture): asked once more when the line broke,
+/// as one kept open since the last question does when the service closed it.
+pub fn once_more(ask: impl Fn() -> Result<Reply, ureq::Error>) -> Result<Reply, ModelError> {
+    match ask().map_err(net_err) {
+        Err(ModelError::Network(_)) => ask().map_err(net_err),
+        r => r,
+    }
+}
+
 /// Does this refusal say the conversation doesn't fit the model?
 pub fn too_long(low: &str) -> bool {
     ["maximum context", "context length", "context_length", "prompt is too long", "context window", "too many tokens",
      "input is too long"].iter().any(|p| low.contains(p))
+}
+
+/// Does this refusal say the account has no money left?
+fn broke(low: &str) -> bool {
+    ["insufficient_quota", "insufficient balance", "insufficient credit", "balance is insufficient", "balance is not enough", "billing", "credit balance",
+     "exceeded your current quota", "余额不足"].iter().any(|p| low.contains(p))
+}
+
+/// What a page (a gateway's, a login wall's) says in place of an answer: its title.
+fn of_page(body: &str) -> Option<String> {
+    let low = body.to_ascii_lowercase();
+    if !low.trim_start().starts_with("<!doctype") && !low.contains("<html") {
+        return None;
+    }
+    let from = low.find("<title")? + low[low.find("<title")?..].find('>')? + 1;
+    let title = body.get(from..from + low[from..].find("</title")?)?.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(format!("it answered with a web page: “{title}”"))
 }
 
 pub fn status_err(status: u16, body: &str) -> ModelError {
@@ -65,17 +91,22 @@ pub fn status_err(status: u16, body: &str) -> ModelError {
     let msg = v.and_then(|v| v.get("message").or_else(|| v.get("error").and_then(|e| e.get("message")))
             .or_else(|| v.get("error")))
         .and_then(|m| m.as_str().map(str::to_string))
-        .unwrap_or_else(|| body.chars().take(300).collect());
+        .or_else(|| of_page(body))
+        .unwrap_or_else(|| body.trim().chars().take(300).collect());
     let low = body.to_lowercase();
     match status {
-        401 | 403 => ModelError::Unauthorized,
+        // (SiliconFlow says so with a 403)
+        400 | 401 | 403 if broke(&low) => ModelError::NoCredit(msg),
+        401 => ModelError::Unauthorized,
+        // a 403 is a bad key only where it says so: most are a model this account may not use, or a country
+        403 if msg.is_empty() || ["api key", "api_key", "apikey", "invalid token", "invalid key", "credential"].iter().any(|p| low.contains(p)) =>
+            ModelError::Unauthorized,
+        403 => ModelError::Forbidden(msg),
         // some answer a bad key with 400
         400 if low.contains("api key not valid") || low.contains("api_key_invalid") || low.contains("invalid api key") =>
             ModelError::Unauthorized,
         // out of credit isn't "busy": waiting won't bring it back
-        402 | 429 if status == 402 || ["insufficient_quota", "insufficient balance", "billing", "credit balance"].iter()
-            .any(|p| low.contains(p)) => ModelError::NoCredit(msg),
-        400 if low.contains("credit balance") => ModelError::NoCredit(msg),
+        402 | 429 if status == 402 || broke(&low) => ModelError::NoCredit(msg),
         429 => ModelError::RateLimited,
         413 => ModelError::TooLong(msg),
         400 | 422 if too_long(&low) => ModelError::TooLong(msg),
@@ -133,7 +164,9 @@ pub fn run(sink: &mut dyn Sink, model: &str, mut send: impl FnMut() -> Result<Re
             Err(e) => e,
         };
         attempt += 1;
-        if !e.transient() || attempt >= ATTEMPTS {
+        // (an account with money in it is now and then told it has none: asked once more before that is believed)
+        let once_more = matches!(e, ModelError::NoCredit(_)) && attempt == 1;
+        if !once_more && (!e.transient() || attempt >= ATTEMPTS) {
             return Err(e);
         }
         sink.notice(Notice::Retrying { attempt, why: e.to_string() });
@@ -149,20 +182,22 @@ pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
 {
     let mut lines = BufReader::new(resp.into_body().into_reader().take(MAX_STREAM_BYTES as u64));
     let mut heard = Instant::now();
-    let mut buf = String::new();
+    let mut buf = Vec::new();
     loop {
         if sink.should_stop() {
             return Err(ModelError::Stopped);
         }
         buf.clear();
-        match lines.read_line(&mut buf) {
+        match lines.read_until(b'\n', &mut buf) {
             Ok(0) => return Ok(false),
             Ok(_) => {}
             Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) =>
                 return Err(ModelError::Timeout),
             Err(e) => return Err(ModelError::Network(e.to_string())),
         }
-        let t = buf.trim();
+        // (a byte that isn't text costs a character, not the reply)
+        let t = String::from_utf8_lossy(&buf);
+        let t = t.trim();
         if !t.is_empty() {
             match line(t, sink)? {
                 Said::Words => heard = Instant::now(),

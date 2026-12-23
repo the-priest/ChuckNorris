@@ -152,7 +152,7 @@ pub enum Drawn {
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ModelError {
     /// The account is out of money: only its owner can change that.
-    #[error("The account is out of credit: {0}")]
+    #[error("The account is out of credit (“{0}”): top it up at the AI service, then keep going.")]
     NoCredit(String),
     /// The conversation doesn't fit the model: a shorter one may.
     #[error("The conversation is too long for this model: {0}")]
@@ -161,6 +161,9 @@ pub enum ModelError {
     Declined(String),
     #[error("API key rejected — check it in Settings.")]
     Unauthorized,
+    /// The key is good, and this model (or this place) isn't open to it.
+    #[error("The AI service doesn't let this account use that model (“{0}”): it may want the account verified first, or choose another model in Settings.")]
+    Forbidden(String),
     #[error("Rate limited by the API. Give it a moment.")]
     RateLimited,
     #[error("API error (HTTP {status}): {message}")]

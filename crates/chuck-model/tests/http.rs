@@ -67,6 +67,26 @@ fn handle(mut c: TcpStream, seen: Seen) {
         let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
     };
     match mode.as_str() {
+        "nomoney" => return plain(&mut c, "403 Forbidden", r#"{"code":30001,"message":"Sorry, your account balance is insufficient","data":null}"#),
+        "hiccup" if n == 1 => return plain(&mut c, "403 Forbidden", r#"{"code":30001,"message":"Sorry, your account balance is insufficient","data":null}"#),
+        "notmine" => return plain(&mut c, "403 Forbidden", r#"{"code":30003,"message":"Model disabled.","data":null}"#),
+        "gateway" => return plain(&mut c, "404 Not Found", "<!DOCTYPE html>\n<html><head><title>Not\n Found | nginx</title></head><body>…</body></html>"),
+        "whole" => return plain(&mut c, "200 OK", r#"{"id":"1","choices":[{"index":0,"message":{"role":"assistant","content":"all at once"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3}}"#),
+        "filtered" => return plain(&mut c, "200 OK", "data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n"),
+        "torn" => {
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"caf\xc3 now\"}}]}\n\ndata: [DONE]\n\n");
+            return;
+        }
+        "samecalls" => {
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            for d in [json!([{"index": 0, "id": "a", "function": {"name": "bash", "arguments": "{\"command\":"}}]),
+                      json!([{"index": 0, "id": "a", "function": {"name": "bash", "arguments": "\"ls\"}"}}]),
+                      json!([{"index": 0, "id": "b", "function": {"name": "read", "arguments": "{\"path\":\"x\"}"}}])] {
+                let _ = write!(c, "data: {}\n\n", json!({"choices": [{"delta": {"tool_calls": d}}]}));
+            }
+            let _ = write!(c, "data: [DONE]\n\n");
+            return;
+        }
         "badkey" => return plain(&mut c, "401 Unauthorized", r#"{"message":"invalid key"}"#),
         "picky" if v.get("thinking_budget").is_some() || v.get("enable_thinking").is_some() => {
             return plain(&mut c, "400 Bad Request", r#"{"message":"thinking_budget is not supported"}"#)
@@ -292,6 +312,29 @@ fn a_rejected_key_is_not_retried() {
     let (r, _) = ask(&client(&base, 10), "badkey", Reasoning::default());
     assert_eq!(r.unwrap_err(), ModelError::Unauthorized);
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_403_is_told_for_what_it_is() {
+    let (base, seen) = serve();
+    let say = |mode: &str| ask(&client(&base, 10), mode, Reasoning::default()).0.unwrap_err();
+    assert_eq!(say("nomoney"), ModelError::NoCredit("Sorry, your account balance is insufficient".into()));
+    assert_eq!(seen.lock().unwrap().len(), 2, "asked once more, no further");
+    assert_eq!(say("notmine"), ModelError::Forbidden("Model disabled.".into()));
+    assert!(say("gateway").to_string().contains("“Not Found | nginx”"), "{}", say("gateway"));
+    let (base, _) = serve();
+    assert_eq!(ask(&client(&base, 10), "hiccup", Reasoning::default()).0.unwrap().text, "the answer");
+}
+
+#[test]
+fn servers_with_ways_of_their_own_are_understood() {
+    let (base, _) = serve();
+    let say = |mode: &str| ask(&client(&base, 10), mode, Reasoning::default()).0;
+    let whole = say("whole").unwrap();
+    assert!(whole.text == "all at once" && whole.usage.is_some() && !whole.was_cut(), "{whole:?}");
+    assert!(matches!(say("filtered"), Err(ModelError::Declined(_))));
+    assert_eq!(say("torn").unwrap().text, "caf\u{fffd} now");
+    assert_eq!(say("samecalls").unwrap().calls, [("bash".to_string(), "{\"command\":\"ls\"}".to_string()), ("read".into(), "{\"path\":\"x\"}".into())]);
 }
 
 #[test]

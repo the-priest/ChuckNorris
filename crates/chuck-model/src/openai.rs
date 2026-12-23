@@ -230,12 +230,12 @@ impl ChatModel for OpenAi {
         let q = if self.siliconflow { "?type=text&sub_type=chat" } else { "" };
         // OpenRouter shows its list to anyone: whether the key is good is another question
         if host(&self.base) == "openrouter.ai" {
-            let r = self.get(&format!("{}/key", self.base)).call().map_err(net::net_err)?;
+            let r = net::once_more(|| self.get(&format!("{}/key", self.base)).call())?;
             if r.status().as_u16() == 401 {
                 return Err(ModelError::Unauthorized);
             }
         }
-        ids(self.get(&format!("{}/models{q}", self.base)).call().map_err(net::net_err)?, "data", "id")
+        ids(net::once_more(|| self.get(&format!("{}/models{q}", self.base)).call())?, "data", "id")
     }
 
     fn draw(&self, model: Option<&str>, prompt: &str, (w, h): (u32, u32)) -> Result<(String, Drawn), ModelError> {
@@ -243,17 +243,18 @@ impl ChatModel for OpenAi {
             Some(m) => m.to_string(),
             None => {
                 let q = if self.siliconflow { "?type=image&sub_type=text-to-image" } else { "" };
-                painter(&ids(self.get(&format!("{}/models{q}", self.base)).call().map_err(net::net_err)?, "data", "id")?)
+                painter(&ids(net::once_more(|| self.get(&format!("{}/models{q}", self.base)).call())?, "data", "id")?)
                     .ok_or_else(|| ModelError::Declined("this AI service lists no model that makes pictures".into()))?
             }
         };
         let mut p = json!({"model": model, "prompt": prompt});
         p[if self.siliconflow { "image_size" } else { "size" }] = json!(format!("{w}x{h}"));
-        let mut r = self.agent.post(&format!("{}/images/generations", self.base)).header("Content-Type", "application/json");
-        if !self.key.is_empty() {
-            r = r.header("Authorization", &format!("Bearer {}", self.key));
-        }
-        let v = crate::anthropic::whole(r.send(&serde_json::to_vec(&p).unwrap_or_default()[..]).map_err(net::net_err)?)?;
+        let body = serde_json::to_vec(&p).unwrap_or_default();
+        let v = crate::anthropic::whole(net::once_more(|| {
+            let r = self.agent.post(&format!("{}/images/generations", self.base)).header("Content-Type", "application/json");
+            let r = if self.key.is_empty() { r } else { r.header("Authorization", &format!("Bearer {}", self.key)) };
+            r.send(&body[..])
+        })?)?;
         // SiliconFlow: {"images": [{"url"}]}; OpenAI: {"data": [{"url" | "b64_json"}]}
         let first = [&v["images"][0], &v["data"][0]].into_iter().find(|x| x.is_object());
         let drawn = first.and_then(|x| x["url"].as_str().map(|u| Drawn::Url(u.to_string())).or_else(|| {
@@ -313,12 +314,15 @@ pub(crate) fn ids(resp: Reply, list: &str, field: &str) -> Result<Vec<String>, M
 fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, stall: Duration,
           cut: &std::cell::Cell<Option<u64>>) -> Result<Outcome, StreamErr>
 {
+    // each call's name and arguments, and the (index, id) its pieces come under
     let mut calls: Vec<(String, String)> = Vec::new();
+    let mut under: Vec<(usize, String)> = Vec::new();
     let mut out = Outcome::default();
     let mut think_t0: Option<Instant> = None;
     let mut finished = false;
     let r = each_line(resp, sink, stall, |line, sink| {
-        let Some(data) = line.strip_prefix("data:").map(str::trim) else { return Ok(Said::Nothing) };
+        // (some servers answer whole, whatever was asked)
+        let Some(data) = line.strip_prefix("data:").map(str::trim).or(Some(line).filter(|l| l.starts_with('{'))) else { return Ok(Said::Nothing) };
         if data == "[DONE]" {
             finished = true;
             return Ok(Said::End);
@@ -337,7 +341,7 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
             out.finish = Some(f.to_string());
             finished = true;
         }
-        let delta = &ch["delta"];
+        let delta = if ch["delta"].is_object() { &ch["delta"] } else { &ch["message"] };
         // bytes that carry no words (keep-alive lines while the server queues the request, empty
         // deltas) don't count as an answer: past `stall` without one word, the call is tried again
         let mut said = Said::Nothing;
@@ -363,11 +367,20 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
         }
         // function calls arrive in pieces, by index: the name once, the arguments a bit at a time
         for (k, tc) in delta["tool_calls"].as_array().into_iter().flatten().enumerate() {
-            let i = tc["index"].as_u64().map_or(k, |i| i as usize).min(255);
-            while calls.len() <= i {
-                calls.push((String::new(), String::new()));
-            }
-            if let Some(n) = tc["function"]["name"].as_str() {
+            let index = tc["index"].as_u64().map_or(k, |i| i as usize);
+            let id = tc["id"].as_str().unwrap_or("");
+            // (some give every call the index 0, and tell them apart by their ids only)
+            let i = match under.iter().rposition(|(n, of)| *n == index && (id.is_empty() || of.is_empty() || of == id)) {
+                Some(i) => i,
+                None if calls.len() >= 256 => continue,
+                None => {
+                    calls.push((String::new(), String::new()));
+                    under.push((index, id.to_string()));
+                    calls.len() - 1
+                }
+            };
+            // (and some say the name again with every piece)
+            if let Some(n) = tc["function"]["name"].as_str().filter(|n| *n != calls[i].0) {
                 calls[i].0.push_str(n);
             }
             if let Some(a) = tc["function"]["arguments"].as_str() {
@@ -382,6 +395,9 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
         return Err(Box::new((e, (!out.text.is_empty()).then_some(out))));
     }
     out.calls = calls.into_iter().filter(|(n, _)| !n.trim().is_empty()).collect();
+    if out.finish.as_deref() == Some("content_filter") && out.text.trim().is_empty() && out.calls.is_empty() {
+        return Err(Box::new((ModelError::Declined("the service's own filter stopped the reply".into()), None)));
+    }
     if !finished {
         // the connection ended mid-reply: never pass half a reply off as whole (a call cut off
         // in its arguments is no call)

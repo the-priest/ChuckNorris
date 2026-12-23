@@ -125,6 +125,7 @@ fn a_declined_a_cut_and_a_broken_reply_are_told_apart() {
     let (base, _) = serve(vec![(200, claude_says("half", "refusal")), (200, claude_says("long", "max_tokens")),
         (200, sse(&[json!({"type": "error", "error": {"type": "invalid_request_error", "message": "bad"}})])),
         (400, json!({"error": {"message": "Your credit balance is too low"}}).to_string()),
+        (400, json!({"error": {"message": "Your credit balance is too low"}}).to_string()),
         (400, json!({"error": {"message": "prompt is too long: 1200000 tokens"}}).to_string())]);
     let c = claude(&base);
     assert_eq!(ask(&c, "claude-opus-5-6").0.unwrap_err(), ModelError::Declined("looks harmful".into()));

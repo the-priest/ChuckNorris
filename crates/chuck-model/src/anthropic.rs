@@ -218,9 +218,8 @@ impl ChatModel for Anthropic {
     }
 
     fn list_models(&self) -> Result<Vec<String>, ModelError> {
-        let resp = self.agent.get(&format!("{}/v1/models?limit=1000", self.base))
-            .header("x-api-key", &self.key).header("anthropic-version", VERSION)
-            .call().map_err(net::net_err)?;
+        let resp = net::once_more(|| self.agent.get(&format!("{}/v1/models?limit=1000", self.base))
+            .header("x-api-key", &self.key).header("anthropic-version", VERSION).call())?;
         crate::openai::ids(resp, "data", "id")
     }
 
