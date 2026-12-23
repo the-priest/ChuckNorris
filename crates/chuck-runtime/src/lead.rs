@@ -451,7 +451,8 @@ impl<'a> LeadRun<'a> {
                 self.first_checkpoint.get_or_insert(sha);
             }
             Ok(Err(e)) => {
-                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("what this job changes can't be put back with undo: {e}") });
+                let how = if e.contains("git isn't installed") { format!(" ({})", chuck_tools::packages::how("git")) } else { String::new() };
+                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("what this job changes can't be put back with undo: {e}{how}") });
                 self.shadow = None;
             }
             Err(_) => self.shadow = None,

@@ -1,5 +1,25 @@
 # Changelog
 
+## 19.7.0
+
+- **The conversation no longer shoots up when Chuck asks you something.** In a long one, a question or the field for a password took GTK to
+  the very top. Now the view doesn't move by a pixel. When you read further up, the button at the bottom says "Chuck asks you something",
+  and takes you there, ready to type. After an answer, what you type goes into the message box. A click into a long text no longer jumps to
+  its beginning either.
+- **Chuck runs on every Linux.** Alpine, Void, CentOS 7, Rocky, Debian 11, Ubuntu 20.04, openSUSE Leap: where GTK is missing or too old, the
+  window brings its own (40 MB, fetched once). The terminal Chuck comes for 32-bit PCs, every Raspberry Pi and RISC-V too. The installer is
+  plain `sh`, needs curl or wget, knows 19 package managers, and says in one sentence what went wrong when something does.
+- **It works without bash, without systemd and without `sudo`.** Where there is only `doas`, or only root's password, commands go through that.
+- **Being root is sturdier.** `sudo` inside a loop, a pipe, `find -exec` or `xargs` is seen, and you're asked once. A wrong password is
+  asked for again. The password is typed only where `sudo` itself asks for it. Stop reaches what runs as root. A script that calls `sudo` by
+  itself no longer fails without a hint.
+- **Removing what the system needs to start waits for your yes**, with any package manager: the kernel, the C library, systemd, the shell,
+  the bootloader, the package manager itself.
+- **What `find -exec rm` and `xargs rm` delete is kept on BusyBox systems too** (Alpine and small devices). It wasn't.
+- When a program is missing, Chuck names the command that installs it on *your* system.
+- An update never offers a version older than yours.
+- A new README that says what Chuck is good for in everyday words. The details are in [the guide](docs/GUIDE.md) now.
+
 ## 19.6.0
 
 - **Skills: 55 built in, and thousands more a command away.** A skill is a how-to by somebody who knows the matter. Chuck reads the one

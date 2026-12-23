@@ -6,6 +6,8 @@ name: ci
 on:
   push:
     branches: [main]
+    # (its papers alone change nothing that has to be built)
+    paths-ignore: [README.md, CHANGELOG.md, SECURITY.md, ARCHITECTURE.md, CLAUDE.md, 'docs/**', 'assets/screenshots/**']
   pull_request:
 
 concurrency:
@@ -28,7 +30,7 @@ jobs:
       - name: What the tests use
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb bubblewrap poppler-utils tesseract-ocr ripgrep >/dev/null
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb bubblewrap poppler-utils tesseract-ocr ripgrep busybox-static zsh >/dev/null
           # (Ubuntu keeps sandboxes from starting unless it knows the program)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           rustup toolchain install stable --profile minimal --component clippy && rustup default stable
@@ -46,6 +48,12 @@ jobs:
         run: |
           cargo test --workspace --locked --no-run
           timeout 1800 xvfb-run -a cargo test --workspace --locked --no-fail-fast
+      # (every way to be root there is: sudo, doas and su, each with a password and without)
+      - name: Root
+        run: |
+          sudo apt-get install -y -qq doas >/dev/null
+          t="$(cargo test --locked -p chuck-runtime --test root --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "root").executable')"
+          sudo CI=1 tools/test-root.sh "$t"
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
 
@@ -61,7 +69,7 @@ jobs:
       - name: What building takes
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev musl-tools >/dev/null
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev musl-tools patchelf webp-pixbuf-loader ibus-gtk4 fcitx5-frontend-gtk4 >/dev/null
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add "$(uname -m)-unknown-linux-musl"
       # (a new version of Chuck alone changes nothing that has to be built again)
@@ -78,6 +86,9 @@ jobs:
         run: |
           cargo build --release --locked -p chuck
           tools/package.sh window target/release/chuck "$GITHUB_SHA" dist
+      # (for systems without GTK, with too old a one, or with another C library)
+      - name: The window that brings its own GTK
+        run: tools/package.sh portable target/release/chuck "$GITHUB_SHA" dist
       - name: The terminal, in one file
         run: |
           t="$(uname -m)-unknown-linux-musl"
@@ -89,8 +100,48 @@ jobs:
           path: dist
           retention-days: 3
 
+  # the terminal for the rarer processors: old PCs, the Raspberry Pis of all years, RISC-V boards
+  more:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: What building takes
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add i686-unknown-linux-musl armv7-unknown-linux-musleabihf arm-unknown-linux-musleabihf riscv64gc-unknown-linux-musl
+          python3 -m venv ~/zig && ~/zig/bin/pip install -q ziglang cargo-zigbuild
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
+      - id: deps
+        run: echo "hash=$(sed '/^name = "chuck/{n;d}' Cargo.lock | sha256sum | cut -c1-24)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: more-${{ steps.deps.outputs.hash }}
+          restore-keys: more-
+      - name: The terminal, in one file, for each
+        run: |
+          export PATH="$HOME/zig/bin:$PATH"
+          while read -r arch target qemu; do
+            cargo zigbuild --release --locked -p chuck --no-default-features --target "$target"
+            "qemu-$qemu-static" "target/$target/release/chuck" version
+            ARCH="$arch" tools/package.sh terminal "target/$target/release/chuck" "$GITHUB_SHA" dist
+          done <<'E'
+          i686 i686-unknown-linux-musl i386
+          armv7 armv7-unknown-linux-musleabihf arm
+          armv6 arm-unknown-linux-musleabihf arm
+          riscv64 riscv64gc-unknown-linux-musl riscv64
+          E
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist-more
+          path: dist
+          retention-days: 3
+
   publish:
-    needs: [test, build]
+    needs: [test, build, more]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -112,9 +163,14 @@ jobs:
           cat latest
           rm ./*.line
           gh release view builds >/dev/null 2>&1 || gh release create builds --prerelease --target "$GITHUB_SHA" --title "Ready-made builds" \
-            --notes "The newest Chuck that passed its tests, as install.sh and chuck update fetch it. To install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | bash"
-          # what `latest` names is there before it says so
-          gh release upload builds ./*.tar.gz --clobber
+            --notes "The newest Chuck that passed its tests, as install.sh and chuck update fetch it. To install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh"
+          # what `latest` names is there before it says so (an archive of GTK is named after its checksum: one that is there
+          # already is the same one, and is being downloaded by somebody)
+          there="$(gh release view builds --json assets --jq '.assets[].name')"
+          for f in *.tar.gz; do
+            case "$f" in chuck-gtk-*) if grep -qxF "$f" <<< "$there"; then continue; fi ;; esac
+            gh release upload builds "$f" --clobber
+          done
           gh release upload builds latest --clobber
           gh release edit builds --title "Chuck $v, ready made"
           # a version with notes of its own (docs/RELEASE-<version>.md) is a release: these same files, by names people know
@@ -123,6 +179,8 @@ jobs:
             mkdir ../release
             for f in chuck-*.tar.gz; do
               IFS=- read -r _ kind arch _ <<< "$f"
+              # (install.sh puts these two together: nothing to unpack by hand)
+              case "$kind" in gtk | portable) continue ;; esac
               n="chuck-$v-linux-$arch"; [ "$kind" = window ] || n="$n-$kind"
               mkdir "../release/$n" && tar -xzf "$f" -C "../release/$n"
               tar -C ../release --owner=0 --group=0 --numeric-owner -czf "../release/$n.tar.gz" "$n" && rm -r "../release/$n"
@@ -130,6 +188,15 @@ jobs:
             cd ../release && sha256sum ./*.tar.gz | sed 's# ./# #' > SHA256SUMS
             gh release create "v$v" --target "$GITHUB_SHA" --latest --title "Chuck $v" --notes-file ../notes.md ./*
           fi
-          # the last three commits' builds stay; older ones go
-          gh release view builds --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[12:] | .[].name' \
-            | while read -r old; do gh release delete-asset builds "$old" --yes; done
+          cd "$GITHUB_WORKSPACE/dist"
+          # the last three versions' builds stay, and the GTK they or `latest` need; older ones go
+          gh release view builds --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[].name' > ../there
+          keep="$(grep -v '^chuck-gtk-' ../there | sed 's/.*-//' | awk '!seen[$0]++' | head -n 3)"
+          n=0
+          while read -r old; do
+            case "$old" in
+              chuck-gtk-*) n=$((n+1)); if [ "$n" -le 6 ] || grep -qF "$old" latest; then continue; fi ;;
+              *) if grep -qxF "${old##*-}" <<< "$keep"; then continue; fi ;;
+            esac
+            gh release delete-asset builds "$old" --yes
+          done < ../there

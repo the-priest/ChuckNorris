@@ -47,6 +47,10 @@ pub struct RunOpts<'a> {
     pub input: Option<mpsc::Receiver<Vec<u8>>>,
     /// In a terminal of its own, for a program that wants one (a prompt, a REPL, an installer's questions).
     pub terminal: bool,
+    /// It runs something as root: it gets a terminal beside its input and output (beside.rs).
+    pub root: bool,
+    /// What `sudo`, `su` or `doas` ask for there: typed when one of them asks, and only then.
+    pub password: Option<String>,
     /// What it leaves running is the user's (an app it opened for them):
     /// quitting Chuck doesn't end it.
     pub theirs: bool,
@@ -57,7 +61,7 @@ pub struct RunOpts<'a> {
 impl<'a> RunOpts<'a> {
     pub fn new(cwd: &'a Path) -> RunOpts<'a> {
         RunOpts { cwd, timeout: Duration::from_secs(300), env: Vec::new(), wrap: None, stop: None, on_chunk: None,
-                  stdin: None, input: None, terminal: false, theirs: false, grace: Duration::from_secs(1) }
+                  stdin: None, input: None, terminal: false, root: false, password: None, theirs: false, grace: Duration::from_secs(1) }
     }
 }
 
@@ -88,6 +92,17 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
+/// The shell commands run in: bash, or where there is none (Alpine, Void, a router) the one every system has.
+pub fn shell() -> &'static str {
+    use std::sync::OnceLock;
+    static BASH: OnceLock<()> = OnceLock::new();
+    // (it may come while Chuck runs)
+    if BASH.get().is_none() && std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|d| d.join("bash").is_file()) {
+        let _ = BASH.set(());
+    }
+    if BASH.get().is_some() { "bash" } else { "sh" }
+}
+
 const UNSAID: &str = r#"eval "unset CHUCK_RUN; $CHUCK_RUN""#;
 
 /// This program's own command line in the list of processes becomes `line`:
@@ -111,7 +126,7 @@ pub fn call_myself(line: &str) {
 
 pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let t0 = Instant::now();
-    let argv = vec!["bash".to_string(), "-c".to_string(), cmd.to_string()];
+    let argv = vec![shell().to_string(), "-c".to_string(), cmd.to_string()];
     let argv = match &o.wrap {
         Some(w) => match w(argv) {
             Some(a) => a,
@@ -148,6 +163,8 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     }
     let tty = if o.terminal { terminal(&mut c) } else { None };
     let own_tty = tty.is_some();
+    let mut beside = if o.root && !own_tty { crate::beside::Beside::new() } else { None };
+    let beside_fd = beside.as_ref().map(|b| b.fd());
     use std::os::unix::process::CommandExt;
     // if Chuck itself dies (even SIGKILL), the command's shell dies with it
     unsafe {
@@ -157,6 +174,8 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             libc::setsid();
             if own_tty {
                 libc::ioctl(0, libc::TIOCSCTTY, 0);
+            } else if let Some(fd) = beside_fd {
+                libc::ioctl(fd, libc::TIOCSCTTY, 0);
             }
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
@@ -169,6 +188,9 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     };
     drop(c); // (it holds the program's side of its terminal open)
     let pgid = child.id() as i32;
+    if let Some(b) = beside.as_mut() {
+        b.watch(pgid, o.password.take());
+    }
     let _live = Live::register(pgid);
     let to: Option<Box<dyn std::io::Write + Send>> = match &tty {
         Some(t) => t.try_clone().ok().map(|f| Box::new(f) as _),
@@ -247,6 +269,9 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             break; // the user's now: it carries on
         }
         if stopped || timed_out || lingered {
+            if let Some(b) = beside.as_ref() {
+                b.stop(pgid);
+            }
             end_group(pgid, &mut child, o.grace);
             break;
         }
@@ -276,6 +301,9 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let mut output = readable(&said);
     if left && !(lingered && o.theirs) {
         output.push_str("\n(something it started as root is still running: it can't be stopped from here)");
+    }
+    if let Some(q) = beside.as_ref().and_then(|b| b.unanswered()) {
+        output.push_str(&format!("\n(it asked in the terminal, where nobody answers: {q})"));
     }
     if timed_out {
         output.push_str(&format!("\n(timed out after {} s — the whole process tree was stopped. A server or a watcher \

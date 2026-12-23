@@ -20,7 +20,7 @@ fn out(cmd: &str, args: &[&str], dir: &Path) -> Option<String> {
 
 pub fn hint(cmd: &str, said: &str, dir: &Path) -> Option<String> {
     let end = &said[(said.len().saturating_sub(4000)..=said.len()).find(|i| said.is_char_boundary(*i)).unwrap_or(0)..];
-    git_name(end, dir).or_else(|| port(cmd, end, dir)).or_else(|| missing(end, dir)).or_else(|| disk(end, dir)).or_else(|| lock(end))
+    git_name(end, dir).or_else(|| port(cmd, end, dir)).or_else(|| missing(end, dir)).or_else(|| disk(end, dir)).or_else(|| lock(end)).or_else(|| asks_itself(cmd, end))
 }
 
 /// A program that failed almost without a word, and wrote why into a file:
@@ -53,6 +53,14 @@ pub fn logged(cmd: &str, said: &str, dir: &Path, since: SystemTime) -> Option<St
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let last = lines[lines.len().saturating_sub(12)..].iter().map(|l| crate::exec::clip(l, 300)).collect::<Vec<_>>().join("\n");
     (!last.trim().is_empty()).then(|| format!("it wrote to {name}, which ends:\n{last}"))
+}
+
+/// A script or a build that calls `sudo` by itself, where nobody was asked for the password beforehand.
+fn asks_itself(cmd: &str, said: &str) -> Option<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = rx(&R, r"(?i)a terminal is required to (?:read the password|authenticate)|no tty present and no askpass|sudo: a password is required|\bsudo\b[^\n]*(?:command not found|: not found)");
+    (r.is_match(said) && chuck_sandbox::root_word(cmd).is_none())
+        .then(|| "it calls sudo by itself, and nobody was asked: put `sudo true && ` in front of the command, and the user is asked once for all of it".into())
 }
 
 fn git_name(said: &str, dir: &Path) -> Option<String> {
@@ -184,6 +192,10 @@ mod tests {
         git(&["init", "-q"]);
         let no = "Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n";
         assert!(hint("git commit", no, &d).unwrap().contains("nobody has committed here"));
+        for said in ["sudo: a terminal is required to read the password; either use the -S option", "sudo: no tty present and no askpass program specified", "./i.sh: 3: sudo: not found", "sudo-rs: A terminal is required to authenticate"] {
+            assert!(hint("sh i.sh", said, &d).unwrap().contains("`sudo true && `"), "{said}");
+            assert!(hint("sudo sh i.sh", said, &d).is_none_or(|h| !h.contains("sudo true")), "{said}");
+        }
         git(&["commit", "-q", "--allow-empty", "-m", "x"]);
         assert!(hint("git commit", no, &d).unwrap().contains("every commit so far is by Kim <kim@localhost>"));
         // a port that is taken, by this very process

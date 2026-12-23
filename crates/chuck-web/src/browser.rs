@@ -96,7 +96,7 @@ pub fn find(pref: &str) -> Result<PathBuf, String> {
             Automatic in Settings › Web", pref[..1].to_uppercase() + &pref[1..]));
     }
     [BRAVE, CHROMIUM, CHROME].iter().find_map(|g| first(g))
-        .ok_or_else(|| "no browser found: install Brave or Chromium (pacman -Syu chromium / apt install chromium)".into())
+        .ok_or_else(|| format!("no browser found: Brave, Chromium or Chrome would do. For Chromium, {}", chuck_tools::packages::how("chromium")))
 }
 
 /// What a browser is wanted for.

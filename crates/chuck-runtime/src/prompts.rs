@@ -183,14 +183,19 @@ pub fn machine() -> String {
     let os = read("/etc/os-release");
     let name = os.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).unwrap_or("Linux").trim_matches('"').to_string();
     let has = |b: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(b).is_file()));
-    let pkg: Vec<&str> = ["pacman", "paru", "yay", "apt", "dnf", "zypper", "apk", "xbps-install", "emerge", "nix", "flatpak", "snap", "brew"]
+    let pkg: Vec<&str> = ["rpm-ostree", "transactional-update", "pacman", "paru", "yay", "apt", "dnf", "yum", "zypper", "apk", "xbps-install", "eopkg", "emerge", "urpmi", "swupd", "slackpkg", "guix",
+        "nix", "flatpak", "snap", "brew"]
         .into_iter().filter(|b| has(b)).collect();
     let here: Vec<&str> = ["python3", "node", "npm", "git", "gh", "docker", "podman", "gcc", "cargo", "go", "java", "php", "sqlite3", "ffmpeg", "magick", "convert", "yt-dlp",
         "pandoc", "libreoffice", "tesseract", "jq", "rg", "nmap", "adb", "code"].into_iter().filter(|b| has(b)).collect();
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let user = [var("USER"), var("LOGNAME")].into_iter().find(|u| !u.is_empty()).or_else(who).unwrap_or_else(|| "(unknown)".into());
     let desk = [var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", ");
-    format!("THIS COMPUTER: {name}, kernel {}, {}; packages: {}; also installed: {}; desktop: {}; user {}, home {}. Today is {}.",
+    let sh = if chuck_tools::run::shell() == "bash" { "" } else { "; there is NO BASH: every command runs in this system's plain `sh`, so no `[[ ]]`, arrays, `<( )`, `&>` or `{1..9}`" };
+    let init = if std::path::Path::new("/run/systemd/system").exists() { "" } else if has("rc-service") { "; services: OpenRC (`rc-service`, `rc-update`), no systemd" }
+        else if has("sv") { "; services: runit (`sv`, /var/service), no systemd" } else if has("s6-rc") { "; services: s6, no systemd" } else { "; no systemd" };
+    let small = if std::fs::read_link("/bin/ls").is_ok_and(|l| l.ends_with("busybox")) { "; the basic commands are BusyBox's: fewer options than GNU's" } else { "" };
+    format!("THIS COMPUTER: {name}, kernel {}, {}{sh}{init}{small}; packages: {}; also installed: {}; desktop: {}; user {}, home {}. Today is {}.",
             read("/proc/sys/kernel/osrelease").trim(), std::env::consts::ARCH,
             if pkg.is_empty() { "no known package manager".into() } else { pkg.join(", ") },
             if here.is_empty() { "none of the usual tools".into() } else { here.join(", ") },

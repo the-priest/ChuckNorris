@@ -1,6 +1,7 @@
 //! chuck-tools — what agents do on the machine: read their blocks, change
 //! files safely, run commands, and keep the folder as a job found it.
 
+mod beside;
 pub mod blocks;
 pub mod columns;
 pub mod kinds;
@@ -10,6 +11,7 @@ pub mod native;
 pub mod snapshot;
 pub mod fs;
 pub mod patch;
+pub mod packages;
 pub mod path;
 pub mod run;
 pub mod search;

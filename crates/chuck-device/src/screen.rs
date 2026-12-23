@@ -453,8 +453,8 @@ pub fn hands() -> Result<(), String> {
     const HOW: &str = "`systemctl --user enable --now ydotool`; the user must be in the `input` group and log in again";
     match (wayland(), here("xdotool"), here("ydotool")) {
         (false, true, _) => Ok(()),
-        (false, false, _) => Err("to use the mouse and keyboard here, install xdotool".into()),
-        (true, _, false) => Err(format!("to use the mouse and keyboard on Wayland, install ydotool and start its service (Arch: `sudo pacman -Syu ydotool`, then {HOW})")),
+        (false, false, _) => Err(format!("to use the mouse and keyboard here, xdotool is needed: {}", chuck_tools::packages::how("xdotool"))),
+        (true, _, false) => Err(format!("to use the mouse and keyboard on Wayland, ydotool is needed: {}, then start its service ({HOW})", chuck_tools::packages::how("ydotool"))),
         (true, _, true) if ydotool_socket().is_none() => Err(format!("to use the mouse and keyboard on Wayland, ydotool's service has to run ({HOW})")),
         _ => Ok(()),
     }

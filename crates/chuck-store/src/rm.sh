@@ -10,11 +10,18 @@ slot= was= last= p= no= n=0 opts=1
 # what is on the list, into its place: linked, or cloned, or (a little of it) copied
 put() {
     [ -n "$slot" ] || return 0
-    for t in 1 2 3; do
+    t=0 had=
+    while :; do
         err=$(LC_ALL=C xargs -0 cp -al -t "$slot/is" < "$slot/all" 2>&1) && return
         "$real" -rf "$slot/is"; mkdir "$slot/is"
-        case $err in *'No such file'*) ;; *) break ;; esac
-        # (another program took some of it away meanwhile: that one has kept it)
+        # (BusyBox's cp doesn't always say that something was gone)
+        case $err in '' | *'No such file'*) ;; *) break ;; esac
+        # (another program took some of it away meanwhile: that one has kept it. For as long as it gets less, it isn't done)
+        now=$(xargs -0 sh -c 'find "$@" 2> /dev/null' sh < "$slot/all" | wc -l)
+        [ "$now" -lt "${had:-0}" ] || t=$((t + 1))
+        [ $t -le 8 ] || break
+        [ $t -lt 3 ] || sleep 0.1 2> /dev/null || sleep 1
+        had=$now
         xargs -0 sh -c 'for a do [ -e "$a" ] || [ -L "$a" ] && printf "%s\0" "$a"; done; :' sh < "$slot/all" > "$slot/left"
         mv "$slot/left" "$slot/all"
         [ -s "$slot/all" ] || { "$real" -rf "$slot"; return 0; }

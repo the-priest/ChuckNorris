@@ -617,11 +617,11 @@ impl LeadRun<'_> {
                     return bad(format!("[bg: {} are running already; stop one:\n{}]", crate::programs::MOST, self.programs.list()));
                 }
                 let mut res = StepResult::default();
-                let (wrap, script, stdin) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
+                let (wrap, script) = match exec.clear(cmd, &mut res) { Ok(x) => x, Err(e) => { self.refused.extend(res.refused); return bad(e) } };
                 let keeper = if wrap.is_none() { match exec.keeps(cmd, &mut res) { Ok(k) => k, Err(e) => { self.refused.extend(res.refused); return bad(e) } } } else { None };
                 self.end_program(name);
                 // (a window is the user's: it is opened, and doesn't end with the job)
-                let app = !terminal && script.contains("__open '");
+                let app = !terminal && script.text.contains("__open '");
                 let (keys, typed) = std::sync::mpsc::channel();
                 let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), terminal, since: Default::default() };
                 let clock = std::time::SystemTime::now();
@@ -631,9 +631,9 @@ impl LeadRun<'_> {
                     let mut on = |c: &str| log.lock().unwrap().push(c);
                     let mut o = chuck_tools::RunOpts::new(&root);
                     (o.timeout, o.env, o.input, o.terminal) = (Duration::from_secs(24 * 3600), env, Some(typed), terminal);
-                    (o.wrap, o.stdin, o.stop, o.on_chunk) = (wrap, stdin, Some(stop), Some(&mut on as &mut dyn FnMut(&str)));
+                    (o.wrap, o.stdin, o.root, o.password, o.stop, o.on_chunk) = (wrap, script.stdin, script.root, script.password, Some(stop), Some(&mut on as &mut dyn FnMut(&str)));
                     o.grace = Duration::from_secs(5);
-                    let x = chuck_tools::bash(&script, o);
+                    let x = chuck_tools::bash(&script.text, o);
                     if x.exit > 125 && log.lock().unwrap().text.is_empty() {
                         log.lock().unwrap().push(&x.output); // it never ran: why
                     }

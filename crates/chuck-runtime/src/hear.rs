@@ -117,7 +117,7 @@ fn free(p: &Path) -> Option<u64> {
     let there = p.ancestors().find(|a| a.exists())?;
     let c = std::ffi::CString::new(there.to_str()?).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail * s.f_frsize)
+    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
 }
 
 impl LeadRun<'_> {

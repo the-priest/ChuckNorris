@@ -37,7 +37,11 @@ fn look(at: &Path) -> Picture {
         let mode = m.permissions().mode() & 0o7777;
         let t = if m.is_symlink() { Thing::Link(std::fs::read_link(&p).unwrap()) } else if m.is_dir() { Thing::Folder(mode) } else {
             let b = std::fs::read(&p).unwrap();
-            Thing::File(mode, m.modified().unwrap(), b.len(), hash(&b))
+            // (BusyBox's `cp` copies a file's date to the second)
+            let at = m.modified().unwrap();
+            let part = at.duration_since(SystemTime::UNIX_EPOCH).unwrap().subsec_nanos();
+            let at = if std::env::var_os("CHUCK_KEPT_PLAIN").is_some() { at - Duration::from_nanos(part.into()) } else { at };
+            Thing::File(mode, at, b.len(), hash(&b))
         };
         (p, t)
     }).collect()
@@ -61,7 +65,8 @@ fn lost(was: &Picture, is: &Picture, but: &[&str]) -> Vec<String> {
 }
 
 fn sh(at: &Path, cmd: &str) {
-    let o = std::process::Command::new("bash").args(["-ec", cmd]).current_dir(at).output().unwrap();
+    let plain = std::env::var_os("CHUCK_KEPT_PLAIN").or_else(|| std::env::var_os("PATH")).unwrap();
+    let o = std::process::Command::new("bash").args(["-ec", cmd]).env("PATH", plain).current_dir(at).output().unwrap();
     assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr));
 }
 
@@ -147,8 +152,42 @@ impl Dice {
 }
 
 /// One after the other: what is kept is this whole home's.
+/// The same again, in a program of its own, where the basic commands are BusyBox's (as on Alpine): what isn't there,
+/// or is done in another way, may stop a command, but may not cost a file.
+fn with_busybox() -> Option<std::process::Child> {
+    if std::env::var_os("CHUCK_KEPT_PLAIN").is_some() {
+        return None;
+    }
+    let path = std::env::var("PATH").unwrap();
+    let Some(bb) = std::env::split_paths(&path).map(|d| d.join("busybox")).find(|p| p.is_file()) else {
+        eprintln!("not tried with BusyBox's commands: it isn't here");
+        return None;
+    };
+    let at = std::env::temp_dir().join(format!("chuck-kept-busybox-{}", std::process::id()));
+    std::fs::create_dir_all(&at).unwrap();
+    let has = String::from_utf8(std::process::Command::new(&bb).arg("--list").output().unwrap().stdout).unwrap();
+    for a in "rm cp mv find xargs du awk ln mkdir rmdir cat sed grep stat readlink realpath tar truncate shred dd tee unlink dirname basename sort head tail ls chmod sync".split(' ').filter(|a| has.lines().any(|l| l == *a)) {
+        symlink(&bb, at.join(a)).unwrap();
+    }
+    let seeds = std::env::var("CHUCK_KEPT_SEEDS").unwrap_or("8".into());
+    let out = std::fs::File::create(at.join("said")).unwrap();
+    Some(std::process::Command::new(std::env::current_exe().unwrap()).args(["--nocapture"]).env("PATH", format!("{}:{path}", at.display()))
+        .env("CHUCK_KEPT_PLAIN", &path).env("CHUCK_KEPT_SEEDS", seeds).stdout(out.try_clone().unwrap()).stderr(out).spawn().unwrap())
+}
+
 #[test]
 fn whatever_a_job_destroys_comes_back() {
+    let busybox = with_busybox();
+    everything();
+    if let Some(mut c) = busybox {
+        let at = std::env::temp_dir().join(format!("chuck-kept-busybox-{}", std::process::id()));
+        let ok = c.wait().unwrap().success();
+        assert!(ok, "with BusyBox's commands:\n{}", std::fs::read_to_string(at.join("said")).unwrap_or_default());
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+}
+
+fn everything() {
     let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&h);
     std::fs::create_dir_all(&h).unwrap();
@@ -248,7 +287,12 @@ fn every_way(h: &Path) {
         if !asked.is_empty() {
             wrong.push(format!("{cmd}\n  asked: {asked:?}"));
         }
-        if new.is_empty() || !heard.contains("```undo kept 1``` brings it back") || lost(&was, &is, &[]).is_empty() {
+        let nothing = lost(&was, &is, &[]).is_empty();
+        // (BusyBox's have no `-delete`, and say so)
+        if nothing && new.is_empty() && std::env::var_os("CHUCK_KEPT_PLAIN").is_some() && !heard.contains("→ exit 0") {
+            continue;
+        }
+        if new.is_empty() || !heard.contains("```undo kept 1``` brings it back") || nothing {
             wrong.push(format!("{cmd}\n  kept {}, nothing was done: {}\n{heard}", new.len(), lost(&was, &is, &[]).is_empty()));
             continue;
         }
@@ -286,7 +330,7 @@ fn not_what_is_worthless(h: &Path) {
         let new = since(&old);
         assert!(new.is_empty(), "{cmd}: {new:?}");
     }
-    let left: Vec<PathBuf> = std::fs::read_dir(h.join(".local/share/chucknorris/kept")).unwrap().flatten().map(|e| e.path()).filter(|p| !p.join("by").exists() && !p.ends_with("bin")).collect();
+    let left: Vec<PathBuf> = std::fs::read_dir(h.join(".local/share/chucknorris/kept")).unwrap().flatten().map(|e| e.path()).filter(|p| !p.join("by").exists() && !p.ends_with("bin") && !p.ends_with("bin-too")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
 
@@ -341,6 +385,9 @@ fn where_nothing_can_be_kept(h: &Path) {
     let l = lost(&was, &look(h), &[".profile"]);
     assert!(l.is_empty(), "{l:#?}");
     for cmd in ["rm films/film.mkv", "rm -rf films", "f=film.mkv; /bin/rm films/$f", "find films/ -name '*.mkv' -delete", "echo x > films/film.mkv", "mv .bashrc films/film.mkv", "for x in films/*; do rm $x; done"] {
+        if cmd.contains("-delete") && std::env::var_os("CHUCK_KEPT_PLAIN").is_some() {
+            continue;
+        }
         for answers in [None, Some(vec!["no"]), Some(vec!["y"]), Some(vec!["yes"])] {
             let (yes, there) = (answers.as_ref().is_some_and(|a| a[0] == "yes"), answers.is_some());
             let (asked, heard) = job(h, Access::Full, answers, vec![bash(cmd)]);
@@ -412,14 +459,16 @@ fn at_once(h: &Path) {
         }
         let (was, old) = (look(h), ids());
         let (asked, heard) = job(h, Access::Full, Some(vec![]), vec![bash(cmd)]);
-        assert!(asked.is_empty() && !h.join("code").exists(), "{cmd}: {asked:?} {heard}");
+        // (BusyBox's `rm` doesn't always get to the end when another takes things from under it)
+        let left = h.join("code").exists();
+        assert!(asked.is_empty() && (!left || std::env::var_os("CHUCK_KEPT_PLAIN").is_some()), "{cmd}: {asked:?} {heard}");
         for k in since(&old) {
             let r = kept::back(&k.id).unwrap();
             assert!(r.1.is_empty(), "{cmd}: {r:?}");
         }
         let l = lost(&was, &look(h), &[]);
         assert!(l.is_empty(), "round {round}, {cmd}: {} {:#?}\n{heard}", l.len(), &l[..l.len().min(9)]);
-        assert!(since(&old).is_empty(), "round {round}, {cmd}: nothing else was there: {:?}", since(&old));
+        assert!(left || since(&old).is_empty(), "round {round}, {cmd}: nothing else was there: {:?}", since(&old));
     }
 }
 

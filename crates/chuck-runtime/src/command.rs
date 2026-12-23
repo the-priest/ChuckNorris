@@ -10,6 +10,7 @@
 //!     files elsewhere, root), for real, once the user says yes.
 
 use crate::events::Event;
+use crate::root::Script;
 use crate::exec::{as_checked, clip, proves_nothing, split_for, Exec, Reach, StepResult};
 use chuck_core::evidence::test_counts;
 use chuck_core::{CriterionId, EvidenceKind};
@@ -64,17 +65,6 @@ impl Grant {
     }
 }
 
-/// How the job becomes root, once it has.
-#[derive(Clone)]
-enum Root {
-    /// Chuck runs as root, and there is no sudo to call: it's defined away.
-    NoSudo,
-    /// Already root, or sudo asks for nothing.
-    Free,
-    /// The user's password, in memory for this job only.
-    Password(String),
-}
-
 /// What the user allowed for the rest of this job, and what they refused.
 #[derive(Default)]
 pub struct Grants {
@@ -89,7 +79,7 @@ pub struct Grants {
     pub made: Vec<PathBuf>,
     /// What is younger than this, too.
     pub began: Began,
-    how: Option<Root>,
+    pub(crate) how: Option<crate::root::Root>,
 }
 
 /// When the job began.
@@ -160,7 +150,7 @@ fn jailed_out(out: &str) -> bool {
 }
 
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
-    password. `su`, `doas`, `pkexec` and `run0` can't be answered here]";
+    password, also where the computer has only `doas` or `su`. Those, `pkexec` and `run0` can't be answered here]";
 
 /// Looks at something or checks it, with a program that could do more: a page
 /// that is fetched, the tests, a table that is read. (Not a wall: it ran.)
@@ -337,73 +327,6 @@ impl Exec<'_> {
         Ok(())
     }
 
-    /// Root for a command that calls sudo: the script around it and what goes
-    /// to its input. The password is asked once per job, checked, and never
-    /// written down, logged, or put where another program can read it.
-    fn as_root(&self, cmd: &str) -> Result<(String, Option<String>), String> {
-        let how = {
-            let known = self.grants.lock().unwrap().how.clone();
-            match known {
-                Some(h) => h,
-                None => {
-                    let h = self.become_root()?;
-                    self.grants.lock().unwrap().how = Some(h.clone());
-                    h
-                }
-            }
-        };
-        Ok(match how {
-            Root::Free => (cmd.to_string(), None),
-            Root::NoSudo => (format!("sudo() {{ while [[ \"$1\" == -* || \"$1\" == *=* ]]; do [[ \"$1\" == *=* ]] && export \"$1\"; \
-                [[ \"$1\" == -u ]] && shift; shift; done; \"$@\"; }}; export -f sudo\n{cmd}"), None),
-            // sudo remembers the yes for this shell: the commands themselves get no password and an empty input
-            Root::Password(p) => (format!("sudo -S -p '' -v 2>/dev/null || {{ echo 'sudo did not accept the password'; exit 1; }}\n\
-                exec </dev/null\n{cmd}"), Some(format!("{p}\n"))),
-        })
-    }
-
-    fn become_root(&self) -> Result<Root, String> {
-        let quiet = |cmd: &str, stdin: Option<String>| {
-            let mut o = RunOpts::new(self.root);
-            o.timeout = std::time::Duration::from_secs(20);
-            o.stop = Some(self.stop.clone());
-            o.stdin = stdin;
-            bash(cmd, o)
-        };
-        let sudo = quiet("command -v sudo", None).ok();
-        // SAFETY: reads this process's user id
-        if unsafe { libc::geteuid() } == 0 {
-            return Ok(if sudo { Root::Free } else { Root::NoSudo });
-        }
-        if !sudo {
-            return Err("[not run: this computer has no sudo, so nothing can run as root from here — tell the user what to run as \
-                root themselves]".into());
-        }
-        if quiet("sudo -n true", None).ok() {
-            return Ok(Root::Free);
-        }
-        let Some(ask) = &self.secret else {
-            return Err("[not run: it needs the user's password for sudo and nobody is here to type it — do what can be done without \
-                root, and tell the user the exact command to run themselves]".into());
-        };
-        let mut said = "Your password, to run this as administrator (it goes to sudo, never to the AI):".to_string();
-        for _ in 0..3 {
-            let Some(p) = ask(&said).filter(|p| !p.is_empty()) else {
-                return Err("[not run: it needs the user's password for sudo and they didn't give it — do what can be done without \
-                    root, or explain what it's for]".into());
-            };
-            let r = quiet("sudo -S -k -p '' true", Some(format!("{p}\n")));
-            if r.ok() {
-                return Ok(Root::Password(p));
-            }
-            if r.output.contains("not in the sudoers") || r.output.contains("not allowed") {
-                return Err("[not run: this user isn't allowed to use sudo on this computer]".into());
-            }
-            said = "That password wasn't accepted. Again:".into();
-        }
-        Err("[not run: sudo didn't accept the password three times]".into())
-    }
-
     /// ```bash```, ```pc``` and ```test```.
     pub(crate) fn command(&self, tag: &str, arg: &str, body: &str, res: &mut StepResult) {
         let raw = if body.is_empty() { arg.to_string() } else { body.to_string() };
@@ -442,7 +365,7 @@ impl Exec<'_> {
         let real = matches!(place, Place::Computer(_));
         // (a window it opens is the user's: it stays)
         let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| cmd.clone());
-        let (script, stdin) = if real && root_word(&cmd).is_some() {
+        let script = if real && root_word(&cmd).is_some() {
             match self.as_root(&runs) {
                 Ok(s) => s,
                 Err(e) => {
@@ -451,7 +374,7 @@ impl Exec<'_> {
                 }
             }
         } else {
-            (runs, None)
+            Script::from(runs)
         };
         // (a whole computer isn't fingerprinted: what changes it is known by where it ran)
         let watch = !self.whole && place != Place::Look;
@@ -466,8 +389,9 @@ impl Exec<'_> {
             self.gate.lock().unwrap().criteria.iter()
                 .any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
         };
-        let script = if verifies { format!("set -o pipefail\n{script}") } else { script };
-        let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), format!("set -x\n{script}")));
+        // (not every shell can)
+        let script = if verifies { Script { text: format!("(set -o pipefail) 2>/dev/null && set -o pipefail\n{}", script.text), ..script } } else { script };
+        let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), Script::from(format!("set -x\n{}", script.text))));
         // what it takes away where Undo doesn't reach is kept (in a jail it reaches nothing of the kind)
         let keeper = if wrap.is_none() && !looking {
             match self.keeps(&cmd, res) {
@@ -477,10 +401,10 @@ impl Exec<'_> {
         } else {
             None
         };
-        let (mut r, whole) = self.run_cmd(&cmd, &script, wrap, stdin, (real, keeper.as_ref()));
+        let (mut r, whole) = self.run_cmd(&cmd, script, wrap, (real, keeper.as_ref()));
         // `test -z "$(git status --porcelain)"` fails without a word: what it compared
         if let Some((wrap, script)) = silent.filter(|_| !r.ok() && !r.timed_out && r.output.trim().is_empty()) {
-            let t = self.run_cmd(&cmd, &script, wrap, None, (real, None)).0;
+            let t = self.run_cmd(&cmd, script, wrap, (real, None)).0;
             r.output = t.output.lines().filter(|l| l.starts_with('+')).collect::<Vec<_>>().join("\n");
         }
         r.output = crate::make::hide(&self.env, r.output);
@@ -532,8 +456,8 @@ impl Exec<'_> {
     }
 
     /// A command about to be left running: asked and jailed as one that runs
-    /// now. -> (its jail, the script, what goes to its input)
-    pub(crate) fn clear(&self, cmd: &str, res: &mut StepResult) -> Result<(Option<Wrap>, String, Option<String>), String> {
+    /// now. -> (its jail, the script)
+    pub(crate) fn clear(&self, cmd: &str, res: &mut StepResult) -> Result<(Option<Wrap>, Script), String> {
         self.allowed("bash", cmd)?;
         if root_word(cmd).is_some_and(|w| w != "sudo") {
             return Err(SUDO_ONLY.into());
@@ -542,8 +466,8 @@ impl Exec<'_> {
         let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
         let real = matches!(place, Place::Computer(_));
         let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| cmd.to_string());
-        let (script, stdin) = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { (runs, None) };
-        Ok((wrap, script, stdin))
+        let script = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { runs.into() };
+        Ok((wrap, script))
     }
 
     /// The jail for a command in its place, after whatever has to be asked.
@@ -639,7 +563,7 @@ impl Exec<'_> {
         res.feedback.push(format!("[kept until {} as it was before: {}. ```undo kept 1``` brings it back{room}]", k.until(), k.said()));
     }
 
-    fn run_cmd(&self, cmd: &str, script: &str, wrap: Option<Wrap>, stdin: Option<String>, (theirs, keeper): (bool, Option<&Keeper>))
+    fn run_cmd(&self, cmd: &str, script: Script, wrap: Option<Wrap>, (theirs, keeper): (bool, Option<&Keeper>))
         -> (chuck_tools::RunResult, Option<PathBuf>)
     {
         let id = self.id;
@@ -660,11 +584,11 @@ impl Exec<'_> {
         o.wrap = wrap;
         o.stop = Some(self.stop.clone());
         o.on_chunk = Some(&mut on);
-        o.stdin = stdin;
+        (o.stdin, o.root, o.password) = (script.stdin, script.root, script.password);
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
         o.env.extend(keeper.map(|k| k.env(self.sandbox.access.no_limits())).unwrap_or_default());
-        let r = bash(script, o);
+        let r = bash(&script.text, o);
         let rest = veil.rest();
         if !rest.is_empty() {
             ev.emit(Event::Output { id, chunk: rest });

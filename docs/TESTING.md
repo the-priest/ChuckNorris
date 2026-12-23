@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are nearly 700 tests in 78 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 720 tests in 83 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -21,14 +21,17 @@ in the last column makes them go on for hours.
 | Test | What it does | What must be true afterwards | For longer |
 |---|---|---|---|
 | [`undo`](../crates/chuck-store/tests/undo.rs) | A project folder full of awkward things: odd names, links, git repositories inside it, files nobody may read. Changes it in every way that came to mind, then at random. Power cuts, full disks and folders that can't be written to in the middle of going back. | Every byte, link, right and empty folder is as it was, or nothing was touched and Chuck says why | `CHUCK_UNDO_SEEDS=1000` |
-| [`kept`](../crates/chuck-runtime/tests/kept.rs) | A job with full access destroys files all over a home folder, with every command that can, several at once. | "Bring back" returns all of it, byte for byte | `CHUCK_KEPT_SEEDS=1000` |
+| [`kept`](../crates/chuck-runtime/tests/kept.rs) | A job with full access destroys files all over a home folder, with every command that can, several at once. | "Bring back" returns all of it, byte for byte. Then all of it again with BusyBox's commands, as on Alpine | `CHUCK_KEPT_SEEDS=1000` |
 | [`vandal`](../crates/chuck-ui/tests/vandal.rs) | Uses the real window wrongly, over many starts: says things twice, deletes and switches while jobs run, opens a second window on the same conversation, kills Chuck, damages and removes its files while it works. | Not a word you wrote or read is lost or there twice, and the window never hangs | `CHUCK_VANDAL_ROUNDS=200` |
 | [`monkey`](../crates/chuck-ui/tests/monkey.rs) | Presses whatever there is to press, for hundreds of steps. | It stands, GTK has no complaint, nothing is left running | `CHUCK_MONKEY_STEPS=5000` |
+| [`install`](../crates/chuck/tests/install.rs) | The installer in every shell there is, with curl or only wget, against a download site that breaks off, sends the wrong file or has a bad day. With tools missing, a home folder nobody may write to, a window that doesn't start, and killed at any moment. | There is a whole Chuck afterwards, the new one or the one from before, and one sentence says what went wrong | |
+| [`root`](../crates/chuck-runtime/tests/root.rs) | Jobs that need root, by every way there is: `sudo`, `doas` and `su`, with a password and without, a user who isn't allowed to; in loops, pipes, scripts and several at once. | It works, asks once, a wrong password is asked for again, and the password is in no file and in nothing the AI gets. Stop ends what runs as root too | `CHUCK_TEST_TIMES=20` |
 | [`rough`](../crates/chuck/tests/rough.rs) | The terminal Chuck where nothing is right: its output goes to a full disk or to nobody, no home folder, almost no memory or files allowed, rubbish or pipes in place of its settings, words nobody would type. | What can be done is done, the rest is said in plain words, no crash, no waiting for ever | |
 | [`chaos`](../crates/chuck-runtime/tests/chaos.rs) | Whole jobs with an AI that answers anything, and a user who talks into it, stops it and comes back later. | The job ends by itself and says how | |
 | [`skills`](../crates/chuck-runtime/tests/skills.rs) | Jobs with skills: broken ones, 800 at once, a project whose skill claims the user agreed to everything, archives that try to write elsewhere, a job so long that its beginning is dropped. | The skill is in every request to the end, none opens a door, a bad one is named, an ordinary sentence starts none | |
 | [`fuzz_text`](../crates/chuck-runtime/tests/fuzz_text.rs), [`fuzz_readers`](../crates/chuck-runtime/tests/fuzz_readers.rs), `broken` | Everything that reads what others wrote gets it cut, doubled, mixed and damaged: answers, web pages, mail, calendars, Word, Excel and PDF files. | No crash, no waiting for seconds | `CHUCK_FUZZ=50`, `CHUCK_BROKEN=20000` |
 | [`parity`](../crates/chuck-sandbox/tests/parity.rs) | 1,371 commands, each with a fixed verdict: harmless, dangerous, or never without your yes. | Not one verdict differs | |
+| [`asking`](../crates/chuck-ui/tests/asking.rs) | Chuck asks for a choice, a key and a yes in a conversation of 400 messages, while you follow the end and while you read further up. | In every single picture that is painted, the view is where it was | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with
@@ -47,12 +50,17 @@ test:
 - What you said to a job in the moment it was stopped was lost.
 - `chuck help | head -3` ended in a crash report, and so did any job whose log was on a full disk.
 - A folder emptied in one step and deleted with `sudo` in the next wasn't kept.
+- BusyBox's `find -exec rm` and `xargs rm` use an `rm` of their own, so on Alpine nothing of that was kept.
+- A question in a long conversation threw the view to the very top.
+- Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.
+- Stop didn't reach what ran as root.
 
 ## What they don't show
 
 - **How good the AI's work is.** They show that Chuck does its part. Judgement comes from the model.
 - **Real AI services.** No test has a key, so what a service does differently from its documentation shows only in use.
-- **Your computer.** They run on Ubuntu, with a virtual screen and X11. Wayland, real graphics cards, printers, phones and
+- **Your computer.** They run on Ubuntu, with a virtual screen and X11. Eleven other systems were tried from their container images,
+  which has no real hardware, boot or services in it. Wayland, real graphics cards, printers, phones and
   sound cards are tried by hand at best, or not at all.
 - **Microsoft Office.** Nobody has opened Chuck's documents in it as part of a test.
 - **That there are no more mistakes.** There are. If you find one, [say so](https://github.com/the-priest/ChuckNorris/issues).

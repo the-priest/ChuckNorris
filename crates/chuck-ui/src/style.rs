@@ -162,6 +162,8 @@ pub fn apply() {
         PROVIDER.with(|p| *p.borrow_mut() = Some(provider));
         m.connect_dark_notify(|_| paint());
         if let Some(s) = gtk::Settings::default() {
+            // (Tab goes through the texts of a conversation, and left each one marked)
+            s.set_gtk_label_select_on_focus(false);
             s.connect_gtk_xft_dpi_notify(|_| paint());
         }
     }
@@ -523,6 +525,8 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .jump-btn { background-color: @surface; border: 1px solid @line2; border-radius: 999px; color: @ink;
             padding: 6px 14px; font-size: 13px; font-weight: 500; box-shadow: 0 6px 20px @shade; }
 .jump-btn:hover { background-color: @surface2; }
+.jump-btn.asks { background-color: @accent; border-color: transparent; color: @on_accent; }
+.jump-btn.asks:hover { background-color: @accent_hi; }
 .steer-note { color: @faint; font-size: 12px; }
 .steer-bubble { background-color: transparent; border: 1px solid @line2; }
 .pill-sm { background-color: @surface2; border: none; border-radius: 9px; padding: 5px 12px;

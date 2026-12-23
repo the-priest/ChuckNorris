@@ -60,6 +60,15 @@ impl Build {
     }
 }
 
+impl Build {
+    /// Has it a higher number than this one? (Every change to Chuck gets one: the same number is the same Chuck, and
+    /// a lower one is an older. One that doesn't say its number may be anything.)
+    fn ahead(&self, than: &str) -> bool {
+        let n = |v: &str| v.split('.').map(|p| p.parse::<u32>().ok()).collect::<Option<Vec<_>>>().filter(|v| v.len() == 3);
+        n(&self.version).zip(n(than)).is_none_or(|(a, b)| a > b)
+    }
+}
+
 /// The newest one that is tested and ready made: what the installer puts in.
 fn ready() -> Option<Build> {
     let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
@@ -141,7 +150,7 @@ pub fn check() -> Result<Found, String> {
     let latest = latest()?;
     let _ = mark_checked(&latest, None);
     Ok(match installed() {
-        Some(i) if latest.sha.starts_with(&i) || i.starts_with(&latest.sha) => Found::UpToDate(i),
+        Some(i) if latest.sha.starts_with(&i) || i.starts_with(&latest.sha) || !latest.ahead(env!("CARGO_PKG_VERSION")) => Found::UpToDate(i),
         Some(i) => Found::Newer { installed: i, latest },
         None => Found::Unknown { latest },
     })
@@ -187,7 +196,7 @@ pub fn waiting() -> Option<Build> {
 
 fn newer(installed: Option<String>, latest: Build) -> Option<Build> {
     let i = installed?;
-    (is_sha(&latest.sha) && !latest.sha.starts_with(&i) && !i.starts_with(&latest.sha)).then_some(latest)
+    (is_sha(&latest.sha) && !latest.sha.starts_with(&i) && !i.starts_with(&latest.sha) && latest.ahead(env!("CARGO_PKG_VERSION"))).then_some(latest)
 }
 
 fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
@@ -214,7 +223,8 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
         return Err("the downloaded installer doesn't look right; nothing was run".into());
     }
     std::fs::write(&script, text).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new("bash");
+    // (not every Linux has bash, and the script is for any shell)
+    let mut cmd = Command::new("sh");
     chuck_tools::tag(&mut cmd);
     let mut child = cmd.arg(&script)
         .env("CHUCK_DEPS", "0").env("CHUCK_VOICE", "0").env("CHUCK_CAMOUFOX", "0").env("CHUCK_BRANCH", BRANCH).env("NO_COLOR", "1")
@@ -277,6 +287,13 @@ mod tests {
         assert_eq!(super::newer(Some(a.clone()), build(&b)), Some(build(&b)));
         assert_eq!(super::newer(Some(a.clone()), build(&a)), None);
         assert_eq!(super::newer(Some(a[..12].into()), build(&a)), None);
+        // an older one, or this very one from another commit, is no update
+        let numbered = |v: &str| Build { sha: b.clone(), version: v.into() };
+        assert_eq!((super::newer(Some(a.clone()), numbered("19.0.0")), super::newer(Some(a.clone()), numbered(env!("CARGO_PKG_VERSION")))), (None, None));
+        assert!(super::newer(Some(a.clone()), numbered("")).is_some());
+        for (one, other, ahead) in [("19.10.0", "19.9.9", true), ("19.9.10", "19.9.9", true), ("19.9.9", "19.10.0", false), ("20.0.0", "19.99.99", true), ("19.6.0", "19.6.0", false), ("next", "19.6.0", true)] {
+            assert_eq!(numbered(one).ahead(other), ahead, "{one} {other}");
+        }
         // built by hand, or never looked
         assert_eq!((super::newer(None, build(&b)), super::newer(Some(b), Build::default())), (None, None));
     }

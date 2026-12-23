@@ -104,6 +104,9 @@ fn for_good(cmd: &str) -> Option<&'static str> {
     if let Some((_, w)) = all.iter().find(|(re, _)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()))) {
         return Some(w);
     }
+    if removals(cmd).any(|(all, packages)| core_of(all, packages)) {
+        return Some("it takes away a part this computer can't start or be repaired without");
+    }
     // (looking at what is there is free)
     static SKILL: OnceLock<regex::Regex> = OnceLock::new();
     let skill = SKILL.get_or_init(|| regex::Regex::new(r"(?i)\b(?:chuck\s+skills?|skills(?:@\S+)?)\s+(?:add|install|i|update|upgrade)\s").expect("a fixed pattern"));
@@ -129,6 +132,29 @@ fn for_good(cmd: &str) -> Option<&'static str> {
         }
         drop.is_match(&cmd[m.end()..to]) || cmd[line..m.start()].contains('|') && drop.is_match(&cmd[line..m.start()])
     }).then_some(DATA)
+}
+
+/// Where a command takes installed programs away, with any of the package managers: (the whole of it, what follows the verb).
+fn removals(cmd: &str) -> impl Iterator<Item = (&str, &str)> {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(concat!(r"\b(?:(?:apt|apt-get|aptitude|nala|dnf5?|yum|microdnf|zypper|eopkg|slackpkg|pkgin|swupd|rpm-ostree|transactional-update|equo)(?:\s+(?:-\S+|pkg))*\s+",
+        r"(?:remove|purge|erase|rm|autoremove|autopurge|uninstall|bundle-remove)|dpkg\b[^\n;&|]*\s(?:-r|-P|--remove|--purge)|rpm\s+(?:-\S+\s+)*(?:-e|--erase)|apk(?:\s+-\S+)*\s+del|xbps-remove|removepkg|urpme|",
+        r"emerge\b[^\n;&|]*\s(?:-[a-zA-Z]*[cC]|--unmerge|--depclean))(?:\s|$)")).expect("a fixed pattern"));
+    r.find_iter(cmd).filter(|m| at_work(cmd, m.start())).map(|m| {
+        let end = cmd[m.end()..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| m.end() + i);
+        (&cmd[m.start()..end], &cmd[m.end()..end])
+    })
+}
+
+/// Is one of the packages it takes away what the system itself stands on?
+fn core_of(removal: &str, packages: &str) -> bool {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(concat!(r"^(?:[a-z]+-[a-z]+/)?(?:systemd(?:-sysv)?|sysvinit|openrc|runit|init|eudev|udev|glibc|libc6|libc-bin|musl|linux|linux-(?:lts|zen|hardened|base|image\S*|generic)|kernel(?:-core|-default)?|",
+        r"bash|dash|busybox|coreutils|util-linux|base|base-files|base-system|base-passwd|alpine-base|alpine-baselayout|filesystem|setup|shadow|passwd|login|pam|libpam\S*|dpkg|apt|dnf5?|yum|rpm|zypper|libzypp|apk-tools|xbps|pacman|portage|",
+        r"grub|grub2?-(?:common|pc|efi\S*)|dracut|initramfs-tools|mkinitcpio|sudo|doas|opendoas|network-?manager|NetworkManager)(?::\w+)?$")).expect("a fixed pattern"));
+    // (`--dry-run`, `-s`: it only says what it would do)
+    !removal.split_whitespace().any(|w| matches!(w, "--dry-run" | "--simulate" | "-s" | "--just-print" | "--pretend" | "--assumeno" | "--help"))
+        && (removal.contains("--allow-remove-essential") || packages.split_whitespace().any(|w| r.is_match(w.trim_matches(['"', '\'']))))
 }
 
 fn critical_pattern() -> String {
@@ -183,6 +209,7 @@ const DANGER_EXTRA: &[&str] = &[
     r"\bchmod\s+-R\b|\bchown\s+-R\b",
     r"\b(?:reboot|poweroff|shutdown|halt)\b",
     r"\bsystemctl\s+(?:mask|disable|stop)\b",
+    r"\brc-update\s+del\b|\b(?:rc-service|sv)\s+(?:\S+\s+)?(?:stop|down)\b",
     r"\biptables\s+-F\b|\bnft\s+flush\b|\bufw\s+--force\s+reset\b",
     r"\bkillall\b|\bpkill\s+-9\b",
     r"\b(?:pacman|paru|yay)\s+(?:--?[\w-]+\s+)*?-R",
@@ -300,7 +327,7 @@ pub fn careful(cmd: &str) -> Option<String> {
             (r"\brm\b|\s-delete\b", "deletes"),
             (r"\btruncate\b", "empties a file"),
             (r"\b(?:reboot|poweroff|shutdown|halt)\b", "turns the computer off, or starts it again"),
-            (r"\bsystemctl\b", "stops a service"),
+            (r"\b(?:systemctl|rc-update|rc-service|sv)\b", "stops a service"),
             (r"\bkillall\b|\bpkill\b", "stops programs"),
             (r"\b(?:iptables|nft|ufw)\b", "takes the firewall's rules away"),
             (r"\b(?:pacman|paru|yay)\b", "takes programs off this computer"),
@@ -310,6 +337,9 @@ pub fn careful(cmd: &str) -> Option<String> {
     });
     let cmd = cmd.replace("\\\n", " ");
     let ends = |c: char| matches!(c, '\n' | ';' | '&' | '|');
+    if let Some((part, _)) = removals(&cmd).next() {
+        return Some(format!("takes programs off this computer: {}", part.trim()));
+    }
     for m in rx().danger.find_iter(&cmd).filter_map(Result::ok) {
         let from = cmd[..m.start()].rfind(ends).map_or(0, |i| i + 1);
         let to = cmd[m.end()..].find(ends).map_or(cmd.len(), |i| m.end() + i);
@@ -345,7 +375,7 @@ fn classify_at(cmd: &str, depth: u32) -> Level {
     if hit(&r.critical, &cmd) || for_good(&cmd).is_some() {
         return Level::Critical;
     }
-    let mut worst = if hit(&r.danger, &cmd) { Level::Danger } else { Level::Safe };
+    let mut worst = if hit(&r.danger, &cmd) || removals(&cmd).next().is_some() { Level::Danger } else { Level::Safe };
     if depth < 3 {
         for c in r.inner.captures_iter(&cmd) {
             let Ok(c) = c else { return Level::Critical };
@@ -537,12 +567,16 @@ mod tests {
                   "dropdb shop", "sudo -u postgres psql -c 'DROP DATABASE shop'", "docker exec -i db psql -U me shop -c \"select 1; drop table if exists orders\"", "psql shop <<'E'\nbegin;\nTRUNCATE orders;\nE",
                   "mysql -e \"\n  DROP TABLE x;\n\"", "echo 'drop table x' | mysql shop", "mongosh --eval 'db.dropDatabase()'", "redis-cli -n 2 FLUSHDB", "docker volume rm shop_data", "cd shop && docker compose down -v",
                   "docker-compose down --volumes --remove-orphans", "docker system prune -af --volumes", "crontab -r", "sudo crontab -u bob -r", "sudo zfs destroy -r tank/home", "sudo lvremove -y vg/home", "virsh undefine box --remove-all-storage",
+                  "sudo apt purge systemd", "sudo apt-get remove -y libc6", "apt remove --allow-remove-essential x", "sudo dpkg --purge --force-all dpkg", "dpkg -r --force-depends libc6:amd64", "sudo apt autoremove -y linux-image-6.1.0-amd64",
+                  "sudo dnf -y erase systemd", "sudo yum remove kernel", "sudo rpm -e --nodeps glibc", "sudo zypper rm glibc", "sudo apk del busybox", "cd /; apk del alpine-base", "sudo xbps-remove -RF glibc", "sudo emerge --unmerge sys-libs/glibc",
+                  "emerge -C glibc", "sudo eopkg remove glibc", "sudo apt remove vlc sudo", "sudo dnf remove grub2-common", "sudo apt remove network-manager", "echo a && sudo apt-get -y purge bash",
                   "git push --force", "git push -f origin main", "git push origin main --force; ls", "git push origin --delete work", "git -C a stash clear", "gpg --delete-secret-keys me@x.org", "terraform destroy -auto-approve",
                   "chuck skills add someone/skills", "chuck skills install https://x.example/SKILL.md --yes", "npx skills add a/b -g -y", "npx -y skills@latest add a/b --skill c", "cd x && chuck skill add ./y", "chuck skills update ",
                   "kubectl -n shop delete pvc data", "aws s3 rm s3://photos --recursive", "gh repo delete me/x --yes", "dconf reset -f /", "dconf reset -f /org/gnome/"] {
             assert_eq!(classify_command(c), Level::Critical, "{c}");
         }
-        for c in ["rm -rf build", "git clean -xdf", "systemctl stop sshd", "reboot", "find . -delete"] {
+        for c in ["rm -rf build", "git clean -xdf", "systemctl stop sshd", "reboot", "find . -delete", "sudo apt remove vlc", "sudo apt-get -y purge nano", "sudo dnf remove libreoffice-core", "sudo apk del curl", "sudo xbps-remove -R gimp",
+                  "sudo emerge -c gimp", "sudo rpm -e nano", "sudo rc-update del sshd", "sudo sv down sshd", "rc-service nginx stop"] {
             assert_eq!(classify_command(c), Level::Danger, "{c}");
         }
         for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt",
@@ -550,7 +584,8 @@ mod tests {
                   "chuck skills", "chuck skills add a/b --look", "chuck skills find pdf", "chuck skills show debugging", "npx skills add a/b --list", "grep 'npx skills add' README.md", "echo 'npx skills add a/b'", "chuck skills off tdd", "chuck skills add --help",
                   "crontab -l", "(crontab -l; echo '0 1 * * * x') | crontab -", "crontab jobs.txt", "zfs list", "git push", "git push --force-with-lease", "git push -u origin feature-f", "git stash", "git stash pop", "kubectl get pods", "terraform plan",
                   "sqlite3 a.db 'drop table x'", "dconf reset /org/gnome/desktop/interface/gtk-theme", "dconf reset -f /org/gnome/terminal/legacy/profiles:/", "man crontab -r", "cat crontab-readme", "python3 drop.py", "ls truncate", "pip install psql-cli",
-                  "apt install psql mysql", "gpg --list-secret-keys", "aws s3 ls s3://photos", "# docker volume rm x", "cat docs/dropdb.md", "./mysql-drop-in --table x", "git log --grep 'push --force'"] {
+                  "apt install psql mysql", "sudo apt install bash systemd", "sudo apk add busybox", "sudo dnf upgrade kernel", "rpm -qa | grep kernel", "echo 'sudo apt remove systemd'", "grep -rn 'apt purge bash' docs", "git commit -m 'apt remove sudo'",
+                  "emerge --ask vlc", "emerge -uDN @world", "dpkg -l | grep linux-image", "rc-service nginx status", "sv status sshd", "sudo xbps-install -Syu", "dpkg --print-architecture", "apt show sudo", "gpg --list-secret-keys", "aws s3 ls s3://photos", "# docker volume rm x", "cat docs/dropdb.md", "./mysql-drop-in --table x", "git log --grep 'push --force'"] {
             assert_eq!(classify_command(c), Level::Safe, "{c}");
         }
     }

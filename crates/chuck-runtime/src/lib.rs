@@ -26,6 +26,7 @@ pub mod papers;
 pub mod programs;
 pub mod prompts;
 pub mod resume;
+mod root;
 pub mod schemas;
 pub mod scout;
 mod takes;

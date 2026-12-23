@@ -62,11 +62,11 @@ pub fn ensure_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&s
     }
     if !py.exists() || !venv.join("bin/pip").exists() {
         say("creating the voice's own Python environment");
-        let base = which("python3").ok_or("python3 isn't installed")?;
+        let base = which("python3").ok_or_else(|| format!("python3 is missing: {}", chuck_tools::packages::how("python3")))?;
         let o = helper(base).args(["-m", "venv", "--clear"]).arg(venv).output()
             .map_err(|e| e.to_string())?;
         if !o.status.success() {
-            return Err(format!("couldn't create a Python environment (on Debian/Ubuntu: apt install python3-venv): {}",
+            return Err(format!("couldn't create a Python environment{}: {}", if chuck_tools::packages::manager() == Some("apt-get") { " (is python3-venv installed? `sudo apt install python3-venv`)" } else { "" },
                                tail(&o.stderr, &o.stdout, 200)));
         }
     }

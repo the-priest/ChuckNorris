@@ -830,6 +830,12 @@ pub(super) fn answered(foot: &gtk::Box, text: &str) {
     }
     foot.append(&label(text, &["answered"]));
     calm_down(foot);
+    // the keyboard was in what went away: what you type next goes into the box below, not nowhere
+    let Some(w) = foot.root().and_downcast::<gtk::Window>() else { return };
+    let away = gtk::prelude::GtkWindowExt::focus(&w).is_none_or(|f| !f.is::<gtk::Text>() && !f.is::<gtk::TextView>());
+    if let Some(i) = INPUT.with(|i| i.borrow().clone()).filter(|i| away && i.is_mapped() && i.root() == foot.root()) {
+        i.grab_focus();
+    }
 }
 
 /// An answered card no longer asks for attention.
@@ -932,7 +938,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
         foot.append(&note("Full access, below, stops the questions."));
     }
     st.append(&c);
-    st.waiting.push(Waits { foot, by_hand: critical, hint: "Yes or no, or say what to do instead", say: Some(say) });
+    st.waits(Waits { foot, by_hand: critical, hint: "Yes or no, or say what to do instead", say: Some(say) }, None);
     st.lane = None;
     if st.aloud() {
         speak(st, &if critical { format!("{kind} {why_line}. Have a look at it, and click.") } else { format!("{kind} {why_line}. What it is, is on the screen. Say yes or no.") });
@@ -949,6 +955,37 @@ pub(super) struct Waits {
     /// What the box below says meanwhile.
     pub hint: &'static str,
     say: Option<Rc<dyn Fn(&str) -> bool>>,
+}
+
+impl State {
+    /// Something waits for an answer. Its field gets the keyboard, but only when it is in sight: whoever reads
+    /// further up stays there, and the button at the end of the view says what is below.
+    fn waits(&mut self, w: Waits, field: Option<gtk::Widget>) {
+        self.waiting.push(w);
+        if self.behind {
+            return;
+        }
+        if self.follow.get() {
+            if let Some(f) = field {
+                f.grab_focus();
+            }
+        } else {
+            self.ui.asked.replace(field);
+        }
+        self.jump_says();
+    }
+
+    /// The button back down says when a question waits there.
+    pub(super) fn jump_says(&self) {
+        let asks = self.waiting.iter().any(Waits::open);
+        self.ui.jump.set_label(if asks { "Chuck asks you something" } else { "More below" });
+        if asks {
+            self.ui.jump.add_css_class("asks");
+        } else {
+            self.ui.jump.remove_css_class("asks");
+            self.ui.asked.take();
+        }
+    }
 }
 
 impl Waits {
@@ -1008,13 +1045,11 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     no.connect_clicked(move |_| g(false));
     entry.connect_activate(move |_| give(true));
     st.append(&c);
-    st.waiting.push(Waits { foot, by_hand: true, hint: if key.is_some() { "The key goes in the field above, not here" } else { "The password goes in the field above, not here" }, say: None });
+    let hint = if key.is_some() { "The key goes in the field above, not here" } else { "The password goes in the field above, not here" };
+    st.waits(Waits { foot, by_hand: true, hint, say: None }, Some(entry.upcast()));
     st.lane = None;
     if st.aloud() {
         speak(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
-    }
-    if !st.behind {
-        entry.grab_focus();
     }
 }
 
@@ -1087,11 +1122,10 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     entry.connect_activate(move |_| s3(e3.text().to_string()));
     st.append(&c);
     // (what you type in the box below is the answer, too)
-    st.waiting.push(Waits { foot, by_hand: false, hint: "Type your answer, or pick one above", say: Some(Rc::new(move |t| { send(t.to_string()); true })) });
+    // (nor is the keyboard taken from words you have begun)
+    let field = (!st.aloud() && st.ui.input.buffer().char_count() == 0).then(|| entry.upcast());
+    st.waits(Waits { foot, by_hand: false, hint: "Type your answer, or pick one above", say: Some(Rc::new(move |t| { send(t.to_string()); true })) }, field);
     st.lane = None;
-    if !st.behind && !st.aloud() && st.ui.input.buffer().char_count() == 0 {
-        entry.grab_focus();
-    }
 }
 
 /// A device's health: the verdict, what's wrong first, and what's fine one

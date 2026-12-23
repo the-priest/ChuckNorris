@@ -103,8 +103,8 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
                        chuck_model::fmt_usd(spend.month(now)), lim(ml))));
     // the sandbox, for real
     match chuck_sandbox::bwrap() {
-        None => out.push(c("Sandbox", State::Warn, "bubblewrap isn't installed: a project's commands can't be kept \
-            inside its folder (pacman -Syu bubblewrap / apt install bubblewrap)")),
+        None => out.push(c("Sandbox", State::Warn, format!("bubblewrap is missing, so a project's commands can't be kept inside its folder: {}",
+            chuck_tools::packages::how("bubblewrap")))),
         Some(b) => {
             let ok = std::process::Command::new(&b).args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"])
                 .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());

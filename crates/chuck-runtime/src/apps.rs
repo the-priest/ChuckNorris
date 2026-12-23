@@ -192,8 +192,8 @@ pub fn stays(cmd: &str) -> String {
 /// Starts one: its first lines are read for three seconds, then it is on its own.
 const OPEN: &str = r#"__open() {
   local L P i; L=$(mktemp) || return 1
-  env -u CHUCK_SESSION setsid -f bash -c 'exec 3>"$2" </dev/null; echo $$ >&3; { eval "$1"; echo "ended with $?"; } 2>&1 | { n=0
-    while IFS= read -r l; do n=$((n+1)); [ $n -gt 200 ] || printf "%s\n" "$l" >&3; done; }' _ "$1" "$L" >/dev/null 2>&1
+  ( env -u CHUCK_SESSION setsid "${BASH:-sh}" -c 'exec 3>"$2" </dev/null; echo $$ >&3; { eval "$1"; echo "ended with $?"; } 2>&1 | { n=0
+    while IFS= read -r l; do n=$((n+1)); [ $n -gt 200 ] || printf "%s\n" "$l" >&3; done; }' _ "$1" "$L" >/dev/null 2>&1 & )
   for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3; grep -q '^ended with ' "$L" && break; done
   P=$(head -n 1 "$L"); i=400; grep -q '^ended with [1-9]' "$L" && i=1500
   tail -n +2 "$L" | head -c $i; echo

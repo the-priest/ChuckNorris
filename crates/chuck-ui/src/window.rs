@@ -156,6 +156,9 @@ struct Ui {
     stop: gtk::Button,
     status: gtk::Label,
     meter: gtk::Label,
+    /// Back down to the end of the conversation, and the field of a card that came while you were further up.
+    jump: gtk::Button,
+    asked: Asked,
     /// The line of colour that moves while Chuck works.
     belt: gtk::Box,
     vitals: crate::vitals::Vitals,
@@ -202,6 +205,9 @@ struct Lane {
 /// A part of the conversation, and how far down in the view it is.
 type Hold = Rc<Cell<Option<(gtk::Widget, f64)>>>;
 
+/// The field of a card that waits out of sight.
+type Asked = Rc<RefCell<Option<gtk::Widget>>>;
+
 /// How far down in `view` a part is.
 fn height_in(part: &gtk::Widget, view: &gtk::ScrolledWindow) -> Option<f64> {
     part.compute_point(view, &gtk::graphene::Point::zero()).map(|p| p.y() as f64)
@@ -210,6 +216,8 @@ fn height_in(part: &gtk::Widget, view: &gtk::ScrolledWindow) -> Option<f64> {
 thread_local! {
     /// Whether the conversation's view follows its end, and what has to stay where it is.
     static VIEW: RefCell<Option<(Rc<Cell<bool>>, Hold)>> = const { RefCell::new(None) };
+    /// The box you type in.
+    static INPUT: RefCell<Option<gtk::TextView>> = const { RefCell::new(None) };
 }
 
 /// Something in the conversation opens or closes under your hand: it stays
@@ -227,6 +235,33 @@ fn stay(w: &impl IsA<gtk::Widget>) {
         if followed && a.upper() - a.page_size() - a.value() <= 1.0 {
             stick.set(true);
         }
+    });
+}
+
+/// Who moves through the conversation with the keyboard sees where they are. GTK would do that for whatever has the
+/// keyboard, but a card that was just added has no place yet: it took it for the top, and the view flew there. It also
+/// went to the beginning of a long text one clicked into.
+fn show_where_the_keys_are(window: &adw::ApplicationWindow, chat: &gtk::ScrolledWindow) {
+    if let Some(v) = chat.child().and_downcast::<gtk::Viewport>() {
+        v.set_scroll_to_focus(false);
+    }
+    let went = Rc::new(Cell::new(None::<std::time::Instant>));
+    let keys = gtk::EventControllerKey::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+    let w = went.clone();
+    keys.connect_key_pressed(move |_, k, _, _| {
+        use gtk::gdk::Key;
+        w.set(matches!(k, Key::Tab | Key::ISO_Left_Tab | Key::KP_Tab | Key::Up | Key::Down | Key::Left | Key::Right).then(std::time::Instant::now));
+        glib::Propagation::Proceed
+    });
+    window.add_controller(keys);
+    let chat = chat.downgrade();
+    window.connect_focus_widget_notify(move |win| {
+        let by_key = went.take().is_some_and(|t| t.elapsed() < Duration::from_millis(300));
+        let (Some(f), Some(chat)) = (gtk::prelude::GtkWindowExt::focus(win).filter(|_| by_key), chat.upgrade()) else { return };
+        let Some(b) = chat.child().filter(|c| f.is_ancestor(c)).and_then(|_| f.compute_bounds(&chat)) else { return };
+        let a = chat.vadjustment();
+        let top = a.value() + b.y() as f64;
+        a.clamp_page(top - 12.0, top + b.height() as f64 + 12.0);
     });
 }
 
@@ -1290,6 +1325,7 @@ fn tick(shared: &Shared) {
         st.ui.status.set_label(&s);
         let asks = st.waiting.iter().rev().find(|w| w.open()).map(|w| w.hint);
         st.ui.hint.set_label(asks.unwrap_or("Add something, or change its mind"));
+        st.jump_says();
         st.last_ps = ps;
     }
     // the vital signs, every five seconds while they can be seen
@@ -1631,11 +1667,16 @@ pub fn build(app: &adw::Application, opts: Options) {
             }
         });
     });
-    let (a3, s3) = (adj.clone(), stick.clone());
+    let asked = Asked::default();
+    let (a3, s3, field) = (adj.clone(), stick.clone(), asked.clone());
     jump.connect_clicked(move |b| {
         s3.set(true);
         a3.set_value(a3.upper() - a3.page_size());
         b.set_visible(false);
+        // (what waits down there can be answered at once)
+        if let Some(f) = field.take() {
+            f.grab_focus();
+        }
     });
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&scroller));
@@ -1899,7 +1940,9 @@ pub fn build(app: &adw::Application, opts: Options) {
         .or_else(|| std::env::current_dir().ok().filter(|d| *d != home && !home.starts_with(d) && d != Path::new("/")))
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
-    let ui = Ui { window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
+    INPUT.with(|i| i.replace(Some(input.clone())));
+    show_where_the_keys_are(&window, &scroller);
+    let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
                   status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };

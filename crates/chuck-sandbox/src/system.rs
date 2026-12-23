@@ -17,10 +17,10 @@ const START: &str = concat!(r#"(?:^|[;&|(`\n]|\$\(|\b(?:do|then|else)\s|sh\s+(?:
 const KINDS: &[(&str, &str)] = &[
     ("it installs, updates or removes software",
      "apt|apt-get|apt-cache|apt-mark|apt-key|add-apt-repository|aptitude|nala|dpkg|dpkg-reconfigure|dnf|dnf5|yum|zypper|rpm|rpm-ostree|\
-      pacman|pacman-key|pacman-mirrors|paru|yay|pamac|checkupdates|paccache|flatpak|snap|brew|apk|xbps-install|emerge|eopkg|fwupdmgr|\
-      ubuntu-drivers|mhwd|chwd"),
+      pacman|pacman-key|pacman-mirrors|paru|yay|pamac|checkupdates|paccache|flatpak|snap|brew|apk|xbps-\\w+|emerge|equo|eopkg|urpm\\w+|\
+      swupd|slackpkg|installpkg|removepkg|transactional-update|nix-env|nix-channel|nixos-rebuild|home-manager|nix\\s+profile|guix|fwupdmgr|ubuntu-drivers|mhwd|chwd"),
     ("it changes services or system settings",
-     "systemctl|service|journalctl|loginctl|timedatectl|hostnamectl|localectl|resolvectl|coredumpctl|systemd-analyze|busctl|\
+     "systemctl|service|rc-\\w+|sv|s6-\\w+|dinitctl|initctl|chkconfig|journalctl|loginctl|timedatectl|hostnamectl|localectl|resolvectl|coredumpctl|systemd-analyze|busctl|\
       crontab|at|modprobe|rmmod|insmod|sysctl|dkms|mkinitcpio|dracut|update-initramfs|update-grub|grub-install|\
       grub-mkconfig|bootctl|efibootmgr|useradd|usermod|userdel|groupadd|gpasswd|passwd|chsh|visudo|locale-gen|update-alternatives|\
       ufw|firewall-cmd|iptables|nft|setenforce|aa-status|tlp|tlp-stat|powertop|cpupower|powerprofilesctl|smartctl|nvme|hdparm|\
@@ -63,7 +63,8 @@ pub fn root_word(cmd: &str) -> Option<&'static str> {
     let rx = R.get_or_init(|| regex::Regex::new(concat!(
         r#"(?i)(?:^|[;&|(`\n"']|\$\()\s*"#,
         r"(?:(?:env(?:\s+-\S+)*(?:\s+\w+=\S*)*|nohup|exec|time|nice(?:\s+-n\s*-?\d+)?|command|builtin|setsid(?:\s+-\w+)*|",
-        r"timeout(?:\s+-\S+)*\s+[\d.]+[smhd]?|xargs(?:\s+-\S+)*|\w+=\S*)\s+)*",
+        r"timeout(?:\s+-\S+)*\s+[\d.]+[smhd]?|xargs(?:\s+-[a-zA-Z](?:\s+[\d{}%]+)?|\s+-\S+)*|\w+=\S*|do|then|else|elif|if|while|until|!|\{|",
+        r"find\b[^\n;&|]*\s-(?:exec|execdir|ok))\s+)*",
         r"(sudo|doas|pkexec|su|run0)(?:\s|$)")).expect("valid regex"));
     let m = rx.captures(cmd)?.get(1)?.as_str().to_lowercase();
     ["sudo", "doas", "pkexec", "run0", "su"].into_iter().find(|w| *w == m)
@@ -73,9 +74,9 @@ pub fn root_word(cmd: &str) -> Option<&'static str> {
 /// (the user said yes to the command already). pacman's are `safety`'s.
 pub fn add_yes(cmd: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| compile(concat!(r"(?P<pre>(?:^|(?<=[\n;&|(`]))[ \t]*(?:sudo(?:[ \t]+-\S+)*(?:[ \t]+\w+=\S*)*[ \t]+)?",
-        r"(?:env[ \t]+(?:\S+=\S*[ \t]+)*)?)(?P<tool>apt-get|apt|aptitude|nala|dnf5|dnf|yum|flatpak|zypper)(?P<opts>(?:[ \t]+-\S+)*)[ \t]+",
-        r"(?P<verb>install|reinstall|remove|purge|erase|autoremove|upgrade|full-upgrade|dist-upgrade|update|uninstall|in|rm|up|dup|patch)",
+    let r = R.get_or_init(|| compile(concat!(r"(?P<pre>(?:^|(?<=[\n;&|(`]))[ \t]*(?:(?:sudo|doas)(?:[ \t]+-\S+)*(?:[ \t]+\w+=\S*)*[ \t]+)?",
+        r"(?:env[ \t]+(?:\S+=\S*[ \t]+)*)?)(?P<tool>apt-get|apt|aptitude|nala|dnf5|dnf|microdnf|tdnf|yum|flatpak|zypper|eopkg|pkcon)(?P<opts>(?:[ \t]+-\S+)*)[ \t]+",
+        r"(?P<verb>install|reinstall|remove|purge|erase|autoremove|upgrade|full-upgrade|dist-upgrade|update|uninstall|in|it|rm|up|ur|dup|patch)",
         r"(?![\w-])(?P<args>[^\n;&|)`]*)")));
     let fix = |m: &Captures<'_, str>| -> String {
         let g = |n: &str| m.name(n).map_or("", |x| x.as_str());
@@ -91,7 +92,19 @@ pub fn add_yes(cmd: &str) -> String {
             (t, v) => format!("{}{t}{} {v} -y{}", g("pre"), g("opts"), g("args")),
         }
     };
-    r.try_replacen(cmd, 0, fix).map(|c| c.into_owned()).unwrap_or_else(|_| cmd.to_string())
+    let cmd = r.try_replacen(cmd, 0, fix).map(|c| c.into_owned()).unwrap_or_else(|_| cmd.to_string());
+    // (these have a program for each thing they do, and a word of their own for yes)
+    static OWN: OnceLock<Regex> = OnceLock::new();
+    let own = OWN.get_or_init(|| compile(concat!(r"(?P<pre>(?:^|(?<=[\n;&|(`]))[ \t]*(?:(?:sudo|doas)(?:[ \t]+-\S+)*[ \t]+)?)",
+        r"(?P<tool>xbps-install|xbps-remove|urpmi|urpme|transactional-update)(?![\w-])(?P<args>[^\n;&|)`]*)")));
+    let fix = |m: &Captures<'_, str>| -> String {
+        let g = |n: &str| m.name(n).map_or("", |x| x.as_str());
+        let (yes, short) = match g("tool") { "urpmi" | "urpme" => ("--auto", ' '), "transactional-update" => ("-n", 'n'), _ => ("-y", 'y') };
+        let said = g("args").split_whitespace().any(|w| w == yes || matches!(w, "--yes" | "--non-interactive")
+            || w.starts_with('-') && !w.starts_with("--") && w.contains(short));
+        format!("{}{}{}{}", g("pre"), g("tool"), if said { String::new() } else { format!(" {yes}") }, g("args"))
+    };
+    own.try_replacen(&cmd, 0, fix).map(|c| c.into_owned()).unwrap_or(cmd)
 }
 
 /// Is `root` the computer rather than a project: the home folder, something
@@ -111,11 +124,14 @@ mod tests {
     fn root_where_a_command_starts_and_nowhere_else() {
         for c in ["sudo pacman -Syu", "ls && sudo rm x", "echo hi; su -c id", "cat f | sudo tee /etc/x", "$(sudo id)",
                   "bash -c \"sudo make install\"", "env FOO=1 sudo id", "nohup sudo x &", "xargs -0 sudo rm", "doas sh",
-                  "SUDO_ASKPASS=/x sudo -A id", "pkexec bash", "  sudo id", "run0 id", "cd x && su -c 'id'", "timeout 5 sudo id"] {
+                  "SUDO_ASKPASS=/x sudo -A id", "pkexec bash", "  sudo id", "run0 id", "cd x && su -c 'id'", "timeout 5 sudo id",
+                  "for i in a b; do sudo id; done", "if true; then sudo id; fi", "if sudo -n true; then echo y; fi", "! sudo id", "{ sudo id; }", "while sudo id; do :; done", "ls | xargs -n 1 sudo echo", "xargs -I {} sudo rm {}",
+                  "xargs -0 -n1 -P 4 sudo rm", "find . -name x -exec sudo rm {} \\;", "find / -type f -execdir sudo ls {} +", "for f in *; do A=1 sudo rm $f; done"] {
             assert!(root_word(c).is_some(), "{c}");
         }
         for c in ["grep -rn su .", "git commit -m 'fix the su prompt'", "grep -n \"sudo\" install.sh", "echo pseudo", "echo sudoku",
-                  "ls susan", "rg 'doas|sudo' -n", "cat su.txt", "npm run build", "python3 -m sudoku", "pytest -q"] {
+                  "ls susan", "rg 'doas|sudo' -n", "cat su.txt", "npm run build", "python3 -m sudoku", "pytest -q",
+                  "find . -name sudo", "echo do sudoku", "xargs -n 1 echo sudo", "git log --grep 'then sudo'"] {
             assert!(root_word(c).is_none(), "{c}");
         }
         assert_eq!(root_word("ls; pkexec id"), Some("pkexec"));
@@ -147,6 +163,12 @@ mod tests {
         assert_eq!(add_yes("sudo zypper in vlc"), "sudo zypper --non-interactive in vlc");
         assert_eq!(add_yes("echo 'apt install x'"), "echo 'apt install x'");
         assert_eq!(add_yes("apt list --installed"), "apt list --installed");
+        for (c, is) in [("doas apt install vlc", "doas apt install -y vlc"), ("sudo xbps-install -S vlc", "sudo xbps-install -y -S vlc"),
+                        ("sudo xbps-install -Suy", "sudo xbps-install -Suy"), ("doas xbps-remove -R vlc && ls", "doas xbps-remove -y -R vlc && ls"),
+                        ("sudo eopkg it vlc", "sudo eopkg it -y vlc"), ("sudo urpmi vlc", "sudo urpmi --auto vlc"), ("microdnf install vlc", "microdnf install -y vlc"),
+                        ("sudo transactional-update pkg install vlc", "sudo transactional-update -n pkg install vlc"), ("xbps-query -l", "xbps-query -l")] {
+            assert_eq!(add_yes(c), is);
+        }
         assert_eq!(add_yes("sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade"),
                    "sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y");
     }

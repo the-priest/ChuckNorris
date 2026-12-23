@@ -336,6 +336,9 @@ Linux PC     on it: install and start the SSH server
                Arch/CachyOS   sudo pacman -Syu openssh && sudo systemctl enable --now sshd
                Debian/Ubuntu  sudo apt install openssh-server
                Fedora         sudo dnf install openssh-server && sudo systemctl enable --now sshd
+               openSUSE       sudo zypper install openssh && sudo systemctl enable --now sshd
+               Alpine         sudo apk add openssh && sudo rc-update add sshd && sudo service sshd start
+               Void           sudo xbps-install -S openssh && sudo ln -s /etc/sv/sshd /var/service/
              then here:  chuck connect user@its-address --name laptop
 Mac          System Settings › General › Sharing › Remote Login: on
              then here:  chuck connect user@its-address --name mac

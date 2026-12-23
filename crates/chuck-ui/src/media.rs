@@ -100,7 +100,7 @@ pub fn ytdlp() -> Option<PathBuf> {
 /// the end come back through `tx` (Ok(path) or Err(why)).
 pub fn download(url: &str, proxy: Option<String>, tx: std::sync::mpsc::Sender<Result<String, String>>, progress: std::sync::mpsc::Sender<String>) {
     let Some(bin) = ytdlp() else {
-        let _ = tx.send(Err("yt-dlp isn't installed (pacman -Syu yt-dlp / apt install yt-dlp)".into()));
+        let _ = tx.send(Err(format!("yt-dlp isn't installed: {}", chuck_tools::packages::how("yt-dlp"))));
         return;
     };
     let dir = downloads();

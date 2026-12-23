@@ -17,7 +17,8 @@ const RO_CMDS: &[&str] = &["df", "du", "ls", "cat", "head", "tail", "grep", "egr
     "pstree", "sleep", "type", "whereis", "xdg-user-dir", "systemd-detect-virt", "netstat", "ping", "traceroute",
     "tracepath", "nslookup", "dig", "host", "glxinfo", "vulkaninfo", "vainfo", "clinfo", "edid-decode", "acpi", "numfmt",
     "tlp-stat", "lsmem", "lsns", "lslocks", "users", "tty", "stty", "exiftool", "ffprobe", "mediainfo", "pdfinfo",
-    "pdftotext", "identify", "bc", "expr", "neofetch", "hyfetch", "screenfetch", "apt-cache", "dpkg-query", "ldd"];
+    "pdftotext", "identify", "bc", "expr", "neofetch", "hyfetch", "screenfetch", "apt-cache", "dpkg-query", "ldd",
+    "xbps-query", "rc-status", "rc-service", "service", "sv", "equery", "qlist", "eix", "urpmq", "urpmf"];
 /// Programs that both look and change: the first words after the program
 /// that only look ("" : it may run with nothing but options).
 const LOOKS: &[(&str, &[&str])] = &[
@@ -28,6 +29,19 @@ const LOOKS: &[(&str, &[&str])] = &[
     ("yum", &["list", "info", "search", "repolist", "check-update", "provides"]),
     ("zypper", &["search", "se", "info", "if", "list-updates", "lu", "repos", "lr", "packages", "pa"]),
     ("rpm", &["-q", "-qa", "-qi", "-ql", "-qf", "-qc", "-qd", "-qR", "-V", "-Va", "--query", "--verify"]),
+    ("apk", &["list", "info", "search", "policy", "version", "stats"]),
+    ("eopkg", &["list-installed", "li", "list-available", "la", "list-upgrades", "lu", "list-repo", "lr", "info", "search", "sr"]),
+    ("emerge", &["--info", "--search", "--pretend", "-p", "-pv", "-s"]),
+    ("nix-env", &["-q", "-qa", "-qaP", "--query"]),
+    ("guix", &["search", "show", "describe", "size"]),
+    ("rpm-ostree", &["status", "db"]),
+    ("swupd", &["bundle-list", "bundle-info", "info", "search"]),
+    ("opkg", &["list", "list-installed", "list-upgradable", "info", "status", "files", "search"]),
+    ("snapper", &["list", "ls", "status", "diff", "list-configs", "get-config"]),
+    ("nala", &["list", "show", "search"]),
+    ("rc-update", &["show"]),
+    ("dinitctl", &["list", "status", "is-started", "is-failed"]),
+    ("mokutil", &["--sb-state", "--list-enrolled"]),
     ("flatpak", &["list", "info", "search", "remotes", "remote-ls", "history", "ps"]),
     ("snap", &["list", "info", "find", "version", "changes", "services", "connections"]),
     ("brew", &["list", "info", "search", "outdated", "doctor", "config"]),
@@ -233,7 +247,7 @@ fn looks(prog: &str, args: &[String], verbs: &[&str]) -> String {
     }
     // options that change things, whatever else is said
     const CHANGES: &[&str] = &["--set", "--clear", "--rotate", "--off", "--output", "--mode", "--gamma", "--brightness", "--auto", "-w",
-        "--write", "--load", "-p", "--system", "-s", "-o", "-t", "-S", "-X", "--purge", "--fix"];
+        "--write", "--load", "--sync", "--unmerge", "--depclean", "-p", "--system", "-s", "-o", "-t", "-S", "-X", "--purge", "--fix"];
     let options_look = |except: &str| !args.iter().any(|a| a != except && (CHANGES.contains(&a.as_str())
         || CHANGES.iter().any(|c| c.starts_with("--") && a.starts_with(&format!("{c}=")))));
     let first = args.iter().find(|a| !a.starts_with('-')).map_or("", String::as_str);
@@ -298,6 +312,19 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
                 if !SYSTEMCTL_RO.contains(verb) {
                     return format!("systemctl {verb} changes the system");
                 }
+            }
+        }
+        // OpenRC, runit and the old scripts: one word says what to do with a service
+        "rc-service" | "service" | "sv" => {
+            let said: Vec<&str> = args.iter().map(String::as_str).filter(|a| !matches!(*a, "-q" | "--quiet" | "-v")).collect();
+            let ok = match (prog.as_str(), said.as_slice()) {
+                ("sv", [what, ..]) => matches!(*what, "status" | "s"),
+                (_, [_, "status"]) | ("rc-service", ["-l" | "--list"]) | ("service", ["--status-all"]) => true,
+                ("rc-service", ["-e" | "--exists" | "-r" | "--resolve", _]) => true,
+                _ => false,
+            };
+            if !ok {
+                return format!("{prog} may only ask how a service is");
             }
         }
         "journalctl" => {
@@ -421,6 +448,9 @@ mod tests {
                   "(systemctl suspend)", "$(printf systemctl) suspend", "git log --output=/tmp/x",
                   "sort -o ~/.bashrc /dev/null", "git stash", "git reflog expire --all", "loginctl list-users",
                   "awk 'BEGIN{system(\"id\")}'", "echo x > f", "echo `id`", "cat <(id)", "echo ${HOME}", "FOO=1 rm x",
+                  "apk add x", "apk del x", "apk", "eopkg it x", "emerge x", "emerge --sync", "emerge -p --sync", "nix-env -i x", "nix-env",
+                  "rc-service x stop", "rc-service x", "service x restart", "sv", "sv down x", "sv once x", "rc-update del x", "snapper undochange 1",
+                  "mokutil --disable-validation", "rpm-ostree upgrade", "guix pull",
                   "top", "git -c core.pager=x log", "git branch -D main", "", "echo 'open"] {
             assert_ne!(read_only_problem(c, false), "", "a daemon may not run: {c}");
             assert_ne!(read_only_problem(c, true), "", "strict: {c}");
@@ -437,7 +467,10 @@ mod tests {
                   "xrandr --query", "gsettings get org.gnome.desktop.interface color-scheme", "systemd-analyze blame", "node --version",
                   "cd ~/x && ls", "which vlc", "[ -f ~/x ] && echo yes", "vlc --version", "mount", "loginctl", "coredumpctl list",
                   "sysctl -a", "gh auth status", "lsof -i", "snap list", "rpm -qa", "dnf check-update", "bluetoothctl devices",
-                  "swapon --show", "hostname", "test -d /opt", "upower -i /org/x", "wpctl status"] {
+                  "swapon --show", "hostname", "test -d /opt", "upower -i /org/x", "wpctl status",
+                  "apk list -I", "apk info -a musl", "xbps-query -l", "xbps-query -Rs vim", "rc-status", "rc-status --all", "rc-service nginx status",
+                  "rc-service --list", "service --status-all", "service ssh status", "sv status /var/service/sshd", "rc-update show", "emerge -pv vim",
+                  "eix vim", "equery files bash", "nix-env -q", "eopkg li", "opkg list-installed", "rpm-ostree status", "snapper list", "mokutil --sb-state"] {
             assert_eq!(read_only_problem(c, true), "", "{c}");
         }
         for c in ["flatpak install x", "apt install vlc", "apt", "dpkg -i x.deb", "dpkg --configure -a", "docker rm x", "docker run x",

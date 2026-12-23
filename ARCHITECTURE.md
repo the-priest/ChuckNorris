@@ -209,8 +209,11 @@ draws the real window mid-job (`CHUCK_SHOT_SCALE=2` for pictures people look at)
 ## Builds
 
 `.github/workflows/ci.yml` runs every test on each push to `main`. What passes is built for x86_64 and
-ARM as two archives (`tools/package.sh`): `window` (needs GTK 4.14+) and `terminal` (static, needs
-nothing), and goes to the release called `builds` with a small file, `latest`: the commit, and each
-archive's checksum. `install.sh` and `chuck update` read that file; without a build that fits they
+ARM (`tools/package.sh`): `window` (needs GTK 4.14+), `terminal` (static, needs nothing) and
+`portable`, the window for systems whose GTK is too old or missing. `tools/portable.sh` puts GTK and
+all it loads in an archive of its own, named after its checksum, so an update fetches it only when it
+changed; `chuck settle` writes into the program where that lies. The terminal is built for i686,
+ARMv6, ARMv7 and RISC-V too. All go to the release called `builds` with a small file, `latest`: the
+commit, and each archive's checksum. `install.sh` and `chuck update` read that file; without a build that fits they
 compile from the source. A version with notes of its own
 (`docs/RELEASE-<version>.md`) becomes a GitHub release, with the same files.

@@ -33,6 +33,7 @@ const COPY: u64 = 200 << 20;
 /// This part of the disk stays free, or the oldest of it goes.
 const FREE: f64 = 0.05;
 const RM: &str = include_str!("rm.sh");
+const NAMES: &str = include_str!("names.sh");
 /// Of no worth without what is running.
 const PASSING: &[&str] = &["pid", "lock", "swp", "swo", "sock", "pyc", "pyo"];
 
@@ -265,7 +266,7 @@ impl Keeper {
         let mut not: Vec<CannotKeep> = rest.into_iter().filter_map(|(p, h)| self.take(p, *h).err()).collect();
         // (one program for hundreds of files, not one each)
         for some in gone.chunks(2000) {
-            let c = Command::new("sh").arg(base().join("bin/rm")).arg("--").args(some.iter().map(|(p, _)| p)).envs(self.env(false)).env("CHUCK_ONLY_KEEP", "1").stdin(Stdio::null()).output();
+            let c = Command::new("sh").arg(ours().unwrap_or_else(|| base().join("bin")).join("rm")).arg("--").args(some.iter().map(|(p, _)| p)).envs(self.env(false)).env("CHUCK_ONLY_KEEP", "1").stdin(Stdio::null()).output();
             if !c.is_ok_and(|o| o.status.success()) {
                 not.extend(some.first().map(|(p, _)| CannotKeep(p.parent().unwrap_or(p).to_path_buf(), some.iter().map(|(p, _)| size(p).1).sum())));
                 for e in std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| e.file_name().as_bytes().starts_with(b"no.")) {
@@ -298,18 +299,29 @@ pub fn copy(p: &Path, why: &str, project: Option<&Path>, since: SystemTime) -> O
     settled(&k.dir, since, false)
 }
 
-/// The folder with our `rm`, made where it isn't.
+/// The folder with our `rm`, made where it isn't; with our `find` and `xargs` too, where theirs would use an `rm` of their own.
 fn ours() -> Option<PathBuf> {
-    let bin = base().join("bin");
-    let rm = bin.join("rm");
-    if std::fs::read(&rm).is_ok_and(|t| t == RM.as_bytes()) && rm.metadata().is_ok_and(|m| m.mode() & 0o100 != 0) {
-        return Some(bin);
+    let inside = |n: &str| {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(n)).find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
+            .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).is_some_and(|n| n.contains("busybox") || n.contains("toybox"))
+    };
+    let own = inside("find") || inside("xargs");
+    let bin = base().join(if own { "bin-too" } else { "bin" });
+    let mut all = vec![("rm", RM)];
+    if own {
+        all.extend([("find", NAMES), ("xargs", NAMES)]);
     }
-    std::fs::create_dir_all(&bin).ok()?;
-    let new = bin.join(format!(".rm.{}", std::process::id()));
-    std::fs::File::create(&new).and_then(|mut f| f.write_all(RM.as_bytes())).ok()?;
-    std::fs::set_permissions(&new, PermissionsExt::from_mode(0o755)).ok()?;
-    std::fs::rename(&new, &rm).ok()?;
+    for (name, text) in all {
+        let at = bin.join(name);
+        if std::fs::read(&at).is_ok_and(|t| t == text.as_bytes()) && at.metadata().is_ok_and(|m| m.mode() & 0o100 != 0) {
+            continue;
+        }
+        std::fs::create_dir_all(&bin).ok()?;
+        let new = bin.join(format!(".{name}.{}", std::process::id()));
+        std::fs::File::create(&new).and_then(|mut f| f.write_all(text.as_bytes())).ok()?;
+        std::fs::set_permissions(&new, PermissionsExt::from_mode(0o755)).ok()?;
+        std::fs::rename(&new, &at).ok()?;
+    }
     Some(bin)
 }
 

@@ -347,13 +347,13 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.memory = Some(Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())));
     cfg.sources = s.num("research_sources", 6.0, 1.0, 10.0) as usize;
     cfg.access = access_of(s, folder);
+    let bubblewrap = chuck_tools::packages::how("bubblewrap").replacen("install", "Install", 1);
     if cfg.access == Access::Guarded && !cfg.bwrap {
-        notes.push("bubblewrap isn't installed, so commands can't be kept inside this folder: they still ask before \
-            naming anything outside it, but a command could reach further without saying so — install it (pacman -Syu \
-            bubblewrap / apt install bubblewrap)".into());
+        notes.push(format!("bubblewrap is missing, so commands can't be kept inside this folder: they still ask before naming anything \
+            outside it, but one could reach further without saying so. {}", bubblewrap));
     } else if !cfg.access.full() && !cfg.bwrap {
-        notes.push(format!("this folder is {}, which needs bubblewrap to run commands — install it (pacman -Syu \
-            bubblewrap / apt install bubblewrap); until then commands are refused", cfg.access.label()));
+        notes.push(format!("this folder is {}, and for that commands need bubblewrap, which is missing. {bubblewrap}; until then they are \
+            refused", cfg.access.label()));
     }
     Ok(Setup { model, cfg, usd, notes })
 }
