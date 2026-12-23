@@ -134,25 +134,43 @@ fn wrapped(first: &str, rest: &str, s: &str, look: &str, wide: usize) -> String 
     lines.iter().enumerate().map(|(i, l)| format!("{}{}", if i == 0 { first } else { rest }, l.iter().map(|(t, look)| paint(look, t)).collect::<String>())).collect::<Vec<_>>().join("\n")
 }
 
-/// Lines that are too long, broken between words (what is painted stays so).
+/// The colours a text leaves on, after those that were on before it.
+fn left_on(open: &mut String, w: &str) {
+    for part in w.split("\x1b[").skip(1) {
+        match part.split_once('m').map(|p| p.0).filter(|p| p.chars().all(|c| c.is_ascii_digit() || c == ';')) {
+            Some("" | "0") => open.clear(),
+            Some(p) => open.push_str(&format!("\x1b[{p}m")),
+            None => {}
+        }
+    }
+}
+
+/// Lines that are too long, broken between words. What is painted stays so,
+/// each line by itself; what follows a mark (`✓ `, `• `) stands under its words.
 pub fn fold(text: &str, wide: usize) -> String {
     text.split('\n').map(|l| {
         if width(l) <= wide {
             return l.to_string();
         }
-        let ahead = " ".repeat((l.len() - l.trim_start_matches(' ').len()).min(12));
-        let (mut out, mut n) = (String::new(), 0);
+        let mark = l.trim_start_matches(' ').split(' ').next().map(crate::edit::plain).is_some_and(|w| width(&w) == 1 && !w.chars().any(char::is_alphanumeric));
+        let ahead = " ".repeat((l.len() - l.trim_start_matches(' ').len()).min(12) + if mark { 2 } else { 0 });
+        let (mut out, mut n, mut open) = (String::new(), 0, String::new());
         for (i, w) in l.split(' ').enumerate() {
             let size = width(w);
             if i > 0 && n + 1 + size > wide && n > ahead.len() {
+                if !open.is_empty() {
+                    out.push_str("\x1b[0m");
+                }
                 out.push('\n');
                 out.push_str(&ahead);
+                out.push_str(&open);
                 n = ahead.len();
             } else if i > 0 {
                 out.push(' ');
                 n += 1;
             }
             out.push_str(w);
+            left_on(&mut open, w);
             n += size;
         }
         out
@@ -362,7 +380,7 @@ mod tests {
         let s = plain(&whole("- the quick **brown fox** jumps over the lazy dog and runs", 24));
         assert_eq!(s, "• the quick brown fox\n  jumps over the lazy\n  dog and runs");
         assert_eq!(plain(&whole("  indented words that go on for a while", 26)), "  indented words that go\n  on for a while");
-        assert_eq!(fold("  ✓ \x1b[1mRan one two three\x1b[0m four\nshort", 14), "  ✓ \x1b[1mRan one\n  two three\x1b[0m\n  four\nshort");
+        assert_eq!(fold("  ✓ \x1b[1mRan one two three\x1b[0m four\nshort", 14), "  ✓ \x1b[1mRan one\x1b[0m\n    \x1b[1mtwo three\x1b[0m\n    four\nshort");
         // nothing is lost, however long a word is
         let long = "x".repeat(70);
         assert_eq!(plain(&whole(&format!("a {long} b"), 30)), format!("a\n{long}\nb"));

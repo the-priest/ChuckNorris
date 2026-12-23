@@ -21,7 +21,8 @@
   messages are a copy button and one to change it and send it again. Searching, reading a page, drawing or checking say so while
   they last, not only afterwards.
 - **A terminal that reads well.** `chuck help`, `check`, `doctor`, `devices`, `models` and the rest stand in columns,
-  break between words at any width, and put what needs you first.
+  break between words at any width, and put what needs you first. While a job runs, a line at the bottom says what goes on,
+  for how long and what was printed last, and you type under it.
 - **Your conversations, in order.** Right-click one in the list to rename it, save it as a file or delete it. A deleted one
   can be brought back for ten seconds. The name is found by the search, and Chuck knows it too.
 - **Updates with one click.** When a new version is ready a row on the left says so; a click puts it in, the next one opens

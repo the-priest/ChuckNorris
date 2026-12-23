@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub fn fail(msg: &str) -> ! {
     echo(true);
@@ -163,8 +164,53 @@ enum To {
 
 const COMMANDS: [&str; 12] = ["/access", "/cd", "/check", "/continue", "/devices", "/fix", "/help", "/model", "/new", "/quit", "/stop", "/undo"];
 
+/// What goes on while Chuck works, above the line being typed.
+struct Live {
+    what: String,
+    since: Instant,
+    /// What a command printed last, and whether that is on the screen yet.
+    last: String,
+    new: bool,
+    turn: usize,
+}
+
+impl Live {
+    /// (each on one row, whatever it says)
+    fn rows(&self, cols: usize, color: bool) -> Vec<String> {
+        let st = crate::term::Style { color };
+        let turns = if std::env::var("TERM").is_ok_and(|t| t == "linux") { "-\\|/" } else { "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" };
+        let turn = turns.chars().cycle().nth(self.turn % turns.chars().count()).unwrap_or('·');
+        let s = self.since.elapsed().as_secs();
+        let time = match s { 0..=1 => String::new(), 2..=59 => format!(" · {s} s"), _ => format!(" · {} min {} s", s / 60, s % 60) };
+        let what = clipped(&self.what, cols.saturating_sub(5 + width(&time)));
+        let mut o = vec![format!("  {} {}", st.accent(&turn.to_string()), st.dim(&format!("{what}{time}")))];
+        if !self.last.is_empty() {
+            o.push(format!("    {}", st.dim(&clipped(&self.last, cols.saturating_sub(5)))));
+        }
+        o
+    }
+}
+
+/// As much of it as so many columns hold.
+fn clipped(s: &str, cols: usize) -> String {
+    if width(s) <= cols {
+        return s.to_string();
+    }
+    let mut o = String::new();
+    for c in s.chars() {
+        if width(&o) + width(&c.to_string()) + 1 > cols {
+            break;
+        }
+        o.push(c);
+    }
+    o + "…"
+}
+
 /// The line being typed, at the bottom of what is printed.
 struct Line {
+    live: Option<Live>,
+    /// Which job runs: the one that keeps the line above moving ends with it.
+    job: usize,
     ed: Editor,
     to: To,
     prompt: String,
@@ -193,7 +239,7 @@ impl Line {
         self.keys && match self.to {
             To::Request => self.open,
             To::Answer => true,
-            To::Steer => !self.ed.is_empty(),
+            To::Steer => self.live.is_some() || !self.ed.is_empty(),
         }
     }
 
@@ -213,11 +259,28 @@ impl Line {
         }
         let steer = if self.color { "\x1b[2m›\x1b[0m " } else { "› " };
         let prompt = if self.to == To::Steer { steer.to_string() } else { self.prompt.clone() };
-        let d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, size(), self.color) };
+        let (cols, rows) = size();
+        let live = self.live.as_ref().filter(|_| self.to == To::Steer).map_or(vec![], |l| l.rows(cols, self.color));
+        let mut d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, (cols, rows.saturating_sub(live.len()).max(2)), self.color) };
+        d.row += live.len();
+        d.rows.splice(0..0, live);
         self.drawn = Some((d.rows.iter().map(|r| width(r)).collect(), d.row));
         let below = d.rows.len() - 1 - d.row;
         format!("{}\r{}{}", d.rows.join("\r\n"), if below > 0 { format!("\x1b[{below}A") } else { String::new() },
                 if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() })
+    }
+
+    /// A moment later: only what moves is drawn again.
+    fn turned(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        live.turn += 1;
+        let (Some((rows, at)), To::Steer) = (&self.drawn, self.to) else { return };
+        let cols = size().0;
+        if std::mem::take(&mut live.new) || *at == 0 || rows.iter().any(|w| *w > cols) {
+            return self.draw();
+        }
+        let row = live.rows(cols, self.color).swap_remove(0);
+        put!("\x1b7\x1b[{at}A\r{row}\x1b[K\x1b8");
     }
 
     fn wipe(&mut self) {
@@ -253,6 +316,11 @@ impl Line {
         self.wipe();
         let _ = writeln!(o, "{text}").and_then(|()| o.flush());
         self.draw();
+    }
+
+    fn quietly(&mut self, text: &str) {
+        let text = crate::term::Style { color: self.color }.dim(text);
+        self.print(&text);
     }
 
     fn mode(&self) {
@@ -301,10 +369,10 @@ impl Line {
             }
             (To::Steer, _, Some(_)) if self.chat && t.split_whitespace().next().is_some_and(|w| COMMANDS.contains(&w)) => {
                 let _ = tx.send(Some(t));
-                self.print("  (that comes when this is done; /stop stops it)");
+                self.quietly("  (that comes when this is done; /stop stops it)");
             }
             (To::Steer, _, Some(s)) if !t.is_empty() => match s.send(t) {
-                Ok(()) => self.print("  (told Chuck: it reads this before its next step)"),
+                Ok(()) => self.quietly("  (told Chuck: it reads this before its next step)"),
                 // (the job was over in that moment: it is the next thing to do)
                 Err(e) => { let _ = tx.send(Some(e.0)); }
             },
@@ -330,6 +398,16 @@ impl Line {
 pub struct Keys {
     line: Arc<Mutex<Line>>,
     requests: Arc<Mutex<Receiver<Option<String>>>>,
+}
+
+static READER: OnceLock<Keys> = OnceLock::new();
+
+/// It ends in the middle of things: what moved goes from the screen.
+pub fn clear_up() {
+    if let Some(mut l) = READER.get().and_then(|k| k.line.try_lock().ok()) {
+        l.live = None;
+        l.wipe();
+    }
 }
 
 fn history() -> PathBuf {
@@ -366,11 +444,12 @@ impl Keys {
             ed.before = remembered();
         }
         let line = Arc::new(Mutex::new(Line {
-            ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
+            live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
             folder: folder.to_path_buf(), chat, answers: None, steer: None, keys, color: crate::look::colours(),
         }));
         let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
         k.lock().mode();
+        let _ = READER.set(k.clone());
         let me = k.clone();
         std::thread::spawn(move || {
             if keys { me.read_keys(&tx) } else { me.read_lines(&tx) }
@@ -470,8 +549,47 @@ impl Keys {
     pub fn job(&self, answers: Sender<String>, steer: Sender<String>) {
         let mut l = self.lock();
         (l.to, l.answers, l.steer) = (To::Steer, Some(answers), Some(steer));
+        l.job += 1;
         l.mode();
         l.draw();
+        let (me, job) = (self.clone(), l.job);
+        if l.keys {
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(150));
+                let mut l = me.lock();
+                if l.job != job || l.steer.is_none() {
+                    return;
+                }
+                // SAFETY: two plain questions (sent to the background, it leaves the terminal alone)
+                if unsafe { libc::tcgetpgrp(0) == libc::getpgrp() } {
+                    l.turned();
+                }
+            });
+        }
+    }
+
+    /// What goes on now; `fresh`: it has only just begun. None: nothing.
+    pub fn now(&self, what: Option<&str>, fresh: bool) {
+        let mut l = self.lock();
+        if !l.keys {
+            return;
+        }
+        let was = l.live.take();
+        l.live = what.map(|w| Live {
+            what: w.split_whitespace().collect::<Vec<_>>().join(" "),
+            since: was.as_ref().filter(|_| !fresh).map_or_else(Instant::now, |l| l.since),
+            last: String::new(), new: false, turn: was.map_or(0, |l| l.turn),
+        });
+        l.draw();
+    }
+
+    /// What it printed last.
+    pub fn printed(&self, chunk: &str) {
+        let Some(last) = chunk.lines().rev().map(|l| crate::edit::plain(l.rsplit('\r').find(|p| !p.trim().is_empty()).unwrap_or(""))).find(|l| !l.is_empty()) else { return };
+        let mut l = self.lock();
+        let Some(live) = &mut l.live else { return };
+        // (seen with the next turn: a program can print thousands of lines a second)
+        (live.last, live.new) = (last, true);
     }
 
     /// Said too late for a job that then didn't end well: back on the line, to be sent again or not.
@@ -499,7 +617,7 @@ impl Keys {
             l.ed.take();
             l.asked();
         }
-        (l.to, l.answers, l.steer) = (To::Request, None, None);
+        (l.to, l.answers, l.steer, l.live) = (To::Request, None, None, None);
     }
 
     /// Chuck asks something: the next line is the answer.
@@ -590,5 +708,23 @@ impl Write for Above {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_of_what_goes_on_takes_one_row_each() {
+        let l = Live { what: "Running a command that is much longer than the window is wide".into(), since: Instant::now() - Duration::from_secs(75), last: "日本語 and more of what it printed last".into(), new: false, turn: 12 };
+        for cols in [12, 24, 40, 200] {
+            for r in l.rows(cols, true) {
+                assert!(width(&r) < cols.max(24), "{cols}: {r:?}");
+            }
+        }
+        assert!(l.rows(200, false)[0].ends_with("wide · 1 min 15 s"), "{:?}", l.rows(200, false));
+        assert_eq!((clipped("abcdef", 6), clipped("abcdef", 5), clipped("日本語", 5)), ("abcdef".into(), "abcd…".into(), "日本…".into()));
+        assert_eq!(crate::edit::plain("\x1b[32m ok\x1b[0m\tdone\x07"), "ok done");
     }
 }

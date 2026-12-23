@@ -73,6 +73,7 @@ pub fn watch_signals() {
                 Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
                 _ => {
                     chuck_tools::kill_all();
+                    crate::tty::clear_up();
                     echo(true);
                     eprintln!();
                     std::process::exit(130);
@@ -262,7 +263,18 @@ impl Session {
             Some(k) => k.print(t),
             None => println!("{t}"),
         };
+        let mut now = term::Now::default();
+        if let Some(k) = &self.keys {
+            k.now(Some("Thinking"), true);
+        }
         for e in rx.iter() {
+            if let Some(k) = &self.keys {
+                match (now.heard(&e), &e) {
+                    (Some((what, fresh)), _) => k.now(what.as_deref(), fresh),
+                    (None, Event::Output { id, chunk }) if now.shows(*id) => k.printed(chunk),
+                    _ => {}
+                }
+            }
             if let (Some(k), Event::Said { .. } | Event::Action { .. } | Event::Finished(_)) = (&self.keys, &e) {
                 k.goes_on();
             }

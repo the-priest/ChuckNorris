@@ -193,6 +193,7 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     let before = asked(&h);
     c.key("do something long\r");
     c.wait_asked(&h, before);
+    c.wait("Thinking", 3); // (what goes on is said, once for each job at least)
     c.key("and then"); // (typed while it works: it is still there after)
     std::thread::sleep(Duration::from_millis(300));
     c.key("\x03");

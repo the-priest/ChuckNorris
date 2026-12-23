@@ -76,6 +76,44 @@ fn one_line(s: &str, n: usize) -> String {
     if flat.chars().count() <= n { flat } else { format!("{}…", flat.chars().take(n - 1).collect::<String>()) }
 }
 
+/// What goes on at this moment, from what is heard of it.
+#[derive(Default)]
+pub struct Now {
+    runs: Vec<(AgentId, String)>,
+    writes: bool,
+}
+
+impl Now {
+    /// -> what to say of it from now on (None: nothing goes on), and whether that has just begun.
+    pub fn heard(&mut self, e: &Event) -> Option<(Option<String>, bool)> {
+        let wrote = std::mem::replace(&mut self.writes, matches!(e, Event::Typing { .. } | Event::Writing { done: false, .. }));
+        match e {
+            Event::Running { id, tool, cmd } => {
+                let (does, what, _) = chuck_runtime::words::doing(tool, cmd);
+                self.runs.retain(|r| r.0 != *id);
+                self.runs.push((*id, format!("{does} {}", one_line(&what, 200))));
+            }
+            Event::Action { id, .. } => self.runs.retain(|r| r.0 != *id),
+            Event::Writing { path, lines, done: false, .. } if self.runs.is_empty() => {
+                return Some((Some(format!("Writing {path} · {lines} line{}", if *lines == 1 { "" } else { "s" })), !wrote));
+            }
+            Event::Typing { .. } if self.runs.is_empty() && !wrote => return Some((Some("Writing".into()), true)),
+            Event::Said { .. } if self.runs.is_empty() => {}
+            Event::Finished(_) => return Some((None, true)),
+            _ => {
+                self.writes = wrote;
+                return None;
+            }
+        }
+        Some((Some(self.runs.last().map_or("Thinking".into(), |r| r.1.clone())), true))
+    }
+
+    /// The one that is said is this one's.
+    pub fn shows(&self, id: AgentId) -> bool {
+        self.runs.last().is_some_and(|r| r.0 == id)
+    }
+}
+
 impl View {
     pub fn new(color: bool, verbose: bool, out: Box<dyn Write>) -> View {
         View { st: Style { color }, verbose, names: HashMap::new(), said: String::new(), begun: String::new(), md: None, tokens: 0, usd: 0.0, prompt: 0, cached: 0, last_gate: None, out }
@@ -373,6 +411,27 @@ pub fn short_model(m: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_goes_on_now() {
+        let mut n = Now::default();
+        let run = |id: u32, cmd: &str| Event::Running { id: AgentId(id), tool: "bash".into(), cmd: cmd.into() };
+        let did = |id: u32| Event::Action { id: AgentId(id), tool: "bash".into(), arg: String::new(), ok: true, summary: String::new() };
+        let said = |w: &str| Some((Some(w.to_string()), true));
+        assert_eq!(n.heard(&run(1, "cd x && make")), said("Running make"));
+        assert_eq!(n.heard(&run(2, "ls")), said("Running ls"));
+        assert!(n.shows(AgentId(2)) && !n.shows(AgentId(1)));
+        assert_eq!(n.heard(&did(2)), said("Running make"), "the other one still runs");
+        assert_eq!(n.heard(&did(1)), said("Thinking"));
+        // (its words arrive piece by piece: it writes since the first of them)
+        let words = |t: &str| Event::Typing { id: AgentId(1), text: t.into() };
+        assert_eq!(n.heard(&words("I")), said("Writing"));
+        assert_eq!(n.heard(&words("I will")), None);
+        let file = |lines| Event::Writing { id: AgentId(1), path: "a.py".into(), lines, tail: String::new(), done: false };
+        assert_eq!(n.heard(&file(1)), Some((Some("Writing a.py · 1 line".into()), false)));
+        assert_eq!(n.heard(&file(2)), Some((Some("Writing a.py · 2 lines".into()), false)));
+        assert_eq!(n.heard(&Event::Finished(Outcome::Answered { text: String::new() })), Some((None, true)));
+    }
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]

@@ -43,6 +43,20 @@ pub fn width(s: &str) -> usize {
     n
 }
 
+/// The words of what a program printed: no colours, nothing that moves the cursor.
+pub fn plain(s: &str) -> String {
+    let (mut o, mut it) = (String::new(), s.chars());
+    while let Some(c) = it.next() {
+        match c {
+            '\u{1b}' if it.as_str().starts_with('[') => { it.by_ref().skip(1).find(|c| ('@'..='~').contains(c)); }
+            '\t' => o.push(' '),
+            c if c.is_control() => {}
+            c => o.push(c),
+        }
+    }
+    o.trim().to_string()
+}
+
 /// What a key came to.
 #[derive(Debug, PartialEq)]
 pub enum Did {
