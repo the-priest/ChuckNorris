@@ -95,9 +95,11 @@ impl Glide {
     /// Everything has moved up by that much (down, if it is less than nothing) to make room: it goes there now.
     pub fn moved(&self, by: f64, page: f64) {
         let me = self.imp();
-        let off = me.off.get() + by;
-        // (much of it is new: there is nothing to follow with the eye)
-        if by == 0.0 || !self.is_mapped() || !crate::glyphs::animations_on() || glib::monotonic_time() < me.rests.get() || off.abs() > page * 0.7 {
+        // (it is never further behind than that, however fast more comes in: the end is to be seen)
+        let most = page * 0.7;
+        // (what is more than that has to be made up for at once)
+        let off = (me.off.get() + by).clamp(-most, most);
+        if by == 0.0 || !self.is_mapped() || !crate::glyphs::animations_on() || glib::monotonic_time() < me.rests.get() {
             if by != 0.0 {
                 me.off.set(0.0);
             }

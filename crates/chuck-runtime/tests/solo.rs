@@ -452,3 +452,28 @@ fn by_default_it_never_thinks_writes_calls_as_text_and_knows_the_folder() {
     assert!(chuck_runtime::prompts::folder_view(&empty).starts_with("THE FOLDER IS EMPTY"));
     let _ = std::fs::remove_dir_all(&empty);
 }
+
+#[test]
+fn the_answer_is_said_at_the_end_also_when_the_same_was_said_on_the_way() {
+    let told = |replies: Vec<&'static str>| {
+        let dir = tmp("again");
+        let (tx, rx) = channel();
+        let rt = Runtime::new(Arc::new(Scripted::new().replies(replies)), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events(Some(tx)));
+        let (report, _) = run_within(20, rt, Job::new("is it all right?", &dir));
+        assert!(matches!(report.outcome, Outcome::Answered { .. }), "{:?}", report.outcome);
+        let _ = std::fs::remove_dir_all(&dir);
+        // what is said, what is done, and the words that were seen being written and don't count
+        rx.try_iter().filter_map(|e| match e {
+            Event::Said { text, .. } => Some(text.trim().to_string()),
+            Event::Action { arg, .. } => Some(format!("[{arg}]")),
+            Event::Typing { text, .. } if text.is_empty() => Some("[gone]".into()),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    // the same words before each command are said once, and whoever saw them being written hears that they are gone
+    assert_eq!(told(vec!["Let me check.\n```bash\necho 1\n```", "Let me check.\n```bash\necho 2\n```", "It is all right."]),
+               ["Let me check.", "[echo 1]", "[gone]", "[echo 2]", "It is all right."]);
+    // but an answer stands at the end of the work, never only somewhere above it
+    assert_eq!(told(vec!["It is all right.\n```bash\necho 1\n```", "```bash\necho 2\n```", "It is all right."]),
+               ["It is all right.", "[echo 1]", "[echo 2]", "It is all right."]);
+}

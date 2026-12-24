@@ -478,6 +478,14 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .live-code  { color: @mute; }
 .md-table-frame { border: 1px solid @line; border-radius: 12px; padding: 2px 14px; }
 .md-cell { padding: 8px 4px; font-size: 14px; line-height: 1.1; }
+/* (more of it lies that way) */
+.md-table-frame undershoot, .code-block undershoot { padding: 0; }
+/* (GTK leaves half a pixel beside the fade: nothing is drawn there; sideways.rs knows of it) */
+.md-table-frame scrolledwindow > viewport, .code-block scrolledwindow > viewport { margin-right: 1px; }
+.md-table-frame undershoot.right { background: linear-gradient(to left, @bg 0px, @bg 2px, alpha(@bg, 0) 32px); }
+.md-table-frame undershoot.left { background: linear-gradient(to right, @bg 0px, @bg 2px, alpha(@bg, 0) 32px); }
+.code-block undershoot.right { background: linear-gradient(to left, @term 0px, @term 13px, alpha(@term, 0) 40px); border-radius: 0 11px 11px 0; }
+.code-block undershoot.left { background: linear-gradient(to right, @term 0px, @term 2px, alpha(@term, 0) 32px); border-radius: 11px 0 0 11px; }
 .md-head-rule { margin: 0 0 2px 0; }
 .page-shot { border: 1px solid @line; border-radius: 10px; }
 
@@ -595,6 +603,7 @@ expander-widget > box > title:hover > expander { color: @ink; }
             border: none; font-weight: 500; }
 .chip-btn > button:hover, .chip-btn > button:checked { background-color: alpha(@ink, 0.07); color: @ink; }
 .chip-btn arrow { min-width: 10px; min-height: 10px; -gtk-icon-size: 11px; opacity: 0.6; -gtk-icon-source: -gtk-icontheme("chuck-down-symbolic"); }
+dropdown > button arrow { min-width: 16px; min-height: 16px; -gtk-icon-size: 16px; -gtk-icon-source: -gtk-icontheme("chuck-down-symbolic"); }
 .chip-btn arrow.up { -gtk-icon-transform: rotate(180deg); }
 .chip-text { font-size: 13px; }
 .talkbtn { background-color: alpha(@ink, 0.06); border-radius: 11px; padding: 0 12px 0 10px; margin: 0 4px 0 2px; min-height: 34px; color: @body; font-weight: 500; box-shadow: none; border: none; }

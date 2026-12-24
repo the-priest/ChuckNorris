@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 790 tests in 89 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 790 tests in 90 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -38,7 +38,8 @@ in the last column makes them go on for hours.
 | [`fuzz_text`](../crates/chuck-runtime/tests/fuzz_text.rs), [`fuzz_readers`](../crates/chuck-runtime/tests/fuzz_readers.rs), `broken` | Everything that reads what others wrote gets it cut, doubled, mixed and damaged: answers, web pages, mail, calendars, Word, Excel and PDF files. | No crash, no waiting for seconds | `CHUCK_FUZZ=50`, `CHUCK_BROKEN=20000` |
 | [`parity`](../crates/chuck-sandbox/tests/parity.rs) | 1,371 commands, each with a fixed verdict: harmless, dangerous, or never without your yes. | Not one verdict differs | |
 | [`asking`](../crates/chuck-ui/tests/asking.rs) | Chuck asks for a choice, a key and a yes in a conversation of 400 messages, while you follow the end and while you read further up. | In every single picture that is painted, the view is where it was | |
-| [`smooth`](../crates/chuck-ui/tests/smooth.rs) | An AI writes a long answer in lumps of a hundred letters and more, as services send them, and every single picture the window paints is looked at. | The words flow in instead of jumping, no `**` or half a table is ever seen, the page glides, and its end is never out of sight | |
+| [`smooth`](../crates/chuck-ui/tests/smooth.rs) | An AI writes a long answer in lumps of a hundred letters and more, as services send them, and every single picture the window paints is looked at. | The words flow in instead of jumping, no `**` or half a table is ever seen, the page glides, and its end is never out of sight, on a busy computer too | An AI's last answer went off the screen together with the finished work when it had said the same words twice on the way |
+| [`same`](../crates/chuck-ui/tests/same.rs) | Conversations made up at random: an AI that repeats itself, says nothing, fails, or forgets its tools, and somebody who talks to it meanwhile and stops it in the middle. | What is on the screen when it is over is, word for word, what is there when the conversation is opened again, and every answer is in it | A short new answer was taken for "OK", and the older one shown; an empty gap where a command's line had been |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with

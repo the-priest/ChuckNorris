@@ -543,12 +543,37 @@ fn look_page(s: &Settings) -> adw::PreferencesPage {
 }
 
 /// The pages, named down the side. In a narrow window the names come first, and a page over them.
+fn each(w: &gtk::Widget, f: &mut dyn FnMut(&gtk::Widget)) {
+    f(w);
+    let mut next = w.first_child();
+    while let Some(c) = next {
+        next = c.next_sibling();
+        each(&c, f);
+    }
+}
+
+/// What is chosen in a row can be read whole, however narrow the window is: it is the words beside it that wrap.
+/// (In the way of libadwaita it is cut down to three dots so that those stay on one line.)
+fn read_whole(r: &adw::ComboRow) {
+    let r = r.clone();
+    crate::next(move || each(r.upcast_ref(), &mut |w| if w.is::<gtk::ListView>() && w.has_css_class("inline") {
+        each(w, &mut |w| if let Some(l) = w.downcast_ref::<gtk::Label>() {
+            l.set_size_request(-1, -1);
+            l.set_size_request(l.measure(gtk::Orientation::Horizontal, -1).1.min(200), -1);
+        });
+    }));
+}
+
 fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     let stack = gtk::Stack::new();
     let names = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
     names.add_css_class("navigation-sidebar");
     names.add_css_class("set-pages");
     for p in pages {
+        each(p.upcast_ref(), &mut |w| if let Some(r) = w.downcast_ref::<adw::ComboRow>() {
+            r.connect_map(read_whole);
+            r.connect_selected_notify(read_whole);
+        });
         stack.add_named(*p, p.name().as_deref());
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.append(&crate::icons::image(p.icon_name().as_deref().unwrap_or("info")));

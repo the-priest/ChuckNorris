@@ -131,6 +131,8 @@ pub struct LeadRun<'a> {
     failed: Option<String>,
     /// Its last words to the user (the same ones again aren't shown twice).
     last_said: String,
+    /// Something was done after them.
+    done_since: bool,
 }
 
 /// Forget lines typed before a question is shown: they don't answer it.
@@ -320,7 +322,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new() }
+                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -793,10 +795,20 @@ impl<'a> LeadRun<'a> {
 
     /// Words for the user; the same ones again aren't said twice.
     fn tell(&mut self, said: &str) {
-        if said.trim() != self.last_said {
-            self.last_said = said.trim().to_string();
-            self.ctx.events.emit(Event::Said { id: self.id, text: said.to_string() });
+        if said.trim() == self.last_said {
+            // (they were seen being written: that they are gone has to be told, too)
+            return self.ctx.events.emit(Event::Typing { id: self.id, text: String::new() });
         }
+        (self.last_said, self.done_since) = (said.trim().to_string(), false);
+        self.ctx.events.emit(Event::Said { id: self.id, text: said.to_string() });
+    }
+
+    /// The answer, at the end of it all: it stands there also when the same was said before the last things were done.
+    fn tell_last(&mut self, said: &str) {
+        if self.done_since {
+            self.last_said.clear();
+        }
+        self.tell(said);
     }
 
     /// What the answer says that nothing it saw bears out: it hears that
@@ -1186,7 +1198,7 @@ impl<'a> LeadRun<'a> {
                         }
                         // never lost: as it was, with what was said about it
                         Weighed::Part => {
-                            said = if it_holds(&w) { held.text } else { format!("{}\n\n{w}", held.text) };
+                            said = if held.nod(&w) { held.text } else { format!("{}\n\n{w}", held.text) };
                             (unsaid, reply) = (true, said.clone());
                         }
                     },
@@ -1386,7 +1398,7 @@ impl<'a> LeadRun<'a> {
                     match self.done(&LeadCall { tag: "done".into(), arg: String::new(), body: said.trim().to_string() }, &[], None) {
                         Ok(o) => {
                             if unsaid {
-                                self.tell(&said);
+                                self.tell_last(&said);
                             }
                             return o;
                         }
@@ -1398,7 +1410,7 @@ impl<'a> LeadRun<'a> {
                     match self.finish_free(said.trim(), &fb) {
                         Ok(o) => {
                             if unsaid {
-                                self.tell(&said);
+                                self.tell_last(&said);
                             }
                             return o;
                         }
@@ -1424,6 +1436,7 @@ impl<'a> LeadRun<'a> {
             }
             let acts: Vec<String> = r.actions.iter().cloned()
                 .chain(r.lead_calls.iter().map(LeadCall::step)).collect();
+            self.done_since |= !acts.is_empty();
             if let Some(last) = acts.last() {
                 self.scheduled = ["remind ", "daemon ", "routine "].iter().any(|t| last.starts_with(t));
             }
@@ -1555,6 +1568,11 @@ impl Held {
             Weighed::Whole
         }
     }
+
+    /// Says no more than "it stands"? (Where something was found wrong, a number in it may be the right one: "42 were moved, done.")
+    fn nod(&self, word: &str) -> bool {
+        it_holds(word) && (self.good || word.split_whitespace().count() <= 8 && !word.contains(|c: char| c.is_ascii_digit() || c == '`'))
+    }
 }
 
 /// "OK", "Done.", "I checked each of them, and it all holds": what it said
@@ -1567,7 +1585,9 @@ fn it_holds(word: &str) -> bool {
     let none = NONE.get_or_init(|| regex::Regex::new(r"(?i)\b(?:nothing|no|none)\s+(?:\w+\s+){0,3}?(?:wrong|incorrect|correct(?:ed|ions?)|missing|change[sd]?|should|need(?:ed|s)?)\b(?:\s+(?:needed|to be \w+))?").expect("valid regex"));
     let yes = YES.get_or_init(|| regex::Regex::new(r"(?i)\b(?:ok(?:ay)?|holds?|done|correct|confirmed|verified|accurate|checks? out|stands?|unchanged|no changes?|all good|yes|matches|u redu|in ordnung|todo bien|tout est bon)\b|✅|✓|好|可以|没问题").expect("valid regex"));
     let but = BUT.get_or_init(|| regex::Regex::new(r"(?i)\b(?:but|except|however|wrong|incorrect|inaccurate|unverified|unconfirmed|correction|corrected|should|instead|actually|not|doesn['’]?t|don['’]?t|isn['’]?t|wasn['’]?t|can['’]?t|cannot|couldn['’]?t|let me|i['’]ll|need|missing)\b").expect("valid regex"));
-    word.split_whitespace().count() <= 30 && yes.is_match(word) && !but.is_match(&none.replace_all(word, " "))
+    // (more than a line or two, or a list: an answer of its own, with "it is done" in it)
+    let lines = word.lines().filter(|l| !l.trim().is_empty()).count();
+    lines <= 2 && word.split_whitespace().count() <= 30 && yes.is_match(word) && !but.is_match(&none.replace_all(word, " "))
 }
 
 /// Something is wrong, by the words of it, and it is to be put right.
@@ -1633,6 +1653,12 @@ mod tests {
         for part in ["Correction: the vote was on Wednesday.", "OK, but the date should be March 4.", "Let me check the date once more.", "The date isn't confirmed by the page."] {
             assert_eq!(held(true).with(part), Weighed::Part, "{part}");
         }
+        // an answer of its own, with "done" in it
+        let own = "**Moved.** It is done, and this is what came of it:\n\n- 41 pictures\n- 3 films";
+        assert_eq!((held(true).with(own), held(false).with(own)), (Weighed::Part, Weighed::Part));
+        let short = |good| Held { text: "41 files were moved, done.".into(), good, asked: true };
+        assert_eq!((short(true).with(own), short(false).with(own)), (Weighed::Whole, Weighed::Whole));
+        assert!(!short(false).nod("42 files were moved, done.") && short(false).nod("Done, it all holds.") && short(true).nod("All 3 checks hold."));
         assert_eq!(held(true).with(&"The vote was on Wednesday and it passed. ".repeat(9)), Weighed::Whole);
         let short = Held { text: "It's 42 km (https://a.org).".into(), good: false, asked: false };
         assert_eq!(short.with("It's 41 km (https://a.org)."), Weighed::Whole, "short questions have short answers");

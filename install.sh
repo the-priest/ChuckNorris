@@ -515,9 +515,9 @@ being_tested() {
   # (busybox reads a date only without its T and Z)
   began="$(grep -o '"run_started_at": *"[0-9TZ:-]*"' "${TMP}/runs" | head -n 1 | sed 's/.*"\([0-9-]*\)T\([0-9:]*\)Z"$/\1 \2/')"
   now="$(date +%s)"; then="$(date -u -d "${began:-x}" +%s 2>/dev/null || echo "$now")"
-  left=$(( 15 - (now - then) / 60 ))
+  left=$(( 10 - (now - then) / 60 ))
   if [ "$left" -lt 2 ]; then left=2; fi
-  if [ "$left" -gt 15 ]; then left=15; fi
+  if [ "$left" -gt 10 ]; then left=10; fi
   info "${new:+Chuck }${new:-a newer one} came out moments ago and is being tested: ready in about ${left} minutes"
   if [ "$WINDOW" = "1" ]; then info "Chuck shows it on the left then, and one click puts it in"; else info "then: chuck update"; fi
   # (so that the window looks for it at its next start, and again when it should be there)

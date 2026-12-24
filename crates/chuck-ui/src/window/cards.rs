@@ -375,23 +375,23 @@ fn code_copy(lang: &str, text: &str) -> gtk::Button {
 
 struct Columns {
     lean: Vec<chuck_core::Lean>,
-    /// What each needs: its longest word at least, its longest line at best.
-    cols: Vec<(usize, usize)>,
+    /// How long the longest word of each is.
+    cols: Vec<usize>,
     /// More of them than fit side by side: the table is as wide as it is, and moves sideways.
     wide: bool,
+    /// So few and short that they always fit.
+    slim: bool,
 }
 
 fn columns(head: &[String], rows: &[Vec<String>], lean: &[chuck_core::Lean]) -> Columns {
-    let mut cols = vec![(1, 1); rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1)];
+    let mut cols = vec![1; rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1)];
     for r in std::iter::once(head).chain(rows.iter().map(Vec::as_slice)) {
-        for ((w, l), m) in cols.iter_mut().zip(r) {
-            let m = plain(m);
-            *w = m.split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).clamp(*w, 16);
-            *l = m.lines().map(|x| x.chars().count()).max().unwrap_or(0).clamp(*l, 28);
+        for (w, m) in cols.iter_mut().zip(r) {
+            *w = plain(m).split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).clamp(*w, 16);
         }
     }
-    let wide = cols.iter().map(|c| c.0 + 3).sum::<usize>() > 72;
-    Columns { lean: lean.to_vec(), cols, wide }
+    let least = cols.iter().map(|c| c + 3).sum::<usize>();
+    Columns { lean: lean.to_vec(), cols, wide: least > 72, slim: least < 28 }
 }
 
 fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
@@ -400,11 +400,6 @@ fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
     l.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
     l.set_selectable(true);
     l.set_max_width_chars(28);
-    if of.wide {
-        let w = of.cols[c].1 as i32;
-        l.set_width_chars(w);
-        l.set_max_width_chars(w);
-    }
     l.set_valign(gtk::Align::Start);
     match of.lean.get(c) {
         Some(chuck_core::Lean::Right) => {
@@ -417,7 +412,9 @@ fn cell(m: &str, c: usize, head: bool, of: &Columns) -> Words {
         }
         _ => {}
     }
-    Words::new(l)
+    let w = Words::new(l);
+    w.keep_whole();
+    w
 }
 
 /// More than a line or two of code says above it what it is.
@@ -496,12 +493,10 @@ fn widget(p: &Part) -> gtk::Widget {
             frame.add_css_class("md-table-frame");
             frame.set_halign(gtk::Align::Start);
             frame.set_valign(gtk::Align::Start);
-            if shape.wide {
-                let all = gtk::Viewport::builder().hscroll_policy(gtk::ScrollablePolicy::Natural).child(&grid).build();
-                frame.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic)
-                    .vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_width(true).child(&all).build());
-            } else {
+            if shape.slim {
                 frame.append(&grid);
+            } else {
+                frame.append(&crate::sideways::Sideways::new(&grid, shape.wide));
             }
             frame.upcast()
         }
@@ -774,6 +769,11 @@ impl AtWork {
     pub fn gone(self) {
         if let Some(p) = self.row.parent().and_downcast::<gtk::Box>() {
             p.remove(&self.row);
+            // (steps with nothing among them leave no gap where they would be)
+            if let Some(lane) = p.parent().filter(|_| p.first_child().is_none()) {
+                let any = std::iter::successors(lane.first_child(), |c| c.next_sibling()).any(|c| if c.is::<gtk::Expander>() { c.is_visible() } else { c.first_child().is_some() });
+                lane.set_visible(any);
+            }
         }
     }
 }
@@ -1092,7 +1092,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     attention(st, if key.is_some() { "Chuck needs a key of yours" } else { "Chuck needs your password" }, prompt);
     let (c, body, foot) = card(&key.map_or("Your password".to_string(), |k| format!("Your key · {k}")), "ask-card");
     body.append(&label(prompt, &["prose"]));
-    let entry = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text(if key.is_some() { "Paste it here" } else { "Password" }).build();
+    let entry = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text(if key.is_some() { "Paste it" } else { "Password" }).build();
     let (ok, no) = (foot_button("Continue", "suggested-action", ""), foot_button("Not now", "", if key.is_some() { "It looks for a way without it" } else { "The command isn't run" }));
     foot.append(&entry);
     foot.append(&ok);
@@ -1394,6 +1394,7 @@ impl State {
         self.lane();
         if let Some(l) = &self.lane {
             l.now.append(&live.row);
+            l.shown();
             crate::glide::arrives(&live.row);
         }
         self.at_work.insert(id, live);
@@ -1432,7 +1433,7 @@ impl State {
             let now = gtk::Box::new(gtk::Orientation::Vertical, 1);
             root.append(&now);
             self.append(&root);
-            self.lane = Some(Lane { older, older_box, folded, recent, shown: VecDeque::new(), now });
+            self.lane = Some(Lane { older, older_box, folded, recent, last: VecDeque::new(), now });
         }
     }
 
@@ -1442,9 +1443,10 @@ impl State {
         self.lane();
         let (Some(lane), Some(w)) = (self.lane.as_mut(), step_row(e)) else { return };
         lane.recent.append(&w);
-        lane.shown.push_back(e.clone());
-        if lane.shown.len() > LANE_KEEP {
-            if let (Some(first), Some(was)) = (lane.recent.first_child(), lane.shown.pop_front()) {
+        lane.shown();
+        lane.last.push_back(e.clone());
+        if lane.last.len() > LANE_KEEP {
+            if let (Some(first), Some(was)) = (lane.recent.first_child(), lane.last.pop_front()) {
                 lane.recent.remove(&first);
                 if lane.older.is_expanded() {
                     lane.older_box.append(&first);
@@ -1559,6 +1561,11 @@ impl State {
                 if self.ui.transcript.last_child().as_ref() != Some(r.row.upcast_ref()) {
                     off_screen(self, r.row.upcast_ref());
                     self.append(&r.row);
+                } else {
+                    // (there was less when its first words came: it is this entry now, whatever was done meanwhile)
+                    let (row, at) = (r.row.clone().upcast::<gtk::Widget>(), self.drawing.unwrap_or(self.saved.entries.len()));
+                    self.drawn.retain(|d| d.0 != row);
+                    self.drawn.push_back((row, at));
                 }
                 self.lane = None;
             }

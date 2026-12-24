@@ -1,5 +1,20 @@
 # Changelog
 
+## 19.11.1
+
+- **The answer stays on the screen.** When an AI said the same words twice on the way ("Let me check." and again "Let me check."), its last
+  answer could go away together with the finished work: "Worked for 2 min · 8 steps", and nothing below it. It was kept, and came back when the
+  conversation was opened again. 19.11.0 brought this in, and never came out as a build for that reason.
+- An answer that was said once before the last things were done stands at the end as well, not only somewhere above them.
+- A short new answer with "it is done" in it was taken for a mere "OK" when Chuck had asked for a second look. The first answer went out, and
+  the new one was lost.
+- **Tables keep their words whole** at every width of the window, slide sideways where they don't fit, and fade out at the edge. They broke words
+  in the middle, or left an empty strip below.
+- What is chosen in Settings is always shown in full, never cut off with "…".
+- Where a command's line went away because you said something meanwhile, no empty gap stays.
+- When a job ends and the work folds away, what you see glides to its place on slow computers, too.
+- A new version is ready in about 10 minutes now, and the installer says so. It said 15.
+
 ## 19.11.0
 
 - **Words flow.** An answer is written on in front of you, word by word, however big the lumps are in which the service sends it. No `**`, no half

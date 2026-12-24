@@ -31,7 +31,8 @@ pub enum Event {
     /// far, the newest of them; `done` once the reply is complete.
     Writing { id: AgentId, path: String, lines: usize, tail: String, done: bool },
     /// The words of a reply as the model writes them: all of them so far.
-    /// (`Said` brings the whole, once the reply is in.)
+    /// (`Said` brings the whole, once the reply is in. None at all: what
+    /// was written doesn't count, it goes away.)
     Typing { id: AgentId, text: String },
     /// The prose of a reply (tool blocks removed).
     Said { id: AgentId, text: String },

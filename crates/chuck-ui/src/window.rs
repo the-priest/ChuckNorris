@@ -197,9 +197,18 @@ struct Lane {
     /// The steps behind it: what they were, not what drew them.
     folded: Rc<RefCell<Vec<Entry>>>,
     recent: gtk::Box,
-    shown: VecDeque<Entry>,
+    last: VecDeque<Entry>,
     /// The commands at work, under what was done.
     now: gtk::Box,
+}
+
+impl Lane {
+    /// There is something in it.
+    fn shown(&self) {
+        if let Some(all) = self.now.parent() {
+            all.set_visible(true);
+        }
+    }
 }
 
 /// A part of the conversation, and how far down in the view it is.
@@ -209,6 +218,12 @@ type Hold = Rc<Cell<Option<(gtk::Widget, f64)>>>;
 type Asked = Rc<RefCell<Option<gtk::Widget>>>;
 
 /// How far down in `view` a part is.
+/// The last things of a conversation and how high up each is on the screen, the lowest first, when the view begins at `from`.
+fn lowest(of: &gtk::Widget, all: &crate::glide::Glide, from: f64) -> Vec<(glib::WeakRef<gtk::Widget>, f64)> {
+    std::iter::successors(of.last_child(), |c| c.prev_sibling()).filter(|c| c.is_visible() && c.height() > 0).take(8)
+        .filter_map(|c| c.compute_point(all, &gtk::graphene::Point::zero()).map(|p| (c.downgrade(), p.y() as f64 - from))).collect()
+}
+
 fn height_in(part: &gtk::Widget, view: &gtk::ScrolledWindow) -> Option<f64> {
     part.compute_point(view, &gtk::graphene::Point::zero()).map(|p| p.y() as f64)
 }
@@ -676,6 +691,12 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 st.say("dim", format!("{who}: {}", one_line(&text, 200)));
             }
         }
+        // (what was written doesn't count)
+        Event::Typing { id, text } if text.is_empty() && st.is_lead(id) => {
+            if let Some(r) = st.typing.take() {
+                off_screen(st, r.row.upcast_ref());
+            }
+        }
         Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
             match &mut st.typing {
                 Some(r) => r.to(&text),
@@ -883,8 +904,9 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
         let head = format!("{kind} · {} · {}", fold::time(took), fmt_usd(report.usd));
         // the summary is on the card: the same words right above it would be there twice
         if matches!(st.saved.entries.last(), Some(Entry::Lead { text, .. }) if text.trim() == reply.trim()) {
-            st.take_out(st.saved.entries.len() - 1);
-            if let Some(w) = st.ui.transcript.last_child() {
+            let at = st.saved.entries.len() - 1;
+            st.take_out(at);
+            if let Some(w) = st.drawn.iter().find(|d| d.1 == at).map(|d| d.0.clone()) {
                 off_screen(st, &w);
             }
         }
@@ -1233,10 +1255,10 @@ fn pump(st: &mut State, shared: &Shared) -> bool {
     if report.is_some() {
         events.extend(run.events.try_iter());
     }
-    // words that were already overtaken needn't be drawn
+    // words that were already overtaken needn't be drawn (that they went away has to be seen to)
     let last = events.iter().rposition(|e| matches!(e, Event::Typing { .. }));
     for (i, e) in events.into_iter().enumerate() {
-        if !matches!(e, Event::Typing { .. }) || Some(i) == last {
+        if !matches!(&e, Event::Typing { text, .. } if !text.is_empty()) || Some(i) == last {
             on_event(st, e, shared);
         }
     }
@@ -1654,14 +1676,14 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     // (between working out where things go and painting them: the end is never seen to slip away and
     // come back, whatever grew: the talk, the message box, the window)
-    let (s3, h3, g3) = (stick.clone(), hold.clone(), glide.clone());
+    let (s3, h3, g3, t3) = (stick.clone(), hold.clone(), glide.clone(), clamp.downgrade());
     scroller.connect_realize(move |w| {
         let Some(clock) = w.frame_clock() else { return };
-        let (w, s, h, g) = (w.downgrade(), s3.clone(), h3.clone(), g3.clone());
-        // how much was above the view at the end, and how large the view was
-        let was = Cell::new((0.0, 0.0));
+        let (w, s, h, g, t) = (w.downgrade(), s3.clone(), h3.clone(), g3.clone(), t3.clone());
+        // where the last things of the conversation were on the screen, and how large the window was
+        let was = RefCell::new((Vec::new(), (0, 0)));
         clock.connect_layout(move |_| {
-            let Some(w) = w.upgrade().filter(|w| w.is_mapped()) else { return };
+            let (Some(w), Some(t)) = (w.upgrade().filter(|w| w.is_mapped()), t.upgrade().and_then(|c| c.child())) else { return };
             let a = w.vadjustment();
             if let Some((part, y)) = h.take() {
                 if let Some(now) = height_in(&part, &w) {
@@ -1672,13 +1694,18 @@ pub fn build(app: &adw::Application, opts: Options) {
                 if end - a.value() > 0.5 {
                     a.set_value(end);
                 }
-                let (before, size) = was.replace((end, page));
-                if page == size {
-                    g.moved(end - before, page);
+                let now = lowest(&t, &g, end);
+                let whole = w.root().map_or((0, 0), |r| (r.width(), r.height()));
+                let (before, size) = was.replace((now.clone(), whole));
+                // (the last thing that is still there tells: what goes away above it doesn't move it)
+                let moved = now.iter().find_map(|(r, y)| before.iter().find(|b| b.0 == *r).map(|b| b.1 - y));
+                // (a window that is being made larger or smaller has what is in it follow at once)
+                if let Some(by) = moved.filter(|_| whole == size) {
+                    g.moved(by, page);
                 }
                 return;
             }
-            was.set((0.0, -1.0));
+            was.replace((vec![], (0, 0)));
         });
     });
     let asked = Asked::default();

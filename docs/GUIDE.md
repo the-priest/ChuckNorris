@@ -325,7 +325,7 @@ sh install.sh
 
 **Updating.** When there is a newer version, a row on the left of the window says so, and a click puts it in. `/update`
 and `chuck update` do the same. Settings, keys, conversations and memory stay. A version that was just pushed is tested
-first, so it takes about 15 minutes to arrive.
+first, so it takes about 10 minutes to arrive.
 
 ### Uninstalling
 

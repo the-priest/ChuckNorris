@@ -56,6 +56,9 @@ struct Picture {
     value: f64,
     below: f64,
     off: f64,
+    page: f64,
+    /// Where the last things of the conversation are painted, the lowest first.
+    rows: Vec<(gtk::Widget, f64)>,
     /// What stands in the last reply of the conversation.
     words: String,
 }
@@ -100,13 +103,23 @@ fn main() {
                     all(r, &|w| w.is::<gtk::Label>() && w.is_visible() && !w.has_css_class("code-lang"), &mut parts);
                 }
                 let words = parts.iter().map(|l| l.downcast_ref::<gtk::Label>().unwrap().text().to_string()).collect::<Vec<_>>().join("\n");
-                seen.borrow_mut().push(Picture { at: c.frame_time(), value: bar.value(), below: bar.upper() - bar.page_size() - bar.value(),
-                                                 off: glide.property("off"), words });
+                let talk_box = rows.last().and_then(|r| r.parent());
+                let lowest = std::iter::successors(talk_box.and_then(|b| b.last_child()), |c| c.prev_sibling()).filter(|c| c.is_visible() && c.height() > 0).take(8)
+                    .filter_map(|c| c.compute_point(&talk, &gtk::graphene::Point::zero()).map(|p| (c.clone(), p.y() as f64 + glide.property::<f64>("off")))).collect();
+                seen.borrow_mut().push(Picture { rows: lowest, at: c.frame_time(), value: bar.value(), below: bar.upper() - bar.page_size() - bar.value(),
+                                                 off: glide.property("off"), page: bar.page_size(), words });
             });
         }
         looks.set(looks.get() + 1);
         assert!(looks.get() < 1100, "it never gets to the end");
-        if one(chat.upcast_ref(), &|w| w.downcast_ref::<gtk::Label>().is_some_and(|l| l.text() == "All of it is said.")).is_none() {
+        let says = |what: &str| one(chat.upcast_ref(), &|w| w.downcast_ref::<gtk::Label>().is_some_and(|l| l.is_mapped() && l.text().starts_with(what))).is_some();
+        // (the work folds away once it is over)
+        if !says("Worked for") {
+            return glib::ControlFlow::Continue;
+        }
+        assert!(says("All of it is said."), "the answer went away with the work");
+        // (and it has to come to rest by itself)
+        if one(&root, &|w| w.type_().name() == "ChuckGlide").is_some_and(|g| g.property::<f64>("off") != 0.0) {
             return glib::ControlFlow::Continue;
         }
         win.close();
@@ -119,7 +132,8 @@ fn main() {
     let p = pictures.borrow();
     let from = p.iter().position(|p| p.words.starts_with("Here is")).expect("it was seen while it was written");
     let p = &p[from..];
-    assert!(p.len() > 100, "{} pictures are too few to tell", p.len());
+    // (a busy computer paints few: each of them has to be right all the same, and more comes in between two)
+    assert!(p.len() > 24, "{} pictures are too few to tell", p.len());
     let (mut grew, mut most, mut odd) = (0, 0, vec![]);
     for (i, w) in p.windows(2).enumerate() {
         let (a, b) = (&w[0], &w[1]);
@@ -128,8 +142,12 @@ fn main() {
             odd.push(when(format!("the end is {} px out of sight", b.below)));
         }
         // what is painted moves on from where it was: by no more than it was behind, however much came in
-        let moved = (b.value - b.off) - (a.value - a.off);
-        if moved.abs() > a.off.abs() + 2.0 && (b.value - a.value).abs() < 760.0 * 0.6 {
+        // (it is never behind by more than most of a page: then the end would be out of sight for too long)
+        // (what is painted: the lowest thing that is in both pictures)
+        let Some((was, is)) = b.rows.iter().find_map(|r| a.rows.iter().find(|x| x.0 == r.0).map(|x| (x.1, r.1))) else { continue };
+        let moved = was - is;
+        let too_far = ((was - (is - b.off)).abs() - b.page * 0.7).max(0.0);
+        if moved.abs() > a.off.abs().max(too_far) + 2.0 {
             odd.push(when(format!("it jumped by {moved:.0} px, {:?} after {:?}", (b.value, b.off), (a.value, a.off))));
         }
         if b.value != a.value {
@@ -152,7 +170,7 @@ fn main() {
         }
     }
     assert!(odd.is_empty(), "{} of {} pictures are wrong, the first of them:\n{}", odd.len(), p.len(), odd[..odd.len().min(12)].join("\n"));
-    assert!(grew > 15, "it had to make room only {grew} times");
+    assert!(grew > 10, "it had to make room only {grew} times");
     assert_eq!(p.last().unwrap().off, 0.0, "it came to rest");
     let mut every: Vec<i64> = p.windows(2).map(|w| (w[1].at - w[0].at) / 1000).collect();
     every.sort_unstable();

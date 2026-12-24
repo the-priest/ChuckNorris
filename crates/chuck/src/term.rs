@@ -88,6 +88,8 @@ impl Now {
     pub fn heard(&mut self, e: &Event) -> Option<(Option<String>, bool)> {
         let wrote = std::mem::replace(&mut self.writes, matches!(e, Event::Typing { .. } | Event::Writing { done: false, .. }));
         match e {
+            // (what it wrote doesn't count: it is at the next thing)
+            Event::Typing { text, .. } if text.is_empty() && self.runs.is_empty() => self.writes = false,
             Event::Running { id, tool, cmd } => {
                 let (does, what, _) = chuck_runtime::words::doing(tool, cmd);
                 self.runs.retain(|r| r.0 != *id);
@@ -427,6 +429,8 @@ mod tests {
         let words = |t: &str| Event::Typing { id: AgentId(1), text: t.into() };
         assert_eq!(n.heard(&words("I")), said("Writing"));
         assert_eq!(n.heard(&words("I will")), None);
+        assert_eq!(n.heard(&words("")), said("Thinking"), "that didn't count");
+        assert_eq!(n.heard(&words("So")), said("Writing"));
         let file = |lines| Event::Writing { id: AgentId(1), path: "a.py".into(), lines, tail: String::new(), done: false };
         assert_eq!(n.heard(&file(1)), Some((Some("Writing a.py · 1 line".into()), false)));
         assert_eq!(n.heard(&file(2)), Some((Some("Writing a.py · 2 lines".into()), false)));

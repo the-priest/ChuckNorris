@@ -18,6 +18,8 @@ mod imp {
         pub lang: RefCell<Option<String>>,
         /// The look its colours are for.
         pub dark: Cell<Option<bool>>,
+        /// It gets no narrower than its longest word.
+        pub whole: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -49,6 +51,10 @@ mod imp {
             let (least, best, a, b) = l.measure(way, other);
             // (Pango breaks a line with the room beside code counted, and says how wide it is without)
             let more = if way == gtk::Orientation::Horizontal && l.label().contains(" letter_spacing=") { 6 } else { 0 };
+            if way == gtk::Orientation::Horizontal && self.whole.get() {
+                let least = least.max(super::longest_word(l));
+                return (least, (best + more).max(least), a, b);
+            }
             (least, best + more, a, b)
         }
 
@@ -93,6 +99,11 @@ impl Words {
         w
     }
 
+    /// No word of it is ever broken in the middle, but an endless one.
+    pub fn keep_whole(&self) {
+        self.imp().whole.set(true);
+    }
+
     pub fn label(&self) -> &gtk::Label {
         self.imp().label.get().expect("it was made with one")
     }
@@ -129,6 +140,16 @@ impl Words {
         }
         l.set_attributes(Some(&list));
     }
+}
+
+/// How wide the longest word in it is, with the room beside it.
+fn longest_word(l: &gtk::Label) -> i32 {
+    let one = l.layout().copy();
+    one.set_wrap(pango::WrapMode::Word);
+    one.set_width(0);
+    let em = one.context().font_description().map_or(15.0, |f| f.size() as f32 / pango::SCALE as f32);
+    // (.md-cell: 4 px on either side)
+    one.pixel_size().0.min((em * 11.0) as i32) + 8
 }
 
 /// Green behind the lines that came, red behind those that went, from edge to edge.

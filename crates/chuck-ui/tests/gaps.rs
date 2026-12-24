@@ -50,11 +50,55 @@ fn ink(w: &gtk::Widget, root: &gtk::Widget, out: &mut Vec<Ink>) {
         seen(0.0, w.height() as f32, w.width() as f32, w.type_().name().to_string());
         return;
     }
+    let (before, edge) = (out.len(), at(w.width() as f32, 0.0).0);
     let mut c = w.first_child();
     while let Some(x) = c {
         ink(&x, root, out);
         c = x.next_sibling();
     }
+    // (what moves sideways in there is cut off at its edge)
+    if w.is::<gtk::ScrolledWindow>() {
+        out[before..].iter_mut().for_each(|i| i.right = i.right.min(edge));
+    }
+}
+
+fn all(w: &gtk::Widget, class: &str, out: &mut Vec<gtk::Widget>) {
+    if w.has_css_class(class) {
+        out.push(w.clone());
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        all(&x, class, out);
+        c = x.next_sibling();
+    }
+}
+
+/// Words of a table that are broken in the middle, and room under a table that nothing is in.
+fn tables(root: &gtk::Widget) -> Vec<String> {
+    let (mut out, mut frames) = (vec![], vec![]);
+    all(root, "md-table-frame", &mut frames);
+    for f in &frames {
+        let mut cells = vec![];
+        all(f, "md-cell", &mut cells);
+        let low = cells.iter().filter_map(|c| c.compute_point(f, &graphene::Point::new(0.0, c.height() as f32))).map(|p| p.y()).fold(0.0, f32::max);
+        // (8 is the room below the words of a cell)
+        if (f.height() as f32 - low - 8.0).abs() > 3.0 {
+            let what = cells.iter().filter_map(|c| c.downcast_ref::<gtk::Label>()).map(|l| l.text()).find(|t| !t.is_empty()).unwrap_or_default();
+            out.push(format!("the table of «{what}» is {} high, and what is in it {:.0}", f.height(), low + 8.0));
+        }
+        for l in cells.iter().filter_map(|c| c.downcast_ref::<gtk::Label>()) {
+            let (layout, text) = (l.layout(), l.text());
+            for n in 1..layout.line_count() {
+                let cut = layout.line_readonly(n).map_or(0, |x| x.start_index() as usize);
+                let (a, b) = text.split_at(cut);
+                let word = [a.rsplit(char::is_whitespace).next().unwrap_or(""), b.split(char::is_whitespace).next().unwrap_or("")];
+                if word.iter().all(|w| !w.is_empty() && w.chars().all(char::is_alphanumeric)) && word.concat().chars().count() <= 14 {
+                    out.push(format!("a word is broken in a table: {}-{}", word[0], word[1]));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn find(w: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
@@ -87,7 +131,7 @@ fn holes(win: &gtk::Window, least: usize) -> Vec<String> {
         if i.bottom > low {
             (low, last) = (i.bottom, i.what.clone());
         }
-        if i.right > sc.width() as f32 + 1.0 && !i.what.contains("a very long line of code") {
+        if i.right > sc.width() as f32 + 1.0 {
             out.push(format!("«{}» runs {:.0} px off the side", i.what, i.right - sc.width() as f32));
         }
     }
@@ -99,6 +143,7 @@ fn holes(win: &gtk::Window, least: usize) -> Vec<String> {
         }
         eprintln!("  --");
     }
+    out.extend(tables(&root));
     let end = root.height() as f32 - low;
     // (a conversation shorter than the window leaves the rest of it free)
     if end > HOLE + 40.0 && root.height() > sc.height() + 1 {
@@ -127,6 +172,7 @@ fn conversation(folder: &str, pics: &[String]) -> Value {
         lead("Sport:\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\n<br>\n<br>\n<br>\n<br/>\n<br>\n \u{a0}\n \u{a0}\n \u{a0}\n \u{a0}\n \u{a0}\nTwo matches were played.\n\u{feff}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}\n\u{200b}"),
         user("and the money?"),
         lead(&format!("## Markets\n\n| What | Today | Why | Source |\n|---|---|---|---|\n| Shares in the large companies of the country | −1.2 % | Worries about energy prices after the storm closed two ports and a refinery | [News]({url}) |\n| Gold | +0.4 % | A safe place, people say | {url} |\n\n---\n\n### Sources\n- {url}\n- [The same]({url})\n\n1. one\n2. two\n\n> Quoted words that go on for a while, so that they need more than one line even in a wide window, which this one is not always.\n\n```\na very long line of code {}\n```", "x".repeat(300))),
+        lead("| | Qwen3.5 9B | Qwen3.5 4B | Gemma 4 E4B | Phi-4-mini |\n|---|---|---|---|---:|\n| Download | 6.6–7.6GB | 3.3–4.0GB | 9.6GB | ~2.2GB |\n| Parameters | 9B | 4B | ~4.5B eff. | 3.8B |\n| Context | **256K** | 256K | — | 128K |\n| Input | **Text + image** | Text + image | Text | Text |\n\nAnd in short:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nMany: \n\n| Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday | Every day of the week |\n|---|---|---|---|---|---|---|---|\n| swimming | running | nothing at all, for once | weights | climbing with the others | a long walk | sleeping | water |"),
         did("images", "the storm", true, "6 pictures"), gallery(6), gallery(1), gallery(2), gallery(4),
         json!({"k": "videos", "query": "the storm", "items": [{"title": "The storm, from the air, and everything that was said about it on the evening news", "url": url, "thumb": pics[0], "length": "3:12"},
                {"title": "No picture", "url": url, "thumb": null, "length": null}]}),

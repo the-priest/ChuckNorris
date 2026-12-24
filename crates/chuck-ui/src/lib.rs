@@ -16,6 +16,7 @@ mod media;
 mod outlines;
 mod palette;
 mod panel;
+mod sideways;
 mod style;
 mod vitals;
 mod window;
