@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.13.1
+
+- The version that 19.13.0 was to be: GitHub's slower machine gave one test too little time to look, so 19.13.0 itself
+  never came out. Everything of it is in here.
+
 ## 19.13.0
 
 - **How hard it thinks is yours to choose:** Auto, Off, Low, Medium, High or Max, at the button beside the model's name,
