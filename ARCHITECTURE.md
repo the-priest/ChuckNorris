@@ -185,7 +185,7 @@ A file with a password is opened into a place only the job reads, worked on ther
 | `chuck-web` | search, reading pages, pictures and videos, the browsers (Chromium over DevTools, Camoufox through its bridge). `browser/page` is the connection with its tabs, frames and workers, `browser/act` what is done on a page, `browser/page.js` what runs in it |
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
-| `chuck-mcp` | MCP servers |
+| `chuck-mcp` | tool servers (MCP), of all three generations of the protocol: `pipe` (one that is a program here), `web` (one on the web: answers as they come, sessions, streams taken up again), `signin` (OAuth 2.1 with PKCE in the user's browser; passes kept in `mcp-logins.json`), `config` (mcp.json, other programs' lists, well-known services). `Manager` keeps what runs in line with the file |
 | `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `tongue`: which language a text is in; `voices`: who reads it; `english.py`: the sounds of an English text in the alphabet Kokoro was trained on (Misaki's dictionaries, packed in `src/words`, a few rules for words said in two ways, espeak-ng for the rest); `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `listen`: the microphone, cut into sentences and written down as you speak (`stt_server.py`); `hear`: recordings written down, by a model that knows their language |
 
 Each job has its own OS thread and talks to the window over channels. There is no async runtime: a

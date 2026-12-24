@@ -1,5 +1,29 @@
 # Changelog
 
+## 19.20.0
+
+- **Your services, as tools for Chuck.** Settings › Tools › Tool servers: choose one of the well-known ones (Notion, Todoist, Canva, Calendly, GitLab, Stripe and
+  others), or give the address or the command of any other (the open standard is called MCP). It is tried at once, and you sign in with your browser, at
+  the service itself: Chuck never sees your password. Until now this took a file written by hand, and servers on the web didn't work at all.
+- Those that Claude, Cursor, VS Code, Windsurf, Gemini CLI, opencode or a project already know are found and can be taken over, one by one.
+- In a terminal: `chuck mcp`, `chuck mcp services`, `chuck mcp add notion`, `chuck mcp add https://…`, `chuck mcp login NAME`, `on`, `off`, `trust`, `remove`.
+- Each server shows its tools and which of them only read, which may change things and which say they destroy something. With Full access you are asked only
+  before the last kind, with Asks first before any that may change something.
+- One that ended, or couldn't be reached, is started again by itself with the next job. A sign-in is renewed by itself, too.
+- What a page or a mail says can't talk Chuck into sending your things out through a tool server either: an address with something in it, a place to send to or somebody to
+  write to that you never spoke of waits for your yes, as it does for commands.
+- A picture a tool gives back is really looked at now, not only named. The AI can ask what a tool takes before it uses it, and when it got that wrong it is told
+  how it goes. Servers with very many tools no longer fill the AI's memory: the rest are named, and looked up when needed.
+- **What nothing brings back is asked about in more places.** Restarting or shutting down the computer while things are open; deleting backups and snapshots (restic, borg,
+  snapper, timeshift); taking the key off an encrypted disk; `rclone sync` and its like, which delete on the other side what isn't on this one; DELETE calls to somebody's
+  service; saved passwords and Wi-Fi networks; the trash; making a repository public. 58 everyday commands that look like them still run without a question.
+- Installing or updating programs on Debian, Ubuntu and their relatives broke off half way when a package brought a new version of a settings file you had changed: nobody
+  was there to answer. Your file stays now, and the update goes through.
+- `patch` and `7z` over files outside the project: what they write over is kept for 30 days, too, like everything else Chuck changes there.
+- "keep oing", "contiune", "weiter", "nastavi", "继续": after a job that paused, that means the job, also when it is typed in a hurry or in another language.
+- Tried with the real servers of Google (Maps, BigQuery, Compute, Kubernetes) as far as one gets without an account, and otherwise with stand-ins of all
+  three generations of the protocol.
+
 ## 19.19.1
 
 - A job that was carried on with "Keep going" and stopped again before the AI had done anything couldn't be carried on a second time when it had only looked at

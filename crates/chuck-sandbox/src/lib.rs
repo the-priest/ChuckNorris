@@ -9,5 +9,5 @@ pub mod system;
 
 pub use jail::{bwrap, git_disarm, now_secs, secret_path, Access, Jail};
 pub use outside::{free_to_reach, mount_point, outside_paths, resolve, secrets_named, without_data_heredocs};
-pub use safety::{add_noconfirm, careful, classify_code, classify_command, critical_why, enforce_syu, made_again, prepare, Level};
-pub use system::{about_the_computer, root_word, whole_computer};
+pub use safety::{add_noconfirm, careful, classify_code, classify_command, critical_why, enforce_syu, goes_down, made_again, prepare, Level};
+pub use system::{about_the_computer, keeps_settings, root_word, whole_computer};

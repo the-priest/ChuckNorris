@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Everything that only looks.
-const LOOKS: &[&str] = &["version", "help", "help run", "devices", "models", "access", "kept", "rewind", "diff", "daemons", "inbox", "ledger", "doctor", "voice", "voice ready", "watch status", "nonsense", "run", "key", ""];
+const LOOKS: &[&str] = &["version", "help", "help run", "devices", "models", "access", "kept", "mcp", "rewind", "diff", "daemons", "inbox", "ledger", "doctor", "voice", "voice ready", "watch status", "nonsense", "run", "key", ""];
 
 /// An AI that has a file made, looks at it, and is done.
 fn ai() -> String {
@@ -354,7 +354,7 @@ fn rubbish_for_settings() {
         ("all of the wrong kind", br#"{"provider": 7, "providers": [], "tts": "x", "check_updates": {}, "access": 3, "theme": [], "model": null, "speed": "fast", "daily": -1, "folder": 5, "voice": {"a": []}}"#.to_vec()),
         ("numbers too big", br#"{"provider": "custom", "speed": 1e999, "daily": 99999999999999999999999999, "tts_speed": -5}"#.to_vec()),
         ("providers of the wrong kind", br#"{"provider": "custom", "providers": {"custom": {"base": 5, "key": [], "model": {}}}}"#.to_vec())];
-    let names = ["settings.json", "daemons.json", "inbox.json", "devices.json", "mcp.json", "rust-update.json", "spend.json"];
+    let names = ["settings.json", "daemons.json", "inbox.json", "devices.json", "mcp.json", "mcp-logins.json", "rust-update.json", "spend.json"];
     for (kind, bytes) in &files {
         for n in names {
             std::fs::write(p.config().join(n), bytes).unwrap();

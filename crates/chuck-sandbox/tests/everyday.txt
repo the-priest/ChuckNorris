@@ -394,3 +394,113 @@ import os
 for d in os.listdir(os.path.expanduser("~")):
     print(d)
 P
+---
+borg list /mnt/backup
+---
+borg create /mnt/backup::now ~/Documents
+---
+restic snapshots
+---
+restic backup ~/Documents
+---
+restic forget --keep-last 3 --prune --dry-run
+---
+snapper list
+---
+sudo timeshift --list
+---
+sudo timeshift --create --comments "before the update"
+---
+rclone copy ~/Photos gdrive:Photos
+---
+rclone sync ~/Photos gdrive:Photos --dry-run
+---
+aws s3 sync dist s3://site
+---
+aws s3 sync dist s3://site --delete --dryrun
+---
+curl -X DELETE http://localhost:3000/api/items/5
+---
+curl -s -X DELETE "$BASE/items/5"
+---
+curl -sX DELETE 127.0.0.1:8000/items/5 -H 'Accept: application/json'
+---
+http DELETE :8000/items/5
+---
+grep -rn "DELETE https://api.example.com/x" docs
+---
+gh api repos/a/b/issues
+---
+gh repo edit --description "a tool"
+---
+gh repo edit --visibility private
+---
+sudo cryptsetup luksOpen /dev/sda3 home
+---
+cryptsetup luksDump /dev/sda3
+---
+sudo nvme list
+---
+sudo nvme smart-log /dev/nvme0
+---
+sudo hdparm -I /dev/sda
+---
+sudo sfdisk -l
+---
+sudo sfdisk -d /dev/sda > layout.txt
+---
+sudo mdadm --detail /dev/md0
+---
+sudo lvextend -L +10G /dev/vg0/home
+---
+nmcli connection show
+---
+nmcli con up Home
+---
+nmcli connection modify Home ipv4.dns 1.1.1.1
+---
+secret-tool lookup service x
+---
+pass show email
+---
+trash-put old.txt
+---
+gio trash old.txt
+---
+trash-list
+---
+sudo efibootmgr -v
+---
+sudo bootctl status
+---
+sudo flashrom -r backup.rom
+---
+fwupdmgr get-updates
+---
+esptool.py --port /dev/ttyUSB0 write_flash 0x0 a.bin
+---
+mongosh --eval 'db.users.deleteMany({old: true})'
+---
+wrangler deploy
+---
+firebase deploy
+---
+vagrant up
+---
+vagrant halt
+---
+lxc list
+---
+etcdctl get --prefix /
+---
+git filter-branch --help
+---
+chage -l me
+---
+sudo usermod -aG docker me
+---
+python3 -c "import os; os.remove('a.txt')"
+---
+rm -f *.wipe
+---
+echo "wipe -r x"

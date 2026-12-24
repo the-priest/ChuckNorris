@@ -187,6 +187,22 @@ fn full_access_asks_only_about_logins_and_no_limits_about_nothing() {
     }
 }
 
+/// Everything open goes with it: never unasked, not even after "for this job". (The option isn't one: nothing ends here if it does run.)
+#[test]
+fn the_computer_isnt_restarted_under_the_user() {
+    home();
+    let ask = "```bash\ngnome-session-quit --no-such-option; echo went on\n```";
+    for (access, answers, expect) in [(Access::Full, Some(vec!["n", "y"]), 2), (Access::Guarded, Some(vec!["n", "y"]), 2), (Access::NoLimits, None, 0)] {
+        let model = Arc::new(Scripted::new().replies([ask, ask, "It is up to you."]));
+        let (_, asked, _) = run(RuntimeConfig { access, ..cfg("restart") }, &model, "install the updates", answers);
+        assert_eq!(asked.len(), expect, "{access:?}: {asked:?}");
+        let seen = model.seen.lock().unwrap();
+        assert_eq!(said(&seen[1]).contains("\nwent on"), expect == 0, "{access:?}: {}", said(&seen[1]));
+        assert!(expect == 0 || said(&seen[1]).contains("isn't saved is lost"), "{}", said(&seen[1]));
+        assert!(said(&seen[2]).contains("went on"), "{access:?}: {}", said(&seen[2]));
+    }
+}
+
 #[test]
 fn a_program_gets_its_own_folder_with_its_gate() {
     let h = home();

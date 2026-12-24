@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub fn takes(cmd: &str, cwd: &Path) -> Vec<(PathBuf, How)> {
     let text = chuck_sandbox::without_data_heredocs(cmd);
     let Some(toks) = chuck_daemon::shell::tokens(&text) else { return Vec::new() };
-    let mut sh = Reading { cwd: cwd.to_path_buf(), vars: HashMap::from([("HOME".into(), chuck_sandbox::jail::home().to_string_lossy().into_owned())]), out: Vec::new() };
+    let mut sh = Reading { cwd: cwd.to_path_buf(), vars: HashMap::from([("HOME".into(), chuck_sandbox::jail::home().to_string_lossy().into_owned())]), fed: None, out: Vec::new() };
     let mut words: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < toks.len() {
@@ -26,6 +26,8 @@ pub fn takes(cmd: &str, cwd: &Path) -> Vec<(PathBuf, How)> {
             let to = toks.get(i + 1).map(String::as_str).unwrap_or("");
             if matches!(t, ">" | ">|" | "&>") {
                 sh.add(to, How::Changed);
+            } else if t == "<" {
+                sh.fed = Some(to.to_string());
             }
             // (the number in `2> file`)
             if words.last().is_some_and(|w| w.len() == 1 && w.as_bytes()[0].is_ascii_digit()) {
@@ -63,6 +65,8 @@ pub fn takes(cmd: &str, cwd: &Path) -> Vec<(PathBuf, How)> {
 struct Reading {
     cwd: PathBuf,
     vars: HashMap<String, String>,
+    /// What stands behind its `<`.
+    fed: Option<String>,
     out: Vec<(PathBuf, How)>,
 }
 
@@ -124,12 +128,14 @@ impl Reading {
     /// One simple command.
     fn command(&mut self, words: &[&str]) {
         let mut w = words;
+        let fed = self.fed.take();
         // NAME=value: known from here on
         while let Some((k, v)) = w.first().and_then(|x| x.split_once('=')).filter(|(k, _)| !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
             match self.word(v) { Some(v) => { self.vars.insert(k.into(), v); } None => { self.vars.remove(k); } }
             w = &w[1..];
         }
         if matches!(w.first(), Some(&("export" | "local" | "readonly"))) {
+            self.fed = fed;
             return self.command(&w[1..]);
         }
         if let ["for", name, ..] = w {
@@ -257,6 +263,31 @@ impl Reading {
                 let l = l.lines().map(|l| l.split('/').filter(|p| !p.is_empty() && *p != ".").skip(strip).collect::<PathBuf>()).filter(|p| !p.as_os_str().is_empty() && !p.starts_with(".."));
                 self.out.extend(l.map(|p| into.join(p)).filter(|p| p.is_symlink() || p.is_file()).take(20_000).map(|p| (p, How::Gone)));
             }
+            // (without being told so it would wait for an answer nobody gives)
+            "7z" | "7za" | "7zz" | "7zr" if matches!(args.first(), Some(&("x" | "e"))) && opts.iter().any(|o| *o == "-y" || *o == "-aoa") => {
+                let into = match opts.iter().find_map(|o| o.strip_prefix("-o")) { Some(d) => self.places(d).into_iter().next(), None => Some(self.cwd.clone()) };
+                let (Some(into), Some(file)) = (into, named.get(1).and_then(|f| self.places(f).into_iter().find(|p| p.is_file()))) else { return };
+                if !into.is_dir() {
+                    return;
+                }
+                let l = std::process::Command::new(prog).args(["l", "-ba", "-slt", "-p", "--"]).arg(&file).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
+                let l = l.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+                let l = l.lines().filter_map(|l| l.strip_prefix("Path = ")).map(|p| if args[0] == "e" { p.rsplit('/').next().unwrap_or(p) } else { p });
+                self.out.extend(l.filter(|p| !p.starts_with(['/', '.']) || !p.contains("..")).map(|p| into.join(p)).filter(|p| p.is_symlink() || p.is_file()).take(20_000).map(|p| (p, How::Gone)));
+            }
+            "patch" if !opts.contains(&"--dry-run") && !short('o') => {
+                let after = |l: &[&str]| args.windows(2).find(|w| l.contains(&w[0])).map(|w| w[1]);
+                let at = after(&["-d", "--directory"]).or_else(|| args.iter().find_map(|a| a.strip_prefix("--directory=")));
+                let at = match at { Some(d) => self.places(d).into_iter().next(), None => Some(self.cwd.clone()) };
+                let strip = args.iter().find_map(|a| a.strip_prefix("--strip=").or_else(|| a.strip_prefix("-p"))?.parse::<usize>().ok());
+                let from = after(&["-i", "--input"]).map(String::from).or_else(|| args.iter().find_map(|a| a.strip_prefix("--input=").map(String::from))).or(fed);
+                let text = from.and_then(|f| self.places(&f).into_iter().next()).filter(|f| f.metadata().is_ok_and(|m| m.is_file() && m.len() < 32 << 20)).and_then(|f| std::fs::read(f).ok());
+                let (Some(at), Some(text)) = (at, text) else { return };
+                let text = String::from_utf8_lossy(&text);
+                let paths = text.lines().filter_map(|l| l.strip_prefix("+++ ").or_else(|| l.strip_prefix("--- "))).filter_map(|l| l.split('\t').next()).map(|p| p.trim_end())
+                    .map(|p| match strip { Some(n) => p.split('/').skip(n).collect::<Vec<_>>().join("/"), None => p.rsplit('/').next().unwrap_or(p).to_string() });
+                self.out.extend(paths.filter(|p| !p.is_empty() && !p.contains("..")).map(|p| at.join(p)).filter(|p| p.is_file()).map(|p| (p, How::Gone)));
+            }
             "rsync" if !opts.iter().any(|o| o.starts_with("--dry") || !o.starts_with("--") && o.contains('n') || *o == "--ignore-existing") => {
                 let Some((to, from)) = named.split_last().filter(|(t, f)| !t.contains(':') && !f.is_empty()) else { return };
                 if opts.iter().any(|o| o.starts_with("--del")) {
@@ -364,6 +395,7 @@ mod tests {
         }
         assert!(std::process::Command::new("tar").arg("-C").arg(d.join("new")).arg("-cf").arg(d.join("new.tar")).arg(".").status().unwrap().success());
         std::os::unix::fs::symlink("a.txt", d.join("link")).unwrap();
+        std::fs::write(d.join("fix.patch"), "--- a/b/a.txt\t2026-01-01\n+++ b/b/a.txt\t2026-01-01\n@@ -1 +1 @@\n-b/a.txt\n+x\n--- /dev/null\n+++ b/b/new one\n@@ -0,0 +1 @@\n+x\n").unwrap();
         let d = d.canonicalize().unwrap();
         let of = |cmd: &str| { let mut v: Vec<String> = takes(cmd, &d).into_iter().map(|(p, h)| format!("{}{}", if h == How::Gone { "-" } else { "~" }, p.strip_prefix(&d).unwrap_or(&p).display())).collect(); v.sort(); v.join(" ") };
         let mut wrong = Vec::new();
@@ -379,9 +411,18 @@ mod tests {
             ("sort a.txt -o old.conf", "~old.conf"), ("ffmpeg -y -i a.txt old.conf", "~old.conf"), ("ffmpeg -i a.txt old.conf", ""), ("tar xf new.tar -C b", "-b/a.txt -b/sub/x.bak"), ("tar -C b -xf new.tar", "-b/a.txt -b/sub/x.bak"),
             ("cd b && tar xzf ../new.tar", "-b/a.txt -b/sub/x.bak"), ("tar tf new.tar", ""), ("tar cf new.tar b", "~new.tar"), ("mkdir -p e; tar xf new.tar -C e", ""), ("sed -i s/a/b/ link", "-link"), ("echo x > link", "~a.txt"), ("echo x > link; /bin/rm link", "-link ~a.txt"), ("echo x > link; sudo rm a.txt", "~a.txt"), ("truncate -s 1 b; sudo rm -r b", "-b"), ("sudo rm a.txt; echo x > a.txt", "~a.txt"), ("tee -a old.conf < a.txt", ""), ("sudo tee old.conf >/dev/null < a.txt", "~old.conf"), ("truncate -s 0 a.txt", "~a.txt"), ("dd if=/dev/zero of=a.txt count=1", "~a.txt"),
             ("rsync -a --delete new/ b/", "-b"), ("rsync -a new/ b/", "-b/a.txt -b/sub/x.bak"), ("rsync -a new b/", ""), ("rsync -a a.txt b", "-b/a.txt"), ("rsync -an new/ b/", ""), ("rsync -a me@host:x b/", ""), ("ln -sf a.txt old.conf", "-old.conf"), ("ln -s a.txt old.conf", ""), ("if true; then cp a.txt old.conf; fi", "~old.conf"),
+            ("patch -p1 < fix.patch", "-b/a.txt"), ("patch -p1 -i fix.patch", "-b/a.txt"), ("cd new && patch -p2 --dry-run < ../fix.patch", ""), ("cd b; patch < ../fix.patch", "-b/a.txt"),
+            ("patch -d new -p2 < fix.patch", "-new/a.txt"), ("patch -p1 < none", ""),
             ("for f in b/*; do sudo rm \"$f\"; done", ""), ("echo 'x > a.txt'", ""), ("sudo rm -- -odd", "--odd"), ("mv 'b/c d' a.txt && echo ok > old.conf", "-a.txt ~old.conf"),
         ] {
             if of(cmd) != what { wrong.push(format!("{cmd}: {:?}, not {what:?}", of(cmd))); }
+        }
+        // (only where it is installed)
+        if std::process::Command::new("7z").args(["a", "-bso0", "new.7z", "./new/a.txt", "./new/sub"]).current_dir(&d).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success()) {
+            for (cmd, what) in [("7z x -y new.7z -ob", "-b/a.txt -b/sub/x.bak"), ("cd b && 7z x ../new.7z -aoa", "-b/a.txt -b/sub/x.bak"), ("7z x new.7z -ob", ""), ("7z l new.7z", ""), ("7z x -y new.7z -onone", "")] {
+                if of(cmd) != what { wrong.push(format!("{cmd}: {:?}, not {what:?}", of(cmd))); }
+            }
+            std::fs::remove_file(d.join("new.7z")).unwrap();
         }
         // what isn't committed
         let git = |a: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&d).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().unwrap().success(), "{a:?}");
@@ -391,7 +432,7 @@ mod tests {
         git(&["commit", "-qm", "x"]);
         std::fs::write(d.join("a.txt"), "worked on").unwrap();
         for (cmd, what) in [("git reset --hard", "-a.txt"), ("git reset", ""), ("git checkout -- .", "-a.txt"), ("git checkout -- old.conf", ""), ("git restore a.txt", "-a.txt"), ("git checkout -b other", ""),
-                            ("git clean -fd", "--odd -b -link -new -new.tar"), ("git clean -n", ""), ("cd /; git -C b clean -fdx", "")] {
+                            ("git clean -fd", "--odd -b -fix.patch -link -new -new.tar"), ("git clean -n", ""), ("cd /; git -C b clean -fdx", "")] {
             if of(cmd) != what { wrong.push(format!("{cmd}: {:?}, not {what:?}", of(cmd))); }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");

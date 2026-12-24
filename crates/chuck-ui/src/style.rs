@@ -375,6 +375,7 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .skill-about { color: @ink; font-size: 15px; }
 .skill-from { color: @mute; font-size: 12.5px; }
 .risk-grave { color: @bad; }
+.runs { color: @good; }
 .palette-row { padding: 9px 12px; border-radius: 10px; }
 .palette-row image { color: @mute; -gtk-icon-size: 16px; }
 .palette-list > row:hover .palette-row { background-color: alpha(@ink, 0.04); }

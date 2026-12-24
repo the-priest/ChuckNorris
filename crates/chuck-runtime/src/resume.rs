@@ -155,13 +155,33 @@ pub fn load_of(folder: &Path, thread: &str) -> Option<Resume> {
 }
 
 /// "Keep going" and its like, said after a job paused: the user means that
-/// job, not a new one.
+/// job, not a new one. Typed in a hurry, and in other languages, too.
 pub fn go_on(text: &str) -> bool {
-    let t: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
-    let t = t.split_whitespace().filter(|w| !matches!(*w, "please" | "pls" | "just" | "now" | "then" | "ok" | "okay" | "yes" | "and" | "chuck"))
+    const SAID: &[&str] = &["continue", "go on", "go", "go ahead", "keep going", "keep at it", "keep on", "keep working", "keep it going", "keep it up", "carry on", "resume", "finish", "finish it", "finish the job", "finish the task", "finish the work",
+        "try again", "retry", "continue it", "continue the job", "continue working", "do it", "dont stop", "proceed", "back to work", "get back to work", "go on with it", "pick it up again",
+        "nastavi", "samo nastavi", "nastavi dalje", "nadaljuj", "kar nadaljuj", "idi dalje", "ajde dalje", "weiter", "mach weiter", "weitermachen", "fortfahren", "continua", "continúa", "sigue", "seguir", "adelante", "continuar", "continuer",
+        "vas y", "continuez", "avanti", "prosegui", "vai avanti", "ga door", "ga verder", "fortsätt", "fortsett", "fortsæt", "jatka", "kontynuuj", "dalej", "pokračuj", "folytasd", "continuă", "devam", "devam et", "продолжай", "продолжи", "дальше",
+        "продовжуй", "настави", "продължи", "συνέχισε", "续", "继续", "繼續", "続けて", "계속", "계속해"];
+    if !text.chars().any(char::is_alphanumeric) {
+        return false;
+    }
+    let t: String = text.to_lowercase().chars().filter(|c| *c != '\'' && *c != '’').map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    let t = t.split_whitespace().filter(|w| !matches!(*w, "please" | "pls" | "plz" | "just" | "now" | "then" | "ok" | "okay" | "yes" | "yeah" | "yep" | "and" | "chuck" | "bro" | "man" | "bitte" | "molim" | "prosim"))
         .collect::<Vec<_>>().join(" ");
-    matches!(t.as_str(), "" | "continue" | "go on" | "go" | "keep going" | "carry on" | "resume" | "finish" | "finish it" | "finish the job"
-        | "try again" | "continue it" | "continue the job" | "do it" | "dont stop" | "proceed") && text.chars().any(char::is_alphanumeric)
+    t.is_empty() || SAID.iter().any(|s| *s == t || s.is_ascii() && s.len() > 7 && slip(s, &t))
+}
+
+/// One slip of the fingers apart: a letter too many, too few, another one, or two the wrong way round.
+fn slip(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (x, y) = (&a[same..], &b[same..]);
+    match (x.len(), y.len()) {
+        (n, m) if n == m => n == 0 || x[1..] == y[1..] || n > 1 && x[0] == y[1] && x[1] == y[0] && x[2..] == y[2..],
+        (n, m) if n == m + 1 => x[1..] == *y,
+        (n, m) if m == n + 1 => *x == y[1..],
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -185,10 +205,10 @@ mod tests {
 
     #[test]
     fn keep_going_means_the_paused_job() {
-        for t in ["keep going", "Continue, please!", "ok go on then", "yes", "don't stop"] {
+        for t in ["keep going", "Continue, please!", "ok go on then", "yes", "don't stop", "keep oing", "Keep gping!", "keeep going", "contineu", "contiune", "go ahead", "finish teh job", "keep going bro", "Nastavi", "weiter bitte", "继续", "vas-y", "go-on"] {
             assert!(super::go_on(t), "{t}");
         }
-        for t in ["", "?", "continue the refactor in b.rs", "what is left?", "stop", "no"] {
+        for t in ["", "?", "...", "continue the refactor in b.rs", "what is left?", "stop", "no", "good", "got it", "undo it", "finish itt later", "resumé", "keep singing it", "keep it", "retry with sudo", "nastavi s testovima"] {
             assert!(!super::go_on(t), "{t}");
         }
     }

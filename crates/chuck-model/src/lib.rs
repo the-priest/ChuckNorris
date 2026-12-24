@@ -8,7 +8,7 @@
 //! shares a connection pool.
 
 mod anthropic;
-mod net;
+pub mod net;
 pub use net::cause as net_cause;
 pub use net::{follow, roots};
 mod ollama;

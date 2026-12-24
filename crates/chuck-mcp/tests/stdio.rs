@@ -2,7 +2,7 @@
 //! handshake, paginated tools, every kind of content, the server's own
 //! requests, failures, timeouts, crashes — and nothing left running.
 
-use chuck_mcp::{Manager, Server, Spec};
+use chuck_mcp::{Manager, Server, Spec, State};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,9 +25,10 @@ fn a_server_is_started_used_and_stopped() {
     let roots: Arc<dyn Fn() -> Vec<PathBuf> + Send + Sync> = Arc::new(|| vec![PathBuf::from("/home/me/project")]);
     let s = Server::start("fake", &spec(), roots).unwrap();
     assert_eq!(s.info["version"], "1.2");
-    let names: Vec<&str> = s.tools.iter().map(|t| t.name.as_str()).collect();
+    let tools = s.tools();
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["echo", "write_note", "roots", "image", "fails", "slow", "crash"], "both pages; the bad name dropped");
-    assert!(s.tools[0].read_only && s.tools[1].destructive);
+    assert!(tools[0].read_only && tools[1].destructive);
 
     // a call during which the server pings us
     let r = s.call("echo", json!({"text": "hi"}), Duration::from_secs(10)).unwrap();
@@ -41,19 +42,19 @@ fn a_server_is_started_used_and_stopped() {
     let r = s.call("fails", json!({}), Duration::from_secs(10)).unwrap();
     assert_eq!((r.ok, r.text.as_str()), (false, "no such repo"));
     let e = s.call("nope", json!({}), Duration::from_secs(10)).unwrap_err();
-    assert!(e.contains("unknown tool (-32602)"), "{e}");
+    assert_eq!(e.to_string(), "unknown tool (-32602)");
 
     let t0 = Instant::now();
     let e = s.call("slow", json!({}), Duration::from_millis(500)).unwrap_err();
-    assert!(e.contains("timed out") && t0.elapsed() < Duration::from_secs(3), "{e}");
+    assert!(e.to_string().contains("no answer came") && t0.elapsed() < Duration::from_secs(3), "{e}");
     // the late answer to the call that timed out is dropped, not mistaken for the next one's
     let r = s.call("echo", json!({"text": "again"}), Duration::from_secs(10)).unwrap();
     assert_eq!(r.text, "echo: again");
 
     let e = s.call("crash", json!({}), Duration::from_secs(10)).unwrap_err();
-    assert!(e.contains("exited") && e.contains("dying now"), "{e}");
+    assert_eq!(e.to_string(), "the server exited: dying now");
     assert!(!s.alive());
-    assert!(s.call("echo", json!({"text": "x"}), Duration::from_secs(1)).unwrap_err().contains("isn't running"));
+    assert!(s.call("echo", json!({"text": "x"}), Duration::from_secs(1)).unwrap_err().to_string().contains("isn't running"));
 }
 
 #[test]
@@ -73,22 +74,22 @@ fn the_manager_lists_resolves_and_reports() {
     let m = Manager::new(cfg);
     m.start_all();
     let st = m.status();
-    assert_eq!(st.iter().map(|s| (s.name.as_str(), s.state.as_str())).collect::<Vec<_>>(),
-               [("fake", "running"), ("missing", "failed"), ("trusted", "running")]);
+    assert_eq!(st.iter().map(|s| (s.name.as_str(), s.state)).collect::<Vec<_>>(),
+               [("fake", State::Running), ("missing", State::Failed), ("trusted", State::Running)]);
     assert!(st[0].detail.starts_with("7 tools · v1.2"), "{:?}", st[0]);
-    assert!(st[1].detail.contains("command not found"));
+    assert_eq!(st[1].detail, "there is no program no-such-program-chuck");
 
-    let all = m.index(false, 80);
+    let all = m.index(false, false, 80);
     assert!(all.contains("- fake.echo(text) [reads]: Echo the text back"));
     assert!(all.contains("- fake.write_note(path, text) [asks the user]: Write a note file"));
     assert!(all.contains("- trusted.write_note(path, text): Write"), "a trusted server's tools don't ask");
-    let ro = m.index(true, 80);
+    let ro = m.index(true, false, 80);
     assert!(ro.contains("fake.echo") && !ro.contains("write_note"));
 
     assert!(m.resolve("fake.echo", &json!({"text": "x"})).is_ok());
     assert!(m.resolve("fake.echo", &json!({})).unwrap_err().contains("missing: text"));
     assert!(m.resolve("fake.nothing", &json!({})).unwrap_err().contains("has no tool 'nothing'"));
-    assert!(m.resolve("missing.x", &json!({})).unwrap_err().contains("failed to start"));
+    assert!(m.resolve("missing.x", &json!({})).unwrap_err().contains("isn't there: there is no program"));
     assert!(m.resolve("ghost.x", &json!({})).unwrap_err().contains("running: fake, trusted"));
 
     // every server ends with the manager

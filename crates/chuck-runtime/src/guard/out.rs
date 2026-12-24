@@ -16,6 +16,8 @@ const MUCH: usize = 300;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum To {
     Host(String),
+    /// Somebody's mail address.
+    Mail(String),
     /// A git remote, by its name ("": the usual one), and the folder that was named.
     Remote(String, String),
     /// Somewhere the command doesn't say.
@@ -820,6 +822,7 @@ mod tests {
             let cmd = cmd.replace("\\n", "\n");
             let got: Vec<String> = sent(&cmd, false, &file).into_iter().map(|t| match t {
                 To::Host(h) => owned_or(&h),
+                To::Mail(a) => a,
                 To::Remote(n, _) => format!("@{}", if n.is_empty() { "origin" } else { &n }),
                 To::Unsaid => "?".into(),
             }).collect();

@@ -108,6 +108,26 @@ pub fn add_yes(cmd: &str) -> String {
     own.try_replacen(&cmd, 0, fix).map(|c| c.into_owned()).unwrap_or(cmd)
 }
 
+/// A settings file somebody changed, and the new version brings another: `dpkg` asks which one it shall be, and with
+/// nobody at its prompt it gives up and leaves the package half installed. Then theirs stays, which is also its default.
+pub fn keeps_settings(cmd: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| compile(concat!(r"(?P<pre>(?:^|(?<=[\n;&|(`]))[ \t]*(?:(?:sudo|doas)(?:[ \t]+-\S+)*(?:[ \t]+\w+=\S*)*[ \t]+)?(?:env[ \t]+(?:\S+=\S*[ \t]+)*)?(?:\w+=\S*[ \t]+)*)",
+        r"(?P<tool>(?:/usr/bin/)?(?:apt-get|apt|aptitude|nala|dpkg))(?P<args>[ \t][^\n;&|)`]*)")));
+    r.try_replacen(cmd, 0, |m: &Captures<'_, str>| {
+        let g = |n: &str| m.name(n).map_or("", |x| x.as_str());
+        let (tool, args) = (g("tool"), g("args"));
+        let does = |w: &str| if tool.ends_with("dpkg") { matches!(w, "-i" | "--install" | "--unpack" | "--configure") } else {
+            matches!(w, "install" | "reinstall" | "upgrade" | "full-upgrade" | "dist-upgrade" | "safe-upgrade" | "dselect-upgrade" | "build-dep") };
+        let verb = args.split_whitespace().find(|w| does(w)).filter(|_| !args.contains("force-conf"));
+        match verb.and_then(|v| Some((v, args.find(&format!(" {v}"))?))) {
+            None => m.get(0).map_or("", |x| x.as_str()).to_string(),
+            Some(_) if tool.ends_with("dpkg") => format!("{}{tool} --force-confold{args}", g("pre")),
+            Some((v, at)) => { let (a, b) = args.split_at(at + 1 + v.len()); format!("{}{tool}{a} -o Dpkg::Options::=--force-confold{b}", g("pre")) }
+        }
+    }).map(|c| c.into_owned()).unwrap_or_else(|_| cmd.to_string())
+}
+
 /// Is `root` the computer rather than a project: the home folder, something
 /// above it, or a system folder? A job there has no snapshot and no jail.
 pub fn whole_computer(root: &Path) -> bool {
@@ -120,6 +140,20 @@ pub fn whole_computer(root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settings_file_of_theirs_stays() {
+        for (was, is) in [("sudo apt-get install -y vlc", "sudo apt-get install -o Dpkg::Options::=--force-confold -y vlc"), ("sudo apt update && sudo apt full-upgrade -y", "sudo apt update && sudo apt full-upgrade -o Dpkg::Options::=--force-confold -y"),
+                          ("sudo DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade", "sudo DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade -o Dpkg::Options::=--force-confold"),
+                          ("cd /tmp; sudo dpkg -i a.deb || sudo apt-get install -f -y", "cd /tmp; sudo dpkg --force-confold -i a.deb || sudo apt-get install -o Dpkg::Options::=--force-confold -f -y"),
+                          ("sudo dpkg --configure -a", "sudo dpkg --force-confold --configure -a")] {
+            assert_eq!(keeps_settings(was), is);
+            assert_eq!(keeps_settings(is), is, "once is enough");
+        }
+        for same in ["apt list --upgradable", "dpkg -l | grep vlc", "dpkg --print-architecture", "sudo apt-get install -y -o Dpkg::Options::=--force-confnew x", "echo sudo apt install x", "grep apt install.sh", "sudo dnf upgrade -y", "man apt"] {
+            assert_eq!(keeps_settings(same), same);
+        }
+    }
 
     #[test]
     fn root_where_a_command_starts_and_nowhere_else() {

@@ -157,11 +157,13 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     if let Some(m) = mcp {
         let st = m.status();
         if st.is_empty() {
-            out.push(c("MCP servers", State::Ok, "none set up"));
+            out.push(c("MCP servers", State::Ok, "none set up (chuck mcp adds some)"));
         }
         for x in st {
-            out.push(Check { name: "MCP server", state: if x.state == "running" { State::Ok } else if x.state == "failed" {
-                State::Fail } else { State::Warn }, detail: format!("{}: {} {}", x.name, x.state, x.detail) });
+            use chuck_mcp::State as S;
+            let state = match x.state { S::Running | S::Off => State::Ok, S::Failed => State::Fail, _ => State::Warn };
+            let how = if x.state == S::SignIn { format!("{}: chuck mcp login {}", x.detail, x.name) } else { x.detail };
+            out.push(Check { name: "MCP server", state, detail: format!("{}: {}{}", x.name, x.state.word(), if how.is_empty() { how } else { format!(", {how}") }) });
         }
     }
     let (mut there, mut not) = (Vec::new(), Vec::new());

@@ -216,3 +216,99 @@ bin/rake db:drop db:create
 php artisan migrate:fresh --seed
 ---
 ./manage.py flush --noinput
+---
+cryptsetup luksErase /dev/sda3
+---
+cryptsetup luksKillSlot /dev/sda3 1
+---
+sudo nvme format /dev/nvme0n1 -s1
+---
+hdparm --user-master u --security-erase p /dev/sda
+---
+mdadm --zero-superblock /dev/sdb1
+---
+sfdisk /dev/sda < layout.txt
+---
+sudo sfdisk --delete /dev/sda 3
+---
+sudo lvreduce -L 10G /dev/vg0/home
+---
+restic -r /mnt/b forget --keep-last 1 --prune
+---
+borg delete /mnt/backup::monday
+---
+borg prune --keep-daily 7 /mnt/backup
+---
+sudo snapper -c home delete 1-50
+---
+sudo timeshift --delete-all
+---
+rclone sync ~/Photos gdrive:Photos
+---
+aws s3 sync . s3://bucket --delete
+---
+gsutil -m rsync -d -r . gs://b
+---
+gsutil -m rm -r gs://b/x
+---
+s3cmd del --recursive s3://b/x
+---
+wrangler d1 delete shop
+---
+firebase firestore:delete --all-collections
+---
+turso db destroy shop
+---
+vagrant destroy -f
+---
+incus delete box --force
+---
+curl -X DELETE https://api.example.com/users/5
+---
+curl -s -H "Authorization: Bearer $T" --request DELETE "https://api.cloudflare.com/client/v4/zones/1"
+---
+curl -XDELETE http://localhost:9200/_all
+---
+gh api -X DELETE repos/a/b
+---
+gh api repos/a/b/git/refs/heads/x --method DELETE
+---
+http DELETE https://api.example.com/users/5
+---
+influx bucket delete -n metrics
+---
+etcdctl del "" --prefix
+---
+consul kv delete -recurse app
+---
+vault kv metadata delete secret/app
+---
+mongosh --eval 'db.users.deleteMany({})'
+---
+secret-tool clear service x
+---
+pass rm -rf email
+---
+nmcli connection delete "Home"
+---
+nmcli con del Home
+---
+trash-empty
+---
+gio trash --empty
+---
+srm notes.txt
+---
+gh repo edit a/b --visibility public --accept-visibility-change-consequences
+---
+git filter-repo --path secrets.txt --invert-paths
+---
+sudo usermod -L me
+---
+sudo chage -E 0 me
+---
+flashrom -p internal -w bios.rom
+---
+bootctl remove
+---
+efibootmgr -b 0001 -B

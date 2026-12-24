@@ -35,6 +35,8 @@ pub struct Need<'n> {
     pub always: &'n str,
 }
 
+pub(crate) const GOES_DOWN: &str = "everything open on this computer ends with it: what isn't saved is lost. This job stops there, too, and can be carried on afterwards";
+
 /// Asks the user whether something may happen.
 pub type Approve = Arc<dyn Fn(&Need) -> Grant + Send + Sync>;
 /// Asks the user for a password (shown nowhere, kept nowhere). None: they
@@ -308,6 +310,9 @@ impl Exec<'_> {
             let why = &chuck_sandbox::critical_why(cmd);
             return self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res).map(|_| ());
         }
+        if chuck_sandbox::goes_down(cmd) {
+            return self.may(&Need { what: cmd, why: GOES_DOWN, outside: &[], critical: false, always: "" }, res).map(|_| ());
+        }
         if secrets_named(cmd, self.root).is_some() {
             return self.logins(cmd, res);
         }
@@ -378,7 +383,7 @@ impl Exec<'_> {
         };
         let real = matches!(place, Place::Computer(_));
         // (a window it opens is the user's: it stays)
-        let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| cmd.clone());
+        let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(&cmd) } else { cmd.clone() });
         let script = if real && root_word(&cmd).is_some() {
             match self.as_root(&runs) {
                 Ok(s) => s,
@@ -488,7 +493,7 @@ impl Exec<'_> {
         self.first(cmd, &place, res).map_err(|(_, told)| told)?;
         let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
         let real = matches!(place, Place::Computer(_));
-        let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| cmd.to_string());
+        let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(cmd) } else { cmd.to_string() });
         let script = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { runs.into() };
         Ok((wrap, script))
     }

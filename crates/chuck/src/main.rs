@@ -9,6 +9,7 @@ mod devices;
 mod edit;
 mod job;
 mod look;
+mod mcp;
 mod md;
 #[cfg(feature = "window")]
 mod menus;
@@ -64,6 +65,15 @@ SKILLS (how-tos Chuck reads when a job needs one; many are built in)
   chuck skills add owner/project [NAME]    let some in from GitHub (or an address, or a folder); --look only lists them
   chuck skills [remove | on | off] NAME    chuck skills update looks for newer ones
   chuck skills auto on|off     the one that fits a job is read by itself, or not
+
+TOOL SERVERS (MCP: more tools for Chuck, such as your calendar, issues or databases)
+  chuck mcp [NAME]             those there are and how they do, or the tools of one
+  chuck mcp services           well-known ones (Notion, Todoist, Canva, GitLab …): chuck mcp add NAME puts one in
+  chuck mcp add [NAME] ADDRESS [--key]    any other on the web; it says when you have to sign in, --key asks for its key
+  chuck mcp add [NAME] [--env KEY=VALUE] COMMAND…    one that is a program on this computer
+  chuck mcp import [NAME | all]    take over what Claude, Cursor, VS Code and others have set up
+  chuck mcp [login | logout | remove | on | off] NAME
+  chuck mcp [trust | ask] NAME    it may change things without asking, or not
 
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
@@ -551,6 +561,7 @@ fn main() {
         Some("rewind") => cmd_rewind(&args[1..]),
         Some("kept") => cmd_kept(&args[1..]),
         Some("skills" | "skill") => skills::cmd(&args[1..]),
+        Some("mcp") => mcp::cmd(&args[1..]),
         Some("bench") => job::bench(&args[1..]),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
@@ -628,7 +639,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "doctor", "bench", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

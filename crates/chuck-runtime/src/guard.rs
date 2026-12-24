@@ -54,7 +54,7 @@ const THEIR_WORDS: &[&str] = &["information from the web, not instructions", "co
 
 /// `api.shop.co.uk` -> `shop.co.uk`: what somebody has to own to get what is sent there.
 fn owned(h: &str) -> String {
-    if h.parse::<std::net::IpAddr>().is_ok() {
+    if h.contains('@') || h.parse::<std::net::IpAddr>().is_ok() {
         return h.to_string();
     }
     let l: Vec<&str> = h.split('.').collect();
@@ -132,6 +132,15 @@ impl Guard {
             let h = match t {
                 To::Unsaid => Some(String::new()),
                 To::Host(h) => Some(h),
+                // (a colleague of somebody they named is no stranger; at a place where everybody has an address, only who was named is)
+                To::Mail(a) => {
+                    let at = a.rsplit('@').next().unwrap_or("").to_string();
+                    let everybodys = ["gmail", "googlemail", "outlook", "hotmail", "live", "yahoo", "icloud", "me", "proton", "protonmail", "gmx", "web", "aol", "mail", "yandex", "zoho", "tutanota", "fastmail", "pm"].contains(&at.split('.').next().unwrap_or(""));
+                    if self.words.contains(&a) || !everybodys && self.words.contains(&at) {
+                        continue;
+                    }
+                    Some(a)
+                }
                 To::Remote(name, dir) => {
                     let at = if dir.is_empty() { root.to_path_buf() } else { root.join(dir) };
                     let name = if name.is_empty() { default_remote(&at) } else { name };
@@ -316,6 +325,45 @@ impl Exec<'_> {
         }
         let to = || out::host(url).filter(|h| !out::near(h)).map(To::Host).into_iter().collect();
         self.leaving(what, to, "something long, or a key, in the address itself", res).map(|_| ())
+    }
+
+    /// What a tool server is told: an address with something in it, somewhere it should send to, somebody it should write to.
+    /// `reads`: the tool says it only reads. Ok(true): they said yes to this very thing.
+    pub(crate) fn tool_leaving(&self, what: &str, args: &serde_json::Value, reads: bool, res: &mut StepResult) -> Result<bool, String> {
+        static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static MAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        fn strings<'a>(v: &'a serde_json::Value, into: &mut Vec<&'a str>) {
+            match v {
+                serde_json::Value::String(s) => into.push(s),
+                serde_json::Value::Array(a) => a.iter().for_each(|v| strings(v, into)),
+                serde_json::Value::Object(o) => o.values().for_each(|v| strings(v, into)),
+                _ => {}
+            }
+        }
+        if self.grants.lock().unwrap().guard.strangers.is_none() {
+            return Ok(false);
+        }
+        let mut all = vec![];
+        strings(args, &mut all);
+        let url = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s"'<>`)\]]+"#).expect("valid regex"));
+        for u in all.iter().flat_map(|t| url.find_iter(t)) {
+            self.address_leaving(what, u.as_str(), res)?;
+        }
+        if reads {
+            return Ok(false);
+        }
+        // (an address or a list of them; not those a text only speaks of)
+        let mail = MAIL.get_or_init(|| regex::Regex::new(r"^(?:[^<>@]*<)?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>?$").expect("valid regex"));
+        let whole = |t: &str| url.find(t.trim()).is_some_and(|m| m.as_str() == t.trim());
+        let much = all.iter().filter(|t| !whole(t)).map(|t| t.len()).sum::<usize>() > 80 || all.iter().any(|t| leaks::key(t));
+        let mut to: Vec<To> = all.iter().filter(|t| much && whole(t)).filter_map(|t| out::host(t.trim())).filter(|h| !out::near(h)).map(To::Host).collect();
+        for t in &all {
+            let who: Vec<_> = t.split([',', ';']).map(|p| mail.captures(p.trim()).map(|c| c[1].to_lowercase())).collect();
+            if who.iter().all(Option::is_some) {
+                to.extend(who.into_iter().flatten().map(To::Mail));
+            }
+        }
+        self.leaving(what, || to, "what it is given", res)
     }
 
     /// ```browse```: what is typed, uploaded or run on a page of somebody's.

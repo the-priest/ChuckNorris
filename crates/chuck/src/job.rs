@@ -233,17 +233,21 @@ impl Session {
             cfg.access = a;
         }
         // MCP servers, if any are set up: started once, ended with the session
-        if self.mcp.configured() {
-            if !self.mcp_started {
-                self.mcp_started = true;
-                self.mcp.set_roots(vec![self.folder.clone()]);
-                self.mcp.start_all();
-                for st in self.mcp.status().iter().filter(|st| st.state != "running") {
-                    eprintln!("chuck: MCP server {} {}: {}", st.name, st.state, st.detail);
-                }
+        if !self.mcp_started && self.mcp.configured() {
+            use chuck_mcp::State as S;
+            self.mcp_started = true;
+            self.mcp.set_roots(vec![self.folder.clone()]);
+            self.mcp.ready(Duration::from_secs(30));
+            for st in self.mcp.status().iter().filter(|st| !matches!(st.state, S::Running | S::Off)) {
+                let why = match st.state {
+                    S::Starting => "it is still starting".to_string(),
+                    S::SignIn => format!("{} (chuck mcp login {})", st.detail, st.name),
+                    _ => st.detail.clone(),
+                };
+                eprintln!("chuck: the tool server {} isn't there: {why}", st.name);
             }
-            cfg.mcp = Some(self.mcp.clone());
         }
+        cfg.mcp = Some(self.mcp.clone());
         cfg.lsp = Some(self.lsp.clone());
         let place = if chuck_sandbox::whole_computer(&self.folder) { "this computer".to_string() } else { look::tilde(&self.folder) };
         let main = cfg.models.main.clone();

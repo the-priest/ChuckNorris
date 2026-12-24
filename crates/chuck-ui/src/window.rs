@@ -14,6 +14,7 @@ mod menus;
 mod plan;
 mod settings;
 mod side;
+mod servers;
 mod skills;
 mod slash;
 mod talks;
@@ -2261,7 +2262,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let mcp = Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path()));
     if mcp.configured() {
         let m = mcp.clone();
-        std::thread::Builder::new().name("mcp-start".into()).spawn(move || m.start_all()).ok();
+        std::thread::Builder::new().name("mcp-start".into()).spawn(move || m.sync()).ok();
     }
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,

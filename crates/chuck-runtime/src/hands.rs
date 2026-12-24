@@ -783,6 +783,8 @@ impl LeadRun<'_> {
         let what = format!("{text}   (typed into `{}`)", clip(into, 80));
         if chuck_sandbox::classify_command(text) == chuck_sandbox::Level::Critical {
             self.allow(&what, &chuck_sandbox::critical_why(text), Asks::Critical, "", "")?;
+        } else if chuck_sandbox::goes_down(text) {
+            self.allow(&what, crate::command::GOES_DOWN, Asks::Critical, "", "")?;
         }
         if secrets_named(text, &self.root).is_some() {
             self.allow(&what, crate::exec::LOGINS, Asks::Logins, "logins", "your saved logins, for this job")?;

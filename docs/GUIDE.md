@@ -58,7 +58,8 @@ Neither is a backup: it all lies on the same disk. Snapshots nobody used for 90 
 
 Chuck starts with **full access**. It still asks before:
 
-- anything nothing could bring back, such as wiping a disk or running a script straight off the web;
+- anything nothing could bring back, such as wiping a disk, deleting backups or running a script straight off the web;
+- restarting the computer or shutting it down, because everything open goes with it;
 - reading your saved logins, or typing a password or key into a website;
 - reading your mail or calendar, once for a job;
 - setting up a job that will run later by itself;
@@ -117,7 +118,7 @@ and browser profiles are hidden.
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
 | **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. All on your machine |
-| **MCP servers** | from `~/.config/chucknorris/mcp.json`, in the format Claude Desktop uses |
+| **Your services** | Notion, Todoist, Canva, GitLab, Stripe and whatever else has a tool server (MCP): see [below](#tool-servers) |
 
 <img src="../assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
 
@@ -194,6 +195,40 @@ chuck skills add obra/superpowers brainstorming
 What a skill says is followed, so a stranger's is looked at first: Chuck shows what is in it, and warns of hidden
 characters, scripts run straight off the web, keys sent away and "don't tell the user". With such a warning it takes a
 person who types yes, and a job can never let one in by itself. A project's own skills advise. They allow nothing.
+
+## Tool servers
+
+Many services give an AI tools of their own: to look into your to-do list, make a page, find an invoice. The open standard
+for it is called MCP, and what works with Claude or Cursor works here.
+
+**Put one in** under Settings › Tools: choose from the well-known ones, or paste the address or the command its maker gives.
+Chuck tries it at once. Most want you to sign in: your browser opens, you sign in at the service itself, and Chuck gets a pass
+for its tools, never your password. "Sign out", or taking it out, forgets that. Some take a key instead; there is a field for it.
+
+If Claude, Cursor, VS Code or another program here has servers already, they are offered to be taken over. None is started
+before you do: one that is a program runs on your computer with your rights, so take over what you know. The same goes for the
+`.mcp.json` a project brings.
+
+```bash
+chuck mcp add notion
+```
+
+```bash
+chuck mcp add https://mcp.linear.app/mcp
+```
+
+```bash
+chuck mcp add npx -y @playwright/mcp
+```
+
+`chuck mcp` says how each does, `chuck mcp services` lists the well-known ones, `chuck mcp notion` shows what one can do.
+
+**What they may do.** A tool says of itself whether it only reads, changes something or destroys something. With Full access
+you are asked before those that say they destroy, with Asks first before all that may change something, and with Look only just
+the reading ones are used. "Trust it" switches the asking off for one server. What a server says is its own word: Chuck can't check it.
+
+They are written down in `~/.config/chucknorris/mcp.json`, in the format the other programs use. A key can stand there as
+`${NAME}`, to be taken from the environment.
 
 ## The window
 
@@ -451,7 +486,7 @@ rm -rf ~/.local/share/chucknorris ~/.config/chucknorris ~/.cache/chuck ~/.cache/
 |---|---|
 | `~/.config/chucknorris/settings.json` | settings and API keys, readable only by you |
 | `~/.config/chucknorris/CHUCK.md` · `skills/` | your rules · your skills |
-| `~/.config/chucknorris/devices.json` · `mcp.json` | machines you connected · MCP servers |
+| `~/.config/chucknorris/devices.json` · `mcp.json` | machines you connected · tool servers (`mcp-logins.json` beside it: their sign-ins, readable only by you) |
 | `~/.config/chucknorris/daemons.json` · `inbox.json` | what is scheduled · what was reported |
 | `~/.local/share/chucknorris/fleet-chats/` | conversations |
 | `~/.local/share/chucknorris/checkpoints/` · `resume/` | snapshots to go back to · jobs that can carry on |

@@ -103,6 +103,9 @@ fn for_good(cmd: &str) -> Option<&'static str> {
     const DATA: &str = "it deletes what is in a database: nothing brings that back";
     const EMPTIED: &str = "it empties the app's database: nothing brings back what is in it";
     const PUBLISHED: &str = "it publishes for everyone, and a version that is out can't be taken back";
+    const SERVER: &str = "it deletes things on a server: nothing here brings them back";
+    const BACKUPS: &str = "it deletes backups: what is only in them is gone";
+    const MIRRORS: &str = "it makes the other side just like this one: what is only over there is deleted, for good";
     let (all, client, drop) = R.get_or_init(|| {
         let re = |p: &str| regex::Regex::new(&format!("(?i){p}")).expect("a fixed pattern");
         ([
@@ -138,16 +141,39 @@ fn for_good(cmd: &str) -> Option<&'static str> {
             (r"\bflatpak\s+(?:uninstall|remove)\b[^\n;&|]*--delete-data\b|\bsnap\s+remove\b[^\n;&|]*--purge\b", "it deletes what the app has kept too, not only the app"),
             (r"\b(?:docker|podman)(?:\s+--?\S+)*\s+(?:run|create)\b[^\n;&|]*\s(?:-v|--volume)[\s=][\x22']?/:/[^\s:\x22']*(?::rw|:[zZ])?(?:[\x22'\s]|$)", "it gives a container this whole computer to write in"),
             (r"\bdconf\s+reset\s+-f\s+/(?:[a-z]+/){0,2}(?:\s|$|[;&|])", "it throws away how the whole desktop is set up"),
+            (concat!(r"\bcryptsetup\s[^\n;&|]*\b(?:luksErase|erase|luksKillSlot|luksRemoveKey)\b|\bnvme\s+(?:format|sanitize)\b|\bhdparm\s[^\n;&|]*--security-erase\S*|\bmdadm\s[^\n;&|]*--zero-superblock\b|",
+                r"\bsfdisk\s[^\n;&|]*(?:--delete|--wipe\b|/dev/\S+\s*<)|\blvreduce\s"),
+             "it takes a disk's data away, or the way in to it: nothing brings that back"),
+            (r"\b(?:restic\s+(?:\S+\s+)*?(?:forget|prune)|borg\s+(?:-\S+\s+)*(?:delete|prune)|snapper\s+(?:\S+\s+)*?(?:delete|rm|remove)|timeshift\s[^\n;&|]*--delete(?:-all)?|duplicity\s+(?:\S+\s+)*?remove-\S+|kopia\s+snapshot\s+(?:delete|expire))\b",
+             BACKUPS),
+            (r"\brclone\s+(?:-\S+\s+)*sync\b|\baws\s+s3\s+sync\b[^\n;&|]*\s--delete\b|\bgsutil\s+(?:-\S+\s+)*rsync\s[^\n;&|]*\s?-[a-zA-Z]*d|\bgcloud\s+storage\s+rsync\b[^\n;&|]*--delete-unmatched", MIRRORS),
+            (concat!(r"\b(?:gsutil\s+(?:-\S+\s+)*(?:rb\b|rm\s[^\n;&|]*-[rR]))|\bs3cmd\s+(?:-\S+\s+)*(?:rb\b|(?:del|rm)\s[^\n;&|]*(?:-r|--recursive))|\bs5cmd\s+(?:-\S+\s+)*rm\b|\bwrangler\s[^\n;&|]*\bdelete\b|",
+                r"\bfirebase\s+[a-z:]+:(?:delete|remove|disable)\b|\bpscale\s[^\n;&|]*\bdelete\b|\bturso\s[^\n;&|]*\bdestroy\b|\brailway\s+(?:down|delete)\b|\bneon(?:ctl)?\s[^\n;&|]*\bdelete\b|\b(?:lxc|incus)\s+(?:delete|rm)\b|",
+                r"\bmultipass\s+(?:delete\s[^\n;&|]*(?:-p|--purge)|purge)\b|\bvagrant\s+destroy\b"),
+             SERVER),
+            (concat!(r"\binflux\s+(?:bucket\s+)?delete\b|\betcdctl\s+(?:-\S+\s+)*del\s[^\n;&|]*(?:--prefix|--from-key)|\bconsul\s+kv\s+delete\s[^\n;&|]*-recurse|\bvault\s+(?:kv\s+(?:metadata\s+delete|destroy)|delete|secrets\s+disable)\b|",
+                r"\bcurl\s[^\n;&|]*DELETE[^\n;&|]*:9200/(?:_all|\*)"),
+             DATA),
+            (r"\b(?:secret-tool\s+clear|pass\s+(?:rm|remove|delete)|gopass\s+(?:rm|delete)|kwallet-query\s[^\n;&|]*--delete|nmcli\s+(?:-\S+\s+)*c(?:on(?:nection)?)?\s+del(?:ete)?)\s", "it deletes a saved login or network, with its password"),
+            (r"\b(?:trash-empty|trash-rm|gio\s+trash\s+--empty)\b", "it empties the trash: nothing brings back what is in there"),
+            (r"\b(?:srm|wipe)\s+-?[^\s=]", "it writes over a file so that nothing can bring it back"),
+            (r"\bgh\s+repo\s+edit\b[^\n;&|]*--visibility[\s=]+public\b", "it shows the whole repository, with all it ever held, to everybody"),
+            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+filter-repo\s|\bbfg\s+-", "it writes the whole history of the project anew and clears the old one away"),
+            (r"\busermod\s[^\n;&|]*(?:-L|--lock)\b|\bchage\s[^\n;&|]*-E\s*[01]\b|\bpasswd\s+(?:-l|--lock)\b", "it locks somebody out of this computer"),
+            (r"\bflashrom\s[^\n;&|]*(?:-w|--write|-E|--erase)\b|\bbootctl\s+(?:-\S+\s+)*remove\b|\befibootmgr\s[^\n;&|]*(?:-B|--delete-bootnum)\b", "it changes what this computer starts with: if that goes wrong, it doesn't start any more"),
         ].map(|(p, w)| (re(&p.replace(r"\s+", r"[^\S\n]+")), w)).into(), re(r"\b(?:psql|mysql|mariadb|mongosh?|cqlsh|clickhouse-client)\b"),
-         re(r"\b(?:drop\s+(?:database|table|schema|keyspace|collection)|truncate\s+(?:table\s+)?\w|dropDatabase\()|\.drop\(\)"))
+         re(r"\b(?:drop\s+(?:database|table|schema|keyspace|collection)|truncate\s+(?:table\s+)?\w|dropDatabase\()|\.drop\(\)|\.(?:deleteMany|remove)\(\s*(?:\{\s*\})?\s*\)"))
     });
     let end = |at: usize| cmd[at..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| at + i);
+    if deletes_by_web(cmd) {
+        return Some(SERVER);
+    }
     let asks = |at: usize| cmd[at..end(at)].split_whitespace().any(|w| matches!(w, "--help" | "--version" | "-V"));
     // (a try that sends nothing; a database that is there for the tests)
     let tries = |w: &str, at: usize| {
         let from = cmd[..at].rfind(['\n', ';', '&', '|']).map_or(0, |i| i + 1);
         let words = || cmd[from..end(at)].split_whitespace();
-        w == PUBLISHED && words().any(|w| matches!(w, "--dry-run" | "-n" | "--list"))
+        matches!(w, PUBLISHED | MIRRORS | SERVER | BACKUPS) && words().any(|d| d.starts_with("--dry-run") || d == "--dryrun" || w != SERVER && matches!(d, "-n" | "--list"))
             || w == EMPTIED && (words().any(|w| w.split_once("ENV=").is_some_and(|(_, e)| e.trim_matches(['"', '\'']).starts_with("test")) || w.starts_with("--env=test")) || cmd[from..end(at)].contains("--env test"))
     };
     if let Some((_, w)) = all.iter().find(|(re, w)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()) && !tries(w, m.start()))) {
@@ -182,6 +208,39 @@ fn for_good(cmd: &str) -> Option<&'static str> {
         }
         drops(&cmd[m.end()..to]) || cmd[line..m.start()].contains('|') && drops(&cmd[line..m.start()])
     }).then_some(DATA)
+}
+
+/// `curl -X DELETE https://api.example.com/users/5`: something of somebody's goes. (A server on this computer is being worked on.)
+fn deletes_by_web(cmd: &str) -> bool {
+    if !cmd.contains("DELETE") {
+        return false;
+    }
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(r"\b(?:curl\s[^\n;&|]*?(?:-X\s*|--request[\s=]+)|gh\s+api\s[^\n;&|]*?(?:-X\s*|--method[\s=]+)|https?\s+(?:-\S+\s+)*|xh\s+(?:-\S+\s+)*)[\x22']?DELETE\b[^\n;|]*").expect("a fixed pattern"));
+    r.find_iter(cmd).any(|m| at_work(cmd, m.start()) && {
+        let t = m.as_str();
+        let host = |w: &str| w.trim_matches(['"', '\'']).split("://").last().unwrap_or("").split(['/', '?', ':']).next().unwrap_or("").to_lowercase();
+        let near = |h: &str| h.is_empty() || h.starts_with('$') || matches!(h, "localhost" | "[" | "0.0.0.0") || h.starts_with("127.") || h.starts_with("192.168.") || h.starts_with("10.") || [".local", ".lan", ".test", ".localhost", ".internal"].iter().any(|e| h.ends_with(e)) || !h.contains('.');
+        t.starts_with("gh") || t.split_whitespace().filter(|w| w.contains("://") || !w.starts_with('-') && w.contains('.') && w.contains('/')).any(|w| !near(&host(w)))
+    })
+}
+
+/// It turns this computer off, starts it again or ends the session, with all that is open in it. (Not a phone's, a server's or
+/// a container's; not `shutdown -c`.)
+pub fn goes_down(cmd: &str) -> bool {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(concat!(r"\b(?:(?:reboot|poweroff|halt|shutdown)(?:\s|$|[;&|)'\x22])|(?:telinit|init)\s+[06]\b|systemctl\s+(?:-\S+\s+)*(?:reboot|poweroff|halt|kexec|soft-reboot|rescue|emergency)\b|loginctl\s+(?:-\S+\s+)*(?:reboot|poweroff|halt)\b|",
+        r"rtcwake\s[^\n;&|]*(?:-m\s*|--mode[\s=]+)off\b|gnome-session-quit\b|xfce4-session-logout\b|cinnamon-session-quit\b|mate-session-save\s[^\n;&|]*(?:-dialog|--force-logout|--logout)|",
+        r"(?:busctl|dbus-send|gdbus|qdbus\S*)\s[^\n;&|]*(?:login1[^\n;&|]*(?:Reboot|PowerOff|Halt)|ksmserver[^\n;&|]*logout|org\.kde\.Shutdown)[^\n;&|]*)")).expect("a fixed pattern"));
+    r.find_iter(cmd).any(|m| {
+        let to = cmd[m.start()..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| m.start() + i);
+        let from = cmd[..m.start()].rfind(['\n', ';', '&', '|', '(', '`']).map_or(0, |i| i + 1);
+        // (only who runs it for whom may stand before it)
+        let led = |w: &str| matches!(w, "sudo" | "doas" | "pkexec" | "env" | "nohup" | "exec" | "command" | "time" | "timeout" | "nice" | "setsid" | "then" | "do" | "else" | "!" | "{" | "sh" | "bash" | "zsh" | "dash" | "fish" | "" | "/bin/" | "/sbin/" | "/usr/bin/" | "/usr/sbin/")
+            || w.starts_with('-') || w.contains('=') || w.starts_with(|c: char| c.is_ascii_digit());
+        cmd[from..m.start()].split_whitespace().all(|w| led(w.trim_matches(['"', '\'', '\\'])))
+            && !cmd[m.start()..to].split_whitespace().any(|w| matches!(w.trim_matches(['"', '\'']), "--help" | "--version" | "-c" | "--show" | "-w" | "--wtmp-only"))
+    })
 }
 
 /// `DELETE FROM users` and `UPDATE users SET …` without a WHERE: every row of it.

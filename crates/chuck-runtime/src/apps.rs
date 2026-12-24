@@ -203,6 +203,23 @@ const OPEN: &str = r#"__open() {
 }
 "#;
 
+/// Open an address in the user's browser. -> whether there is a screen and a browser to do it
+pub fn browse(url: &str) -> bool {
+    if ["DISPLAY", "WAYLAND_DISPLAY"].iter().all(|v| std::env::var_os(v).is_none_or(|v| v.is_empty())) {
+        return false;
+    }
+    ["xdg-open", "gio", "sensible-browser", "x-www-browser"].iter().any(|p| {
+        use std::os::unix::process::CommandExt;
+        let mut c = std::process::Command::new(p);
+        if *p == "gio" {
+            c.arg("open");
+        }
+        // (a group of its own: Ctrl-C here isn't meant for it)
+        let begun = c.arg(url).process_group(0).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        begun.map(|mut ch| std::thread::spawn(move || ch.wait())).is_ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

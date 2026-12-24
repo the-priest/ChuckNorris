@@ -95,6 +95,9 @@ kept](docs/GUIDE.md#how-it-works-on-a-job), in short: caches, very big files tha
 photos, a CV, a contract, a leaking tap, a hard bug, Docker, a trip. When what you ask is about one of them, Chuck works by it
 without being told. There are thousands more to add, in the same open format Claude Code, Codex and Cursor use.
 
+**It reaches your services.** Notion, Todoist, Canva, GitLab, Stripe and hundreds more have tools for AIs (the standard is called
+MCP). [Choose one in Settings](docs/GUIDE.md#tool-servers), sign in with your browser, and Chuck can use it.
+
 **It works with what you have.** Word, Excel, PowerPoint and PDF without Office. Scans, photos, films and recordings. Your
 mail and calendar, which it reads and drafts for, but **never sends from**. A real browser. Android phones over a cable,
 and other computers, also Macs and Windows PCs, over the network.

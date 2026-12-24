@@ -6,11 +6,15 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-store = { version = "19.19.1", path = "../chuck-store" }
-chuck-tools = { version = "19.19.1", path = "../chuck-tools" }
+base64 = "0.23"
+chuck-model = { version = "19.20.0", path = "../chuck-model" }
+chuck-store = { version = "19.20.0", path = "../chuck-store" }
+chuck-tools = { version = "19.20.0", path = "../chuck-tools" }
 libc = "0.2.191"
 regex = "1.13.1"
 serde_json = "1.0.154"
+sha2 = "0.10.9"
+ureq = { version = "3.2.1", features = ["platform-verifier"] }
 
 [dev-dependencies]
 libc = "0.2.191"

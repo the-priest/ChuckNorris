@@ -842,82 +842,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     }
 
     let tools = page("Tools", "tools", "plug");
-    let mcp = shared.borrow().mcp.clone();
-    let mcp_group = adw::PreferencesGroup::builder().title("Tool servers (MCP)")
-        .description("More tools for Chuck, such as calendars and databases. With Full access you're asked only before a tool that says it \
-            destroys something; with Asks first, before any that may change things.").build();
-    let status_box = gtk::ListBox::new();
-    status_box.add_css_class("boxed-list");
-    status_box.set_selection_mode(gtk::SelectionMode::None);
-    let fill = {
-        let (status_box, mcp) = (status_box.clone(), mcp.clone());
-        move || {
-            while let Some(c) = status_box.first_child() {
-                status_box.remove(&c);
-            }
-            let st = mcp.status();
-            if st.is_empty() {
-                status_box.append(&adw::ActionRow::builder().title("No servers set up")
-                    .subtitle("They go in mcp.json, in the form Claude Desktop uses. Then Reload").build());
-            }
-            for x in st {
-                let row = adw::ActionRow::builder().title(&x.name)
-                    .subtitle(md::escape(&if x.detail.is_empty() { x.state.clone() } else { format!("{}: {}", x.state, x.detail) }))
-                    .build();
-                row.set_subtitle_lines(2);
-                status_box.append(&row);
-            }
-        }
-    };
-    fill();
-    let reload = gtk::Button::with_label("Reload");
-    reload.add_css_class("pill-sm");
-    let busy = shared.borrow().any_running();
-    reload.set_sensitive(!busy);
-    reload.set_tooltip_text(Some(if busy { "Not while a job runs" } else { "Restart every server and re-read mcp.json" }));
-    {
-        let (mcp, fill) = (mcp.clone(), fill.clone());
-        reload.connect_clicked(move |b| {
-            b.set_sensitive(false);
-            let (tx, rx) = std::sync::mpsc::channel();
-            let m = mcp.clone();
-            std::thread::spawn(move || {
-                m.start_all();
-                let _ = tx.send(());
-            });
-            let (b, fill) = (b.clone(), fill.clone());
-            glib::timeout_add_local(Duration::from_millis(200), move || {
-                if rx.try_recv().is_ok() {
-                    fill();
-                    b.set_sensitive(true);
-                    return glib::ControlFlow::Break;
-                }
-                glib::ControlFlow::Continue
-            });
-        });
+    for g in servers::groups(shared) {
+        tools.add(&g);
     }
-    let open = gtk::Button::with_label("Open mcp.json");
-    open.add_css_class("pill-sm");
-    open.connect_clicked(|_| {
-        let p = chuck_mcp::config_path();
-        if !p.exists() {
-            if let Some(d) = p.parent() {
-                let _ = std::fs::create_dir_all(d);
-            }
-            let _ = chuck_store::settings::write_private(&p, b"{\n  \"mcpServers\": {\n  }\n}\n");
-        }
-        let f = gtk::gio::File::for_path(&p);
-        gtk::FileLauncher::new(Some(&f)).launch(None::<&gtk::Window>, gtk::gio::Cancellable::NONE, |_| {});
-    });
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_margin_top(12);
-    buttons.append(&reload);
-    buttons.append(&open);
-    let mcp_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    mcp_box.append(&status_box);
-    mcp_box.append(&buttons);
-    mcp_group.add(&mcp_box);
-    tools.add(&mcp_group);
 
     let look = look_page(&s);
 

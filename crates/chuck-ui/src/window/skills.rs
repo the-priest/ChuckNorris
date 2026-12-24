@@ -346,7 +346,7 @@ impl Suggest {
 
 // ------------------------------------------------------------------ Settings
 
-fn small(text: &str) -> gtk::Button {
+pub(super) fn small(text: &str) -> gtk::Button {
     let b = gtk::Button::with_label(text);
     b.add_css_class("pill-sm");
     b.set_valign(gtk::Align::Center);
@@ -354,7 +354,7 @@ fn small(text: &str) -> gtk::Button {
 }
 
 /// A window over Settings, with its text.
-fn sheet(title: &str, child: &impl IsA<gtk::Widget>, w: i32, h: i32) -> adw::Dialog {
+pub(super) fn sheet(title: &str, child: &impl IsA<gtk::Widget>, w: i32, h: i32) -> adw::Dialog {
     let view = adw::ToolbarView::new();
     let head = crate::head();
     head.add_css_class("set-head");
