@@ -1,5 +1,15 @@
 # Changelog
 
+## 19.15.0
+
+- **`chuck diff` shows what a job changed**, line by line and in colour, and `/diff` does so in `chuck chat`. The window could; the terminal
+  could only put everything back unseen. Into a file it is a patch that `git apply` takes.
+- **A menu can't crash the window any more.** With a right-click menu open, pressing beside it and letting go outside the window left GTK
+  with a pointer to a menu that was gone: the window closed at its next change. Every closed menu also stayed in memory; it doesn't.
+- In every conversation but the first, putting the right side away could leave the keyboard in it, where nobody sees what is typed.
+- A window that gets narrow in one go no longer squeezes its left side to a few pixels for a moment.
+- New test: a real mouse and keyboard, hundreds of deeds at random. It found the first of these.
+
 ## 19.14.2
 
 - **A job that was cut off can be carried on where you see it.** When Chuck was killed in the middle of a job, or the computer went off, the

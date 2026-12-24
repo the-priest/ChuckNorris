@@ -157,6 +157,19 @@ pub(crate) fn shut(d: &adw::Dialog) {
     });
 }
 
+/// A menu that was opened by hand (`set_parent`) goes. GTK may still take it for what is under the pointer: a movement that was on
+/// its way when it closed says so afterwards. It asks a menu that is gone for its place then, and the window crashes. One
+/// that can't be used any more is let go of first. And what is in it goes at once: its lines know the menu they close, and would
+/// keep each other for as long as the window is open.
+pub(crate) fn away(p: &gtk::Popover) {
+    use gtk::prelude::*;
+    if p.parent().is_some() {
+        p.set_sensitive(false);
+        p.unparent();
+        p.set_child(gtk::Widget::NONE);
+    }
+}
+
 /// Right after what is happening now (a click, a key), before anything is drawn. Not when the window has nothing
 /// else to do: while a lot is drawn that comes late, and what was to be written down then would be out of order.
 pub(crate) fn next(f: impl FnOnce() + 'static) {

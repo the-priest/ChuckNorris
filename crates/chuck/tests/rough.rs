@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Everything that only looks.
-const LOOKS: &[&str] = &["version", "help", "help run", "devices", "models", "access", "kept", "rewind", "daemons", "inbox", "ledger", "doctor", "voice", "voice ready", "watch status", "nonsense", "run", "key", ""];
+const LOOKS: &[&str] = &["version", "help", "help run", "devices", "models", "access", "kept", "rewind", "diff", "daemons", "inbox", "ledger", "doctor", "voice", "voice ready", "watch status", "nonsense", "run", "key", ""];
 
 /// An AI that has a file made, looks at it, and is done.
 fn ai() -> String {
@@ -248,6 +248,30 @@ fn nobody_reads_it() {
         p.goes(&format!("a job, {how}"), c);
         assert!(p.made(), "a job, {how}");
     }
+}
+
+/// `chuck diff` shows what the last job did, also after one that did nothing, in a shape `git apply` takes.
+#[test]
+fn what_a_job_changed() {
+    let p = Place::new("diff", &ai());
+    let proj = p.home().join("proj");
+    std::fs::write(proj.join("kept.txt"), "as it was\n").unwrap();
+    let before = p.goes("before any job", p.chuck(&["diff"]));
+    assert!(before.code == 0 && before.out.contains("No job has changed anything in"), "{} {}", before.out, before.err);
+    let w = p.goes("the job", p.chuck(&["run", "make the file"]));
+    assert!(w.code == 0 && p.made() && (w.out.clone() + &w.err).contains("chuck diff -C"), "{}\n{}", w.out, w.err);
+    let d = p.goes("diff", p.chuck(&["diff"]));
+    assert!(d.code == 0 && d.err.is_empty() && d.out.contains("+++ b/made.txt") && d.out.contains("\n+made\n") && !d.out.contains("kept.txt") && !d.out.contains('\u{1b}'), "{}\n{}", d.out, d.err);
+    // (this one finds the file made, and changes nothing)
+    let again = p.goes("a job that changes nothing", p.chuck(&["run", "echo made > made.txt, and cat made.txt: is it there?"]));
+    assert_eq!(again.code, 0, "{}\n{}", again.out, again.err);
+    assert_eq!(p.goes("diff after it", p.chuck(&["diff"])).out, d.out);
+    // back again with git's own hands
+    let mut git = Command::new("git").args(["apply", "-R"]).current_dir(&proj).env_clear().env("PATH", "/usr/local/bin:/usr/bin:/bin").stdin(Stdio::piped()).spawn().unwrap();
+    git.stdin.take().unwrap().write_all(d.out.as_bytes()).unwrap();
+    assert!(git.wait().unwrap().success() && !proj.join("made.txt").exists() && proj.join("kept.txt").exists());
+    let none = p.goes("a point that isn't there", p.chuck(&["diff", "39"]));
+    assert!(none.code == 1 && none.err.contains("no such point"), "{} {}", none.code, none.err);
 }
 
 #[test]

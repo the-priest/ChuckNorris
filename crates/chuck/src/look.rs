@@ -38,6 +38,74 @@ pub fn typed(p: &Path) -> String {
     if t.chars().all(plain) { t } else { format!("'{}'", p.display().to_string().replace('\'', "'\\''")) }
 }
 
+/// A diff, on the screen: which file, where in it, what went and what came. Into a file or another program it goes as it is, for
+/// `git apply`.
+pub fn say_diff(d: &str) {
+    use std::io::Write;
+    let text = if std::io::stdout().is_terminal() { told(d, &style()) } else { d.to_string() };
+    // (whoever reads it may have seen enough: `| head`)
+    let _ = std::io::stdout().write_all(text.as_bytes());
+}
+
+fn told(d: &str, st: &Style) -> String {
+    // (what a file holds steers no terminal)
+    let tame = |l: &str| l.replace('\t', "    ").chars().map(|c| match c {
+        '\u{7f}'..='\u{9f}' => '\u{2421}',
+        c if c.is_control() => char::from_u32(0x2400 + c as u32).unwrap_or(' '),
+        c => c,
+    }).collect::<String>();
+    let mut out = String::new();
+    let (mut name, mut is) = (String::new(), "");
+    let mut inside = false;
+    let head = |out: &mut String, name: &mut String, is: &str| if !name.is_empty() {
+        out.push_str(&format!("{}{}\n", st.bold(&tame(&std::mem::take(name))), if is.is_empty() { String::new() } else { st.dim(is) }));
+    };
+    for l in d.lines() {
+        if let Some(both) = l.strip_prefix("diff --git ") {
+            head(&mut out, &mut name, is);
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            // (both names are the same)
+            let half = both.get(both.len() / 2 + 1..).unwrap_or(both).trim_matches('"');
+            (name, is, inside) = (half.strip_prefix("b/").unwrap_or(half).to_string(), "", false);
+            continue;
+        }
+        if let Some(at) = l.strip_prefix("@@ ") {
+            head(&mut out, &mut name, is);
+            inside = true;
+            // (a whole file: no need to say where in it)
+            if matches!(is, "  new" | "  deleted") {
+                continue;
+            }
+            let from = at.split(" +").nth(1).map_or("", |t| t.split([',', ' ']).next().unwrap_or(""));
+            let near = at.split_once(" @@").map_or("", |t| t.1.trim());
+            out.push_str(&format!("{}\n", st.dim(&tame(&format!("  line {from}{}{near}", if near.is_empty() { "" } else { " · " })))));
+            continue;
+        }
+        if !inside {
+            is = match l {
+                l if l.starts_with("new file") => "  new",
+                l if l.starts_with("deleted file") => "  deleted",
+                l if l.starts_with("new mode") => "  other rights",
+                l if l.starts_with("Binary files") => match is { "  new" => "  new, not text", "  deleted" => "  deleted, not text", _ => "  not text" },
+                _ => is,
+            };
+            continue;
+        }
+        let l = tame(l);
+        out.push_str(&match l.chars().next() {
+            Some('+') => st.good(&l),
+            Some('-') => st.bad(&l),
+            Some('\\') => st.dim("  (no new line at its end)"),
+            _ => l,
+        });
+        out.push('\n');
+    }
+    head(&mut out, &mut name, is);
+    out
+}
+
 pub fn say(text: &str) {
     println!("{}", fold(text, wide()));
 }
@@ -130,5 +198,17 @@ mod tests {
             assert_eq!(width(a), width(b));
         }
         assert!(help(page, 22, 30, &st).lines().all(|l| width(l) <= 30));
+    }
+
+    #[test]
+    fn a_diff_as_a_person_reads_it() {
+        let d = "diff --git a/src/a b.rs b/src/a b.rs\nindex 1..2 100644\n--- a/src/a b.rs\n+++ b/src/a b.rs\n@@ -1,2 +12,3 @@ fn main() {\n one\n--- a/two\n+\ttwo \u{1b}[31mred\n\\ No newline at end of file\n\
+                 diff --git a/new.txt b/new.txt\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+hi\n\
+                 diff --git a/x.png b/x.png\ndeleted file mode 100644\nindex 1..0\nBinary files a/x.png and /dev/null differ\n\
+                 diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n";
+        assert_eq!(told(d, &Style { color: false }), "src/a b.rs\n  line 12 · fn main() {\n one\n--- a/two\n+    two ␛[31mred\n  (no new line at its end)\n\nnew.txt  new\n+hi\n\n\
+                   x.png  deleted, not text\n\nrun.sh  other rights\n");
+        assert!(told(d, &Style { color: true }).contains("\x1b[38;5;203m--- a/two\x1b[0m"));
+        assert_eq!(told("", &Style { color: true }), "");
     }
 }

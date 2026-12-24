@@ -117,6 +117,11 @@ impl Point {
             l => match l.strip_prefix("before ") { Some(what) => format!("Before {what}"), None => l.into() },
         }
     }
+
+    /// Taken before a job did anything.
+    pub fn is_before_a_job(&self) -> bool {
+        self.label.starts_with("chuck: before \"")
+    }
 }
 
 /// A path in the folder, as the system has it: any bytes.

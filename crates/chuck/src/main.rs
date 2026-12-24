@@ -50,6 +50,7 @@ JOBS
     -v, --verbose              show every command's output
   chuck ask \"a question\"       an answer; nothing is changed
   chuck continue [-C DIR]      carry on a job that wasn't finished, from where it stopped
+  chuck diff [-C DIR] [N]      what the last job changed in a folder, line by line
   chuck rewind [-C DIR] [--list | N]    put a folder back as it was before the last job
   chuck kept [N | drop N]      what it deleted or wrote over elsewhere, kept for a month: bring it back
   While it works: type to tell it more, Ctrl-C to stop it (twice: at once).
@@ -149,6 +150,47 @@ fn when(ts: &str) -> String {
     format!("{d:>2} {m}{year} {t}")
 }
 
+/// `chuck diff [-C DIR] [N | <sha>]`: what is different in the folder since before the last job. None: that isn't what
+/// was meant (`chuck diff the two reports`).
+fn cmd_diff(args: &[String]) -> Option<i32> {
+    let (mut dir, mut target) = (PathBuf::from("."), None);
+    let mut l = args.iter();
+    while let Some(a) = l.next() {
+        match a.as_str() {
+            "-C" | "--dir" => dir = PathBuf::from(l.next().unwrap_or_else(|| fail("-C needs a folder"))),
+            t if target.is_none() && (t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit()) || t.len() >= 7 && t.chars().all(|c| c.is_ascii_hexdigit())) => target = Some(t),
+            _ => return None,
+        }
+    }
+    let sh = chuck_store::Shadow::new(&dir, &chuck_store::checkpoint::default_store()).unwrap_or_else(|e| fail(&e.to_string()));
+    let pts = sh.points(40);
+    let changed = |p: &chuck_store::checkpoint::Point| sh.diff_since(&p.sha, 2_000_000).unwrap_or_else(|e| fail(&e.to_string()));
+    // (the last job that changed something: one after it may only have answered a question)
+    let last = || pts.iter().filter(|p| target.is_none() && p.is_before_a_job()).take(12).map(|p| (p, changed(p))).find(|(_, d)| !d.trim().is_empty());
+    let Some((p, d)) = last().or_else(|| point(&pts, target).map(|p| (p, changed(p)))) else {
+        look::say(&if pts.is_empty() { format!("No job has changed anything in {} yet.", sh.work.display()) } else { fail("no such point: `chuck rewind --list` shows them") });
+        return Some(0);
+    };
+    if d.trim().is_empty() {
+        eprintln!("Nothing is different in {} since {} ({}).", look::tilde(&sh.work), ago(p.at), p.said());
+        return Some(0);
+    }
+    look::say_diff(&d);
+    if std::io::stdout().is_terminal() {
+        println!("\n{}", look::style().dim(&format!("Since {} ({}). To put it back:  chuck rewind -C {} {}", ago(p.at), p.said(), look::typed(&sh.work), &p.sha[..10])));
+    }
+    Some(0)
+}
+
+/// The point that is meant: by its number in the list, by its name, or the one before the last job.
+fn point<'a>(pts: &'a [chuck_store::checkpoint::Point], target: Option<&str>) -> Option<&'a chuck_store::checkpoint::Point> {
+    match target {
+        None => pts.iter().find(|p| p.is_before_a_job()),
+        Some(t) if t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit()) => t.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|n| pts.get(n)),
+        Some(t) => pts.iter().find(|p| p.sha.starts_with(t)),
+    }
+}
+
 /// `chuck rewind [-C DIR] [--list | N | <sha>]`: the folder back to before
 /// the last job (or to checkpoint N, newest = 1). Undoable: it says how.
 fn cmd_rewind(args: &[String]) -> i32 {
@@ -183,14 +225,7 @@ fn cmd_rewind(args: &[String]) -> i32 {
         println!("\n{}", st.dim("chuck rewind N puts the folder back to one of them"));
         return 0;
     }
-    let pick = match target.as_deref() {
-        None => pts.iter().find(|p| p.label.starts_with("chuck: before \"")),
-        Some(t) if t.len() <= 3 && t.chars().all(|c| c.is_ascii_digit()) => {
-            t.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|n| pts.get(n))
-        }
-        Some(t) => pts.iter().find(|p| p.sha.starts_with(t)),
-    };
-    let Some(p) = pick else { fail("no such checkpoint: `chuck rewind --list` shows them") };
+    let Some(p) = point(&pts, target.as_deref()) else { fail("no such checkpoint: `chuck rewind --list` shows them") };
     match sh.restore(&p.sha) {
         Ok((undo, changed)) => {
             look::say(&format!("{} is as it was {} ({}): {} put back.", sh.work.display(), match ago(p.at) { a if a == "just now" => "a moment ago".into(), a => a }, p.said(),
@@ -493,6 +528,7 @@ fn main() {
             a.task = d.ask(&a.task);
             job::run(a, false)
         }
+        Some("diff") => cmd_diff(&args[1..]).unwrap_or_else(|| job::run_cmd(&args, false)),
         Some("rewind") => cmd_rewind(&args[1..]),
         Some("kept") => cmd_kept(&args[1..]),
         Some("skills" | "skill") => skills::cmd(&args[1..]),
@@ -570,7 +606,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "skills", "doctor", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "doctor", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

@@ -119,6 +119,44 @@ mod whole {
     use super::*;
 
     #[derive(Default)]
+    pub struct AsWide;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for AsWide {
+        const NAME: &'static str = "ChuckAsWide";
+        type Type = super::AsWide;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for AsWide {
+        fn dispose(&self) {
+            if let Some(c) = self.obj().first_child() {
+                c.unparent();
+            }
+        }
+    }
+
+    impl WidgetImpl for AsWide {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            self.obj().first_child().map_or(gtk::SizeRequestMode::ConstantSize, |c| c.request_mode())
+        }
+
+        fn measure(&self, way: gtk::Orientation, size: i32) -> (i32, i32, i32, i32) {
+            let Some(c) = self.obj().first_child() else { return (0, 0, -1, -1) };
+            // (never asked how tall it is when it's narrower than it can be)
+            let size = if way == gtk::Orientation::Vertical && size >= 0 { size.max(c.measure(gtk::Orientation::Horizontal, -1).0) } else { size };
+            let m = c.measure(way, size);
+            (m.0, m.1, -1, -1)
+        }
+
+        fn size_allocate(&self, w: i32, h: i32, _: i32) {
+            if let Some(c) = self.obj().first_child() {
+                c.allocate(w.max(c.measure(gtk::Orientation::Horizontal, -1).0), h, -1, None);
+            }
+        }
+    }
+
+    #[derive(Default)]
     pub struct AsTall;
 
     #[glib::object_subclass]
@@ -159,6 +197,21 @@ glib::wrapper! {
     /// Something that scrolls, inside of something that scrolls: as tall as it would like to be. (The outer one
     /// gives it the least it can do with, a few lines, as soon as there isn't room for everything.)
     pub struct AsTall(ObjectSubclass<whole::AsTall>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+glib::wrapper! {
+    /// A side of the window that is never narrower than it can be, whatever it is given: what doesn't fit is cut off. (When
+    /// the window gets narrow in one go, unmaximized or put beside another, libadwaita lays it out once the way it was before
+    /// it lets the sides float: they get what the middle leaves over, a few pixels.)
+    pub struct AsWide(ObjectSubclass<whole::AsWide>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl AsWide {
+    pub fn new(c: &impl IsA<gtk::Widget>) -> AsWide {
+        let t: AsWide = glib::Object::builder().property("overflow", gtk::Overflow::Hidden).build();
+        c.as_ref().set_parent(&t);
+        t
+    }
 }
 
 impl AsTall {

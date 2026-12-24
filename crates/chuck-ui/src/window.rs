@@ -2102,17 +2102,18 @@ pub fn build(app: &adw::Application, opts: Options) {
         };
     });
     content.set_content(Some(&split));
-    let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&pane)
+    let outer = adw::OverlaySplitView::builder().sidebar_position(gtk::PackType::Start).sidebar(&crate::wrap::AsWide::new(&pane))
         .content(&content).show_sidebar(show_chats).min_sidebar_width(240.0).max_sidebar_width(280.0)
         .sidebar_width_fraction(0.21).build();
     // (one button at a time: the one that hides it is on it)
     outer.bind_property("show-sidebar", &chats_btn, "visible").invert_boolean().sync_create().build();
     // (a side that is put away stays where nobody sees it, the keyboard with it: that goes back to where one writes)
-    for (split, side) in [(&outer, pane.upcast_ref::<gtk::Widget>()), (&split, panel.root.upcast_ref())] {
-        let (side, input) = (side.clone(), input.clone());
+    for split in [&outer, &split] {
+        let input = input.clone();
         split.connect_show_sidebar_notify(move |s| {
             let at = s.root().and_downcast::<gtk::Window>().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
-            if !s.shows_sidebar() && at.is_some_and(|a| a.is_ancestor(&side)) {
+            // (the one on the right is another one in every conversation)
+            if !s.shows_sidebar() && s.sidebar().zip(at).is_some_and(|(side, a)| a.is_ancestor(&side)) {
                 input.grab_focus();
             }
         });

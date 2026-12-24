@@ -109,11 +109,11 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
                 }
                 eprintln!();
             }
-            let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "ibus", "Locale not supported", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema"];
-            // GTK's own, with menus opened by code and no window manager; and the one frame in which
-            // libadwaita has the new width of a window and still the old arrangement of its sides
-            let gtks = ["GDK_IS_SURFACE (surface)' failed", "gdk_monitor_get_geometry", "'for_size >= -1' failed", "without a current allocation", "unexpected blinking"].iter().any(|m| said.contains(m))
-                || said.contains("attempt to allocate") && said.split(['-', ' ']).filter_map(|n| n.parse::<i64>().ok()).all(|n| n < 5000);
+            let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "ibus", "Locale not supported", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema", "Failed to launch handler"];
+            // GTK's own: a menu whose place is beside the screen, what it draws again before it's laid out, its cursor, and a window
+            // that is dragged with nobody to manage it (GTK does that itself then, and loses count of what is pressed). And a tooltip
+            // that asks one of GTK's own menus, as text fields have, for its place when it's closed (`mouse` looks after Chuck's)
+            let gtks = ["gdk_monitor_get_geometry", "GDK_IS_SURFACE (surface)' failed", "without a current allocation", "unexpected blinking", "Broken accounting of active state"].iter().any(|m| said.contains(m));
             if !gtks && !machine.iter().any(|m| said.contains(m)) {
                 let at = n2.lock().unwrap().clone();
                 eprintln!("{level:?} after {at}: {said}");

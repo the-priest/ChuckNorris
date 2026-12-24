@@ -88,7 +88,7 @@ impl Suggest {
         focus.connect_leave(move |_| if let Some(s) = w.upgrade() { s.pop.popdown() });
         input.add_controller(focus);
         let p = s.pop.clone();
-        over.connect_destroy(move |_| if p.parent().is_some() { p.unparent() });
+        over.connect_destroy(move |_| crate::away(&p));
         s
     }
 

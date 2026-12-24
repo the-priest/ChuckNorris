@@ -287,7 +287,8 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck ask "what changed in GTK 4.16?"` | an answer; nothing is changed |
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
 | `chuck effort [LEVEL]` | how hard it thinks, from now on |
-| `chuck continue` · `chuck rewind` | carry on a job · put a folder back |
+| `chuck continue` | carry on a job |
+| `chuck diff` · `chuck rewind` | what the last job changed in a folder · put it back |
 | `chuck kept` | what it deleted or wrote over elsewhere: bring it back |
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |
 | `chuck devices` · `connect` · `on` · `kit` | your other machines |

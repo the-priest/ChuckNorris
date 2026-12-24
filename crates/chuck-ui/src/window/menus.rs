@@ -74,7 +74,7 @@ pub(super) fn menu_at(on: &impl IsA<gtk::Widget>, x: f32, y: f32) -> (gtk::Popov
     pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     pop.connect_closed(|p| {
         let p = p.clone();
-        crate::next(move || p.unparent());
+        crate::next(move || crate::away(&p));
     });
     (pop, col)
 }

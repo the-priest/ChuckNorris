@@ -337,8 +337,8 @@ impl Session {
         // (a question in between doesn't take away the way back from the job before it)
         if let Some(cp) = report.checkpoint.clone() {
             let folder = &report.folder;
-            hint(if self.chat { "/undo puts every file back".into() } else {
-                format!("Put {} back as it was:  chuck rewind -C {} {}", folder.file_name().unwrap_or_default().to_string_lossy(), look::typed(folder), &cp[..10]) });
+            hint(if self.chat { "/diff shows every change, /undo puts it all back".into() } else {
+                format!("See what changed:  chuck diff -C {0}\nPut it back as it was:  chuck rewind -C {0} {1}", look::typed(folder), &cp[..10]) });
             self.undo = Some((folder.clone(), cp));
         }
         self.paused = report.resume.clone();
@@ -434,6 +434,7 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /access full|no-limits|ask|look    what Chuck may do in this chat without asking
   /model [name]            the models on your account, or choose one
   /effort [level]          how hard the AI thinks in this chat: auto, off, low, medium, high, max
+  /diff                    what the last job that changed a project changed in it
   /undo                    put every file back as it was before the last job that changed one
   /skills [name]           the how-tos Chuck has, or what one says
   /NAME [what]             start one of them: /debugging the login test fails
@@ -542,6 +543,17 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                         se.folder = p;
                     }
                     None => eprintln!("There is no folder {rest}."),
+                }
+                continue;
+            }
+            "/diff" => {
+                match &se.undo {
+                    Some((folder, cp)) => match chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|sh| sh.diff_since(cp, 2_000_000)) {
+                        Ok(d) if d.trim().is_empty() => eprintln!("Nothing is different from before it."),
+                        Ok(d) => look::say_diff(&d),
+                        Err(e) => eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&e.to_string())),
+                    },
+                    None => eprintln!("There is nothing to show: no job in this chat has changed a project."),
                 }
                 continue;
             }
