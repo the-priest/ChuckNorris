@@ -749,8 +749,12 @@ impl<'a> LeadRun<'a> {
             if !ran.is_empty() && gaps.iter().all(|g| matches!(g, Unmet::VerifyCommandNotRun(..) | Unmet::NoEvidence(..)
                 | Unmet::NotVerifiedSinceLastChange | Unmet::VerificationFailing(_)))
             {
-                ran.push(format!("[done REFUSED by the gate: the criteria's checks were run just now (above), and {} did not pass. Put the cause right, \
-                    then ```done``` again: it runs them itself]", checks.join(", ")));
+                ran.push(if checks.is_empty() {
+                    format!("[done REFUSED by the gate: the criteria's checks were run just now (above), but that doesn't prove the job yet:\n- {}]", list(&once_each(gaps)))
+                } else {
+                    format!("[done REFUSED by the gate: the criteria's checks were run just now (above), and {} did not pass. Put the cause right, \
+                        then ```done``` again: it runs them itself]", checks.join(", "))
+                });
             } else {
                 let how = if checks.is_empty() { "" } else { "\nThe criteria's own checks run by themselves at ```done```, once nothing else is missing" };
                 ran.push(format!("[done REFUSED by the gate — still missing:\n- {}{how}]", list(&once_each(gaps))));
@@ -1179,7 +1183,7 @@ impl<'a> LeadRun<'a> {
             if self.last_msgs.is_empty() {
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
             }
-            let reply = match crate::agent::think_as(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
+            let (reply, told) = match crate::agent::think_told(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
                 Ok(r) => r,
                 Err(h) => return self.pause(&h.describe()),
             };
@@ -1401,6 +1405,13 @@ impl<'a> LeadRun<'a> {
                     if wrong > 5 {
                         gave_up = Some(format!("the AI ({model}) wrote its commands in a way that can't run, {wrong} times in a row"));
                     }
+                } else if let Some(note) = told.as_ref().filter(|_| said.trim().is_empty()) {
+                    // (three times over, each time asked again with a penalty on repeating)
+                    wrong += 3;
+                    if wrong > 5 {
+                        gave_up = Some(format!("the AI ({model}) went on repeating itself, however often it was stopped"));
+                    }
+                    notes.push(note.clone());
                 } else if said.trim().is_empty() {
                     wrong += 1;
                     if wrong == 3 {
@@ -1529,6 +1540,8 @@ impl<'a> LeadRun<'a> {
             if !gate_line.is_empty() {
                 notes.push(gate_line);
             }
+            // (what stood before the circle was done)
+            notes.extend(told.filter(|t| !notes.contains(t)));
             if !fb.is_empty() {
                 notes.insert(0, crate::agent::tool_results(&crate::make::hide(&self.keys, fb.join("\n\n"))));
             }

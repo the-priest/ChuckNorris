@@ -789,6 +789,13 @@ pub fn think_with(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
 /// each: the agent's own, the full `max_tokens`).
 pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
                 reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<String, Halt> {
+    think_told(ctx, id, model, convo, tags, reasoning, max_tokens).map(|r| r.0)
+}
+
+/// [`think_as`], and what the AI (and nobody else) is to hear about its reply when it had to be stopped.
+pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
+                reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<(String, Option<String>), Halt> {
+    let mut told = None;
     let tools = ((ctx.cfg.native_tools != convo.other_way) && !tags.is_empty()).then(|| crate::schemas::tools(tags));
     let mut msgs = convo.msgs.clone();
     let mut text = String::new();
@@ -876,7 +883,8 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                     add_to_ask(&mut msgs, &note);
                     continue;
                 }
-                Ok(chuck_model::Outcome { text: format!("{}\n\n{note}", kept.trim_end()), usage: Some(usage), finish: Some("stop".into()),
+                told = Some(note);
+                Ok(chuck_model::Outcome { text: kept.trim_end().to_string(), usage: Some(usage), finish: Some("stop".into()),
                                           model: req.model.clone(), ..Default::default() })
             }
             (r, _) => r,
@@ -1071,7 +1079,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         }
     }
     ctx.kernel.note(id, "acting");
-    Ok(chuck_tools::without_thoughts(&text).into_owned())
+    Ok((chuck_tools::without_thoughts(&text).into_owned(), told))
 }
 
 #[cfg(test)]

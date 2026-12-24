@@ -1,5 +1,18 @@
 # Changelog
 
+## 19.15.2
+
+- **Far too long things no longer freeze the window.** A key of 30,000 letters, a picture written as text, a question with pages behind every
+  choice: the window could stand still for ten seconds and more. In an answer such a word now has a block of its own that you can copy, in
+  lists and tables it is shortened, and a command that waits for your yes is still shown to its last letter. The same for a key you paste
+  into the message box: it took eight seconds, and is there at once now.
+- **What Chuck tells an AI that repeats itself is no longer shown to you as its answer.** Only the AI gets it. One that goes on repeating
+  itself, however often it is stopped, ends the job with that as the reason.
+- A table with whole pages in its cells slides sideways instead of pushing the chat aside.
+- The voice cleans up very long answers without holding up the window.
+- An AI whose checks prove nothing is told so in a whole sentence; it read "and  did not pass" before.
+- New test: an AI that writes far too much of everything.
+
 ## 19.15.1
 
 - **A conversation that begins with something long no longer makes the window crawl.** Paste a log of 60,000 letters as your first message,

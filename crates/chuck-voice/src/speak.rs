@@ -713,15 +713,19 @@ impl Voice {
             i.lang = Some(l);
             l
         };
-        let clean = at_most(clean::clean_in(text, lang), p.max_chars);
-        if clean.is_empty() {
-            return 0;
-        }
+        let most = p.max_chars;
+        // (a long one is made ready beside: pages of it take a second, and whoever asked goes on)
+        let ready = if text.len() > 6000 { None } else {
+            match at_most(clean::clean_in(text, lang), most) { c if c.is_empty() => return 0, c => Some(c) }
+        };
+        let text = if ready.is_none() { text.to_string() } else { String::new() };
         let gen = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         let me = self.clone();
         let p = p.clone();
         let started = std::thread::Builder::new().name("speak".into()).spawn(move || {
+            let clean = ready.unwrap_or_else(|| at_most(clean::clean_in(&text, lang), most));
             match me.way(&p, lang, gen) {
+                _ if clean.is_empty() => {}
                 Ok(Way::Kokoro(who)) => me.speak_kokoro(&clean, gen, &p, who, lang),
                 Ok(Way::Files(e)) => me.speak_files(&clean::pieces(&clean, 240), gen, &p, e, lang),
                 Err(e) => me.inner.lock().unwrap().trouble = Some((gen, e)),

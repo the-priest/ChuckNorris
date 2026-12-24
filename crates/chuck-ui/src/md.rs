@@ -257,6 +257,62 @@ fn page(t: &str) -> Option<usize> {
     t[from..].find("\n\n").map(|i| from + i)
 }
 
+/// More letters than this without a blank between them are nothing to read: a key, a picture as text.
+const ENDLESS: usize = 3000;
+
+/// (Chinese, Japanese and Thai have no blanks, and are words all the same. Of a link only what it is called is seen.)
+fn endless(w: &str, most: usize) -> bool {
+    w.len() > most && !w.contains("](") && w.bytes().filter(u8::is_ascii).count() * 10 > w.len() * 9
+}
+
+/// An endless word stands in a block of its own, that doesn't wrap and can be copied. Where to break it in a line is
+/// tried again for each line of it: one of 40,000 letters stopped the window for thirteen seconds.
+fn set_apart(text: &str) -> std::borrow::Cow<'_, str> {
+    let is = |w: &str| endless(w, ENDLESS);
+    if !text.split(char::is_whitespace).any(is) {
+        return text.into();
+    }
+    let (mut out, mut open) = (String::with_capacity(text.len() + 64), None::<usize>);
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        let was = open;
+        open = match (open, fence(t.trim_end())) { (None, f) => f, (Some(n), _) if ends(line, n) => None, (o, _) => o };
+        // (a table's cells are cut where they are read)
+        if was.is_some() || open.is_some() || t.starts_with('|') {
+            out.push_str(line);
+            continue;
+        }
+        let mut rest = line;
+        while let Some(w) = rest.split(char::is_whitespace).find(|w| is(w)) {
+            let at = w.as_ptr() as usize - rest.as_ptr() as usize;
+            let (before, word) = (rest[..at].trim_end(), w.trim_matches('`'));
+            // (a bullet or a # with nothing behind it says nothing)
+            if !before.trim_start().trim_end_matches(['.', ')']).chars().all(|c| "-*+•#>".contains(c) || c.is_ascii_digit()) {
+                out.push_str(before);
+            }
+            out.push_str(&format!("\n````\n{word}\n````\n"));
+            rest = rest[at + w.len()..].trim_start_matches([' ', '\t']);
+        }
+        out.push_str(rest);
+    }
+    out.into()
+}
+
+/// Where there is no room for a block: of an endless word its beginning.
+pub fn cut_words(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.split(char::is_whitespace).any(|w| endless(w, 1000)) {
+        return s.into();
+    }
+    s.split_inclusive(char::is_whitespace).map(|w| {
+        let word = w.trim_end();
+        if !endless(word, 1000) {
+            return w.to_string();
+        }
+        let ticks = if word.starts_with('`') && word.ends_with('`') { "`" } else { "" };
+        format!("{}…{ticks}{}", word.chars().take(300).collect::<String>(), &w[word.len()..])
+    }).collect::<String>().into()
+}
+
 /// How many ticks open a block of code here.
 fn fence(t: &str) -> Option<usize> {
     let n = ticks(t);
@@ -281,7 +337,7 @@ fn fenced<'a>(line: &str, ticks: usize, lines: &mut impl Iterator<Item = &'a str
 /// What someone typed or pasted, as they wrote it: only code and addresses
 /// are more than words (`2*3*4`, `# this`, `- that` stay what they are).
 pub fn own(text: &str) -> Vec<Part> {
-    let text = chuck_tools::close_up(&crate::shown(text)).to_string();
+    let text = set_apart(&chuck_tools::close_up(&crate::shown(text))).into_owned();
     let addresses = |s: &str| { let mut held = Vec::new(); let m = links(s, &mut held); put_back(m, &held) };
     let mut parts: Vec<Part> = Vec::new();
     let mut lines = text.lines();
@@ -410,9 +466,9 @@ fn half(l: &str) -> Option<(usize, &'static str)> {
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
-    let (text, formulas) = crate::formula::hold(&chuck_tools::close_up(&crate::shown(text)));
+    let (text, formulas) = crate::formula::hold(&set_apart(&chuck_tools::close_up(&crate::shown(text))));
     let text = text.as_str();
-    let cell = |c: &String| inline(&escape(&unhtml(&escapes::hold(c))));
+    let cell = |c: &String| inline(&escape(&unhtml(&escapes::hold(&cut_words(c)))));
     let mut parts = Vec::new();
     let mut prose: Vec<String> = Vec::new();
     let mut lines = text.lines().peekable();
@@ -536,6 +592,26 @@ pub fn parse(text: &str) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     /// However much of a reply is shown while it comes, no mark is seen that will be gone in the next moment.
+    #[test]
+    fn an_endless_word_stands_apart() {
+        let key = "Ab3/".repeat(5000);
+        let code = |t: &str| Part::Code { lang: String::new(), text: t.into() };
+        for t in [format!("the key is {key} and no more"), format!("the key is `{key}` and no more")] {
+            assert_eq!(parse(&t), [Part::Prose("the key is".into()), code(&key), Part::Prose("and no more".into())]);
+            assert_eq!(own(&t), [Part::Prose("the key is".into()), code(&key), Part::Prose("and no more".into())]);
+        }
+        assert_eq!(parse(&format!("- {key}\n- two")), [code(&key), Part::List(vec![(0, "•".into(), "two".into())])]);
+        assert_eq!(parse(&format!("# {key}")), [code(&key)]);
+        // what has its place already, and what are words in a writing without blanks, stay as they are
+        for t in [format!("```\n{key}\n```"), "漢字".repeat(4000), format!("[the picture](data:image/png;base64,{key})"), "word ".repeat(9000)] {
+            assert_eq!(set_apart(&t), t);
+        }
+        // a table's cell shows its beginning
+        let Part::Table { rows, .. } = &parse(&format!("| a | b |\n|---|---|\n| {key} | x |"))[0] else { panic!("a table") };
+        assert!(rows[0][0].len() < 400 && rows[0][0].ends_with('…'), "{}", rows[0][0].len());
+        assert_eq!(cut_words(&format!("no such file: {key} ok")), format!("no such file: {}… ok", "Ab3/".repeat(75)));
+    }
+
     #[test]
     fn a_notice_has_code_in_it_and_nothing_else() {
         assert_eq!(coded("Deletes: `rm **/*_old_*` & more"), "Deletes: <span font_family=\"JetBrains Mono, monospace\" size=\"92%\">rm **/*_old_*</span> &amp; more");

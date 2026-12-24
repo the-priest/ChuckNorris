@@ -7,19 +7,19 @@ rust-version.workspace = true
 build = "build.rs"
 
 [dependencies]
-chuck-code = { version = "19.15.1", path = "../chuck-code" }
-chuck-core = { version = "19.15.1", path = "../chuck-core" }
-chuck-daemon = { version = "19.15.1", path = "../chuck-daemon" }
-chuck-device = { version = "19.15.1", path = "../chuck-device" }
-chuck-mail = { version = "19.15.1", path = "../chuck-mail" }
-chuck-mcp = { version = "19.15.1", path = "../chuck-mcp" }
-chuck-model = { version = "19.15.1", path = "../chuck-model" }
-chuck-office = { version = "19.15.1", path = "../chuck-office" }
-chuck-sandbox = { version = "19.15.1", path = "../chuck-sandbox" }
-chuck-store = { version = "19.15.1", path = "../chuck-store" }
-chuck-tools = { version = "19.15.1", path = "../chuck-tools" }
-chuck-voice = { version = "19.15.1", path = "../chuck-voice" }
-chuck-web = { version = "19.15.1", path = "../chuck-web" }
+chuck-code = { version = "19.15.2", path = "../chuck-code" }
+chuck-core = { version = "19.15.2", path = "../chuck-core" }
+chuck-daemon = { version = "19.15.2", path = "../chuck-daemon" }
+chuck-device = { version = "19.15.2", path = "../chuck-device" }
+chuck-mail = { version = "19.15.2", path = "../chuck-mail" }
+chuck-mcp = { version = "19.15.2", path = "../chuck-mcp" }
+chuck-model = { version = "19.15.2", path = "../chuck-model" }
+chuck-office = { version = "19.15.2", path = "../chuck-office" }
+chuck-sandbox = { version = "19.15.2", path = "../chuck-sandbox" }
+chuck-store = { version = "19.15.2", path = "../chuck-store" }
+chuck-tools = { version = "19.15.2", path = "../chuck-tools" }
+chuck-voice = { version = "19.15.2", path = "../chuck-voice" }
+chuck-web = { version = "19.15.2", path = "../chuck-web" }
 flate2 = "1.1"
 libc = "0.2"
 regex = "1.13.1"

@@ -1897,6 +1897,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     in_overlay.add_overlay(&hint);
     let h2 = hint.clone();
     input.buffer().connect_changed(move |b| h2.set_visible(b.char_count() == 0));
+    crate::in_stretches(&input);
     let comp = gtk::Box::new(gtk::Orientation::Vertical, 4);
     comp.add_css_class("composer");
     let attach = crate::wrap::Wrap::new(8, false);

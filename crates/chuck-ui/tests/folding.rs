@@ -91,7 +91,7 @@ fn main() {
             assert!(!split.shows_sidebar());
             // (once it has its place)
             let f = fold(chat)?;
-            if top(&f, chat) <= 0.0 {
+            if f.height() == 0 || top(&f, chat) <= 0.0 {
                 return None;
             }
             at.set(top(&f, chat));

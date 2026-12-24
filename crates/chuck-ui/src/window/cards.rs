@@ -387,7 +387,10 @@ fn columns(head: &[String], rows: &[Vec<String>], lean: &[chuck_core::Lean]) -> 
     let mut cols = vec![1; rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1)];
     for r in std::iter::once(head).chain(rows.iter().map(Vec::as_slice)) {
         for (w, m) in cols.iter_mut().zip(r) {
-            *w = plain(m).split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).clamp(*w, 16);
+            let m = plain(m);
+            // (a page in a cell gets a least width: see `steady`)
+            let least = if m.len() > 1000 { 12 } else { 0 };
+            *w = m.split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).max(least).clamp(*w, 16);
         }
     }
     let least = cols.iter().map(|c| c + 3).sum::<usize>();
@@ -511,7 +514,8 @@ fn heading(kind: &str) -> (String, String) {
         if loud { capital(&s.to_lowercase()) } else { s.to_string() }
     };
     let (a, b) = kind.trim_start_matches("⏰ ").split_once(" · ").unwrap_or((kind.trim_start_matches("⏰ "), ""));
-    (calm(a), calm(b))
+    // (each has one line at most, and is cut where the card ends)
+    (one_line(&calm(a), 200), one_line(&calm(b), 300))
 }
 
 /// The picture beside a card's name.
@@ -573,14 +577,14 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     chip.set_wrap(false);
     chip.set_valign(gtk::Align::Center);
     top.append(&chip);
-    let what = label(if b.title.is_empty() { &b.url } else { &b.title }, &["card-why"]);
+    let what = label(&one_line(if b.title.is_empty() { &b.url } else { &b.title }, 300), &["card-why"]);
     what.set_wrap(false);
     what.set_ellipsize(pango::EllipsizeMode::Middle);
     what.set_tooltip_text(Some(&crate::shown(&format!("{}{}", b.url, if b.engine.is_empty() { String::new() } else { format!("\nin {}", b.engine) }))));
     top.append(&what);
     body.append(&top);
     for e in b.errors.iter().take(5).chain(missed.into_iter().take(3)) {
-        body.append(&label(e, &["cmd-text", "err-text"]));
+        body.append(&label(&md::cut_words(e), &["cmd-text", "err-text"]));
     }
     if let Some(p) = b.shot.as_deref().filter(|p| Path::new(p).is_file()) {
         let pic = gtk::Picture::for_filename(p);
@@ -603,7 +607,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let more = |title: String, items: &[String]| {
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 2);
         for it in items {
-            let l = label(it, &["cmd-text"]);
+            let l = label(&md::cut_words(it), &["cmd-text"]);
             l.set_selectable(true);
             inner.append(&l);
         }
@@ -722,7 +726,7 @@ fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
 pub(super) fn step_row(e: &Entry) -> Option<gtk::Box> {
     match e {
         Entry::Did { tool, arg, ok, summary, out } => Some(did_row(tool, arg, *ok, summary, out)),
-        Entry::Note { kind, text } => Some(note_row(kind, &markup(&md::coded(&crate::sentence(&chuck_tools::close_up(text))), &[]))),
+        Entry::Note { kind, text } => Some(note_row(kind, &markup(&md::coded(&crate::sentence(&md::cut_words(&chuck_tools::close_up(text)))), &[]))),
         Entry::Act { markup: m } => {
             // kept by an older Chuck, in its own colours: the words are what matters
             static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -795,15 +799,18 @@ fn turn(words: &str) -> &'static str {
 
 /// A line among the steps that isn't one: a warning, a turn the job took.
 fn note_row(kind: &str, words: &gtk::Label) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    let row = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    // (a grid: see `list_row`)
+    let two = gtk::Grid::builder().column_spacing(10).build();
+    row.append(&two);
     row.add_css_class("did");
     row.add_css_class(match kind { "warn" => "did-warn", "step" => "did-step", _ => "did-dim" });
     let icon = crate::icons::image(match kind { "warn" => "warn", "step" => turn(&words.text()), _ => "info" });
     icon.set_valign(gtk::Align::Start);
     icon.set_margin_top(2);
-    row.append(&icon);
+    two.attach(&icon, 0, 0, 1, 1);
     words.add_css_class("did-note");
-    row.append(words);
+    two.attach(words, 1, 0, 1, 1);
     row
 }
 
@@ -977,7 +984,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     }
     let mut first = why.chars();
     let why_line = first.next().map(|c| c.to_uppercase().collect::<String>() + first.as_str()).unwrap_or_default();
-    body.append(&prose_of(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?']) { "" } else { "." }), "card-why"));
+    body.append(&prose_of(&format!("{why_line}{}", if why_line.ends_with(['.', '!', '?', '…']) { "" } else { "." }), "card-why"));
     if !outside.is_empty() {
         body.append(&label(&format!("It reaches: {}", outside.iter().map(|p| super::menus::tilde(Path::new(p))).collect::<Vec<_>>().join(", ")), &["card-why"]));
     }
@@ -1181,19 +1188,21 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     });
     for o in &options {
         let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let name = label(&o.label, &["prose"]);
+        // (a grid: see `list_row`)
+        let top = gtk::Grid::builder().column_spacing(10).build();
+        // (short enough for the others to be in sight: what is sent is all of it)
+        let name = label(&chuck_core::evidence::clip(&o.label, 300), &["prose"]);
         name.set_hexpand(true);
-        top.append(&name);
+        top.attach(&name, 0, 0, 1, 1);
         if o.recommended {
             let tag = label("Chuck's pick", &["pick-tag"]);
             tag.set_wrap(false);
             tag.set_valign(gtk::Align::Center);
-            top.append(&tag);
+            top.attach(&tag, 1, 0, 1, 1);
         }
         row.append(&top);
         if !o.why.is_empty() {
-            row.append(&label(&o.why, &["sub"]));
+            row.append(&label(&chuck_core::evidence::clip(&o.why, 600), &["sub"]));
         }
         let b = gtk::Button::builder().child(&row).hexpand(true).build();
         b.add_css_class("ask-option");

@@ -171,20 +171,20 @@ impl Cmd {
 
 /// A goal, how it stands, and behind it how that is known.
 fn goal((id, text, verify, ev): &Goal, stands: Stands, news: bool) -> Unfold {
-    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let head = gtk::Grid::builder().column_spacing(8).build();
     let (pic, how) = match stands { Stands::Reached => ("check", "ok"), Stands::Again => ("check", "again"), Stands::NotYet => ("circle", "todo") };
     let i = icon(pic, &["step-icon", how]);
     if news {
         i.add_css_class("just-now");
     }
-    head.append(&i);
+    head.attach(&i, 0, 0, 1, 1);
     let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    words.append(&label(&crate::sentence(text), &["step-text"]));
+    words.append(&label(&crate::sentence(&chuck_core::evidence::clip(text, 600)), &["step-text"]));
     if stands == Stands::Again {
         words.append(&label("Something changed since: checked once more before it's done", &["goal-again"]));
     }
     words.set_hexpand(true);
-    head.append(&words);
+    head.attach(&words, 1, 0, 1, 1);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
     body.add_css_class("panel-detail");
     if let Some(v) = verify {

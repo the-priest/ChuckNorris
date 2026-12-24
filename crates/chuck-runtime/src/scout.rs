@@ -2,7 +2,7 @@
 //! commands checked to change nothing, then writes what it found. A daemon
 //! is one; so is each helper of a ```team```.
 
-use crate::agent::{think_as, Convo, Ctx, Halt};
+use crate::agent::{think_told, Convo, Ctx, Halt};
 use crate::events::Event;
 use crate::exec::{research, LeadCall};
 use chuck_core::evidence::{clip, fit};
@@ -151,7 +151,7 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
         }
         convo.fit(crate::agent::room(ctx, &model) / 2);
         let thinks = (thought > 0).then_some(chuck_model::Reasoning { budget: thought, ..ctx.cfg.reasoning });
-        let reply = match think_as(ctx, id, &model, &convo, TAGS, thinks, None) {
+        let (reply, told) = match think_told(ctx, id, &model, &convo, TAGS, thinks, None) {
             Ok(r) => r,
             Err(Halt::Stopped) => return (1, "(stopped)".to_string()),
             Err(h) => return (1, format!("(stopped: {})", h.describe())),
@@ -166,6 +166,14 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
         odd_ones += strange as u32;
         if (warned || odd_ones > 3) && calls.is_empty() && writes.is_empty() && (strange || chuck_tools::native_tool_markup(&reply)) {
             return (1, "(this helper wrote its calls in a way that can't run: it found nothing)".to_string());
+        }
+        if calls.is_empty() && writes.is_empty() && reply.trim().is_empty() {
+            // (it went in circles, or said nothing: no report)
+            if warned {
+                return (1, "(this helper had nothing to say)".to_string());
+            }
+            convo.user(told.as_deref().unwrap_or("[your reply was empty: go on with the tools, or write the REPORT]"));
+            continue;
         }
         if calls.is_empty() && writes.is_empty() {
             // a call written so nothing could run is not the report
@@ -204,7 +212,8 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
                                             summary: out.lines().next().unwrap_or("").chars().filter(|c| *c != '\0').take(200).collect() });
             fb.push(out);
         }
-        convo.user(&crate::agent::tool_results(&fb.join("\n\n")));
+        let results = crate::agent::tool_results(&fb.join("\n\n"));
+        convo.user(&told.map_or_else(|| results.clone(), |t| format!("{results}\n\n{t}")));
     }
     (0, "(no report: it ran out of steps)".to_string())
 }

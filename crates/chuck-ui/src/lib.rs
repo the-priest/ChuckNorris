@@ -91,11 +91,10 @@ fn said_when(stamp: &str, today: &str, yesterday: &str) -> String {
 
 /// Words on the screen, as wide as their place lets them be.
 pub(crate) fn label(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = gtk::Label::builder().label(&*shown(text)).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
-    // (a hyphen where a key or an address is broken would look like a part of it)
-    let plain = pango::AttrList::new();
-    plain.insert(pango::AttrInt::new_insert_hyphens(false));
-    l.set_attributes(Some(&plain));
+    // (a command is shown to its last letter: you say yes to it)
+    let text = if classes.contains(&"cmd-text") { text.into() } else { md::cut_words(text) };
+    let l = gtk::Label::builder().label(&*shown(&text)).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
+    l.set_attributes(Some(&plain_look(&l.text())));
     for c in classes {
         l.add_css_class(c);
     }
@@ -106,10 +105,75 @@ pub(crate) fn label(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+/// Texts longer than this are laid out in stretches.
+const LONG: usize = 400;
+
+/// What every label of these words looks like.
+pub(crate) fn plain_look(text: &str) -> pango::AttrList {
+    let list = pango::AttrList::new();
+    // (a hyphen where a key or an address is broken would look like a part of it)
+    list.insert(pango::AttrInt::new_insert_hyphens(false));
+    for r in stretches(text).into_iter().step_by(2) {
+        let mut a = pango::AttrInt::new_fallback(true);
+        a.set_start_index(r.start as u32);
+        a.set_end_index(r.end as u32);
+        list.insert(a);
+    }
+    list
+}
+
+/// For each line of a word without an end (a key, a picture as text) Pango shapes all the rest of it anew: one of
+/// 6,000 letters took seven seconds. What has an attribute of its own is shaped by itself, so every second stretch
+/// gets one that changes nothing (take another font where a letter is missing). Every second: GTK makes one of
+/// neighbours that are the same.
+fn stretches(text: &str) -> Vec<std::ops::Range<usize>> {
+    // (never between letters that belong together: an accent, joined writing)
+    let own = |c: char| c.is_ascii() || matches!(c, '\u{3000}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{ff01}'..='\u{ff60}');
+    let (mut all, mut from, mut was) = (vec![], 0, ' ');
+    if text.len() > LONG {
+        for (i, c) in text.char_indices() {
+            if i - from >= 100 && was == ' ' || i - from >= 160 && own(was) && own(c) {
+                all.push(from..i);
+                from = i;
+            }
+            was = c;
+        }
+        all.push(from..text.len());
+    }
+    all
+}
+
+/// The same for a field somebody types in or pastes a key into. (Here only one attribute divides the words: no other
+/// font. So it is for letters that every font has.)
+pub(crate) fn in_stretches(v: &gtk::TextView) {
+    let tag = gtk::TextTag::builder().fallback(false).build();
+    v.buffer().tag_table().add(&tag);
+    v.buffer().connect_changed(move |b| {
+        let (from, to) = b.bounds();
+        b.remove_tag(&tag, &from, &to);
+        let t = b.text(&from, &to, true);
+        if t.len() <= LONG || !t.split(char::is_whitespace).any(|w| w.len() > LONG) {
+            return;
+        }
+        let mut at = 0;
+        for (n, r) in stretches(&t).into_iter().enumerate() {
+            let end = at + t[r.clone()].chars().count() as i32;
+            if n % 2 == 0 && t[r].is_ascii() {
+                b.apply_tag(&tag, &b.iter_at_offset(at), &b.iter_at_offset(end));
+            }
+            at = end;
+        }
+    });
+}
+
 /// How narrow a label with a word of hundreds of letters (a key, a hash, an
 /// address) or a page of words could get is worked out letter by letter, for
 /// up to a second, again and again: such a one gets a least width.
 fn steady(l: &gtk::Label) {
+    let t = l.text();
+    if t.len() > LONG {
+        l.set_attributes(Some(&plain_look(&t)));
+    }
     // (a table's cell stands beside others)
     let least = if l.has_css_class("md-cell") { 12 } else { 24 };
     if l.width_chars() < least && l.wraps() && (l.text().len() > 1000 || l.text().split(char::is_whitespace).any(|w| w.len() > 120 && w.chars().count() > 120)) {
@@ -280,6 +344,23 @@ pub fn run(mut opts: Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_text_is_laid_out_in_stretches_that_keep_together_what_belongs_together() {
+        let key = "aB3/".repeat(2000);
+        for t in [key.clone(), "a word and one more ".repeat(300), "漢字".repeat(900), "مرحبا بك في ".repeat(200), format!("e\u{301}{key}é"), "é".repeat(3000), "😀".repeat(600)] {
+            let all = super::stretches(&t);
+            assert_eq!(all.iter().map(|r| &t[r.clone()]).collect::<String>(), t, "nothing is left out");
+            for r in &all[1..] {
+                let (a, b) = (t[..r.start].chars().next_back().unwrap(), t[r.start..].chars().next().unwrap());
+                assert!(a == ' ' || a.is_ascii() && b.is_ascii() || a > '\u{3000}' && b > '\u{3000}' && a < '\u{ff61}', "{a:?} and {b:?} are apart");
+            }
+        }
+        assert!(super::stretches(&key).iter().all(|r| r.len() <= 161));
+        assert!(super::stretches("short").is_empty());
+        // (joined writing without a blank stays one)
+        assert_eq!(super::stretches(&"ب".repeat(900)).len(), 1);
+    }
+
     #[test]
     fn of_what_a_desktop_wants_on_top_the_buttons_stay() {
         for (is, was) in [(":minimize,maximize,close", "icon:minimize,maximize,close"), (":close", "appmenu:close"), ("close,maximize:", "close,maximize:icon,menu"),

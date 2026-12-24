@@ -48,7 +48,9 @@ mod imp {
 
         fn measure(&self, way: gtk::Orientation, other: i32) -> (i32, i32, i32, i32) {
             let Some(l) = self.label.get() else { return (0, 0, -1, -1) };
-            let (least, best, a, b) = l.measure(way, other);
+            // (how wide it would be in some height: as wide as ever. To find out, GTK lays it out in one width after the
+            // other, and a word of thousands of letters took it many seconds)
+            let (least, best, a, b) = l.measure(way, if way == gtk::Orientation::Horizontal { -1 } else { other });
             // (Pango breaks a line with the room beside code counted, and says how wide it is without)
             let more = if way == gtk::Orientation::Horizontal && l.label().contains(" letter_spacing=") { 6 } else { 0 };
             if way == gtk::Orientation::Horizontal && self.whole.get() {
@@ -122,9 +124,8 @@ impl Words {
         if self.imp().dark.replace(Some(dark)) == Some(dark) {
             return;
         }
-        let list = pango::AttrList::new();
-        list.insert(pango::AttrInt::new_insert_hyphens(false));
         let text = l.text();
+        let list = crate::plain_look(&text);
         for (r, kind) in code::parts(lang, &text) {
             let c = style::code_colour(kind);
             let mut a = pango::AttrColor::new_foreground(c.0, c.1, c.2);

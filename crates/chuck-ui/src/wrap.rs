@@ -144,7 +144,8 @@ mod whole {
         fn measure(&self, way: gtk::Orientation, size: i32) -> (i32, i32, i32, i32) {
             let Some(c) = self.obj().first_child() else { return (0, 0, -1, -1) };
             // (never asked how tall it is when it's narrower than it can be)
-            let size = if way == gtk::Orientation::Vertical && size >= 0 { size.max(c.measure(gtk::Orientation::Horizontal, -1).0) } else { size };
+            // (nor how wide at some height: see `Words`)
+            let size = if way == gtk::Orientation::Vertical && size >= 0 { size.max(c.measure(gtk::Orientation::Horizontal, -1).0) } else { -1 };
             let m = c.measure(way, size);
             (m.0, m.1, -1, -1)
         }
@@ -181,7 +182,7 @@ mod whole {
 
         fn measure(&self, way: gtk::Orientation, size: i32) -> (i32, i32, i32, i32) {
             let Some(c) = self.obj().first_child() else { return (0, 0, -1, -1) };
-            let m = c.measure(way, size);
+            let m = c.measure(way, if way == gtk::Orientation::Vertical { size } else { -1 });
             if way == gtk::Orientation::Vertical { (m.1, m.1, -1, -1) } else { (m.0, m.1, -1, -1) }
         }
 

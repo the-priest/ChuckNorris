@@ -1,6 +1,10 @@
 //! A conversation with every sort of thing that could be too wide for the
 //! window, opened again: nothing pushes the window apart, nothing takes long
-//! to draw, and nothing is selected. Needs a display (`xvfb-run`).
+//! to draw, and nothing is selected. And the same once more with twenty times
+//! as much of each: words, cells and titles of up to 80,000 letters.
+//! Needs a display (`xvfb-run`).
+
+mod hands;
 
 use adw::prelude::*;
 use gtk::glib;
@@ -53,6 +57,9 @@ fn main() {
         eprintln!("skipped: no display (run it under xvfb-run)");
         return;
     }
+    let twenty = std::env::args().any(|a| a == "twenty");
+    // (both at the same time)
+    let more = (!twenty).then(|| std::process::Command::new(std::env::current_exe().unwrap()).arg("twenty").spawn().unwrap());
     let home = std::env::temp_dir().join(format!("chuck-wide-{}", std::process::id()));
     let proj = home.join("code/demo");
     std::fs::create_dir_all(&proj).unwrap();
@@ -60,7 +67,7 @@ fn main() {
                    ("XDG_CACHE_HOME", home.join(".cache")), ("XDG_RUNTIME_DIR", home.clone())] {
         std::env::set_var(k, v);
     }
-    let long = |s: &str, n: usize| s.repeat(n);
+    let long = |s: &str, n: usize| s.repeat(if twenty && n > 30 { n * 20 } else { n });
     let table = |cols: usize, cell: &str| format!("|{}\n|{}\n{}", long(" name |", cols), long("---|", cols), long(&format!("|{}\n", long(&format!(" {cell} |"), cols)), 5));
     let replies = [
         table(30, "x"), table(12, "a few words here"), table(2, &long("c", 700)), table(3, &long("two words ", 60)),
@@ -103,7 +110,7 @@ fn main() {
         let mut cost = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut cost) };
         let took = Duration::from_secs(cost.tv_sec as u64).min(t0.elapsed());
-        assert!(took < Duration::from_secs(15), "{n} things took {took:?} to draw");
+        assert!(took < Duration::from_secs(if twenty { 45 } else { 15 }), "{n} things took {took:?} to draw");
         let chat = all(win.upcast_ref(), "chat-scroll").remove(0);
         let shown = labels(&chat);
         assert!(shown.len() > 40, "the conversation is there: {}", shown.len());
@@ -111,6 +118,8 @@ fn main() {
         // (420 is as narrow as the window itself gets)
         let min = chat.measure(gtk::Orientation::Horizontal, -1).0;
         assert!(min <= MOST, "the conversation can't be narrower than {min}: {}", culprit(&chat));
+        let every: Vec<gtk::Widget> = shown.iter().map(|l| l.clone().upcast()).collect();
+        assert_eq!(hands::wordy(&every), None, "a line has no more in it than can be seen of it");
         for l in &shown {
             assert!(l.selection_bounds().is_none(), "nothing is selected: {:?}", l.text().chars().take(40).collect::<String>());
             assert!(!l.text().contains(['\u{202e}', '\u{1b}', '\u{7}']), "{:?}", l.text());
@@ -122,8 +131,11 @@ fn main() {
         glib::ControlFlow::Break
     });
     chuck_ui::run(chuck_ui::Options { model: Some(std::sync::Arc::new(chuck_model::Scripted::new())), folder: Some(proj.clone()),
-                                      shot: Some((home.join("end.png"), 60_000)), width: 1200, height: 860, back: Some(back), ..Default::default() });
+                                      shot: Some((home.join("end.png"), if twenty { 240_000 } else { 60_000 })), width: 1200, height: 860, back: Some(back), ..Default::default() });
     assert!(done.get(), "it was looked at");
     let _ = std::fs::remove_dir_all(home);
-    println!("wide things: ok");
+    if let Some(mut m) = more {
+        assert!(m.wait().unwrap().success(), "with twenty times as much of each");
+    }
+    println!("wide things{}: ok", if twenty { ", twenty times" } else { "" });
 }

@@ -67,6 +67,8 @@ mod imp {
         }
 
         fn measure(&self, way: gtk::Orientation, size: i32) -> (i32, i32, i32, i32) {
+            // (as wide at every height: to find out, a label would be laid out in one width after the other)
+            let size = if way == gtk::Orientation::Horizontal { -1 } else { size };
             let head = self.head.borrow().as_ref().map_or((0, 0), |h| { let m = h.measure(way, size); (m.0, m.1) });
             let open = self.open.get();
             let child = self.child.borrow().as_ref().filter(|_| open > 0.0).map_or((0, 0), |c| { let m = c.measure(way, size); (m.0, m.1) });

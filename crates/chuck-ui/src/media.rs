@@ -17,7 +17,7 @@ pub(crate) fn open_uri(uri: &str, w: &impl IsA<gtk::Widget>) {
 }
 
 fn caption(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).ellipsize(pango::EllipsizeMode::End).max_width_chars(28).build();
+    let l = gtk::Label::builder().label(chuck_core::evidence::clip(text, 200)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).max_width_chars(28).build();
     l.add_css_class("gal-cap");
     l
 }
@@ -179,9 +179,9 @@ pub fn videos(body: &gtk::Box, items: &[Video], proxy: Option<String>) {
         }
         let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
         col.set_hexpand(true);
-        col.append(&crate::label(if v.title.is_empty() { &v.url } else { &v.title }, &["video-title"]));
-        let meta = gtk::Label::builder().label(format!("{}{}", chuck_web::domain(&v.url),
-                                                       v.length.as_ref().map(|l| format!(" · {l}")).unwrap_or_default()))
+        col.append(&crate::label(&chuck_core::evidence::clip(if v.title.is_empty() { &v.url } else { &v.title }, 200), &["video-title"]));
+        let meta = gtk::Label::builder().label(chuck_core::evidence::clip(&format!("{}{}", chuck_web::domain(&v.url),
+                                                       v.length.as_ref().map(|l| format!(" · {l}")).unwrap_or_default()), 200))
             .xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
         meta.add_css_class("panel-dim");
         col.append(&meta);
