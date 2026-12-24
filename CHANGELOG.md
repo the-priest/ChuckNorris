@@ -1,5 +1,19 @@
 # Changelog
 
+## 19.10.2
+
+- **Half a command is never run.** When a reply breaks off in the middle, half of `rm -rf ~/old/cache` is `rm -rf ~/old`. What of a call has
+  arrived by then is thrown away now, and the AI writes it again, whole. It used to go on in the middle of the line. An AI that began again
+  instead had both glued into one command, or into the middle of a file.
+- A piece of a reply that arrives damaged ends it there. It was left out without a word, and the reply went on with a hole in it.
+- More ways of a service to say that it gave up halfway are understood, DeepSeek's `insufficient_system_resource` among them. They passed for
+  the end of the reply. An error told in the middle, without the word "error", is one too.
+- A line that keeps breaking doesn't end a job. Chuck goes on nine times where it stopped at three, and waits a moment in between.
+- What of a reply is whole is done at once when the rest got lost, and the AI hears what didn't arrive.
+- Several commands in one reply are told apart when a service gives them neither a number nor a name of their own. They were glued into one
+  that could never run.
+- When a service's own filter trips over nothing, Chuck asks once more before it believes it.
+
 ## 19.10.1
 
 - The installer closes an open window of the Chuck it replaces, and nothing else. It closed every program called `chuck`, also one you built

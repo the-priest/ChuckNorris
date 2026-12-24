@@ -45,8 +45,9 @@ impl Ollama {
 
 fn read(resp: Reply, sink: &mut dyn Sink, stall: Duration) -> Result<Outcome, StreamErr> {
     let mut out = Outcome::default();
+    let mut events = net::Events::default();
     let r = each_line(resp, sink, stall, |line, sink| {
-        let Ok(d) = serde_json::from_str::<Value>(line) else { return Ok(Said::Nothing) };
+        let Some(d) = events.add(line)? else { return Ok(Said::Nothing) };
         if let Some(e) = d["error"].as_str() {
             return Err(ModelError::Http { status: 400, message: e.to_string() });
         }

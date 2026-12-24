@@ -178,9 +178,17 @@ jobs:
           done
           gh release upload builds latest --clobber
           gh release edit builds --title "Chuck $v, ready made"
-          # a version with notes of its own (docs/RELEASE-<version>.md) is a release: these same files, by names people know
-          if gh api "repos/$GITHUB_REPOSITORY/contents/docs/RELEASE-$v.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > ../notes.md 2>/dev/null \
-             && ! gh release view "v$v" >/dev/null 2>&1; then
+          # a version with notes of its own (docs/RELEASE-<version>.md) is a release: these same files, by names people know.
+          # When that one never came out (a test failed, or GitHub refused), the next one of the same 19.10 is it.
+          notes=""
+          if ! gh release view "v$v" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/docs?ref=$GITHUB_SHA" --jq '.[].name' | sed -n 's/^RELEASE-\(.*\)\.md$/\1/p' > ../noted
+            if grep -qxF "$v" ../noted; then notes="$v"; elif ! gh release list --limit 30 --json tagName --jq '.[].tagName' | grep -q "^v${v%.*}\."; then
+              notes="$(grep "^${v%.*}\." ../noted | sort -V | tail -n 1)" || true
+            fi
+          fi
+          if [ -n "$notes" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/docs/RELEASE-$notes.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > ../notes.md
             mkdir ../release
             for f in chuck-*.tar.gz; do
               IFS=- read -r _ kind arch _ <<< "$f"
@@ -191,7 +199,9 @@ jobs:
               tar -C ../release --owner=0 --group=0 --numeric-owner -czf "../release/$n.tar.gz" "$n" && rm -r "../release/$n"
             done
             cd ../release && sha256sum ./*.tar.gz | sed 's# ./# #' > SHA256SUMS
-            gh release create "v$v" --target "$GITHUB_SHA" --latest --title "Chuck $v" --notes-file ../notes.md ./*
+            # (GitHub refuses it for a commit whose workflow isn't main's any more: what everybody updates from is out all the same)
+            gh release create "v$v" --target "$GITHUB_SHA" --latest --title "Chuck $v" --notes-file ../notes.md ./* \
+              || echo "::warning::GitHub refused the release page of $v; the next version of ${v%.*} gets it"
           fi
           cd "$GITHUB_WORKSPACE/dist"
           # the last three versions' builds stay, and the GTK they or `latest` need; older ones go

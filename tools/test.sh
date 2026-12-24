@@ -35,6 +35,8 @@ one() {
 # (they need no internet, and get none: what one says never depends on how somebody's server feels today)
 unset HTTP_PROXY http_proxy https_proxy ALL_PROXY all_proxy no_proxy
 export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost
+# (git tidies up by itself after a commit, in the background, and takes files away while a test counts them)
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 # (what they leave lying goes with it at the end)
 mkdir "$said/t"
 export TMPDIR="$said/t"

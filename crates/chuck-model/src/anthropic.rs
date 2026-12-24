@@ -111,9 +111,10 @@ fn read(resp: Reply, sink: &mut dyn Sink, stall: Duration) -> Result<Outcome, St
     let mut out = Outcome::default();
     let mut u = Usage::default();
     let mut stop: Option<(String, Value)> = None;
+    let mut events = net::Events::default();
     let r = each_line(resp, sink, stall, |line, sink| {
         let Some(data) = line.strip_prefix("data:") else { return Ok(Said::Nothing) };
-        let Ok(d) = serde_json::from_str::<Value>(data.trim()) else { return Ok(Said::Nothing) };
+        let Some(d) = events.add(data.trim())? else { return Ok(Said::Nothing) };
         let count = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64);
         match d["type"].as_str().unwrap_or("") {
             "message_start" => {

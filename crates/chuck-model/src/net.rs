@@ -112,6 +112,15 @@ fn of_page(body: &str) -> Option<String> {
     Some(format!("it answered with a web page: “{title}”"))
 }
 
+/// A trouble told in the middle of a reply, or in place of one that began well: its number is a status, or the service's own
+/// (SiliconFlow's have five digits: 50505 for one that is overloaded, 50603 for too many requests).
+pub fn told_midway(d: &Value) -> Option<ModelError> {
+    let e = d.get("error").filter(|e| !e.is_null()).or_else(|| Some(d).filter(|d| d.get("choices").is_none() && d["message"].is_string() && d.get("code").is_some()))?;
+    let code = e["code"].as_u64().or(e["code"].as_str().and_then(|c| c.parse().ok())).unwrap_or(502);
+    let status = match code { 100..=599 => code, 50_600..=50_699 => 429, 10_000..=49_999 => 403, 50_000..=59_999 => 503, _ => 502 };
+    Some(status_err(status as u16, &d.to_string()))
+}
+
 pub fn status_err(status: u16, body: &str) -> ModelError {
     let parsed = serde_json::from_str::<Value>(body).ok();
     // Gemini wraps its error in a list
@@ -182,7 +191,7 @@ pub fn run(sink: &mut dyn Sink, model: &str, mut send: impl FnMut() -> Result<Re
                     if let Some(mut out) = partial.filter(|_| e != ModelError::Stopped) {
                         // text already reached the user: kept as a CUT reply (the agent continues it)
                         // rather than replayed and doubled
-                        out.finish = Some("length".into());
+                        out.finish = Some("broken".into());
                         out.model = model.to_string();
                         return Ok(out);
                     }
@@ -225,7 +234,7 @@ pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
         }
         // (a byte that isn't text costs a character, not the reply)
         let t = String::from_utf8_lossy(&buf);
-        let t = t.trim();
+        let t = t.trim().trim_start_matches('\u{feff}');
         if !t.is_empty() {
             match line(t, sink)? {
                 Said::Words => heard = Instant::now(),
@@ -244,6 +253,71 @@ pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
             return Err(ModelError::Network(format!("the API sent nothing to read for {}s (it may be queueing the \
                 request)", heard.elapsed().as_secs())));
         }
+    }
+}
+
+/// The events of a stream, put together from its lines: as a rule one line is one event, and one event may stand on
+/// many lines. A line that is no event and belongs to none arrived damaged. What it said is lost, and the reply without
+/// it says something else (`rm -rf ~/old` of `rm -rf ~/old/cache`): it ends there, as one that was cut off.
+#[derive(Default)]
+pub struct Events {
+    held: String,
+}
+
+impl Events {
+    /// One more line, without its `data:`. Ok(None): no event yet, or a word that is none.
+    pub fn add(&mut self, line: &str) -> Result<Option<Value>, ModelError> {
+        const MOST: usize = 8 << 20;
+        let lost = || ModelError::Network("a part of the reply arrived damaged".into());
+        let alone = serde_json::from_str::<Value>(line).ok();
+        if self.held.is_empty() {
+            match alone {
+                Some(v) => return Ok(Some(v).filter(|v| v.is_object())),
+                // (some keep the line open with a word)
+                None if !line.contains(['{', '}', '"']) => return Ok(None),
+                None if !line.starts_with('{') => return Err(lost()),
+                None => {}
+            }
+        } else if alone.is_some_and(|v| ["choices", "error", "type", "message", "done"].iter().any(|k| v.get(k).is_some())) || self.held.len() + line.len() > MOST {
+            return Err(lost());
+        }
+        self.held.push_str(line);
+        self.held.push('\n');
+        let whole = if line.ends_with('}') { serde_json::from_str::<Value>(&self.held).ok() } else { None };
+        if whole.is_some() {
+            self.held.clear();
+        }
+        Ok(whole)
+    }
+
+    /// In the middle of one?
+    pub fn open(&self) -> bool {
+        !self.held.is_empty()
+    }
+}
+
+/// How a reply ended, as a service puts it. Many have words of their own.
+pub enum Ended {
+    /// It says nothing about that ("" or "null", which some write under every piece).
+    No,
+    Whole,
+    /// It would have gone on: its limit was reached.
+    Limit,
+    /// Something went wrong with it: out of machines, taken off, stopped by a filter.
+    Broken,
+}
+
+pub fn ended(why: &str) -> Ended {
+    let w = why.trim().to_ascii_lowercase();
+    let has = |of: &[&str]| of.iter().any(|x| w.contains(x));
+    if w.is_empty() || w == "null" || w == "none" {
+        Ended::No
+    } else if has(&["length", "max_token", "token_limit", "context_window"]) {
+        Ended::Limit
+    } else if has(&["insufficient", "abort", "error", "cancel", "timeout", "timed", "overload", "interrupt", "fail", "filter", "safety", "recitation", "blocked", "prohibited"]) {
+        Ended::Broken
+    } else {
+        Ended::Whole
     }
 }
 

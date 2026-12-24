@@ -207,9 +207,15 @@ mod tests {
         let h = hint("npm start", &format!("Error: listen EADDRINUSE: address already in use :::{p}"), &d).unwrap();
         assert!(h.contains(&format!("port {p}")), "{h}");
         // it doesn't say which port: the one held by what was started from the same folder
-        let h = hint("./start.sh", taken, &std::env::current_dir().unwrap()).unwrap();
-        assert!(h.contains(&std::process::id().to_string()), "{h}");
         assert!(hint("./start.sh", taken, &d).is_none());
+        let mut server = std::process::Command::new("python3").args(["-c", "import socket\ns = socket.create_server(('127.0.0.1', 0))\nprint(s.getsockname()[1], flush=True)\ninput()"])
+            .current_dir(&d).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut its = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(server.stdout.take().unwrap()), &mut its).unwrap();
+        let h = hint("./start.sh", taken, &d);
+        let _ = server.kill();
+        let _ = server.wait();
+        assert!(h.as_ref().is_some_and(|h| h.contains(&format!("port {} is held by", its.trim())) && h.contains(&format!("process {}", server.id()))), "{h:?}");
         assert!(hint("make", "cc: error: x.c: No such file or directory\nmake: *** [all] Error 1", &d).is_none());
         assert!(hint("cp big x", "cp: error writing 'x': No space left on device", &d).unwrap().contains("free now"));
         let _ = std::fs::remove_dir_all(&d);

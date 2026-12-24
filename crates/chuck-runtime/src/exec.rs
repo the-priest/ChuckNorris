@@ -537,6 +537,10 @@ impl<'a> Exec<'a> {
                 block), so nothing in it was done — send it again, closed. A file too big for one reply: ```write``` \
                 its first part, then ```append``` the rest a part at a time]"));
         }
+        if let Some(what) = chuck_tools::torn::was_lost(reply) {
+            res.feedback.push(format!("[NOT run: your reply broke off in the middle of {}, so it never arrived whole and none of it was done. Not your \
+                mistake: write it again if it is still needed]", if what == "a call" { "a call".into() } else { format!("a `{what}` call") }));
+        }
         for b in chuck_tools::unknown_calls(reply, tags) {
             res.malformed = true;
             res.feedback.push(no_such_tool(&b.tag, tags));

@@ -127,7 +127,8 @@ pub struct Outcome {
     pub text: String,
     pub reasoning: String,
     pub usage: Option<Usage>,
-    /// "stop", "length", ...: "length" means the reply was cut and should be continued.
+    /// "stop", "length", ...: "length" means the reply was cut at its limit, "broken" that the line or the service
+    /// broke it off. Both are to be continued.
     pub finish: Option<String>,
     /// The model that actually answered.
     pub model: String,
@@ -137,7 +138,12 @@ pub struct Outcome {
 
 impl Outcome {
     pub fn was_cut(&self) -> bool {
-        self.finish.as_deref() == Some("length")
+        matches!(self.finish.as_deref(), Some("length" | "broken"))
+    }
+
+    /// Not by its limit: the line or the service broke it off.
+    pub fn broke(&self) -> bool {
+        self.finish.as_deref() == Some("broken")
     }
 }
 

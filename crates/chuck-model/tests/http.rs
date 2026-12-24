@@ -160,6 +160,28 @@ fn handle(mut c: TcpStream, seen: Seen) {
     if mode == "empty" {
         return; // headers, then the connection closes: no reply at all
     }
+    if let Some(how) = mode.strip_prefix("ends:") {
+        let piece = |t: &str, end: Value| format!("data: {}\n\n", json!({"choices": [{"index": 0, "delta": {"content": t}, "finish_reason": end}]}));
+        let none = Value::Null;
+        let rest = piece("/cache", none.clone());
+        let done = format!("{}data: [DONE]\n\n", piece("", "stop".into()));
+        let _ = c.write_all(match how {
+            "hole" => format!("{}{}\n\n{done}", piece("rm -rf ~/old", none), &rest[..rest.len() / 2]),
+            "torn" => format!("{}{}", piece("rm -rf ~/old", none), &rest[..rest.len() / 2]),
+            "told" => format!("{}data: {}\n\n{done}", piece("rm -rf ~/old", none), json!({"code": 50505, "message": "Model service overloaded. Please try again later.", "data": null})),
+            "null" => piece("rm -rf ~/old", "null".into()),
+            "empty" => piece("rm -rf ~/old", "".into()),
+            "lines" => {
+                let whole = json!({"choices": [{"index": 0, "delta": {"content": "rm -rf ~/old/cache"}, "finish_reason": null}]});
+                let lines: String = serde_json::to_string_pretty(&whole).unwrap().lines().map(|l| format!("data: {l}\n")).collect();
+                format!("{lines}\n{done}")
+            }
+            // (it is over: what is damaged after that is only what it cost)
+            "late" => format!("{}{rest}{}data: {{\"usage\": {{\"prom\n\ndata: [DONE]\n\n", piece("rm -rf ~/old", none), piece("", "stop".into())),
+            why => format!("{}{}data: [DONE]\n\n", piece("rm -rf ~/old", none), piece("", why.into())),
+        }.as_bytes());
+        return;
+    }
     if mode == "drop" {
         ev(&mut c, json!({"content": "half an ans"}));
         return; // connection closes mid-answer, no [DONE]
@@ -264,6 +286,20 @@ fn a_call_comes_through_in_whatever_shape_it_is_sent() {
         let calls: Vec<(String, Value)> = r.unwrap().calls.into_iter().map(|(n, a)| (n, serde_json::from_str(&a).unwrap_or(Value::Null))).collect();
         assert_eq!(calls, std::slice::from_ref(&ls), "{n}: {pieces}");
     }
+    // several in one reply that nothing tells apart: no number, no id. They were one call, "bashread", that could never run
+    let two = [("bash".to_string(), json!({"command": "a {} b"})), ("bash".to_string(), json!({"command": "{c}"})), ("read".to_string(), json!({"path": "a.rs"}))];
+    let f = |name: Option<&str>, args: &str| json!({"tool_calls": [match name { Some(n) => json!({"function": {"name": n, "arguments": args}}), None => json!({"function": {"arguments": args}}) }]});
+    let (a, b, c) = (two[0].1.to_string(), two[1].1.to_string(), two[2].1.to_string());
+    for (n, pieces) in [
+        json!([f(Some("bash"), &a), f(Some("bash"), &b), f(Some("read"), &c)]),
+        json!([f(Some("bash"), ""), f(None, &a[..14]), f(None, &a[14..]), f(Some("bash"), ""), f(None, &b[..5]), f(None, &b[5..]), f(Some("read"), ""), f(None, &c)]),
+        // (the name with every piece, and the last one said twice)
+        json!([f(Some("bash"), &a[..14]), f(Some("bash"), &a[14..]), f(Some("bash"), &b[..5]), f(Some("bash"), &b[5..]), f(Some("read"), &c[..3]), f(Some("read"), &c[3..]), f(Some("read"), &c), f(Some("read"), "")]),
+    ].iter().enumerate() {
+        let (r, _) = ask(&m, &format!("odd:{pieces}"), Reasoning::default());
+        let calls: Vec<(String, Value)> = r.unwrap().calls.into_iter().map(|(n, a)| (n, serde_json::from_str(&a).unwrap_or(Value::Null))).collect();
+        assert_eq!(calls, two, "{n}: {pieces}");
+    }
     let (r, _) = ask(&m, &format!("odd:{}", json!([{"content": [{"type": "text", "text": "Hello"}]}, {"content": [{"type": "text", "text": " there"}, {"type": "image"}]}])), Reasoning::default());
     assert_eq!(r.unwrap().text, "Hello there");
 }
@@ -326,6 +362,25 @@ fn a_drop_mid_answer_keeps_the_text_as_a_cut_reply() {
     let out = r.unwrap();
     assert_eq!(out.text, "half an ans");
     assert!(out.was_cut(), "half a reply is never passed off as whole: {:?}", out.finish);
+}
+
+/// A piece that arrives damaged, a service that gives up halfway in words of its own, one that says how it ended under
+/// every piece, and an event over many lines.
+#[test]
+fn half_a_reply_is_known_for_one_however_it_ends() {
+    let (base, _) = serve();
+    let c = client(&base, 10);
+    for mode in ["ends:hole", "ends:torn", "ends:insufficient_system_resource", "ends:abort", "ends:error", "ends:content_filter", "ends:told", "ends:null", "ends:empty"] {
+        let out = ask(&c, mode, Reasoning::default()).0.unwrap_or_else(|e| panic!("{mode}: {e}"));
+        assert_eq!(out.text, "rm -rf ~/old", "{mode}");
+        assert!(out.was_cut() && out.broke(), "{mode}: {:?}", out.finish);
+    }
+    for mode in ["ends:lines", "ends:late"] {
+        let out = ask(&c, mode, Reasoning::default()).0.unwrap_or_else(|e| panic!("{mode}: {e}"));
+        assert_eq!((out.text.as_str(), out.was_cut()), ("rm -rf ~/old/cache", false), "{mode}");
+    }
+    let out = ask(&c, "ends:max_tokens", Reasoning::default()).0.unwrap();
+    assert!(out.was_cut() && !out.broke(), "{:?}", out.finish);
 }
 
 #[test]

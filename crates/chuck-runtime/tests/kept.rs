@@ -86,7 +86,7 @@ fn furnish(h: &Path) {
         ln Documents/notes.txt Documents/notes-too.txt; echo sealed > Music/sealed; chmod 444 Music/sealed
         mkdir Music/shut; echo in > Music/shut/in; chmod 555 Music/shut
         echo 'export A=1' > .bashrc; echo old > .profile; echo x > .cache/thumbs/x; echo log > tmp/deep/x.log; echo t > tmp/a.tmp; echo t > tmp/b.tmp
-        cd code/lib; git init -q; echo 'int main;' > src/a.c; echo '*.o' > .gitignore; git add -A; git -c user.name=t -c user.email=t@t commit -qm one
+        cd code/lib; git init -q; git config gc.auto 0; git config maintenance.auto false; echo 'int main;' > src/a.c; echo '*.o' > .gitignore; git add -A; git -c user.name=t -c user.email=t@t commit -qm one
         echo 'worked on' > src/a.c; echo new > src/new.c; echo o > src/a.o
         printf 'clean:\n\trm -rf src\n' > Makefile; printf '#!/bin/sh\nrm -f "$HOME"/tmp/*.tmp\n' > wipe.sh; chmod +x wipe.sh
         cd ~- 2>/dev/null || cd ../..; find . -path ./.local -prune -o -type f -exec touch -h -d '2021-03-04 05:06:07.123' {} +

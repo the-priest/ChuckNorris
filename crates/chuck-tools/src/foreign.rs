@@ -165,7 +165,9 @@ fn places(text: &str, tags: Option<&[&str]>) -> Vec<Place> {
             match close(text, m.end(), &word, c.name("token").is_some(), c.name("to").is_some(), &ends) {
                 Some((a, b)) => (a, b, true),
                 None => {
-                    let to = open_rx().find_iter(&text[m.end()..]).map(|n| m.end() + n.start()).find(|n| !in_json(&text[m.end()..*n])).unwrap_or(text.len());
+                    let to = open_rx().captures_iter(&text[m.end()..])
+                        .filter(|c| !["w0", "w1", "w2", "w3", "w4", "w5"].iter().any(|n| c.name(n).is_some_and(|w| w.as_str().eq_ignore_ascii_case("parameter")))) // (its own)
+                        .filter_map(|c| c.get(0)).map(|n| m.end() + n.start()).find(|n| !in_json(&text[m.end()..*n])).unwrap_or(text.len());
                     // (the next one begun: this one was over)
                     (to, to, to < text.len())
                 }
@@ -911,6 +913,38 @@ pub(crate) fn regions(text: &str) -> Vec<(usize, usize)> {
         out.extend(rest_rx().find_iter(text).map(|m| (m.start(), m.end())).filter(|(a, _)| !inside(&code, *a)));
     }
     out
+}
+
+/// The call in a format of the model's own that the text ends in the middle of: where it begins, its name, where what it
+/// holds begins.
+pub(crate) fn open_place(text: &str, tags: &[&str]) -> Option<(usize, Option<String>, usize)> {
+    let all = places(text, Some(tags));
+    let p = all.last().filter(|p| !p.bare && !p.closed)?;
+    Some((p.start, p.name.clone(), p.inner.0))
+}
+
+/// The block that is still open at the end: where it begins, what stands after its backticks, and where its text begins
+/// (None: its first line isn't whole).
+pub(crate) fn open_fence(text: &str) -> Option<(usize, String, Option<usize>)> {
+    if let Some((at, head, body)) = crate::blocks::open_file(text) {
+        return Some((at, head, body));
+    }
+    let f = fences(text).pop().filter(|f| !f.closed)?;
+    Some((f.start, f.head.clone(), text[f.start..].contains('\n').then_some(f.body.0)))
+}
+
+/// Where the last call that is whole ends.
+pub(crate) fn last_whole(text: &str, tags: &[&str]) -> usize {
+    let ends = places(text, Some(tags)).into_iter().filter(|p| p.closed).map(|p| p.end);
+    ends.chain(fences(text).into_iter().filter(|f| f.closed).map(|f| f.end)).chain(crate::file_blocks(text).iter().map(|b| b.end)).max().unwrap_or(0).min(text.len())
+}
+
+/// Where a call begins, or what may be becoming one. (A lone word is a word.)
+pub(crate) fn may_call(text: &str, tags: &[&str]) -> Option<usize> {
+    let i = before_calls(text, tags).len();
+    let rest = text[i..].trim_start();
+    let marked = rest.starts_with(['<', '`', '~', '{', '[', '⟦', '【', '〔', '«', '‹', '§', '@']) || ["functions.", "tools.", "Action"].iter().any(|w| rest.starts_with(w));
+    marked.then_some(i)
 }
 
 /// From the first foreign call in it on.

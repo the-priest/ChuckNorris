@@ -103,9 +103,11 @@ impl ChatModel for Scripted {
         let queued = queued.or_else(|| self.shared.lock().unwrap_or_else(|e| e.into_inner()).pop_front());
         let text = queued.or_else(|| self.responder.as_ref().map(|f| f(req))).unwrap_or_else(|| "Done.".to_string());
         // `@cut` at the end: the reply stops at the length limit there
-        let (text, cut) = match text.strip_suffix("@cut") {
-            Some(t) => (t.to_string(), true),
-            None => (text, false),
+        // (`@broken`: the line breaks there)
+        let (text, cut) = match (text.strip_suffix("@cut"), text.strip_suffix("@broken")) {
+            (Some(t), _) => (t.to_string(), Some("length")),
+            (_, Some(t)) => (t.to_string(), Some("broken")),
+            _ => (text, None),
         };
         // `@thought` first: a server that files the whole reply under its thoughts
         if let Some(t) = text.strip_prefix("@thought\n") {
@@ -141,7 +143,7 @@ impl ChatModel for Scripted {
         Ok(Outcome {
             usage: Some(Usage { prompt: (req.sent_chars() / 4) as u64 + 50, completion: (text.len() / 4) as u64 + 5,
                                 ..Usage::default() }),
-            text, reasoning: String::new(), finish: Some(if cut { "length" } else if calls.is_empty() { "stop" } else { "tool_calls" }.into()),
+            text, reasoning: String::new(), finish: Some(if let Some(why) = cut { why } else if calls.is_empty() { "stop" } else { "tool_calls" }.into()),
             model: req.model.clone(), calls,
         })
     }

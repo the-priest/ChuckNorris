@@ -310,6 +310,12 @@ pub(crate) fn ids(resp: Reply, list: &str, field: &str) -> Result<Vec<String>, M
     Ok(ids)
 }
 
+/// Is this function call whole, so that a piece with this name and these arguments belongs to the next one?
+fn begins_another((name, args): &(String, String), its_name: &str, more: &str) -> bool {
+    args.trim_end().ends_with('}') && (more.trim_start().starts_with('{') || !its_name.is_empty() && its_name != name)
+        && serde_json::from_str::<Value>(args).is_ok_and(|v| v.is_object())
+}
+
 /// Read one reply. `cut`: set to the seconds it thought when it was stopped
 /// for thinking too long (then the error means nothing).
 fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, stall: Duration,
@@ -320,27 +326,39 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
     let mut under: Vec<(usize, String)> = Vec::new();
     let mut out = Outcome::default();
     let mut think_t0: Option<Instant> = None;
-    let mut finished = false;
+    let (mut finished, mut broken, mut events) = (false, None, net::Events::default());
     let r = each_line(resp, sink, stall, |line, sink| {
         // (some servers answer whole, whatever was asked)
-        let Some(data) = line.strip_prefix("data:").map(str::trim).or(Some(line).filter(|l| l.starts_with('{'))) else { return Ok(Said::Nothing) };
+        let data = match line.strip_prefix("data:") {
+            Some(d) => d.trim(),
+            None if line.starts_with('{') || events.open() && ![":", "event:", "id:", "retry:"].iter().any(|f| line.starts_with(f)) => line,
+            None => return Ok(Said::Nothing),
+        };
         if data == "[DONE]" {
-            finished = true;
+            finished |= !events.open();
             return Ok(Said::End);
         }
-        let Ok(d) = serde_json::from_str::<Value>(data) else { return Ok(Said::Nothing) };
-        if let Some(e) = d.get("error").filter(|e| !e.is_null()) {
-            // a gateway's trouble with the model behind it, told mid-stream
-            let code = e["code"].as_u64().or(e["code"].as_str().and_then(|c| c.parse().ok())).unwrap_or(502) as u16;
-            return Err(net::status_err(code, &d.to_string()));
+        // (how it ended is known: what comes after that is only what it cost)
+        let d = match events.add(data) {
+            Ok(Some(d)) => d,
+            Err(e) if !finished => return Err(e),
+            _ => return Ok(Said::Nothing),
+        };
+        // a gateway's trouble with the model behind it
+        if let Some(e) = net::told_midway(&d) {
+            return if finished { Ok(Said::End) } else { Err(e) };
         }
         if let Some(u) = Usage::from_chunk(&d) {
             out.usage = Some(u);
         }
         let Some(ch) = d.get("choices").and_then(|c| c.get(0)) else { return Ok(Said::Nothing) };
         if let Some(f) = ch["finish_reason"].as_str() {
-            out.finish = Some(f.to_string());
-            finished = true;
+            match net::ended(f) {
+                net::Ended::No => {}
+                net::Ended::Whole => (out.finish, finished) = (Some(f.to_string()), true),
+                net::Ended::Limit => (out.finish, finished) = (Some("length".into()), true),
+                net::Ended::Broken => (out.finish, finished, broken) = (Some("broken".into()), true, Some(f.to_string())),
+            }
         }
         let delta = if ch["delta"].is_object() { &ch["delta"] } else { &ch["message"] };
         // bytes that carry no words (keep-alive lines while the server queues the request, empty
@@ -378,8 +396,22 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
         for (k, tc) in delta["tool_calls"].as_array().into_iter().flatten().chain(&one).enumerate() {
             let index = tc["index"].as_u64().map_or(k, |i| i as usize);
             let id = tc["id"].as_str().unwrap_or("");
+            // (and some say the name again with every piece, or hand the arguments over as they are, not as text)
+            let f = if tc["function"].is_object() { &tc["function"] } else { tc };
+            let name = f["name"].as_str().unwrap_or("");
+            let whole = f["arguments"].is_object().then(|| f["arguments"].to_string());
+            let args = f["arguments"].as_str().or(whole.as_deref()).unwrap_or("");
             // (some give every call the index 0, and tell them apart by their ids only)
             let i = match under.iter().rposition(|(n, of)| *n == index && (id.is_empty() || of.is_empty() || of == id)) {
+                // (and some give them neither: where one is whole and another name or more arguments come, the next begins)
+                Some(i) if calls.len() < 256 && begins_another(&calls[i], name, args) => {
+                    if calls[i].1.trim() == args.trim() && [&calls[i].0, ""].contains(&name) {
+                        continue; // the same one, said twice
+                    }
+                    calls.push((if name.is_empty() { calls[i].0.clone() } else { String::new() }, String::new()));
+                    under.push((index, id.to_string()));
+                    calls.len() - 1
+                }
                 Some(i) => i,
                 None if calls.len() >= 256 => continue,
                 None => {
@@ -388,36 +420,34 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
                     calls.len() - 1
                 }
             };
-            // (and some say the name again with every piece)
-            let f = if tc["function"].is_object() { &tc["function"] } else { tc };
-            if let Some(n) = f["name"].as_str().filter(|n| *n != calls[i].0) {
-                calls[i].0.push_str(n);
+            if name != calls[i].0 {
+                calls[i].0.push_str(name);
             }
-            // (and some hand the arguments over as they are, not as text)
-            let whole = f["arguments"].is_object().then(|| f["arguments"].to_string());
-            if let Some(a) = f["arguments"].as_str().or(whole.as_deref()) {
-                calls[i].1.push_str(a);
-                sink.call(i, &calls[i].0, a);
+            if !args.is_empty() {
+                calls[i].1.push_str(args);
+                sink.call(i, &calls[i].0, args);
             }
             said = Said::Words;
         }
         Ok(said)
     });
-    if let Err(e) = r {
-        return Err(Box::new((e, (!out.text.is_empty()).then_some(out))));
-    }
     out.calls = calls.into_iter().filter(|(n, _)| !n.trim().is_empty()).collect();
-    if out.finish.as_deref() == Some("content_filter") && out.text.trim().is_empty() && out.calls.is_empty() {
-        return Err(Box::new((ModelError::Declined("the service's own filter stopped the reply".into()), None)));
+    if let Err(e) = r {
+        return Err(Box::new((e, (!out.text.is_empty() || !out.calls.is_empty()).then_some(out))));
+    }
+    if let Some(why) = broken.filter(|_| out.text.trim().is_empty() && out.calls.is_empty()) {
+        return Err(Box::new((if ["filter", "safety", "recitation", "blocked", "prohibited"].iter().any(|w| why.to_ascii_lowercase().contains(w)) {
+            ModelError::Declined("the service's own filter stopped the reply".into())
+        } else {
+            ModelError::Network(format!("the service broke the reply off ({why})"))
+        }, None)));
     }
     if !finished {
-        // the connection ended mid-reply: never pass half a reply off as whole (a call cut off
-        // in its arguments is no call)
-        out.calls.clear();
-        if out.text.is_empty() {
+        // the connection ended mid-reply: never pass half a reply off as whole (nor the last call, which may be half)
+        if out.text.is_empty() && out.calls.is_empty() {
             return Err(Box::new((ModelError::Network("the stream ended before the reply".into()), None)));
         }
-        out.finish = Some("length".into());
+        out.finish = Some("broken".into());
     }
     Ok(out)
 }

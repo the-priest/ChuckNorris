@@ -384,13 +384,20 @@ fn long_replies_are_read_fast() {
         ("actions", many("Action: bash\nAction Input: ls\n")),
     ];
     let slow: Vec<String> = std::thread::scope(|s| long.iter().map(|(name, text)| s.spawn(move || {
-        let t = std::time::Instant::now();
+        // (what it costs the processor, however busy that is with other tests)
+        let now = || {
+            let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: a clock every thread has, and room for its time
+            unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut t) };
+            std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+        };
+        let t = now();
         let read = normalize_calls(text, TAGS).0;
-        let a = t.elapsed();
+        let a = now() - t;
         words_so_far(text, TAGS);
-        let b = t.elapsed() - a;
+        let b = now() - t - a;
         chuck_tools::strange(&read, TAGS);
-        let c = t.elapsed() - a - b;
+        let c = now() - t - a - b;
         if std::env::var_os("CHUCK_LONG").is_some() {
             println!("{name}: read {a:?}, while typed {b:?}, looked over {c:?}");
         }

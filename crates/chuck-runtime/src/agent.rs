@@ -4,6 +4,7 @@
 use crate::events::{Event, Events};
 use crate::RuntimeConfig;
 use chuck_core::{AgentId, Kernel};
+use chuck_tools::torn::{self, Torn};
 use chuck_model::{price_for, ChatModel, ChatRequest, ModelError, Notice, Sink, Usage};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -712,9 +713,8 @@ fn add_to_ask(msgs: &mut Vec<Value>, note: &str) {
     }
 }
 
-/// One model call, scheduled and metered by the kernel. A reply the API cut
-/// at its length limit is continued (twice at most) so a half-written block
-/// is never executed.
+/// One model call, scheduled and metered by the kernel. A reply that was cut, by its limit or because the line broke,
+/// goes on where it was; a call that was cut is written again. Half of one is never run (see [`chuck_tools::torn`]).
 pub fn think(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo) -> Result<String, Halt> {
     think_with(ctx, id, model, convo, &[])
 }
@@ -735,12 +735,18 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
     let mut text = String::new();
     // how long the API has been unreachable (reset by any answer)
     let mut outage = Duration::ZERO;
-    let mut round = 0;
+    // how often it reached its limit, and how often the line or the service broke it off
+    let (mut round, mut broke) = (0, 0);
+    // what it is told when it goes on, and whether with the text of a file
+    let (mut go_on, mut in_a_file) = (None::<String>, false);
+    // the call it was to write again, and how often it said nothing instead
+    let (mut owed, mut silent) = (None::<String>, 0);
+    let mut filtered = false;
     // how often the conversation was found too long for this model
     let mut shorter = 0;
     // how often it went round in circles, and how often a reply was used up before it said a word
     let (mut circles, mut mute) = (0, 0);
-    while round < 3 {
+    loop {
         within_limits(ctx, id).map_err(Halt::Killed)?;
         loop {
             if ctx.stop.load(Ordering::Relaxed) {
@@ -753,21 +759,35 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             }
         }
         ctx.kernel.note(id, "waiting for the model's first word");
+        let (base, asked) = (msgs.len(), msgs.last().cloned());
+        if let Some(note) = &go_on {
+            if text.trim().is_empty() {
+                add_to_ask(&mut msgs, note);
+            } else {
+                msgs.push(json!({"role": "assistant", "content": &text}));
+                msgs.push(json!({"role": "user", "content": note}));
+            }
+        }
         let (sent, pictured) = with_pictures(&msgs, model);
+        msgs.truncate(base);
+        if let (Some(l), Some(was)) = (msgs.last_mut(), asked) {
+            *l = was;
+        }
+        let first = go_on.is_none();
         let mut req = ChatRequest::new(model, sent);
         req.reasoning = reasoning.unwrap_or(ctx.cfg.reasoning);
         if mute > 0 {
             req.reasoning.budget = 0; // (it was all thought away)
         }
         // a continuation gets the full budget: the reply was cut, so it IS a long one
-        req.max_tokens = if round == 0 { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
-        // a continuation goes on as text (a cut function call can't be continued as one)
-        req.tools = if round == 0 { tools.clone() } else { None };
+        req.max_tokens = if first { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
+        // the text of a file goes on as text (a cut function call can't be continued as one)
+        req.tools = if in_a_file { None } else { tools.clone() };
         req.unstick = circles > 0;
         let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, musing: String::new(),
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
                                    live: None, live_at: None, fenced_write: false,
-                                   tags: if round == 0 { tags } else { &[] }, typed: 0, typed_at: None };
+                                   tags: if first { tags } else { &[] }, typed: 0, typed_at: None };
         let r = chuck_model::chat_interruptible(&ctx.model, &req, &mut sink);
         if sink.live.is_some() {
             sink.live_file(true); // the file as the reply left it
@@ -778,7 +798,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         let r = match (r, sink.stuck.take()) {
             (Ok(_) | Err(ModelError::Stopped), Some(stuck)) if !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id) => {
                 let usage = sink.so_far(&req);
-                let (kept, what) = sink.unstick(&stuck, if round == 0 { tags } else { &[] });
+                let (kept, what) = sink.unstick(&stuck, if first { tags } else { &[] });
                 let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
                 let again = stuck.circle.shown();
                 crate::snag(&ctx.events, id, &who, "runaway reply", &format!("it began repeating itself ({what}): {again}"));
@@ -861,6 +881,11 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                 msgs = c.msgs;
                 continue;
             }
+            // (a service's own filter trips over nothing, now and then)
+            Err(ModelError::Declined(why)) if why.contains("own filter") && !filtered => {
+                filtered = true;
+                continue;
+            }
             Err(e) => return Err(Halt::Model(e.to_string())),
         };
         let usage = out.usage.unwrap_or_else(|| Usage::estimate(req.sent_chars(), out.text.len()));
@@ -874,42 +899,103 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             add_to_ask(&mut msgs, "[your reply reached its length limit before it said anything. Answer or act right away this time, and briefly]");
             continue;
         }
-        let before = text.len();
+        let cut = out.was_cut();
+        if !first && out.text.trim().is_empty() && out.calls.is_empty() {
+            silent += 1;
+            if silent < 4 {
+                continue;
+            }
+            if let Some(what) = &owed {
+                text.push_str(&format!("\n{}\n", torn::lost(what)));
+            }
+            break;
+        }
         // (a command it only shows the user isn't one it runs; what it calls the other way always is)
-        text.push_str(&if out.was_cut() || round > 0 { out.text.clone() } else { chuck_tools::for_the_user(&chuck_tools::without_thoughts(&out.text), tags) });
+        text = match (first, cut) {
+            (true, false) => chuck_tools::for_the_user(&chuck_tools::without_thoughts(&out.text), tags),
+            (true, true) => out.text.clone(),
+            _ => torn::joined(&text, &out.text, tags),
+        };
         // what it called, as the blocks they mean (one a text block already carries isn't run twice)
         let n = out.calls.len();
+        let mut lost = None;
         for (i, (name, args)) in out.calls.iter().enumerate() {
+            // the last call of a reply that was cut: half of what it says may read like all of it. A file's text stays,
+            // as the open block it was becoming, and goes on as text; anything else is written again
+            if cut && i + 1 == n && serde_json::from_str::<Value>(args).is_err() {
+                match chuck_tools::native::partial_block(name, args, tags) {
+                    Some(open) => text.push_str(&format!("\n{open}")),
+                    None => lost = Some(name.clone()),
+                }
+                continue;
+            }
             if let Some(b) = chuck_tools::native::call_block(name, args, tags) {
                 if !text.contains(&b) {
                     text.push_str(&format!("\n{b}\n"));
                 }
                 continue;
             }
-            // the last call, cut by the length limit mid-way (a big file): what arrived stays, as the
-            // open block it was becoming, and the next round continues it in text
-            if out.was_cut() && i + 1 == n {
-                if let Some(open) = chuck_tools::native::partial_block(name, args, tags) {
-                    text.push_str(&format!("\n{open}"));
-                    continue;
-                }
-            }
             // a call that can't be made into a block: kept as a call, so the agent hears it didn't run
             text.push_str(&format!("\n<tool_call>{}</tool_call>\n", json!({"name": name, "arguments": args})));
         }
-        if !out.was_cut() || round == 2 {
-            if out.was_cut() {
-                crate::snag(&ctx.events, id, &ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name)
-                    .unwrap_or_default(), "reply cut", "a reply ran past the length limit three times: what it wrote was \
-                    cut short");
+        if !cut {
+            break;
+        }
+        let at = match lost {
+            Some(what) => Torn::Call { at: text.len(), what },
+            None if tags.is_empty() => Torn::Words,
+            None => torn::torn(&text, tags),
+        };
+        in_a_file = matches!(at, Torn::Body { .. });
+        let lost = match at {
+            Torn::End { at } => {
+                text.truncate(at);
+                break;
+            }
+            Torn::Call { at, what } => {
+                text.truncate(at);
+                Some(what)
+            }
+            Torn::Words | Torn::Body { .. } => None,
+        };
+        // (what is whole is done now, and it hears what isn't; asking for the rest first would only take longer)
+        let ready = !in_a_file && !tags.is_empty() && {
+            let (read, _) = chuck_tools::normalize_calls(&chuck_tools::without_thoughts(&text), tags);
+            !chuck_tools::tool_blocks(&read, tags).is_empty() || !chuck_tools::file_blocks(&read).is_empty()
+        };
+        let enough = if out.broke() { broke == 8 } else { round == 2 };
+        if ready || enough {
+            if let Some(what) = lost {
+                text.push_str(&format!("\n{}\n", torn::lost(&what)));
+            }
+            if enough && !ready {
+                let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
+                crate::snag(&ctx.events, id, &who, "reply cut", if out.broke() { "the connection broke in the middle of its reply nine times" } else {
+                    "a reply ran past the length limit three times: what it wrote was cut short" });
             }
             break;
         }
-        // (only what is new: the parts before it are in the conversation already)
-        msgs.push(json!({"role": "assistant", "content": &text[before..]}));
-        msgs.push(json!({"role": "user", "content":
-            "[your reply was cut off by the length limit — continue EXACTLY where it stopped, no repetition]"}));
-        round += 1;
+        let why = if out.broke() { "the connection broke, so your reply was cut off there" } else { "your reply was cut off by the length limit" };
+        owed.clone_from(&lost);
+        go_on = Some(match lost {
+            Some(what) => format!("[{why}, in the middle of {}. None of that call ran, and what arrived of it is thrown away: write it again from its \
+                start, whole, and go on from there. What stands before it has arrived: don't repeat it.{}]",
+                if what.is_empty() { "a call".into() } else { format!("a `{what}` call") },
+                if out.broke() { "" } else { " Too long for one reply? Write a file: ```write``` its first part, then ```append``` the rest, a part at a time." }),
+            None => format!("[{why} — continue EXACTLY where it stopped, no repetition]"),
+        });
+        if out.broke() {
+            broke += 1;
+            // (a service in trouble gets a moment)
+            for _ in 0..broke.min(6) {
+                if ctx.stop.load(Ordering::Relaxed) {
+                    return Err(Halt::Stopped);
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        } else {
+            round += 1;
+        }
     }
     ctx.kernel.note(id, "acting");
     Ok(chuck_tools::without_thoughts(&text).into_owned())

@@ -122,6 +122,62 @@ pub fn written_like(head: &str) -> Option<(&str, &str)> {
     (PAPERS.contains(&b.as_str()) && (a == "pdf" || PAPERS.contains(&a.as_str()) && a[..2] == b[..2])).then_some((to, like))
 }
 
+/// The line that closes a file's block (and where in it, when text stands before the mark), and the first bare fence in it.
+fn closing(lines: &[&str], from: usize, tag: &str, fence: &str) -> (Option<usize>, Option<usize>, Option<usize>) {
+    let (mut depth, mut first_bare, mut in_sr) = (0i32, None, false);
+    for (k, l) in lines.iter().enumerate().skip(from) {
+        let st = l.trim();
+        if tag == "edit" {
+            if is_sr_open(st) {
+                in_sr = true;
+                continue;
+            }
+            if is_sr_close(st) {
+                in_sr = false;
+                continue;
+            }
+            if in_sr {
+                continue;
+            }
+        }
+        if fence.len() == 4 {
+            if st == "````" {
+                return (Some(k), None, first_bare);
+            }
+        } else if st == "```" {
+            first_bare.get_or_insert(k);
+            if depth == 0 {
+                return (Some(k), None, first_bare);
+            }
+            depth -= 1;
+        } else if st.starts_with("```") && !st.starts_with("````") {
+            depth += 1;
+        } else if l.trim_end().ends_with(fence) && depth == 0 {
+            return (Some(k), l.trim_end().rfind(fence), first_bare);
+        }
+    }
+    (None, None, first_bare)
+}
+
+/// The file whose block hasn't ended at the end of the text: where it begins, its first line without the backticks, and
+/// where its text begins (None: that line isn't whole).
+pub(crate) fn open_file(text: &str) -> Option<(usize, String, Option<usize>)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let (mut i, mut at) = (0, 0);
+    while i < lines.len() {
+        let next = at + lines[i].len() + 1;
+        if let Some((fence, tag, head)) = file_fence(lines[i]).filter(|(f, _, h)| !h.ends_with(f.as_str())) {
+            let end = if tag == "patch" { (i + 1..lines.len()).find(|k| lines[*k].trim_end() == fence) } else { closing(&lines, i + 1, &tag, &fence).0 };
+            let Some(k) = end else { return Some((at, format!("{tag} {head}"), (i + 1 < lines.len()).then_some(next))) };
+            at += lines[i..=k].iter().map(|l| l.len() + 1).sum::<usize>();
+            i = k + 1;
+            continue;
+        }
+        (i, at) = (i + 1, next);
+    }
+    None
+}
+
 /// ```write / ```edit / ```patch blocks, nested-fence aware.
 pub fn file_blocks(text: &str) -> Vec<FileBlock> {
     let lines: Vec<&str> = text.split('\n').collect();
@@ -178,50 +234,7 @@ pub fn file_blocks(text: &str) -> Vec<FileBlock> {
         }
         let head = clean_head(&head);
         let body_start = j;
-        let (mut end_line, mut end_col) = (None, None);
-        let mut depth = 0i32;
-        let mut first_bare = None;
-        let mut in_sr = false;
-        let mut k = j;
-        while k < lines.len() {
-            let st = lines[k].trim();
-            if tag == "edit" {
-                if is_sr_open(st) {
-                    in_sr = true;
-                    k += 1;
-                    continue;
-                }
-                if is_sr_close(st) {
-                    in_sr = false;
-                    k += 1;
-                    continue;
-                }
-                if in_sr {
-                    k += 1;
-                    continue;
-                }
-            }
-            if fence.len() == 4 {
-                if st == "````" {
-                    end_line = Some(k);
-                    break;
-                }
-            } else if st == "```" {
-                first_bare.get_or_insert(k);
-                if depth == 0 {
-                    end_line = Some(k);
-                    break;
-                }
-                depth -= 1;
-            } else if st.starts_with("```") && !st.starts_with("````") {
-                depth += 1;
-            } else if lines[k].trim_end().ends_with(&fence) && depth == 0 {
-                end_line = Some(k);
-                end_col = Some(lines[k].trim_end().rfind(&fence).unwrap());
-                break;
-            }
-            k += 1;
-        }
+        let (mut end_line, end_col, first_bare) = closing(&lines, j, &tag, &fence);
         if end_line.is_none() {
             end_line = first_bare; // unbalanced: the first bare fence
         }
@@ -632,6 +645,7 @@ pub fn native_tool_markup(text: &str) -> bool {
 
 /// The reply with every tool and file block removed: what the user reads.
 pub fn prose(text: &str, tags: &[&str]) -> String {
+    let text = &*crate::torn::without_lost(text);
     let mut spans: Vec<(usize, usize)> = file_blocks(text).iter().map(|b| (b.start, b.end)).collect();
     spans.extend(tool_blocks(text, tags).iter().map(|b| (b.start, b.end)));
     spans.extend(unknown_calls(text, tags).iter().map(|b| (b.start, b.end)));
