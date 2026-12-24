@@ -115,6 +115,32 @@ fn find(w: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
     None
 }
 
+/// What is said stands exactly over the message box, and the right side fills its place.
+fn lines_up(win: &gtk::Window) -> Vec<String> {
+    let mut out = Vec::new();
+    let place = |w: &gtk::Widget| w.compute_bounds(win).map(|b| (b.x(), b.x() + b.width()));
+    let mut boxes = vec![];
+    all(win.upcast_ref(), "composer", &mut boxes);
+    // (yours stand at the right, what Chuck says goes from the left)
+    let said: Vec<(f32, f32)> = find(win.upcast_ref(), "a-talk").map(|t| std::iter::successors(t.first_child(), |c| c.next_sibling()).filter(|c| c.is_mapped())
+        .filter_map(|c| place(&c)).collect()).unwrap_or_default();
+    let both = said.iter().copied().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).filter(|_| said.len() > 1);
+    if let (Some(b), Some(s)) = (boxes.iter().find(|b| b.is_mapped()).and_then(place), both) {
+        if (b.0 - s.0).abs() > 1.5 || (b.1 - s.1).abs() > 1.5 {
+            out.push(format!("the message box goes from {:.0} to {:.0}, and what is said over it from {:.0} to {:.0}", b.0, b.1, s.0, s.1));
+        }
+    }
+    let mut sides = vec![];
+    all(win.upcast_ref(), "side-pane", &mut sides);
+    for s in sides {
+        let Some((p, b)) = s.parent().and_then(|p| s.compute_bounds(&p).map(|b| (p, b))) else { continue };
+        if b.x().abs() > 0.5 || b.y().abs() > 0.5 || (b.width() - p.width() as f32).abs() > 0.5 || (b.height() - p.height() as f32).abs() > 0.5 {
+            out.push(format!("the right side has a frame around it: {b:?} in {} by {}", p.width(), p.height()));
+        }
+    }
+    out
+}
+
 /// The holes in the conversation on screen, in words.
 fn holes(win: &gtk::Window, least: usize) -> Vec<String> {
     let Some(sc) = find(win.upcast_ref(), "chat-scroll").and_downcast::<gtk::ScrolledWindow>() else { return vec!["no conversation on screen".into()] };
@@ -123,6 +149,7 @@ fn holes(win: &gtk::Window, least: usize) -> Vec<String> {
     ink(&root, &root, &mut all);
     all.sort_by(|a, b| a.top.total_cmp(&b.top));
     let mut out = Vec::new();
+    out.extend(lines_up(win));
     let (mut low, mut last) = (0.0f32, String::from("the top"));
     for i in &all {
         if i.top - low > HOLE {

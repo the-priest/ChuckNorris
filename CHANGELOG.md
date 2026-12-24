@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.15.3
+
+- **The right side has no frame around it any more**, and what is said stands exactly over the message box again. Since 19.15.1 a mark that a
+  test looks for had the same name as the voice bar's style, and got its margins. Every screen was compared with 19.15.0, pixel by pixel, and
+  a test now looks at where both stand.
+
 ## 19.15.2
 
 - **Far too long things no longer freeze the window.** A key of 30,000 letters, a picture written as text, a question with pages behind every

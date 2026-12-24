@@ -56,7 +56,8 @@ const IDLE: usize = 6;
 
 pub(super) fn transcript() -> gtk::Box {
     let t = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    t.add_css_class("talk");
+    // (only a mark, for the tests: it has no look)
+    t.add_css_class("a-talk");
     t.set_margin_start(24);
     t.set_margin_end(24);
     t.set_margin_bottom(28);

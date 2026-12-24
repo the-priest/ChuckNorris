@@ -105,7 +105,7 @@ impl Seen {
         let mut talks = std::collections::HashSet::new();
         for w in self.0.values().filter_map(|w| w.upgrade()).filter(|w| w.root().is_none()) {
             let top = std::iter::successors(Some(w.clone()), |w| w.parent()).last().unwrap();
-            if top.has_css_class("talk") {
+            if top.has_css_class("a-talk") {
                 talks.insert(top);
             } else if w == top && w.first_child().is_none() && ["ChuckSoft", "AdwNavigationPage"].contains(&w.type_().name())
                 || w.downcast_ref::<adw::Dialog>().is_some_and(|d| d.child().is_none()) {
