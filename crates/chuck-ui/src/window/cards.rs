@@ -76,7 +76,7 @@ pub(super) fn markup(m: &str, classes: &[&str]) -> gtk::Label {
 fn plain(m: &str) -> String {
     let mut inside = false;
     let t: String = m.chars().filter(|c| match c { '<' => { inside = true; false } '>' => { let was = inside; inside = false; !was } _ => !inside }).collect();
-    t.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    md::unescape(&t)
 }
 
 /// A reply's words, lists, code and tables, as widgets.
@@ -716,7 +716,7 @@ fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
 pub(super) fn step_row(e: &Entry) -> Option<gtk::Box> {
     match e {
         Entry::Did { tool, arg, ok, summary, out } => Some(did_row(tool, arg, *ok, summary, out)),
-        Entry::Note { kind, text } => Some(note_row(kind, &label(&chuck_tools::close_up(text), &[]))),
+        Entry::Note { kind, text } => Some(note_row(kind, &markup(&md::coded(&crate::sentence(&chuck_tools::close_up(text))), &[]))),
         Entry::Act { markup: m } => {
             // kept by an older Chuck, in its own colours: the words are what matters
             static COLOUR: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

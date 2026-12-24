@@ -4,7 +4,13 @@
 use super::*;
 use chuck_device::{found, Device, Registry};
 
+thread_local! {
+    /// Is what can be done with one of them on the screen?
+    static MENU_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
 /// The Recent list: every conversation (search narrows it), this one marked.
+/// It is made anew only when something in it changed: what the pointer or the keyboard is at stays.
 pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     if st.behind {
         return; // (the next tick draws what changed)
@@ -13,17 +19,30 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     let wants = marks.iter().any(|(f, m)| *f != st.file && *m != Mark::Works);
     if wants { st.ui.chats_btn.add_css_class("wants-you") } else { st.ui.chats_btn.remove_css_class("wants-you") }
     let list = &st.ui.chats;
-    while let Some(c) = list.first_child() {
-        list.remove(&c);
-    }
     let q = st.ui.chats_search.text().to_string();
     let here = st.file.clone();
     let home = chuck_sandbox::jail::home();
-    let all = chat::list(400);
-    let mut shown = 0;
+    let all: Vec<_> = chat::list(400).into_iter().filter(|l| l.matches(&q)).take(120).map(|l| {
+        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m).or_else(|| l.paused().map(|_| Mark::Paused));
+        (l, mark)
+    }).collect();
+    let now: Vec<String> = std::iter::once(q.trim().is_empty().to_string())
+        .chain(all.iter().map(|(l, m)| format!("{:?}", (&l.path, &l.id, &l.title, &l.folder, l.kind, chat::day(l.modified), m, l.path == here)))).collect();
+    let was = st.listed.replace(now.clone());
+    if was == now {
+        *st.marked.borrow_mut() = marks;
+        return;
+    }
+    // (whoever goes through the list with the keyboard goes on where they were)
+    let rows = || std::iter::successors(list.first_child(), |w| w.next_sibling()).filter_map(|w| w.first_child().and_downcast::<gtk::Button>());
+    let at = list.root().and_then(|r| r.focus()).and_then(|f| rows().position(|b| b == f || f.is_ancestor(&b)).map(|i| (i, f)));
+    let at = at.map(|(i, f)| (i, f.widget_name()));
+    while let Some(c) = list.first_child() {
+        list.remove(&c);
+    }
     let mut heading = "";
-    for l in all.iter().filter(|l| l.matches(&q)).take(120) {
-        shown += 1;
+    for (l, mark) in &all {
+        let mark = *mark;
         let day = chat::day(l.modified);
         if day != heading {
             heading = day;
@@ -39,14 +58,18 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         open.add_css_class("chat-open");
         open.set_hexpand(true);
         let col = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m).or_else(|| l.paused().map(|_| Mark::Paused));
+        let is = match mark {
+            Some(Mark::Works) => "\nChuck is at work here",
+            Some(Mark::Asks) => "\nChuck waits for your answer here",
+            Some(Mark::New) => "\nThis is finished",
+            Some(Mark::Paused) => "\nNot finished yet. Open it and press Keep going",
+            None => "",
+        };
         if let Some(m) = mark.filter(|m| *m != Mark::Paused) {
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.set_valign(gtk::Align::Center);
             dot.add_css_class("chat-dot");
             dot.add_css_class(match m { Mark::Works => "dot-works", Mark::Asks => "dot-asks", _ => "dot-new" });
-            dot.set_tooltip_text(Some(match m { Mark::Works => "Chuck is at work here", Mark::Asks => "Chuck waits for your answer here",
-                                                _ => "This is finished" }));
             col.append(&dot);
         }
         let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
@@ -63,19 +86,37 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         if mark == Some(Mark::Paused) {
             let m = label("paused", &["chat-paused"]);
             m.set_wrap(false);
-            m.set_tooltip_text(Some("Not finished yet. Open it and press Keep going"));
             col.append(&m);
         }
         // (where it was only says something when it was a project)
         if place != "This computer" && !matches!(mark, Some(Mark::Asks | Mark::Paused)) {
             let m = crate::icons::image("folder");
             m.add_css_class("chat-meta");
-            m.set_tooltip_text(Some(&crate::shown(&place)));
             col.append(&m);
         }
         open.set_child(Some(&col));
-        open.set_tooltip_text(Some(&crate::shown(&format!("{}\n{} · {}{}", l.title, if l.folder.is_empty() { &place } else { &l.folder }, chat::ago(l.modified),
-                                                           if l.kind == chat::Kind::Python { " · from the Python app" } else { "" }))));
+        let whole = if l.folder.is_empty() || Path::new(&l.folder) == home { place } else { menus::tilde(Path::new(&l.folder)) };
+        let from = if l.kind == chat::Kind::Python { " · from the Python app" } else { "" };
+        let (title, file, then) = (l.title.clone(), l.path.clone(), l.modified);
+        let tip = move || {
+            let then = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(then);
+            crate::shown(&format!("{title}\n{whole} · {}{from}{is}", chat::ago(then))).into_owned()
+        };
+        open.set_tooltip_text(Some(&tip()));
+        // (how long ago it was goes on while it stands there)
+        let over = gtk::EventControllerMotion::new();
+        over.connect_enter(move |c, _, _| if let Some(w) = c.widget() {
+            w.set_tooltip_text(Some(&tip()));
+        });
+        open.add_controller(over);
+        // (what it is called doesn't come up over its menu)
+        open.connect_query_tooltip(|w, _, _, _, _| {
+            if MENU_OPEN.get() {
+                glib::signal::signal_stop_emission_by_name(w, "query-tooltip");
+            }
+            false
+        });
+        open.set_widget_name(&l.path.to_string_lossy());
         let (sh, item) = (shared.clone(), l.clone());
         open.connect_clicked(move |_| open_chat(&sh, &item));
         row.set_child(Some(&open));
@@ -114,7 +155,10 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         list.append(&row);
     }
     *st.marked.borrow_mut() = marks;
-    if shown == 0 {
+    if let Some((i, name)) = at {
+        let _ = rows().find(|b| b.widget_name() == name).or_else(|| rows().nth(i.min(all.len().saturating_sub(1)))).is_some_and(|b| b.grab_focus());
+    }
+    if all.is_empty() {
         let e = label(if q.trim().is_empty() { "No conversations yet." } else { "Nothing matches." }, &["panel-dim"]);
         e.set_margin_start(10);
         e.set_margin_top(6);
@@ -129,22 +173,8 @@ pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::W
     let Some(at) = st.ui.chats_search.parent() else { return };
     let Some(p) = over.compute_point(&at, &gtk::graphene::Point::new(x as f32, y as f32)) else { return };
     let works = st.marks().iter().any(|(f, m)| *f == l.path && *m != Mark::New);
-    let (pop, col) = menu();
-    let add = |icon: &str, text: &str, class: Option<&str>, run: Box<dyn Fn()>| {
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 11);
-        line.append(&crate::icons::image(icon));
-        line.append(&label(text, &["menu-plain"]));
-        let b = gtk::Button::builder().child(&line).build();
-        for c in ["flat", "menu-row"].into_iter().chain(class) {
-            b.add_css_class(c);
-        }
-        let pop = pop.clone();
-        b.connect_clicked(move |_| {
-            pop.popdown();
-            run();
-        });
-        col.append(&b);
-    };
+    let (pop, col) = menus::menu_at(&at, p.x(), p.y());
+    let add = |icon: &str, text: &str, class: Option<&str>, run: Box<dyn Fn()>| col.append(&menus::line(&pop, icon, text, class, run));
     let with = |f: fn(&Shared, &chat::Listed)| -> Box<dyn Fn()> { let (sh, l) = (shared.clone(), l.clone()); Box::new(move || f(&sh, &l)) };
     if l.kind != chat::Kind::Python {
         add("pencil", "Rename", None, with(ask_name));
@@ -155,18 +185,8 @@ pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::W
     } else {
         add("trash", "Delete", Some("menu-bad"), with(delete));
     }
-    pop.set_parent(&at);
-    pop.set_position(gtk::PositionType::Bottom);
-    pop.set_halign(gtk::Align::Start);
-    pop.set_pointing_to(Some(&gdk::Rectangle::new(p.x() as i32, p.y() as i32, 1, 1)));
-    // (what it is called would come up over the menu)
-    let (tip, over) = (over.has_tooltip(), over.clone().upcast::<gtk::Widget>());
-    over.set_has_tooltip(false);
-    pop.connect_closed(move |p| {
-        over.set_has_tooltip(tip);
-        let p = p.clone();
-        crate::next(move || p.unparent());
-    });
+    MENU_OPEN.set(true);
+    pop.connect_closed(|_| MENU_OPEN.set(false));
     pop.popup();
 }
 

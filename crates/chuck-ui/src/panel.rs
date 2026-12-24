@@ -7,7 +7,8 @@ use crate::md::escape;
 use chuck_core::{AgentId, ProcInfo};
 use chuck_model::{fmt_tokens, fmt_usd};
 use gtk::prelude::*;
-use gtk::pango;
+use gtk::{glib, pango};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::Instant;
@@ -40,6 +41,22 @@ pub fn tail(s: &str, n: usize) -> String {
 fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
+    }
+}
+
+/// What is in `b` made anew. What was opened in it to be read stays open.
+fn anew(b: &gtk::Box, make: impl FnOnce()) {
+    anew_with(b, vec![], make);
+}
+
+/// The same, with some more of it open.
+fn anew_with(b: &gtk::Box, mut open: Vec<glib::GString>, make: impl FnOnce()) {
+    let rows = || std::iter::successors(b.first_child(), |w| w.next_sibling()).filter_map(|w| w.downcast::<gtk::Expander>().ok());
+    open.extend(rows().filter(|e| e.is_expanded()).map(|e| e.widget_name()));
+    clear(b);
+    make();
+    for e in rows().filter(|e| open.contains(&e.widget_name())) {
+        e.set_expanded(true);
     }
 }
 
@@ -140,9 +157,10 @@ fn whole(s: &str) -> String {
     if s.chars().count() < 28 { s.replace(' ', "\u{a0}") } else { s.to_string() }
 }
 
-/// One row of a list that expands to show more.
-fn expander(head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
+/// One row of a list that expands to show more. `of`: what tells it from the others.
+fn expander(of: &str, head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
     let e = gtk::Expander::new(None);
+    e.set_widget_name(of);
     e.set_label_widget(Some(head));
     e.set_child(Some(child));
     e.add_css_class("panel-row");
@@ -167,6 +185,9 @@ pub struct Panel {
     pub devices: Section,
     commands: Section,
     running_box: gtk::Box,
+    /// What is in there: whose command, since when, its row, how long it runs, what it printed.
+    running_rows: RefCell<Vec<(AgentId, Instant, gtk::Expander, gtk::Label, gtk::Label)>>,
+    read_on: RefCell<Vec<glib::GString>>,
     recent_box: gtk::Box,
     research: Section,
     searches: usize,
@@ -181,7 +202,7 @@ pub struct Panel {
     memory: Section,
     programs: Section,
     /// What it shows now (it is looked at every second, and drawn when it changed).
-    programs_shown: std::cell::RefCell<Vec<Left>>,
+    programs_shown: RefCell<Vec<Left>>,
     // what's shown
     running: HashMap<AgentId, Cmd>,
     recent: VecDeque<Cmd>,
@@ -230,7 +251,7 @@ impl Panel {
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
         root.add_css_class("side-pane");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(),
+                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), read_on: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -354,8 +375,8 @@ impl Panel {
     }
 
     pub fn job_finished(&mut self) {
-        clear(&self.running_box);
         self.running.clear();
+        self.draw_running();
     }
 
     // ── research ──
@@ -448,11 +469,32 @@ impl Panel {
         self.draw_running();
     }
 
+    /// (A row stays the same one for as long as its command runs: it can be opened, read and copied from.)
     fn draw_running(&self) {
-        clear(&self.running_box);
-        let mut cmds: Vec<&Cmd> = self.running.values().filter(|c| c.prints()).collect();
-        cmds.sort_by_key(|c| c.started);
-        for c in cmds {
+        let mut rows = self.running_rows.borrow_mut();
+        rows.retain(|(id, since, row, ..)| {
+            let runs = self.running.get(id).is_some_and(|c| c.started == *since);
+            if !runs {
+                // (somebody reads it: it is still open where it goes now)
+                if row.is_expanded() {
+                    self.read_on.borrow_mut().push(row.widget_name());
+                }
+                self.running_box.remove(row);
+            }
+            runs
+        });
+        let mut cmds: Vec<(&AgentId, &Cmd)> = self.running.iter().filter(|c| c.1.prints()).collect();
+        cmds.sort_by_key(|c| c.1.started);
+        for (id, c) in cmds {
+            let printed = if c.out.trim().is_empty() { "(nothing printed yet)" } else { c.out.trim_end() };
+            if let Some((_, _, _, time, body)) = rows.iter().find(|r| r.0 == *id) {
+                time.set_label(&ago(c.started));
+                let printed = crate::shown(printed);
+                if body.label() != *printed {
+                    body.set_label(&printed);
+                }
+                continue;
+            }
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             head.append(&icon("now", &["step-icon", "now"]));
             let (does, what, code) = chuck_runtime::words::doing(&c.tool, &c.cmd);
@@ -464,8 +506,10 @@ impl Panel {
             let t = label(&ago(c.started), &["panel-meta"]);
             t.set_wrap(false);
             head.append(&t);
-            let body = mono(if c.out.trim().is_empty() { "(nothing printed yet)" } else { c.out.trim_end() });
-            self.running_box.append(&expander(head.upcast_ref(), body.upcast_ref()));
+            let body = mono(printed);
+            let row = expander(&format!("{:?}", c.started), head.upcast_ref(), body.upcast_ref());
+            self.running_box.append(&row);
+            rows.push((*id, c.started, row, t, body));
         }
     }
 
@@ -485,8 +529,7 @@ impl Panel {
         }
         if self.recent_dirty {
             self.recent_dirty = false;
-            clear(&self.recent_box);
-            for c in self.recent.iter().take(30) {
+            anew_with(&self.recent_box, self.read_on.take(), || for c in self.recent.iter().take(30) {
                 let (ok, sum) = c.result.clone().unwrap_or((true, String::new()));
                 let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 head.append(&icon(if ok { "check" } else { "warn" }, &["step-icon", if ok { "ok" } else { "no" }]));
@@ -500,8 +543,8 @@ impl Panel {
                 body.append(&mono(&c.cmd));
                 body.append(&label(&sum, &["panel-meta"]));
                 body.append(&mono(if c.out.trim().is_empty() { "(it printed nothing)" } else { c.out.trim_end() }));
-                self.recent_box.append(&expander(head.upcast_ref(), body.upcast_ref()));
-            }
+                self.recent_box.append(&expander(&format!("{:?}", c.started), head.upcast_ref(), body.upcast_ref()));
+            });
         }
     }
 
@@ -516,17 +559,18 @@ impl Panel {
         }
         // (a criterion that isn't shown yet says so itself, above)
         for u in chuck_runtime::words::still_open(unmet).iter().filter(|u| !u.ends_with(chuck_runtime::words::NOT_YET)).take(6) {
-            self.gate_unmet.append(&label(&chuck_runtime::words::plain(u), &["panel-warn"]));
+            let l = label("", &["panel-warn"]);
+            l.set_markup(&crate::md::coded(&crate::sentence(u)));
+            self.gate_unmet.append(&l);
         }
     }
 
     pub fn set_board(&self, criteria: &[(String, String, Option<String>, Vec<String>)]) {
-        clear(&self.gate_criteria);
         self.gate.root.set_visible(!criteria.is_empty());
         let proven = |ev: &[String]| ev.iter().any(|e| e.contains("pass"));
         let shown = criteria.iter().filter(|c| proven(&c.3)).count();
         self.gate.summary.set_label(&if shown == criteria.len() { "All reached".to_string() } else { format!("{shown} of {} reached", criteria.len()) });
-        for (_, text, verify, ev) in criteria {
+        anew(&self.gate_criteria, || for (id, text, verify, ev) in criteria {
             let ok = proven(ev);
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             head.append(&icon(if ok { "check" } else { "circle" }, &["step-icon", if ok { "ok" } else { "todo" }]));
@@ -545,8 +589,8 @@ impl Panel {
             for e in ev.iter().rev().take(12) {
                 body.append(&mono(e));
             }
-            self.gate_criteria.append(&expander(head.upcast_ref(), body.upcast_ref()));
-        }
+            self.gate_criteria.append(&expander(id, head.upcast_ref(), body.upcast_ref()));
+        });
     }
 
     // ── spend ──
@@ -574,7 +618,6 @@ impl Panel {
     /// Daemon reports, newest first; unread ones marked. `on_read` marks
     /// them all read.
     pub fn set_inbox(&self, items: &[serde_json::Map<String, serde_json::Value>], on_read: Rc<dyn Fn()>) {
-        clear(&self.inbox.body);
         self.inbox.root.set_visible(!items.is_empty());
         let unread = items.iter().filter(|i| i.get("unread").and_then(|v| v.as_bool()) == Some(true)).count();
         self.inbox.summary.set_label(&match (items.len(), unread) {
@@ -588,11 +631,12 @@ impl Panel {
             self.inbox.summary.remove_css_class("badge-new");
         }
         if items.is_empty() {
+            clear(&self.inbox.body);
             self.inbox.body.append(&label("What watchers and scheduled jobs report, and your reminders, land here.", &["panel-dim"]));
             return;
         }
         let now = chuck_daemon::now();
-        for it in items.iter().rev().take(40) {
+        anew(&self.inbox.body, || for it in items.iter().rev().take(40) {
             let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let report = s("report");
             let head_line = report.trim().lines().next().unwrap_or("(no report)").to_string();
@@ -622,8 +666,8 @@ impl Panel {
             let body = label(&report, &["panel-text"]);
             body.set_selectable(true);
             body.set_margin_start(6);
-            self.inbox.body.append(&expander(head.upcast_ref(), body.upcast_ref()));
-        }
+            self.inbox.body.append(&expander(&format!("{} {}", s("daemon"), it.get("time").map(|t| t.to_string()).unwrap_or_default()), head.upcast_ref(), body.upcast_ref()));
+        });
         if unread > 0 {
             let b = gtk::Button::with_label("Mark all read");
             b.add_css_class("pill-sm");

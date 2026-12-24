@@ -593,7 +593,7 @@ impl Exec<'_> {
         }
         let Some(k) = kept else { return };
         if classify_command(cmd) != Level::Safe {
-            self.events.emit(Event::Notice { id: self.id, text: format!("kept until {}, in case you want it back: {}", k.until(), k.said()) });
+            self.events.emit(Event::Notice { id: self.id, text: format!("Kept until {}, in case you want it back: {}", k.until(), k.said()) });
         }
         let room = if k.bytes > 200 << 20 { format!("; its {} stay taken on the disk until ```undo kept drop 1```, which the user is asked about", kept::room(k.bytes)) } else { String::new() };
         res.feedback.push(format!("[kept until {} as it was before: {}. ```undo kept 1``` brings it back{room}]", k.until(), k.said()));

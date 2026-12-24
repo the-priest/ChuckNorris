@@ -28,7 +28,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let page = page("AI", "ai", "spark");
     let service = adw::PreferencesGroup::builder().title("Who thinks")
         .description("Your own account with one of these, or a model on this computer. What Chuck reads for a job goes to the \
-            service that does the thinking, and nowhere else.").build();
+            service you choose, and nowhere else.").build();
     let names: Vec<&str> = PROVIDERS.iter().map(|p| p.name).collect();
     let which = adw::ComboRow::builder().title("Service").model(&gtk::StringList::new(&names)).build();
     which.set_subtitle_lines(2);
@@ -124,7 +124,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         .active(s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false)).build();
     model_group.add(&facts);
     let cause = adw::SwitchRow::builder().title("Find the cause before fixing")
-        .subtitle("When two changes didn't help, the next one waits until the AI has looked up why")
+        .subtitle("After two changes that didn't help, it has to look up why first")
         .active(s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false)).build();
     model_group.add(&cause);
     page.add(&model_group);
@@ -254,7 +254,7 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         .active(s.map.get("fleet_auto_continue").and_then(|v| v.as_bool()) == Some(true)).build();
     on.add(&auto);
     let always = adw::SwitchRow::builder().title("Keep working in the background")
-        .subtitle("Reminders, watchers and scheduled jobs run from login on, with the window closed")
+        .subtitle("Reminders and scheduled jobs run from login on, without the window")
         .active(chuck_daemon::always::is_on()).build();
     always.connect_active_notify(|r| {
         // (systemd can take a second: not on the window's own thread)
@@ -571,10 +571,12 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     names.add_css_class("set-pages");
     for p in pages {
         each(p.upcast_ref(), &mut |w| if let Some(r) = w.downcast_ref::<adw::ComboRow>() {
+            r.set_list_factory(Some(&super::menus::ticked(r)));
+            // (its list ends where the row does: it doesn't stick out of the page)
+            super::menus::roomy(w, gtk::Align::End);
             r.connect_map(read_whole);
             r.connect_selected_notify(read_whole);
         });
-        stack.add_named(*p, p.name().as_deref());
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.append(&crate::icons::image(p.icon_name().as_deref().unwrap_or("info")));
         let l = label(&p.title(), &[]);
@@ -600,12 +602,14 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
         .min_sidebar_width(200.0).max_sidebar_width(220.0).sidebar_width_fraction(0.24).build();
     let show = {
         let (stack, page) = (stack.clone(), page.clone());
-        let pages: Vec<(String, String)> = pages.iter().map(|p| (p.name().unwrap_or_default().into(), p.title().into())).collect();
-        move |i: usize| {
-            if let Some((name, title)) = pages.get(i) {
-                stack.set_visible_child_name(name);
-                page.set_title(title);
+        let pages: Vec<adw::PreferencesPage> = pages.iter().map(|p| (*p).clone()).collect();
+        move |i: usize| if let Some(p) = pages.get(i) {
+            // (a page is put in when it is looked at first: all nine at once took a third of a second to open)
+            if p.parent().is_none() {
+                stack.add_named(p, p.name().as_deref());
             }
+            stack.set_visible_child(p);
+            page.set_title(&p.title());
         }
     };
     let s2 = show.clone();
@@ -648,14 +652,16 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
                     ("chromium", "Chromium"), ("chrome", "Chrome")];
     let pref = chuck_runtime::setup::browser_pref(&s);
     use chuck_web::browser::{pick, Purpose};
-    let browser = adw::ComboRow::builder().title("Browser")
-        .subtitle(md::escape(&match (pick(&pref, Purpose::Read), pick(&pref, Purpose::Check)) {
-            (Ok(r), Ok(c)) if r == c => format!("{}) reads pages that need JavaScript or turn bots away, and checks \
-                the pages Chuck builds", r.describe().replacen(" · ", " (", 1)),
-            (Ok(r), Ok(c)) => format!("Reads blocked pages: {}. Checks the pages Chuck builds: {}", r.describe(), c.describe()),
-            (Err(e), _) | (_, Err(e)) => e,
-        }))
+    let browser = adw::ComboRow::builder().title("Browser").subtitle("Reads pages that need JavaScript, and checks the pages Chuck builds")
         .model(&gtk::StringList::new(&browsers.iter().map(|b| b.1).collect::<Vec<_>>())).build();
+    // (which one it is: a Python is asked for its Camoufox, and that can take seconds)
+    let (say, pref2) = (browser.clone(), pref.clone());
+    crate::beside(move || match (pick(&pref2, Purpose::Read), pick(&pref2, Purpose::Check)) {
+        (Ok(r), Ok(c)) if r == c => format!("{}) reads pages that need JavaScript or turn bots away, and checks \
+            the pages Chuck builds", r.describe().replacen(" · ", " (", 1)),
+        (Ok(r), Ok(c)) => format!("Reads blocked pages: {}. Checks the pages Chuck builds: {}", r.describe(), c.describe()),
+        (Err(e), _) | (_, Err(e)) => e,
+    }, move |t| say.set_subtitle(&md::escape(&t)));
     // a path typed into settings.json stays as it is unless a choice here is made
     let custom = !browsers.iter().any(|b| b.0 == pref);
     browser.set_selected(browsers.iter().position(|b| b.0 == pref).unwrap_or(0) as u32);

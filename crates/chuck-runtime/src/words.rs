@@ -123,7 +123,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
                 None => d("terminal", "Ran", command(arg), &exit(summary)),
             },
         },
-        "test" => d("check", either("Checked", "Check failed:"), command(arg), &exit(summary)),
+        "test" => d(either("check", "warn"), either("Checked", "Check failed:"), command(arg), &exit(summary)),
         "on" => d("computer", &format!("Ran on {first}"), rest, &exit(summary)),
         t if t.starts_with("on ") => d("computer", &format!("Ran on {}", &t[3..]), arg, &exit(summary)),
         "write" | "append" | "edit" | "patch" => match change(summary) {
@@ -282,6 +282,13 @@ pub fn still_open(gaps: &[String]) -> Vec<String> {
             format!("`{cmd}` hasn't passed since the last change")
         } else if g.starts_with("nothing was verified after the last change") {
             "It hasn't been checked again since the last change".to_string()
+        } else if let Some(cmd) = g.strip_prefix("verification is failing: ") {
+            // (of the same command it was said already, or is about to be)
+            let known = |x: &String| x.split('`').nth(1).is_some_and(|c| c.trim_end_matches('…') == cmd.trim_end_matches('…') || c.ends_with('…') && cmd.starts_with(c.trim_end_matches('…')));
+            if gaps.iter().filter(|x| x.contains("'s verification ")).any(known) {
+                continue;
+            }
+            format!("`{cmd}` fails")
         } else {
             g.to_string()
         };
@@ -390,8 +397,13 @@ mod tests {
         let g = ["c1 has no evidence: the disk has room again".to_string(),
                  "c1's verification `df -h /` hasn't passed since the last change".into(),
                  "c2's verification `pytest -q` hasn't passed since the last change".into(),
-                 "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into()];
+                 "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into(),
+                 "verification is failing: pytest -q".into(), "verification is failing: cargo test".into()];
         assert_eq!(still_open(&g), ["the disk has room again: not there yet", "`pytest -q` hasn't passed since the last change",
-                                    "It hasn't been checked again since the last change"]);
+                                    "It hasn't been checked again since the last change", "`cargo test` fails"]);
+        // (a long one is cut shorter there than here)
+        let long = "x".repeat(200);
+        let g = [format!("c1's verification `{}…` hasn't passed since the last change", &long[..69]), format!("verification is failing: {}…", &long[..79])];
+        assert_eq!(still_open(&g).len(), 1);
     }
 }

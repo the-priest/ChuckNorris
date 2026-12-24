@@ -274,8 +274,10 @@ pub fn sample(look: &'static str) -> gtk::DrawingArea {
 }
 
 const RULES: &str = r#"
-window, .main-window { background-color: @bg; color: @body;
-    font-family: "Inter Variable", "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; font-size: 14.5px; }
+window, .main-window { background-color: @bg; color: @body; }
+/* (a newer GTK gives what pops up the desktop's own typeface again) */
+window, .main-window, popover, tooltip { font-family: "Inter Variable", "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; }
+window, .main-window, popover { font-size: 14.5px; }
 headerbar { background: transparent; border: none; box-shadow: none; min-height: 48px; padding: 0 8px; }
 .top-bar, toolbarview > .top-bar { background: transparent; box-shadow: none; }
 scrollbar { background: transparent; border: none; }
@@ -613,6 +615,9 @@ dropdown > button arrow { min-width: 16px; min-height: 16px; -gtk-icon-size: 16p
 .chip-full > button { color: @warn; }
 /* (what hangs in the left side gets its colour from the theme, and stood in a block of it) */
 popover, popover.background { background: none; }
+/* (dimmed by its colour, not as a whole: a link in it keeps its own) */
+row label.subtitle, preferencesgroup > box > .header .dim-label, preferencesgroup > box > .header .dimmed { opacity: 1; color: @mute; }
+popover listview { font-size: 14px; } popover listview > row { min-height: 20px; padding-top: 7px; padding-bottom: 7px; }
 popover.menu > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; box-shadow: 0 14px 40px @shade; }
 popover.menu > arrow { background: none; border: none; }
 .menu-find { margin: 4px 4px 2px 4px; }
@@ -621,7 +626,7 @@ popover.menu > arrow { background: none; border: none; }
 .menu-tick { color: @accent_hi; }
 .menu-plain { color: @ink; font-size: 13.5px; }
 .menu-row image { color: @mute; }
-.menu-row .menu-tick { color: @accent_hi; }
+.menu-row .menu-tick, listview .menu-tick { color: @accent_hi; }
 .menu-bad:hover, .menu-bad:hover label, .menu-bad:hover image { color: @bad; }
 .menu-title { color: @ink; font-size: 14px; font-weight: 600; }
 .menu-sub { color: @mute; font-size: 13px; }

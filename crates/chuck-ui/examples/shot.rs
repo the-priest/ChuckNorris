@@ -371,10 +371,11 @@ fn main() {
         });
     }
     // whenever the window stands still for longer than anyone should notice, it is said
+    let too_long = std::env::var("CHUCK_SHOT_STILL").ok().and_then(|n| n.parse::<u128>().ok()).unwrap_or(250);
     let (t0, last) = (std::time::Instant::now(), std::cell::Cell::new(std::time::Instant::now()));
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
         let still = last.replace(std::time::Instant::now()).elapsed().as_millis();
-        if still > 250 {
+        if still > too_long {
             eprintln!("STOOD STILL for {still} ms, {} ms after the start", t0.elapsed().as_millis());
         }
         gtk::glib::ControlFlow::Continue

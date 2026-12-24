@@ -18,6 +18,7 @@ mod slash;
 mod talks;
 mod voice;
 mod welcome;
+mod words_menu;
 
 use crate::chat::{self, Entry, Saved};
 use crate::label;
@@ -297,6 +298,8 @@ struct State {
     unseen: bool,
     /// What the list of conversations shows of them.
     marked: RefCell<Vec<(PathBuf, Mark)>>,
+    /// What is in that list.
+    listed: RefCell<Vec<String>>,
     /// Where the open conversation is shown, and whether the view follows its end.
     stage: adw::Clamp,
     glide: crate::glide::Glide,
@@ -1726,6 +1729,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let first = welcome(&slot);
     // behind the first screen: the net of code glyphs that ripples where you click
     let field = crate::glyphs::GlyphField::new();
+    field.keep_clear_of(&first.words);
     let first_scroll = |w: &gtk::Box| {
         let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).vexpand(true).child(w).build();
         s.add_css_class("clear-scroll");
@@ -1997,7 +2001,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
-        marked: RefCell::new(Vec::new()), stage: clamp, glide, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
+        marked: RefCell::new(Vec::new()), listed: RefCell::new(Vec::new()), stage: clamp, glide, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
         models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
@@ -2034,6 +2038,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         });
     }));
     menus::wire(&shared);
+    words_menu::wire(&shared, &overlay);
     {
         let mut st = shared.borrow_mut();
         load_models(&mut st);

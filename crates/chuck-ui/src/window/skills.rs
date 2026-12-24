@@ -376,7 +376,7 @@ pub(super) fn page(shared: &Shared) -> adw::PreferencesPage {
     let look = small("Look");
     place.add_suffix(&look);
     let state = adw::ActionRow::builder().title("Or say it to Chuck: “find me a skill for …”")
-        .subtitle(md::escape("Good collections: anthropics/skills · obra/superpowers · mattpocock/skills · vercel-labs/agent-skills")).build();
+        .subtitle(md::escape("Good collections: anthropics/\u{2060}skills · obra/\u{2060}superpowers · mattpocock/\u{2060}skills · vercel-labs/\u{2060}agent-skills")).build();
     state.set_subtitle_lines(0);
     state.set_title_lines(0);
     state.set_subtitle_selectable(true);

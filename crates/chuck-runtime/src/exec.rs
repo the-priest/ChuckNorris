@@ -836,6 +836,7 @@ impl<'a> Exec<'a> {
                     None => format!("[{s}]"),
                 });
                 res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
+                res.feedback.extend(crate::facts::damaged(ch.before.as_deref(), ch.after.as_deref().unwrap_or_default()).map(|w| format!("[{}: {w}]", ch.rel)));
             }
             Err(e) => {
                 let e = e.to_string();
@@ -980,6 +981,7 @@ impl<'a> Exec<'a> {
                 res.feedback.push(format!("[{s}{}]{}{}", kept.map(|k| format!("; the file as it was is kept at {}", k.display())).unwrap_or_default(),
                     if said.is_empty() { "" } else { "\n" }, clip(&said, 6000)));
                 res.feedback.extend(crate::facts::weekdays(&b.body, "").map(|w| format!("[{}: {w}]", ch.rel)));
+                res.feedback.extend(crate::facts::damaged(None, &b.body).map(|w| format!("[{}: {w}]", ch.rel)));
                 if !ext.starts_with("xls") && ext != "ods" || b.tag == "write" && b.body.contains("chart:") {
                     // (changed several times in one reply: looked at once, as it is in the end: `look_at_made`)
                     let at = ch.path.display().to_string();
@@ -1074,6 +1076,7 @@ impl<'a> Exec<'a> {
         self.changed(&seen);
         self.act("patch", &names.join(" "), true, &s);
         res.feedback.push(format!("[{s}]"));
+        res.feedback.extend(done.iter().filter_map(|ch| Some(format!("[{}: {}]", ch.rel, crate::facts::damaged(ch.before.as_deref(), ch.after.as_deref()?)?))));
     }
 
     fn grep(&self, arg: &str, there: impl Fn(&str) -> bool, res: &mut StepResult) {

@@ -573,3 +573,17 @@ fn what_its_own_tools_do_isnt_news() {
     }
     assert_eq!(std::fs::read_to_string(r.work().join("a.py")).unwrap(), "x = 5\n");
 }
+
+/// Letters a service cuts in two on their way arrive as `�`: nobody would see that in a file for weeks. What was
+/// damaged before is not its doing.
+#[test]
+fn letters_that_arrive_damaged_dont_stay_in_the_file() {
+    let r = Try::new("damaged", "write the menu").with(|w| std::fs::write(w.join("old.txt"), "Caf\u{FFFD} Zentral\nopen\n").unwrap()).run(&[
+        "```write menu.txt\nCrème br\u{FFFD}\u{FFFD}lée 7 €\nTea 2 €\n```", "```edit menu.txt\n<<<<<<< SEARCH\nCrème br\u{FFFD}\u{FFFD}lée 7 €\n=======\nCrème brûlée 7 €\n>>>>>>> REPLACE\n```",
+        "```read old.txt```\n```edit old.txt\n<<<<<<< SEARCH\nopen\n=======\nclosed\n>>>>>>> REPLACE\n```",
+        "```patch\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+one\n+zw\u{FFFD}lf\n```", "The menu is written.", "The menu is written."]);
+    assert!(r.told(0).contains("[menu.txt: a line of what you wrote arrived damaged") && r.told(0).contains("\n1: Crème br"), "{}", r.told(0));
+    assert!(!r.told(1).contains("damaged") && !r.told(2).contains("damaged"), "{}\n{}", r.told(1), r.told(2));
+    assert!(r.told(3).contains("[new.txt: a line of what you wrote arrived damaged") && r.told(3).contains("\n2: zw"), "{}", r.told(3));
+    assert_eq!(std::fs::read_to_string(r.work().join("menu.txt")).unwrap(), "Crème brûlée 7 €\nTea 2 €\n");
+}

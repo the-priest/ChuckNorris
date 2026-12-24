@@ -233,7 +233,7 @@ fn brought_back(h: &Home) {
     std::fs::create_dir(&photos).unwrap();
     std::fs::write(photos.join("anna.jpg"), "a face").unwrap();
     let (_, screen) = h.window("300 say job rid: ~/Photos; 500 idle", 1200);
-    assert!(!photos.exists() && screen.contains("~/Photos (1 file, 6 bytes)") && screen.contains("kept until"), "{screen}");
+    assert!(!photos.exists() && screen.contains("~/Photos (1 file, 6 bytes)") && screen.contains("Kept until"), "{screen}");
     std::fs::create_dir(&photos).unwrap();
     std::fs::write(photos.join("new.jpg"), "another").unwrap();
     let (_, screen) = h.window("600 press Bring back; 900 till Brought back; 1000 done back; 1100 press Bring back; 1500 press Bring back", 2400);

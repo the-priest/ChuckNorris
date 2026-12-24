@@ -691,9 +691,9 @@ impl Sink for AgentSink<'_> {
     }
     fn notice(&mut self, n: Notice) {
         let text = match n {
-            Notice::ThinkCut { secs } => format!("thought for {secs}s without answering — asked again with thinking off"),
-            Notice::Retrying { attempt, why } => format!("retrying ({attempt}): {why}"),
-            Notice::OptionDropped(o) => format!("the API refused `{o}`; sent without it"),
+            Notice::ThinkCut { secs } => format!("Thought for {secs} s without answering: asked again with thinking off"),
+            Notice::Retrying { attempt, why } => format!("Trying again ({attempt}): {why}"),
+            Notice::OptionDropped(o) => format!("The AI's service doesn't take `{o}`: sent without it"),
         };
         let who = self.ctx.kernel.ps(true).into_iter().find(|p| p.pid == self.id).map(|p| p.name).unwrap_or_default();
         crate::snag(&self.ctx.events, self.id, &who, "api", &text);
@@ -848,7 +848,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             Err(e) if e.transient() && outage < ctx.cfg.outage_wait => {
                 let pause = Duration::from_secs(match outage.as_secs() { 0..=59 => 15, 60..=599 => 60, _ => 300 })
                     .min((ctx.cfg.outage_wait / 10).max(Duration::from_millis(100)));
-                ctx.events.emit(Event::Notice { id, text: format!("the API isn't answering ({}) — trying again in {:.0}s; \
+                ctx.events.emit(Event::Notice { id, text: format!("The AI's service isn't answering ({}). Trying again in {:.0} s; \
                     the job waits (Stop ends it)", chuck_core::evidence::clip(&e.to_string(), 120), pause.as_secs_f64()) });
                 ctx.kernel.note(id, "waiting for the API");
                 let until = std::time::Instant::now() + pause;

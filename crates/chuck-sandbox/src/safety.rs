@@ -320,6 +320,10 @@ const REMADE: &[&str] = &["__pycache__", "node_modules", "target", "build", "dis
 /// What a dangerous command takes away or stops, for whoever watches: the part
 /// of it that does, with what that means. None: only what is made again anyway.
 pub fn careful(cmd: &str) -> Option<String> {
+    let told = |why: &str, cmd: &str| {
+        let ticks = if cmd.contains('`') { ["`` ", " ``"] } else { ["`", "`"] };
+        format!("{}{}: {}{cmd}{}", why[..1].to_uppercase(), &why[1..], ticks[0], ticks[1])
+    };
     static R: OnceLock<Vec<(Regex, &str)>> = OnceLock::new();
     let r = R.get_or_init(|| {
         [
@@ -338,7 +342,7 @@ pub fn careful(cmd: &str) -> Option<String> {
     let cmd = cmd.replace("\\\n", " ");
     let ends = |c: char| matches!(c, '\n' | ';' | '&' | '|');
     if let Some((part, _)) = removals(&cmd).next() {
-        return Some(format!("takes programs off this computer: {}", part.trim()));
+        return Some(told("takes programs off this computer", part.trim()));
     }
     for m in rx().danger.find_iter(&cmd).filter_map(Result::ok) {
         let from = cmd[..m.start()].rfind(ends).map_or(0, |i| i + 1);
@@ -356,7 +360,7 @@ pub fn careful(cmd: &str) -> Option<String> {
             }
         }
         let shown = if part.chars().count() > 120 { part.chars().take(119).collect::<String>() + "…" } else { part };
-        return Some(format!("{why}: {shown}"));
+        return Some(told(why, &shown));
     }
     None
 }
@@ -592,10 +596,11 @@ mod tests {
 
     #[test]
     fn what_a_command_takes_away_is_said_in_a_line() {
-        for (cmd, said) in [("python3 - <<'PY'\nprint(1)\nPY\ncd /tmp && rm -rf \"old photos\" 2>/dev/null; ls", "deletes: rm -rf \"old photos\" 2>/dev/null"),
-                            ("rm -rf __pycache__ && rm -r Pictures", "deletes: rm -r Pictures"), ("cd a; git clean -xdf", "deletes what git doesn't keep: git clean -xdf"),
-                            ("find . -name '*.log' -delete", "deletes: find . -name '*.log' -delete"), ("sudo systemctl stop sshd", "stops a service: sudo systemctl stop sshd"),
-                            ("echo a; reboot", "turns the computer off, or starts it again: reboot")] {
+        for (cmd, said) in [("python3 - <<'PY'\nprint(1)\nPY\ncd /tmp && rm -rf \"old photos\" 2>/dev/null; ls", "Deletes: `rm -rf \"old photos\" 2>/dev/null`"),
+                            ("rm -rf __pycache__ && rm -r Pictures", "Deletes: `rm -r Pictures`"), ("cd a; git clean -xdf", "Deletes what git doesn't keep: `git clean -xdf`"),
+                            ("find . -name '*.log' -delete", "Deletes: `find . -name '*.log' -delete`"), ("sudo systemctl stop sshd", "Stops a service: `sudo systemctl stop sshd`"),
+                            ("echo a; reboot", "Turns the computer off, or starts it again: `reboot`"),
+                            ("rm -r `cat list`", "Deletes: `` rm -r `cat list` ``")] {
             assert_eq!(classify_command(cmd), Level::Danger, "{cmd}");
             assert_eq!(careful(cmd).as_deref(), Some(said));
         }

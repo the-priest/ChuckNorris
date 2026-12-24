@@ -1,5 +1,28 @@
 # Changelog
 
+## 19.12.0
+
+- **What you open on the right stays open.** A command's row, opened to watch what it prints, was shut again within a
+  second, because the rows were made anew every second. Now it is one and the same row until the command ends, what
+  you mark in it stays marked, and it is still open where the command goes when it's over. The same for goals and
+  reports.
+- **The other mouse button over an answer** offers what can be done with it: open or copy the link under the pointer,
+  copy what's marked, this part, the code, a table (cell by cell for a spreadsheet) or the whole answer, read it aloud;
+  and your own message can be changed and sent again. (GTK's own menu there offered Cut, Paste and Delete, for words nobody can change.) The menu key works too.
+- The list of conversations is made anew only when something in it changed, no longer each time the window gets the
+  focus: the pointer and the keyboard stay where they are. What a conversation is called no longer comes up over its
+  own menu.
+- Settings opens about four times sooner: a page is made when you look at it, and the browser is asked for beside it.
+- The lists in Settings and on the first screen (service, voice, language…) look like the other menus: a tick in front
+  of what is chosen, the names whole and in one line, and they no longer stick out of the page. On the newest GTK they
+  had another typeface.
+- Letters that arrive damaged from the AI's service (`�`) no longer stay in a file unnoticed: Chuck tells the AI which
+  lines, and it puts them right.
+- On the first screen the pattern in the background keeps clear of the words.
+- What Chuck says of itself is written like a sentence everywhere, with commands set as code; what is still to do is
+  said once, not twice; a check that failed has a warning sign, not a tick.
+- Links in Settings are no longer faded.
+
 ## 19.11.1
 
 - **The answer stays on the screen.** When an AI said the same words twice on the way ("Let me check." and again "Let me check."), its last

@@ -416,7 +416,7 @@ impl<'a> LeadRun<'a> {
             // (how the job found it is kept, and can still be gone back to)
             Err(e) => {
                 self.no_more_points = true;
-                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("from here on there are no points to go back to but the start of this job: {e}") });
+                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("From here on, Undo can only go back to the start of this job: {e}") });
             }
         }
     }
@@ -531,7 +531,7 @@ impl<'a> LeadRun<'a> {
         let v = self.grants.lock().unwrap().guard.files.theirs();
         for (p, _) in v.iter().take(3) {
             let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            self.ctx.events.emit(Event::Notice { id: self.id, text: format!("{n} was changed meanwhile, not by Chuck: it goes on from that") });
+            self.ctx.events.emit(Event::Notice { id: self.id, text: format!("`{n}` was changed meanwhile, not by Chuck: it goes on from that") });
         }
         crate::guard::news(v, &self.root)
     }
@@ -613,7 +613,7 @@ impl<'a> LeadRun<'a> {
             }
             Ok(Err(e)) => {
                 let how = if e.contains("git isn't installed") { format!(" ({})", chuck_tools::packages::how("git")) } else { String::new() };
-                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("what this job changes can't be put back with undo: {e}{how}") });
+                self.ctx.events.emit(Event::Notice { id: self.id, text: format!("What this job changes can't be put back with Undo: {e}{how}") });
                 self.shadow = None;
             }
             Err(_) => self.shadow = None,
@@ -679,8 +679,8 @@ impl<'a> LeadRun<'a> {
         self.ctx.kernel.unblock(self.id);
         if answer.is_none() && !self.ctx.stop.load(Ordering::Relaxed) {
             let with = fallback.as_ref().map(|l| format!("\"{l}\"")).unwrap_or_else(|| "its best choice".into());
-            self.ctx.events.emit(Event::Notice { id: self.id, text: format!("no answer yet — the Lead goes on with \
-                {with}; your answer still reaches it") });
+            self.ctx.events.emit(Event::Notice { id: self.id, text: format!("No answer yet: it goes on with {with}. \
+                Yours still counts when it comes") });
         }
         if let Some(a) = &answer {
             self.grants.lock().unwrap().guard.said(picked(a, &options).map_or(a, |o| &o.label));

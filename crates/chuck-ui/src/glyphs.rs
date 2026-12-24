@@ -82,6 +82,16 @@ struct Field {
     /// 0-3: how much of the wake to skip when frames run slow.
     thin: u64,
     frame_ms: f64,
+    /// Where words are: x, y, width, height.
+    clear: Vec<(f64, f64, f64, f64)>,
+}
+
+/// How much of a glyph there is at this point: none where words are, and all of it a little way off.
+fn room(clear: &[(f64, f64, f64, f64)], x: f64, y: f64) -> f64 {
+    clear.iter().map(|&(l, t, w, h)| {
+        let (dx, dy) = ((l - x).max(x - l - w).max(0.0), (t - y).max(y - t - h).max(0.0));
+        ((dx.hypot(dy) - 4.0) / 26.0).clamp(0.0, 1.0)
+    }).fold(1.0, f64::min)
 }
 
 fn now() -> f64 {
@@ -405,7 +415,7 @@ impl Field {
         for (&key, l) in &hit {
             let Some(Some(g)) = self.rows.get(key >> 12).and_then(|r| r.get(key & 4095)) else { continue };
             let inten = (l.k * 1.6).min(1.0);
-            let v = inten * (0.35 + 0.65 * g.bright);
+            let v = inten * (0.35 + 0.65 * g.bright) * room(&self.clear, g.x, g.y);
             if v < 0.05 {
                 continue;
             }
@@ -469,6 +479,7 @@ impl Field {
 pub struct GlyphField {
     pub area: gtk::DrawingArea,
     f: Rc<RefCell<Field>>,
+    words: Rc<RefCell<Vec<glib::WeakRef<gtk::Label>>>>,
 }
 
 impl GlyphField {
@@ -476,12 +487,21 @@ impl GlyphField {
         let area = gtk::DrawingArea::builder().hexpand(true).vexpand(true).can_target(false).build();
         let f = Rc::new(RefCell::new(Field::new()));
         let f2 = f.clone();
-        area.set_draw_func(move |_, cr, w, h| {
+        let words: Rc<RefCell<Vec<glib::WeakRef<gtk::Label>>>> = Rc::default();
+        let of = words.clone();
+        area.set_draw_func(move |area, cr, w, h| {
             let Ok(mut fl) = f2.try_borrow_mut() else { return };
             if fl.ripples.is_empty() && fl.pointer.is_none() {
                 return; // invisible at rest
             }
             fl.ensure(w, h);
+            fl.clear = of.borrow().iter().filter_map(|l| {
+                let l = l.upgrade().filter(|l| l.is_mapped())?;
+                // (in the middle of its line: where it begins there is part of the text's own box)
+                let ((x, y), (_, at)) = (l.layout_offsets(), l.layout().pixel_extents());
+                let p = l.compute_point(area, &gtk::graphene::Point::new((x + at.x()) as f32, (y + at.y()) as f32))?;
+                Some((f64::from(p.x()), f64::from(p.y()), f64::from(at.width()), f64::from(at.height())))
+            }).collect();
             let t = Instant::now();
             fl.paint(cr);
             // keep the frame inside budget on slower machines: when frames run long, the wake thins out
@@ -494,7 +514,12 @@ impl GlyphField {
                 fl.thin -= 1;
             }
         });
-        GlyphField { area, f }
+        GlyphField { area, f, words }
+    }
+
+    /// Nothing moves behind these: they are there to be read.
+    pub fn keep_clear_of(&self, words: &[gtk::Label]) {
+        *self.words.borrow_mut() = words.iter().map(|l| l.downgrade()).collect();
     }
 
     fn run(&self) {
@@ -585,6 +610,14 @@ impl GlyphField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_words_are_nothing_moves() {
+        let words = [(100.0, 50.0, 200.0, 20.0)];
+        assert_eq!((room(&words, 150.0, 60.0), room(&words, 100.0, 48.0), room(&words, 150.0, 200.0), room(&[], 1.0, 1.0)), (0.0, 0.0, 1.0, 1.0));
+        let near = room(&words, 150.0, 85.0);
+        assert!(near > 0.1 && near < 0.9, "{near}");
+    }
 
     #[test]
     fn a_strike_lights_a_ring_that_moves_out_and_fades() {

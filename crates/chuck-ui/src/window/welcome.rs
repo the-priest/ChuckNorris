@@ -13,6 +13,8 @@ pub(super) struct Welcome {
     pub key: gtk::PasswordEntry,
     /// Chuck's mark, smaller there.
     pub mark: gtk::Image,
+    /// What is read there, with nothing behind it.
+    pub words: [gtk::Label; 2],
     /// The service, its key and the button: under each other there.
     pub service: gtk::Box,
 }
@@ -42,7 +44,7 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     connect.set_margin_top(24);
     // (as wide as the box below it)
     b.append(&adw::Clamp::builder().maximum_size(760).tightening_threshold(760).child(&connect).build());
-    Welcome { root: b, connect, key, mark, service }
+    Welcome { root: b, connect, key, mark, words: [hero, lede], service }
 }
 
 /// From nothing to a first job: which service, its key, does it work.
@@ -55,6 +57,8 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk:
     let names: Vec<&str> = PROVIDERS.iter().filter(|p| !p.base.is_empty()).map(|p| p.name).collect();
     let list: Vec<&'static chuck_model::Provider> = PROVIDERS.iter().filter(|p| !p.base.is_empty()).collect();
     let which = gtk::DropDown::from_strings(&names);
+    which.set_list_factory(Some(&menus::ticked(&which)));
+    menus::roomy(which.upcast_ref(), gtk::Align::Start);
     row.append(&which);
     let key = gtk::PasswordEntry::builder().hexpand(true).show_peek_icon(true).placeholder_text("Paste its API key").build();
     row.append(&key);

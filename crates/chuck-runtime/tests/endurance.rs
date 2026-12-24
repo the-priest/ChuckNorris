@@ -40,7 +40,7 @@ fn an_outage_is_waited_out() {
     let cfg = RuntimeConfig { store: dir.join(".s"), outage_wait: Duration::from_secs(2), ..RuntimeConfig::default() };
     let r = Runtime::new(model, cfg, Events(Some(tx))).run(Job::new("hi", &dir));
     assert_eq!(r.outcome, Outcome::Answered { text: "Back, and here's the answer.".into() });
-    let waits = rx.try_iter().filter(|e| matches!(e, Event::Notice { text, .. } if text.contains("the API isn't answering"))).count();
+    let waits = rx.try_iter().filter(|e| matches!(e, Event::Notice { text, .. } if text.contains("The AI's service isn't answering"))).count();
     assert_eq!(waits, 4);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -110,6 +110,16 @@ fn steady(l: &gtk::Label) {
     }
 }
 
+/// Work that may take a while (a program is asked, the disk is gone through) beside the window, which goes on
+/// meanwhile; `then` has what came of it.
+pub(crate) fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
+    gtk::glib::spawn_future_local(async move {
+        if let Ok(v) = gtk::gio::spawn_blocking(work).await {
+            then(v);
+        }
+    });
+}
+
 /// Right after what is happening now (a click, a key), before anything is drawn. Not when the window has nothing
 /// else to do: while a lot is drawn that comes late, and what was to be written down then would be out of order.
 pub(crate) fn next(f: impl FnOnce() + 'static) {

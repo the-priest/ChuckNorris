@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 790 tests in 90 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 790 tests in 92 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -40,6 +40,7 @@ in the last column makes them go on for hours.
 | [`asking`](../crates/chuck-ui/tests/asking.rs) | Chuck asks for a choice, a key and a yes in a conversation of 400 messages, while you follow the end and while you read further up. | In every single picture that is painted, the view is where it was | |
 | [`smooth`](../crates/chuck-ui/tests/smooth.rs) | An AI writes a long answer in lumps of a hundred letters and more, as services send them, and every single picture the window paints is looked at. | The words flow in instead of jumping, no `**` or half a table is ever seen, the page glides, and its end is never out of sight, on a busy computer too | An AI's last answer went off the screen together with the finished work when it had said the same words twice on the way |
 | [`same`](../crates/chuck-ui/tests/same.rs) | Conversations made up at random: an AI that repeats itself, says nothing, fails, or forgets its tools, and somebody who talks to it meanwhile and stops it in the middle. | What is on the screen when it is over is, word for word, what is there when the conversation is opened again, and every answer is in it | A short new answer was taken for "OK", and the older one shown; an empty gap where a command's line had been |
+| [`pressing`](../crates/chuck-ui/tests/pressing.rs), [`reading`](../crates/chuck-ui/tests/reading.rs) | The other mouse button over a link, a word, code, a table, the gap between two paragraphs, your own message, a conversation in the list. And somebody who opens a running command to read along, while the job goes on around it. | Each menu offers what fits and does what it says, down to what is in the clipboard. What is open stays open, and is the same row; the list keeps its rows, and the keyboard its place | A command opened to read along was shut again within a second |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with

@@ -40,6 +40,7 @@ DRAWN = [
     ("image", '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M3 12l3.5-4 2.5 2.7 1.8-1.9L13 12z" fill="#bebebe"/><circle cx="10.8" cy="5.8" r="1.2" fill="#bebebe"/>'),
     ("video", '<rect x="1.5" y="3.5" width="9" height="9" rx="1.5" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M11 7l3.5-2.2v6.4L11 9z" fill="#bebebe"/>'),
     ("close", '<path d="M4 4l8 8m0-8l-8 8" fill="none" stroke="#bebebe" stroke-width="1.8" stroke-linecap="round"/>'),
+    ("table", '<rect x="1.750" y="2.750" width="12.500" height="10.500" rx="1.750" fill="none" stroke="#bebebe" stroke-width="1.4"/><path d="M2 6.250h12M2 9.750h12M6.250 6.250v7" fill="none" stroke="#bebebe" stroke-width="1.3"/>'),
     ("page", '<path d="M3.75 1.75h5.5l3 3v9.5h-8.5z" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 8h4M6 10.5h4" stroke="#bebebe" stroke-width="1.3" stroke-linecap="round"/>'),
     ("pulse", '<path d="M1.5 8.5h3l1.8-5 3 9.5 1.9-4.5h3.3" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'),
     ("phone", '<rect x="4.25" y="1.25" width="7.5" height="13.5" rx="1.75" fill="none" stroke="#bebebe" stroke-width="1.5"/><path d="M7 12.4h2" stroke="#bebebe" stroke-width="1.4" stroke-linecap="round"/>'),

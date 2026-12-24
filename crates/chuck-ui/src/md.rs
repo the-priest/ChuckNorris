@@ -39,10 +39,21 @@ pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// What an escaped text says.
+pub fn unescape(s: &str) -> String {
+    [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")].iter().fold(s.to_string(), |t, (a, b)| t.replace(a, b))
+}
+
 /// Inline marks on one escaped line: `code` (nothing inside it is styled),
 /// **bold** and *italic* — across code too (`**run `x` now**`) — and links.
 pub fn inline(line: &str) -> String {
     beside_code(line, emphasis)
+}
+
+/// What Chuck says of itself, in a line: only code is code in it (a command's stars and lines stay what they are).
+pub fn coded(line: &str) -> String {
+    // (in a line of words, letters all as wide as an m look bigger than they are)
+    beside_code(&escape(line), str::to_string).replace("<tt>", "<span font_family=\"JetBrains Mono, monospace\" size=\"92%\">").replace("</tt>", "</span>")
 }
 
 /// How many ticks it begins with.
@@ -525,6 +536,13 @@ pub fn parse(text: &str) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     /// However much of a reply is shown while it comes, no mark is seen that will be gone in the next moment.
+    #[test]
+    fn a_notice_has_code_in_it_and_nothing_else() {
+        assert_eq!(coded("Deletes: `rm **/*_old_*` & more"), "Deletes: <span font_family=\"JetBrains Mono, monospace\" size=\"92%\">rm **/*_old_*</span> &amp; more");
+        assert!(coded("Deletes: `` rm `cat <x>` ``").contains(">rm `cat &lt;x&gt;`</span>"));
+        assert_eq!(coded("**a** _b_ `c"), "**a** _b_ `c");
+    }
+
     #[test]
     fn what_flows_shows_no_half_marks() {
         let t = "Here is **what I found** in `src/a b.rs` and *two* more, see [the docs](https://a.org/x-y).\n\n## The heading **here**\n\n- one `x *y* z`\n- **two** 3 * 4 * 5\n\n\

@@ -48,6 +48,89 @@ fn row(title: &str, sub: &str, on: bool, pop: &gtk::Popover, run: impl Fn() + 's
     b
 }
 
+/// Something to do, in a menu where something was pressed.
+pub(super) fn line(pop: &gtk::Popover, icon: &str, text: &str, class: Option<&str>, run: impl Fn() + 'static) -> gtk::Button {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 11);
+    line.append(&crate::icons::image(icon));
+    line.append(&label(text, &["menu-plain"]));
+    let b = gtk::Button::builder().child(&line).build();
+    for c in ["flat", "menu-row"].into_iter().chain(class) {
+        b.add_css_class(c);
+    }
+    let pop = pop.clone();
+    b.connect_clicked(move |_| {
+        pop.popdown();
+        run();
+    });
+    b
+}
+
+/// An empty menu that opens at a point of `on`, and is gone when it closes.
+pub(super) fn menu_at(on: &impl IsA<gtk::Widget>, x: f32, y: f32) -> (gtk::Popover, gtk::Box) {
+    let (pop, col) = menu();
+    pop.set_parent(on);
+    pop.set_position(gtk::PositionType::Bottom);
+    pop.set_halign(gtk::Align::Start);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        crate::next(move || p.unparent());
+    });
+    (pop, col)
+}
+
+/// The list of a drop-down in the way of the other menus: a tick in front of what is chosen, the names in line.
+pub(super) fn ticked(of: &impl IsA<gtk::Widget>) -> gtk::SignalListItemFactory {
+    let f = gtk::SignalListItemFactory::new();
+    let of = of.clone().upcast::<gtk::Widget>().downgrade();
+    let chosen = |of: &gtk::Widget, i: &gtk::ListItem| i.item().is_some() && of.property::<Option<glib::Object>>("selected-item") == i.item();
+    let show = move |of: &gtk::Widget, i: &gtk::ListItem| if let Some(tick) = i.child().and_then(|c| c.first_child()) {
+        tick.set_opacity(if chosen(of, i) { 1.0 } else { 0.0 });
+    };
+    let o = of.clone();
+    f.connect_setup(move |_, i| {
+        let Some((i, of)) = i.downcast_ref::<gtk::ListItem>().zip(o.upgrade()) else { return };
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let tick = crate::icons::image("ok");
+        tick.add_css_class("menu-tick");
+        line.append(&tick);
+        let name = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(44).build();
+        line.append(&name);
+        i.set_child(Some(&line));
+        let i = i.downgrade();
+        of.connect_notify_local(Some("selected-item"), move |of, _| if let Some(i) = i.upgrade() {
+            show(of, &i);
+        });
+    });
+    f.connect_bind(move |_, i| {
+        let Some((i, of)) = i.downcast_ref::<gtk::ListItem>().zip(of.upgrade()) else { return };
+        if let Some(l) = i.child().and_then(|c| c.last_child()).and_downcast::<gtk::Label>() {
+            l.set_text(&i.item().and_downcast::<gtk::StringObject>().map(|s| s.string()).unwrap_or_default());
+        }
+        show(&of, i);
+    });
+    f
+}
+
+/// The list a drop-down opens is as wide as its names need, however narrow the button is (and whatever is left of
+/// them while one is searched for), and shows a dozen of them without scrolling.
+pub(super) fn roomy(of: &gtk::Widget, at: gtk::Align) {
+    let mut c = of.first_child();
+    while let Some(w) = c {
+        if let Some(p) = w.downcast_ref::<gtk::Popover>() {
+            p.set_halign(at);
+            if let Some(inside) = p.child() {
+                inside.set_width_request(270);
+            }
+        }
+        if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>() {
+            s.set_max_content_height(410);
+        }
+        roomy(&w, at);
+        c = w.next_sibling();
+    }
+}
+
 pub(super) fn menu() -> (gtk::Popover, gtk::Box) {
     let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
     col.set_margin_top(4);
@@ -280,7 +363,7 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
     let now = setup::thinking(&s);
     col.append(&label("Thinking", &["menu-head"]));
     for (t, name, what) in [
-        (Thinking::Smart, "When it helps", "Plans real work and thinks failures through; quick things stay quick"),
+        (Thinking::Smart, "When it helps", "Plans real work. Quick things stay quick"),
         (Thinking::Always(8192), "Every job", "Slower. For hard work, whatever the question"),
         (Thinking::Off, "Straight to work", "Fastest. Thinks only when something goes wrong"),
     ] {

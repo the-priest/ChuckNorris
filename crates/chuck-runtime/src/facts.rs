@@ -232,6 +232,16 @@ pub fn weekdays(text: &str, known: &str) -> Option<String> {
     (!odd.is_empty()).then(|| format!("the day of the week and the date don't fit together: {}. Find out which of the two is meant; if whoever said it got it wrong, tell the user", odd.join("; ")))
 }
 
+/// Letters that got lost on the way (a service cut one in two, and `�` came of it), as a line for the one who wrote
+/// them: they would stand in the file, unseen. What was damaged before isn't its doing.
+pub fn damaged(before: Option<&str>, after: &str) -> Option<String> {
+    let was: std::collections::HashSet<&str> = before.unwrap_or_default().lines().filter(|l| l.contains('\u{FFFD}')).collect();
+    let bad: Vec<(usize, &str)> = after.lines().enumerate().filter(|(_, l)| l.contains('\u{FFFD}') && !was.contains(l)).collect();
+    let shown: Vec<String> = bad.iter().take(5).map(|(i, l)| format!("{}: {}", i + 1, l.trim().chars().take(100).collect::<String>())).collect();
+    (!bad.is_empty()).then(|| format!("{} of what you wrote arrived damaged, with \u{FFFD} where letters were. Put them right with `edit` (unless \u{FFFD} is meant):\n{}{}",
+        if bad.len() == 1 { "a line".into() } else { format!("{} lines", bad.len()) }, shown.join("\n"), if bad.len() > 5 { "\n…" } else { "" }))
+}
+
 /// Does what is asked for change from one month to the next?
 pub fn changes(ask: &str) -> bool {
     CHANGES.is_match(ask) && !MAKES.is_match(ask)
