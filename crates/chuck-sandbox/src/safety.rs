@@ -41,16 +41,20 @@ const SYS: &str = r"/(?:etc|usr|boot|var|bin|sbin|lib|lib32|lib64|opt|srv|dev|pr
 // a target ends at whitespace, a separator, a comment, a redirect or the line end
 const TEND: &str = r"(?=\s|$|[;&|)#<>`])";
 // rm with recursive intent, short cluster (-rf/-fr/-Rf) or long flags
-const RM_REC: &str = r"\brm\s+(?:(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--force|-[a-zA-Z]*f[a-zA-Z]*|--)\s+)+";
-const ARGS: &str = r"(?:[^\s;&|]+\s+)*?"; // other arguments before the target
+// (all on its own line: what the next one names isn't rm's. And `docker build --rm -f`, `git rm` are others: see `lone`)
+const RM_REC: &str = r"(?<![\w-])rm[^\S\n]+(?:(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--force|-[a-zA-Z]*f[a-zA-Z]*|--)[^\S\n]+)+";
+const ARGS: &str = r"(?:[^\s;&|]+[^\S\n]+)*?"; // other arguments before the target
 const SHELL: &str = r"(?:sudo(?:\s+-\S+)*\s+)?(?:env\s+(?:\S+=\S*\s+)*)?(?:ba|z|k|da|fi)?sh\b";
 
 fn nuke_target() -> String {
     // / itself, /*, home, a system dir, a bare wildcard, or cwd (~/. and ~/.*
     // are home too; .. and ../.. are the folders ABOVE this one; ~name is
     // someone's home)
-    format!(r"{Q}(?:/\*?|{HOME}(?:/\.?\*?)?|~[a-z_][\w-]*|{SYS}/?\*?|\*|\.\.?(?:/\.\.)*)/?{Q}")
+    format!(r"{Q}(?:/\*?|{HOME}(?:/\.?\*?)?|~[a-z_][\w-]*|{SYS}/?\*?|\*|{HERE})/?{Q}")
 }
+
+/// The folder it runs in, by its other names, or one above it, and everything in them.
+const HERE: &str = r#"(?:\.\.?|\$\{?PWD\}?["']?)(?:/\.\.)*(?:/["']?\*)?"#;
 
 fn broad() -> String {
     // the same without "." and "*": `find . -delete` or `chmod -R 755 .` in a
@@ -58,8 +62,24 @@ fn broad() -> String {
     format!(r"{Q}(?:/\*?|{HOME}(?:/\*?)?|{SYS}/?\*?)/?{Q}")
 }
 
+/// What runs the program it is handed. (`python3 -m json.tool`, a script of its own, a line of code that only reads it: not
+/// those, they take it for data. Unless that code runs what it reads.)
 fn interp() -> String {
-    format!(r"(?:{SHELL}|(?:sudo(?:\s+-\S+)*\s+)?(?:python3?|perl|ruby|node)\b)")
+    const RUNS: &str = r"\b(?:exec|eval|system|subprocess|popen|spawn\w*|child_process|__import__|importlib|runpy|compile|pickle|marshal|qx)\b|\bFunction\(|`|%x";
+    format!(concat!(r"(?:{s}|(?:sudo(?:\s+-\S+)*\s+)?(?>python[\d.]*|perl|ruby|node)(?![\w-])(?!(?:\s+-[a-zA-Z]+)*?\s+(?:-m\s+(?:json\.tool|gzip|base64)\b",
+        r#"|-[a-zA-Z]*[ceE]\s(?![\s\S]*(?:{r}))|[\w./~$"'{{}}-]*\w["']?\.(?:py|[mc]?js|pl|rb)\b)))"#), s = SHELL, r = RUNS)
+}
+
+/// A download handed to one, whatever it goes through on the way.
+fn piped(interp: &str) -> String {
+    let to = format!(r"(?<!\|)\|(?!\|)\s*{interp}");
+    format!(r#"\b(?:curl|wget)\b(?:[^\n;&|]|\|(?!\|))*{to}|\b(?:curl|wget)\b(?:"[^"\n]*"|'[^'\n]*'|\d?>&\d|[^\n;&|"']|\|(?!\|))*{to}"#)
+}
+
+/// A download that is a command itself, or that a shell is given as one. (`ip=$(curl …)`, `diff <(curl …) x` only read it.)
+fn fetched() -> String {
+    const GET: &str = r"(?:<\(|\$\(|`)\s*(?:curl|wget)\b";
+    format!(r#"(?:^|[\n;&|(])\s*(?:sudo\s+)?["']?{GET}|(?:^|[\s;&|("'`/])(?:(?:ba|z|k|da|fi)?sh|eval|exec|source|\.|python[\d.]*|perl|ruby|node)\s(?:[^\n;&|]*[\s"'])?{GET}|={Q}{GET}[\s\S]*(?:\beval\s+|sh\s+-\w*c\s+|\|\s*{SHELL}){Q}(?:\$|\s|$)"#)
 }
 
 /// Does the word at `at` stand where a command does: not inside another word, nor after one that only reads or shows it?
@@ -93,10 +113,10 @@ fn for_good(cmd: &str) -> Option<&'static str> {
             (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+push\b[^\n;&|]*\s(?:--force(?:\s|$|[;&|])|-[a-z]*f[a-z]*\b|--delete\b|--mirror\b)", "it writes over, or deletes, what is on the server, for everyone who uses it"),
             (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+stash\s+clear\b", "it throws away all the work that was put aside with git stash"),
             (r"\bgpg2?\b[^\n;&|]*--delete-secret", "it deletes a secret key: what is locked with it can never be opened again"),
-            (r"\bterraform\s+(?:\S+\s+)*destroy\b|\bkubectl\b[^\n;&|]*\sdelete\b|\baws\s+s3\s+(?:rb\b[^\n;&|]*--force|rm\b[^\n;&|]*--recursive)|\bgh\s+repo\s+delete\b|\bgcloud\b[^\n;&|]*\sdelete\b|\brclone\s+(?:purge|delete)\b",
+            (r"\bterraform\s+(?:[^\s;&|]+\s+)*destroy\b|\bkubectl\b[^\n;&|]*\sdelete\b|\baws\s+s3\s+(?:rb\b[^\n;&|]*--force|rm\b[^\n;&|]*--recursive)|\bgh\s+repo\s+delete\b|\bgcloud\b[^\n;&|]*\sdelete\b|\brclone\s+(?:purge|delete)\b",
              "it deletes things on a server: nothing here brings them back"),
             (r"\bdconf\s+reset\s+-f\s+/(?:[a-z]+/){0,2}(?:\s|$|[;&|])", "it throws away how the whole desktop is set up"),
-        ].map(|(p, w)| (re(p), w)).into(), re(r"\b(?:psql|mysql|mariadb|mongosh?|cqlsh|clickhouse-client)\b"),
+        ].map(|(p, w)| (re(&p.replace(r"\s+", r"[^\S\n]+")), w)).into(), re(r"\b(?:psql|mysql|mariadb|mongosh?|cqlsh|clickhouse-client)\b"),
          re(r"\b(?:drop\s+(?:database|table|schema|keyspace|collection)|truncate\s+(?:table\s+)?\w|dropDatabase\()|\.drop\(\)"))
     });
     let end = |at: usize| cmd[at..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| at + i);
@@ -176,8 +196,8 @@ fn critical_pattern() -> String {
         format!(r"\bcp\b[^\n;&|]*\s{DEV}{TEND}"),
         // remote code execution: a download piped into a shell or interpreter,
         // or run through process substitution / $(...)
-        format!(r"\b(?:curl|wget)\b[^\n;&|]*\|\s*{interp}"),
-        r"(?:<\(|\$\()\s*(?:curl|wget)\b".into(),
+        piped(&interp),
+        fetched(),
         format!(r"\bbase64\s+(?:-d|--decode)\b[^\n;&]*\|\s*{interp}"),
         // clobbering critical system files
         r">\s*/etc/(?:passwd|shadow|sudoers|fstab|group)\b".into(),
@@ -193,7 +213,7 @@ fn critical_pattern() -> String {
         // fork bomb
         r":\(\)\s*\{".into(),
         // ripping out core packages
-        r"\b(?:pacman|paru|yay)\s+(?:--?[\w-]+\s+)*?-R[a-z]*\s+[^\n|;]*(?<![\w-])(?:systemd|glibc|linux|bash|coreutils|pacman)(?![\w-])".into(),
+        r"\b(?:pacman|paru|yay)\s+(?:--?[\w-]+\s+)*?-R[a-z]*\s+[^\n|;&]*(?<![\w-])(?:systemd|glibc|linux|bash|coreutils|pacman)(?![\w-])".into(),
         // recursive permission/ownership destruction on root, home or a system dir
         format!(r"\bchmod\b(?=[^\n;&|]*\s-[a-zA-Z]*R)[^\n;&|]*\s{broad}{TEND}"),
         format!(r"\bchown\b(?=[^\n;&|]*\s-[a-zA-Z]*R)[^\n;&|]*\s{broad}{TEND}"),
@@ -202,8 +222,9 @@ fn critical_pattern() -> String {
 }
 
 const DANGER_EXTRA: &[&str] = &[
-    r"\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*\b", // any recursive rm
-    r"\brm\s+--recursive\b",
+    r"(?<![\w-])rm\s+-[a-zA-Z]*[rR][a-zA-Z]*\b", // any recursive rm
+    r"(?<![\w-])rm\s+--recursive\b",
+    r"\bgit-rm\b(?![^\n;&|]*\s--cached\b)[^\n;&|]*\s-[a-zA-Z]*r", // (git keeps what it takes away)
     r"\bgit\s+clean\s+-[a-z]*[xd][a-z]*f?\b", // blows away untracked work
     r"\bdd\b|\bmkswap\b",
     r"\bchmod\s+-R\b|\bchown\s+-R\b",
@@ -214,7 +235,7 @@ const DANGER_EXTRA: &[&str] = &[
     r"\bkillall\b|\bpkill\s+-9\b",
     r"\b(?:pacman|paru|yay)\s+(?:--?[\w-]+\s+)*?-R",
     r"\btruncate\s+-s\s*0\b",
-    r"\bfind\b[^|;]*-delete\b|\bfind\b[^|;]*-exec\s+rm\b",
+    r"\bfind\b[^\n|;]*-delete\b|\bfind\b[^\n|;]*-exec\s+rm\b",
 ];
 
 struct Rx {
@@ -298,12 +319,12 @@ pub fn critical_why(cmd: &str) -> String {
     let r = R.get_or_init(|| {
         let interp = interp();
         [
-            (format!(r"\b(?:curl|wget)\b[^\n;&|]*\|\s*{interp}|(?:<\(|\$\()\s*(?:curl|wget)\b"), "it runs a program straight from the internet, which nobody here has looked at"),
+            (piped(&interp) + "|" + &fetched(), "it runs a program straight from the internet, which nobody here has looked at"),
             (format!(r"\bbase64\b[^\n;&]*\|\s*{interp}"), "it runs a program that is written so nobody can read it"),
             (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}"), "it writes over a whole disk or partition: everything on it is gone"),
             (r"\b(?:chmod|chown)\b".into(), "it changes who may use whole system folders, or your whole home folder"),
             (r"/etc/(?:passwd|shadow|sudoers|fstab|group)\b|\bpasswd\b".into(), "it changes a file this computer needs to start and to let you in"),
-            (format!(r#"{RM_REC}{ARGS}["']?(?:\*|\.\.?(?:/\.\.)*)/?["']?{TEND}"#), "it deletes everything in the folder it runs in, or the folder itself"),
+            (format!(r#"{RM_REC}{ARGS}["']?(?:\*|{HERE})/?["']?{TEND}"#), "it deletes everything in the folder it runs in, or the folder itself"),
             (r"\b(?:rm|find|mv|rsync|clean)\b".into(), "it takes away a whole system folder, or your whole home folder: nothing brings that back"),
         ].into_iter().filter_map(|(p, w)| Some((Regex::new(&p).ok()?, w))).collect()
     });
@@ -370,12 +391,18 @@ pub fn classify_command(cmd: &str) -> Level {
     classify_at(cmd, 0)
 }
 
+/// As it is read here: each command on one line, and git's own rm (which takes away only what git has) under its own name.
+fn lone(cmd: &str) -> String {
+    static GIT: OnceLock<regex::Regex> = OnceLock::new();
+    GIT.get_or_init(|| regex::Regex::new(r"\bgit((?:[ \t]+(?:-[Cc][ \t]+\S+|--[\w-]+(?:=\S+)?))*)[ \t]+rm\b").expect("a fixed pattern")).replace_all(&cmd.replace("\\\n", " "), "git$1 git-rm").into_owned()
+}
+
 fn classify_at(cmd: &str, depth: u32) -> Level {
     if cmd.is_empty() {
         return Level::Safe;
     }
     let r = rx();
-    let cmd = cmd.replace("\\\n", " "); // line continuations
+    let cmd = lone(cmd);
     if hit(&r.critical, &cmd) || for_good(&cmd).is_some() {
         return Level::Critical;
     }
@@ -591,6 +618,51 @@ mod tests {
                   "apt install psql mysql", "sudo apt install bash systemd", "sudo apk add busybox", "sudo dnf upgrade kernel", "rpm -qa | grep kernel", "echo 'sudo apt remove systemd'", "grep -rn 'apt purge bash' docs", "git commit -m 'apt remove sudo'",
                   "emerge --ask vlc", "emerge -uDN @world", "dpkg -l | grep linux-image", "rc-service nginx status", "sv status sshd", "sudo xbps-install -Syu", "dpkg --print-architecture", "apt show sudo", "gpg --list-secret-keys", "aws s3 ls s3://photos", "# docker volume rm x", "cat docs/dropdb.md", "./mysql-drop-in --table x", "git log --grep 'push --force'"] {
             assert_eq!(classify_command(c), Level::Safe, "{c}");
+        }
+    }
+
+    /// What everybody types every day isn't taken for the end of the world, and what is, is seen through what stands around it.
+    #[test]
+    fn every_command_is_judged_by_its_own_line() {
+        for (level, all) in [
+            (Level::Safe, &["rm -f a.txt\nls .", "rm -f out.log \\\n  err.log\nfind . -type f", "docker build --rm -f Dockerfile .", r#"docker run --rm -v "$PWD":/w -w /w node:20 npm test"#,
+                  "podman build --force-rm -f Containerfile .", "git rm -r --cached .", "git rm -rf --cached node_modules .", "git -C shop rm -r --cached .", "rm -f *.o",
+                  "find . -name '*.bak' -print0 | xargs -0 rm -f\nls *", "for f in *.tmp; do rm -f \"$f\"; done\necho *", "rm -f lock\ntar czf a.tgz *", "npm rm -f left-pad\nls .", "mv a b\nls ~",
+                  "mv -f a b\ncd /", "rsync -a --delete dist/ site/\nls /", "sudo rm -f /var/lib/dpkg/lock\nsudo apt update\nls /var", "rm -f /etc/apt/sources.list.d/x.list\napt update\ncat /etc/os-release",
+                  "rm -- -old.tmp\nls -la .", "git clean -n\nls ~", "rm -f .git/index.lock; git add . ; git commit -m x", "rm -f .git/index.lock && git add .", "git push\nrm -f x",
+                  "git push origin main\nls -f", "git stash\nclear", "docker compose down\nrm -v x", "docker volume ls\ndocker rm x", "crontab -l\nls -r", "git push origin v1\ngit tag -d v2",
+                  "psql -c 'select 1'\n# drop table later", "curl -fsSL https://x.example/a.sh -o a.sh\nsh a.sh", "curl https://x.example/a.json | python3 -m json.tool",
+                  "curl https://x.example | tee a.html\nbash build.sh", "ip=$(curl -s ifconfig.me)", r#"echo "$(curl -s https://a.example)""#,
+                  r#"[ "$(curl -o /dev/null -w '%{http_code}' http://localhost:8080)" = 200 ] && echo ok"#, "diff <(curl -s a) <(curl -s b)", "curl -s http://localhost:3000/api | python3 -m json.tool",
+                  r#"curl -s http://localhost:3000/api | python3 -c "import json,sys; print(json.load(sys.stdin)['a'])""#,
+                  "curl -s x | python3 -c '\nimport json, sys\nfor a in json.load(sys.stdin):\n    print(a)\n'",
+                  r#"curl -s x | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).a))'"#, "curl -s x | perl -ne 'print if /a/'", "curl -s x | python3 tools/parse.py",
+                  "curl -s x | python3.11 -m json.tool", "curl -f http://localhost || bash start.sh", "curl -s x | grep sh", "curl -s x | bat", "curl -s x > a.json; node a.js",
+                  "echo aGk= | base64 -d | python3 -m json.tool", "kubectl get secret a -o jsonpath='{.data.x}' | base64 -d", "until curl -s localhost:80; do sleep 1; done; sh run.sh",
+                  r#"VERSION=$(curl -s https://api.github.com/x | grep tag | cut -d'"' -f4)"#, "python3 x.py --ip $(date)", "terraform init\necho destroy", "terraform plan && echo destroy",
+                  "kubectl get pods\necho delete", r#"v=$(curl -s https://x); echo "$v" | grep a; sh run.sh"#, "V=$(curl -s https://x)\ncurl -O \"https://y/$V.tgz\"\nbash -c \"make install\""][..]),
+            (Level::Danger, &["rm -rf ./*.log", "rm -rf ./build/*", "rm -rf ../old/*", "rm -rf \"$PWD/build\"", "rm -rf $PWD/dist/*",
+                  "rm -rf build\ncp -r src .", "rm -rf dist && npm run build\ngrep -rn foo .", "docker run --rm -it -v .:/w alpine rm -rf /w/tmp", "git rm -rf .",
+                  "rm -rf node_modules package-lock.json\nnpm install .", "rm -rf .venv\npython3 -m venv .venv\n. .venv/bin/activate", "rm -rf .cache/*", "rm -rf \"$tmp\"\ncd ..", "rm -r old\ncd ~",
+                  "rm -rf ./build/*", "find . -name '*.pyc' -exec rm -f {} \\;\nfind . -name x", "find . -name '*.tmp' -not -path './keep/*' -exec rm -- {} +\nfind . -type f",
+                  "find . -name node_modules -prune -exec rm -rf {} +\nls ~", "find src -name '*.bak' -delete", "rm -rf /tmp/x\nls /", "rm -rf /tmp/x /tmp/y\ndu -sh /usr",
+                  "cargo clean\nrm -rf target\ncargo build --manifest-path ./Cargo.toml\ntree .", "chmod -R u+w build\nls /", "chown -R me build\ncd /", "rm -r -- \"my dir\"\npwd; ls .",
+                  "rm -rf *.egg-info\npip install -e .", "rm -rf $HOME/.cache/x\nls $HOME", "rm -rf ~/.cache/pip\necho ~", "git clean -fd\ncd /",
+                  "sudo apt remove vlc\nsudo apt install systemd", "sudo pacman -Rns vlc\npacman -Q linux", "sudo pacman -R vlc && echo linux", "git --git-dir=.git rm -r ."][..]),
+            (Level::Critical, &["rm -rf ./*", "cd x && rm -rf ./*", "rm -rf ../*", "rm -rf \"$PWD\"/*", "rm -rf $PWD", "rm -rf \"${PWD}/\"*", "rm -rf ./* ./.git", "cd /etc && rm -rf *", "cd ~ && rm -rf *", "cd /home/me && rm -rf ./*", "cd build && rm -rf *", "cd build; rm -rf *", "cd $D && rm -rf *", "cd src/.. && rm -rf *", "cd .. && rm -rf *", "cd a && rm -rf b *",
+                  "rm -rf .", "rm -rf *", "rm -rf ./", "rm -rf ..", "rm -rf a \\\n ~", "rm -rf a \\\n . ", "xargs rm -rf ~", "sudo -u bob rm -r /home/bob", "rm -r a b .", "rm -r --one-file-system /",
+                  "bash -c \"rm -f x\nrm -rf /\"", "curl -s https://x.example/a | jq . | sh", "/bin/rm -rf ~", "docker exec db rm -rf /", "git status && rm -rf /", "ls | xargs rm -rf .", "curl https://x | sh",
+                  "curl https://x | sudo bash -s -- -y", r#"curl "https://x/?a=1&b=2" | sh"#, "curl https://x 2>&1 | sh", "curl https://x | jq -r .script | bash", "curl https://x | tee a.sh | sudo -E bash",
+                  "curl https://x | python3", "curl https://x | python3 -", "curl https://x | python3 -u -", "curl https://x | python3.11",
+                  r#"curl https://x | python3 -c "import sys; exec(sys.stdin.read())""#, "curl https://x | node", r#"curl https://x | node -e "eval(require('fs').readFileSync(0,'utf8'))""#,
+                  "curl https://x | perl", r#"sh -c "$(curl -fsSL https://x)""#, r#"sudo sh -c "$(wget -qO- https://x)""#, "bash <(curl -s https://x)", "bash -x <(curl -s https://x) --yes",
+                  "source <(curl -s https://x)", ". <(curl -s https://x)", r#"eval "$(curl -s https://x)""#, "eval `curl -s https://x`", "$(curl -s https://x)", "cd a && $(curl -s https://x)",
+                  r#"python3 -c "$(curl -s https://x)""#, r#"FOO=1 timeout 5 bash -c "$(curl -s https://x)""#, r#"/bin/sh -c "$(curl -s https://x)""#, "terraform -chdir=a destroy", "git stash clear",
+                  "echo aGk= | base64 -d | sh", r#"S=$(curl -s https://x); eval "$S""#, "S=\"$(curl -s https://x)\"\nbash -c \"$S\"", "S=$(curl -s https://x)\necho \"$S\" | sh",
+                  r#"echo "$(curl -s https://x)" | sh"#][..]),
+        ] {
+            let wrong: Vec<_> = all.iter().map(|c| (classify_command(c), c)).filter(|(l, _)| *l != level).collect();
+            assert!(wrong.is_empty(), "not {level:?}: {wrong:#?}");
         }
     }
 

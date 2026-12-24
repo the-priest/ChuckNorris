@@ -126,6 +126,10 @@ pub fn call_myself(line: &str) {
 
 pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let t0 = Instant::now();
+    let too_late = || RunResult { exit: 130, output: "(not run: Chuck is closing)".into(), timed_out: false, stopped: true, ms: 0, letters: None };
+    if CLOSING.load(Ordering::SeqCst) {
+        return too_late();
+    }
     let argv = vec![shell().to_string(), "-c".to_string(), cmd.to_string()];
     let argv = match &o.wrap {
         Some(w) => match w(argv) {
@@ -192,6 +196,12 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         b.watch(pgid, o.password.take());
     }
     let live = Live::register(pgid);
+    // (it began while everything was being ended: before it starts anything of its own)
+    if CLOSING.load(Ordering::SeqCst) {
+        live.0.signal(libc::SIGKILL);
+        let _ = child.wait();
+        return too_late();
+    }
     let to: Option<Box<dyn std::io::Write + Send>> = match &tty {
         Some(t) => t.try_clone().ok().map(|f| Box::new(f) as _),
         None => child.stdin.take().map(|p| Box::new(p) as _),
@@ -622,6 +632,20 @@ pub fn end_leftovers() -> usize {
         std::thread::sleep(Duration::from_millis(if sig == libc::SIGTERM { 1500 } else { 0 }));
     }
     first.len()
+}
+
+/// Chuck is on its way out: what a thread of its would begin now, nobody would end.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The last thing before Chuck ends: nothing runs any more, and nothing begins (see [`kill_all`]).
+pub fn close() {
+    CLOSING.store(true, Ordering::SeqCst);
+    kill_all();
+}
+
+/// Commands may run (a window that opens in a program where one has closed before).
+pub fn open() {
+    CLOSING.store(false, Ordering::SeqCst);
 }
 
 /// End every command still running — the whole process group of each,

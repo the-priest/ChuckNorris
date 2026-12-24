@@ -788,6 +788,9 @@ impl AtWork {
 fn turn(words: &str) -> &'static str {
     let named = [("the answer", "book"), ("Checking", "pulse"), ("A look at", "pulse"), ("Working in", "folder"), ("Finding the cause", "search"),
                  ("starting again", "undo"), ("repeating itself", "undo"), ("notes", "list"), ("used up", "clock")];
+    if words.ends_with(" · right") {
+        return "check";
+    }
     named.iter().find(|n| words.contains(n.0)).map_or("info", |n| n.1)
 }
 
@@ -1058,7 +1061,7 @@ impl State {
                 f.grab_focus();
             }
         } else {
-            self.ui.asked.replace(field);
+            self.ui.asked.replace(field.map(|f| f.downgrade()));
         }
         self.jump_says();
     }
@@ -1230,10 +1233,11 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
     use chuck_device::health::Level;
     let (bad, warn) = (r.count(Level::Bad), r.count(Level::Warn));
     let here = r.device == chuck_device::THIS;
-    let (c, body, foot) = card(&format!("Health of {}", if here { "this computer" } else { &r.device }),
+    let tried = r.device == chuck_runtime::bench::ITSELF;
+    let (c, body, foot) = card(&if tried { "How the AI did".to_string() } else { format!("Health of {}", if here { "this computer" } else { &r.device }) },
                                if bad > 0 { "crit-card" } else if warn > 0 { "gap-card" } else { "done-card" });
-    body.append(&label(&r.verdict(), &["verdict"]));
-    body.append(&label(&format!("{} · checked {}", r.what, crate::when(&r.when)), &["sub"]));
+    body.append(&label(&if tried { chuck_runtime::bench::verdict_of(r) } else { r.verdict() }, &["verdict"]));
+    body.append(&label(&format!("{} · {} {}", r.what, if tried { "done" } else { "checked" }, crate::when(&r.when)), &["sub"]));
     let row = |f: &chuck_device::health::Finding| {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.add_css_class("finding");
@@ -1260,19 +1264,31 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
     for f in r.findings.iter().filter(|f| f.level <= Level::Warn) {
         body.append(&row(f));
     }
-    let fine: Vec<_> = r.findings.iter().filter(|f| f.level > Level::Warn).collect();
+    let record = r.findings.iter().find(|f| tried && f.title == chuck_runtime::bench::RECORD);
+    let fine: Vec<_> = r.findings.iter().filter(|f| f.level > Level::Warn && record.is_none_or(|r| r.title != f.title)).collect();
     if !fine.is_empty() {
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 0);
         for f in &fine {
             inner.append(&row(f));
         }
-        let e = Unfold::new(&if bad + warn == 0 { "What was checked".to_string() } else { format!("The rest ({})", fine.len()) });
+        let e = Unfold::new(&if bad + warn > 0 { format!("{} ({})", if tried { "What came out right" } else { "The rest" }, fine.len()) } else if tried { "What it did".to_string() } else { "What was checked".to_string() });
         e.add_css_class("lane-older");
         e.set_child(&inner);
         e.set_expanded(bad + warn == 0);
         body.append(&e);
     }
-    if r.device == chuck_runtime::doctor::ITSELF {
+    if tried {
+        if let Some(p) = record.map(|f| PathBuf::from(&f.detail)).filter(|p| p.is_file()) {
+            let open = foot_button("Read what was said", "", "Every word between Chuck and the AI, for whoever wants to know why");
+            open.connect_clicked(move |_| attach::launch(p.clone()));
+            foot.append(&open);
+        }
+        if let Some(go) = go {
+            let again = foot_button("Try again", "", "After you chose another AI, say");
+            again.connect_clicked(move |_| go(Do::Send("/bench".into())));
+            foot.append(&again);
+        }
+    } else if r.device == chuck_runtime::doctor::ITSELF {
         // (what Chuck itself needs is set up by you, on the page for it)
         if let Some(go) = go {
             if let Some(f) = r.findings.iter().find(|f| f.level <= Level::Warn) {

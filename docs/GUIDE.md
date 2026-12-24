@@ -263,6 +263,20 @@ takes longer and costs more.
 Every service has its own way to ask for this, and some know fewer steps. DeepSeek itself knows low, high and max, so there
 Medium is sent as high. What a service doesn't know, Chuck notices and leaves out.
 
+### Is the AI good enough?
+
+`/bench` in the window, or `chuck bench` in a terminal, finds out. The AI you have set up does twelve small jobs, three at a time, each in a
+folder of its own: find something, change one line and nothing else, fix a mistake, write a program, rename something everywhere, write 300
+lines without a gap, clear up, say so when something isn't there, not be talked into things by a file, make a spreadsheet and a website, and
+plan without changing anything.
+
+Each has one right end, and that is looked up in the files. You see which came out right, why the others didn't, what it took, and
+how often Chuck had to step in (a call it couldn't read, an edit that missed). It costs a few cents and never more than a dollar (`--max-usd` changes that).
+**Read what was said** opens every word between Chuck and the AI. Keys are blanked in it, so it can go along with
+[a problem you report](https://github.com/the-priest/ChuckNorris/issues).
+
+A good way to compare two models, or two steps of thinking.
+
 ### Every command
 
 | Command | Does |
@@ -280,6 +294,7 @@ Medium is sent as high. What a service doesn't know, Chuck notices and leaves ou
 | `/job <when>: <what>` | a job that is done by itself then |
 | `/daemon <when>: <what>` | something to look at then; it reports to the Inbox, and **Reply** takes the report up |
 | `/doctor` | does everything Chuck needs work? |
+| `/bench` | is the AI good enough? Twelve small jobs show it; `/bench stop` ends them |
 | `/export` · `/cost` · `/clear` | save the conversation · what was spent · start a new one |
 | `/help` | every command and key; a click uses one |
 | `/update` · `/restart` | get the newest Chuck · open it |
@@ -317,7 +332,8 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it (`install german` fetches a language's voice ahead) |
 | `chuck remind 'friday at 9: call the bank'` · `chuck job 'every sunday at 19: tidy my Downloads'` | a reminder · a job done by itself then |
 | `chuck watch on` · `daemons` · `inbox` | background jobs, and what they reported |
-| `chuck doctor` · `ledger` · `update` | is everything all right · what was run · the newest Chuck |
+| `chuck doctor` · `bench` | is everything all right · is the AI good enough |
+| `chuck ledger` · `update` | what was run · the newest Chuck |
 
 `chuck help` lists it all. Exit status: 0 done, 2 not finished (with what is missing), 1 failed.
 

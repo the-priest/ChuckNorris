@@ -86,13 +86,72 @@ fn main() {
     let done = Rc::new(Cell::new(false));
     let (mut step, mut waited, mut page, d2, n2) = (0, 0, 0, done.clone(), now.clone());
     let mut was: Vec<glib::WeakRef<gtk::Widget>> = Vec::new();
-    let (mut seen, mut rushed) = (Seen::default(), 0);
+    let (mut seen, mut rushed, mut hurry, mut dice) = (Seen::default(), 0, 0, std::env::var("CHUCK_LEAVES_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1u64));
     glib::timeout_add_local(Duration::from_millis(80), move || {
         if root().is_none() {
             return glib::ControlFlow::Continue;
         }
         waited += 1;
         seen.look();
+        // the menus in a hurry: something is chosen, or it is closed, or another one opened, while they still open and close
+        if hurry > 0 {
+            let mut roll = |n: usize| { dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (dice >> 33) as usize % n };
+            let c = chips();
+            if hurry <= 120 {
+                hurry += 1;
+                let (one, what, which, soon) = (c[roll(c.len())].clone(), roll(5), roll(12), Duration::from_millis(roll(140) as u64));
+                *n2.lock().unwrap() = format!("a menu in a hurry, {hurry}: {what}, {which}, after {soon:?}");
+                one.popup();
+                let act = move || {
+                    let Some(p) = one.popover() else { return };
+                    let mut rows = Vec::new();
+                    hands::all(p.upcast_ref(), &mut rows);
+                    let rows: Vec<gtk::Button> = rows.into_iter().filter(|w| w.has_css_class("menu-row") && !words(w).contains(['…', '!']) && !words(w).contains("onnected")).filter_map(|w| w.downcast().ok()).collect();
+                    match (what, rows.get(which % rows.len().max(1))) {
+                        (0, Some(r)) => { r.grab_focus(); r.emit_clicked() }
+                        (1, Some(r)) => r.emit_clicked(),
+                        (2, Some(r)) => { r.grab_focus(); }
+                        // (closed with the keyboard in it and opened anew before anything of that is drawn)
+                        (3, Some(r)) => { r.grab_focus(); p.popdown(); one.popup() }
+                        _ => p.popdown(),
+                    }
+                };
+                if soon.as_millis() < 20 { act() } else { glib::timeout_add_local_once(soon, act); }
+                return glib::ControlFlow::Continue;
+            }
+            // (each opens once more, so that the one before is over)
+            hurry += 1;
+            match hurry {
+                130 => c.iter().for_each(|c| c.popup()),
+                140 => c.iter().for_each(|c| c.popdown()),
+                // (and one of any kind that is closed and taken away in the same moment, with the keyboard in it: GTK 4.14 keeps it, if nobody helps)
+                150 => {
+                    let p = gtk::Popover::builder().child(&gtk::Button::with_label("here")).css_classes(["menu"]).build();
+                    p.set_parent(&c[0]);
+                    p.popup();
+                    was.clear();
+                    inside(p.upcast_ref(), &mut was);
+                }
+                158 => {
+                    let p = was[0].upgrade().and_downcast::<gtk::Popover>().unwrap();
+                    assert!(p.is_mapped() && p.child().unwrap().grab_focus());
+                    p.popdown();
+                    p.unparent();
+                }
+                175.. => {
+                    let mut l = seen.strays();
+                    l.extend(left(&was));
+                    assert!(l.is_empty() || hurry < 400, "the menus in a hurry: in no window any more and still there:\n   {}", l.join("\n   "));
+                    if l.is_empty() {
+                        d2.set(true);
+                        root().unwrap().close();
+                        return glib::ControlFlow::Break;
+                    }
+                }
+                _ => {}
+            }
+            return glib::ControlFlow::Continue;
+        }
         let (which, part) = (step / 4, step % 4);
         let name = WAYS.get(which).map_or("a conversation", |w| w.0);
         assert!(waited < 250, "{name}, part {part} never came: dialog {:?}", dialog().map(|d| d.title()));
@@ -124,6 +183,11 @@ fn main() {
                             7 | 8 => size(400, 440),
                             9 => { size(300, 1300); size(900, 440) }
                             10 => size(500, 1300),
+                            // (with one of its lists just opened, the keyboard in it)
+                            2 | 4 | 6 if *name == "Settings" => after(rushed as u64 * 60, || {
+                                if let Some(r) = with("combo") { r.activate(); }
+                                if let Some(d) = dialog() { d.close(); }
+                            }),
                             n => after(n as u64 * 12, || if let Some(d) = dialog() { d.close(); }),
                         }
                         waited = 0;
@@ -171,8 +235,7 @@ fn main() {
                     // and nothing else: not a line of the list, which is drawn anew each time something in it changes
                     let l = seen.strays();
                     assert!(seen.len() > 3000 && l.is_empty(), "in no window any more and still there, of {}:\n   {}", seen.len(), l.join("\n   "));
-                    d2.set(true);
-                    root().unwrap().close();
+                    hurry = 1;
                     true
                 },
             }

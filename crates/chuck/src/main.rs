@@ -74,6 +74,7 @@ SETTINGS (the window has the same ones)
   chuck access mail [on|off]   whether jobs may read your mail and calendar without asking
   chuck voice [install|say …]  speaking and listening
   chuck doctor                 check everything Chuck itself depends on
+  chuck bench [--max-usd N]    try your AI out: twelve small jobs with one right end each (costs a few cents)
   chuck update                 get the newest version
   chuck version                which one this is
 
@@ -533,6 +534,7 @@ fn main() {
         Some("rewind") => cmd_rewind(&args[1..]),
         Some("kept") => cmd_kept(&args[1..]),
         Some("skills" | "skill") => skills::cmd(&args[1..]),
+        Some("bench") => job::bench(&args[1..]),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
             let mcp = chuck_mcp::Manager::new(chuck_mcp::config_path());
@@ -542,7 +544,7 @@ fn main() {
             let checks = chuck_runtime::doctor::run(folder.as_deref(), Some(&mcp));
             println!("{}", term::health(&chuck_runtime::doctor::health(&checks), &look::style()));
             mcp.stop_all();
-            chuck_tools::kill_all();
+            chuck_tools::close();
             i32::from(checks.iter().any(|k| k.state == chuck_runtime::doctor::State::Fail))
         }
         Some("update") => match chuck_runtime::update::check() {
@@ -607,7 +609,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "doctor", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "doctor", "bench", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

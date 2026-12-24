@@ -1,5 +1,25 @@
 # Changelog
 
+## 19.17.0
+
+- **Is my AI good enough for this?** `chuck bench`, or `/bench` in the window: the AI you have set up does twelve small jobs, each with one right end.
+  It finds something, changes one line and nothing else, fixes a mistake, clears up without taking too much, isn't talked into anything by a file,
+  makes a spreadsheet… Whether it came out right is looked up, not asked of an AI. It says which did, why the others didn't, and what it cost (a few
+  cents). Nothing of yours is touched, and everything that was said is kept in a file you can read, or add to a problem you report.
+- **Everyday commands no longer stop for a yes.** `rm -rf build` with `cp -r src .` in the next line was taken for "deletes everything in this
+  folder", because the rule read on past the end of the line. So were `docker build --rm -f Dockerfile .`, `git rm --cached .`, `ip=$(curl …)` and
+  `curl … | python3 -m json.tool`. Where nobody was there to say yes, such a job could not go on at all.
+- **And a few dangerous ones do stop now**: a download that reaches a shell by a detour (`curl … | jq -r .script | bash`), or from an address with an
+  `&` in it, and `rm -rf ./*`, which is `rm -rf *` by another name. More than 130 commands, harmless and not, are kept as a test.
+- **Your public key is no secret.** `cat ~/.ssh/id_ed25519.pub`, the way every "add your key to GitHub" begins, was asked about as if it were a
+  password, and with "Asks first" the folder even looked empty, so the AI would have made you a new key. Public keys, `known_hosts` and `~/.ssh/config`
+  can be read now, and a key can be made. The private ones stay as closed as before.
+- With "Asks first", `cd build && cmake ..` no longer waits for a yes: from there, `..` is the project.
+- The window fits at every width while a job runs, to the pixel. Between 560 and 605 the row under the message box needed a few more than there were.
+- Menus and lists no longer stay in memory when they close with the keyboard in them (a slip in GTK, on slow computers above all).
+- A command that begins in the very moment Chuck is closed no longer outlives it.
+- 19.16.0 never came out: a test on GitHub's computers found that last one.
+
 ## 19.16.0
 
 - **Plan it first.** Press the map below the message box (or Alt+P, or say `/plan add a login`), and Chuck looks at everything the job touches and

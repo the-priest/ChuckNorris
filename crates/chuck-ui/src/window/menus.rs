@@ -153,16 +153,30 @@ fn later(shared: &Shared, f: impl FnOnce(&mut State, &Shared) + 'static) {
     crate::next(move || f(&mut sh.borrow_mut(), &sh));
 }
 
+/// The menu of a button, made anew: the one it had goes for good (see [`crate::away`], GTK takes it off by itself here).
+fn anew(b: &gtk::MenuButton, menu: &gtk::Popover) {
+    let was = b.popover();
+    // (the keyboard first: GTK 4.14 never lets go of what goes away with the keyboard in it)
+    if was.as_ref().zip(b.root().and_then(|r| r.focus())).is_some_and(|(p, at)| at.is_ancestor(p)) {
+        b.grab_focus();
+    }
+    if let Some(p) = &was {
+        p.set_sensitive(false);
+    }
+    b.set_popover(Some(menu));
+    if let Some(p) = was {
+        p.set_child(gtk::Widget::NONE);
+    }
+}
+
 pub(super) fn wire(shared: &Shared) {
     let st = shared.borrow();
-    let sh = shared.clone();
-    st.ui.scope_btn.set_create_popup_func(move |b| b.set_popover(Some(&scope_menu(&sh))));
-    let sh = shared.clone();
-    st.ui.access_btn.set_create_popup_func(move |b| b.set_popover(Some(&access_menu(&sh))));
-    let sh = shared.clone();
-    st.ui.model_btn.set_create_popup_func(move |b| b.set_popover(Some(&model_menu(&sh))));
-    let sh = shared.clone();
-    st.ui.effort_btn.set_create_popup_func(move |b| b.set_popover(Some(&effort_menu(&sh))));
+    let menus: [(&gtk::MenuButton, fn(&Shared) -> gtk::Popover); 4] = [(&st.ui.scope_btn, scope_menu), (&st.ui.access_btn, access_menu),
+                                                                        (&st.ui.model_btn, model_menu), (&st.ui.effort_btn, effort_menu)];
+    for (b, menu) in menus {
+        let sh = shared.clone();
+        b.set_create_popup_func(move |b| anew(b, &menu(&sh)));
+    }
 }
 
 fn scope_menu(shared: &Shared) -> gtk::Popover {
@@ -272,9 +286,8 @@ pub(super) fn load_models(st: &mut State) {
 /// The menu again, with the models in it.
 pub(super) fn models_came(shared: &Shared) {
     let b = shared.borrow().ui.model_btn.clone();
-    // (the keyboard first: GTK 4.14 never lets go of what goes away with the keyboard in it)
     b.grab_focus();
-    b.set_popover(Some(&model_menu(shared)));
+    anew(&b, &model_menu(shared));
     b.popup();
 }
 

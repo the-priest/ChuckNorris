@@ -74,7 +74,7 @@ fn icon(i: &Item) -> &'static str {
     let named = [("New conv", "new"), ("Find a conv", "search"), ("Give this", "pencil"), ("All settings", "settings"), ("Stop", "stop"), ("Keep going", "play"), ("Save", "page"), ("Check this", "pulse"), ("Fix", "wrench"), ("Connect a phone", "phone"), ("What Chuck may", "shield"),
                  ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
                  ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
-                 ("What was spent", "list"), ("Does everything", "check"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
+                 ("What was spent", "list"), ("Does everything", "check"), ("Try the AI", "pulse"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
     if i.group == "Skills" {
         return "book";
     }

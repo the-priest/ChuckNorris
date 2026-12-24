@@ -23,6 +23,7 @@ pub mod loops;
 pub mod mail;
 mod make;
 pub mod apps;
+pub mod bench;
 pub mod papers;
 pub mod plan;
 pub mod programs;

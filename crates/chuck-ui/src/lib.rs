@@ -270,6 +270,31 @@ pub(crate) fn over_with(w: &gtk::Widget) {
     deaf(w.upcast_ref());
 }
 
+/// What is hidden with the keyboard in it lets go of the keyboard at once. GTK 4.14 finds another place for it at the end of
+/// the picture (it still does), but until then every further step of the same thing going away, a menu that closes and is
+/// taken off its button, takes hold of it once more and forgets the hold before: it would stay in memory for good.
+fn hidden_lets_go() {
+    use gtk::glib::{self, ffi, gobject_ffi, translate::*};
+    use gtk::prelude::*;
+    unsafe extern "C" fn hidden(_: *mut gobject_ffi::GSignalInvocationHint, n: u32, v: *const gobject_ffi::GValue, _: ffi::gpointer) -> ffi::gboolean {
+        // SAFETY: the first value of a signal is what it came from, and it lives until the signal is through
+        let of = (n > 0).then(|| unsafe { &*(v as *const glib::Value) }.get::<gtk::Widget>().ok()).flatten();
+        if let Some((w, r)) = of.and_then(|w| w.root().filter(|r| r.upcast_ref::<gtk::Widget>() != &w).map(|r| (w, r))) {
+            if r.focus().is_some_and(|f| f == w || f.is_ancestor(&w)) {
+                r.set_focus(gtk::Widget::NONE);
+            }
+        }
+        true.into_glib()
+    }
+    // (its signals are known once there was one)
+    let _ = gtk::Label::new(None);
+    // SAFETY: "hide" is a signal of every widget, and the hook is a plain function
+    unsafe {
+        let hide = gobject_ffi::g_signal_lookup(c"hide".as_ptr(), gtk::Widget::static_type().into_glib());
+        gobject_ffi::g_signal_add_emission_hook(hide, 0, Some(hidden), std::ptr::null_mut(), None);
+    }
+}
+
 /// The frames of a closed dialog, taken out of each other. GTK 4.14 forgets to let go of what has the keyboard when it is
 /// hidden twice in a moment, and that happens to all of an open dialog when the window gets narrow: then a bare frame stays
 /// in memory, and not the whole page.
@@ -325,6 +350,7 @@ pub fn run(mut opts: Options) -> i32 {
         opts.back = Some(f.into());
         std::env::remove_var(BACK);
     }
+    chuck_tools::open();
     chuck_store::crashlog::install();
     chuck_runtime::setup::migrate();
     let before = std::cell::Cell::new(Some(carried::begin()));
@@ -338,7 +364,7 @@ pub fn run(mut opts: Options) -> i32 {
         window::build(app, opts.clone());
     });
     let code = app.run_with_args::<&str>(&[]).value();
-    chuck_tools::kill_all();
+    chuck_tools::close();
     code
 }
 

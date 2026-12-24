@@ -24,7 +24,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
 }
 
 /// Those that say or do something in the conversation.
-const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/branch", "/export", "/undo", "/diff", "/doctor", "/update", "/restart"];
+const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/branch", "/export", "/undo", "/diff", "/doctor", "/bench", "/update", "/restart"];
 
 /// Does it begin with one of Chuck's commands?
 pub(super) fn known(text: &str) -> bool {
@@ -291,6 +291,22 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             }).ok();
             st.later.push(rx);
         }
+        "/bench" => {
+            if let Some(stop) = st.trying.as_ref().filter(|s| Arc::strong_count(s) > 1) {
+                if arg.trim() == "stop" {
+                    stop.store(true, Ordering::SeqCst);
+                    st.say("step", "The AI's trial stops.");
+                } else {
+                    st.say("step", "The AI is being tried out already. `/bench stop` ends it.");
+                }
+                return true;
+            }
+            if arg.trim() == "stop" {
+                st.say("step", "Nothing is being tried out.");
+                return true;
+            }
+            bench(st);
+        }
         "/update" => {
             if st.any_running() || st.behind {
                 st.add(card("Not now", "gap-card", "A job is running: update when it's done.".into()));
@@ -311,6 +327,34 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// `/bench`: the AI does twelve small jobs; each is told as it ends, then all of them.
+fn bench(st: &mut State) {
+    use chuck_runtime::{bench, setup};
+    st.say("step", format!("The AI does {} small jobs, each in a folder of its own: nothing of yours is touched. It costs a few cents, and takes a minute or some more. `/bench stop` ends it.", bench::many()));
+    let stop = Arc::new(AtomicBool::new(false));
+    st.trying = Some(stop.clone());
+    // (one place for each that ends, and one for the card: what never comes is forgotten by itself)
+    let (told, all): (Vec<_>, Vec<_>) = (0..=bench::many()).map(|_| channel()).unzip();
+    st.later.extend(all);
+    let scripted = st.opts.model.clone();
+    std::thread::Builder::new().name("bench".into()).spawn(move || {
+        let ready = match scripted {
+            Some(m) => Ok((m, chuck_runtime::RuntimeConfig { models: chuck_core::Models::default(), ..Default::default() })),
+            None => setup::from_settings(&Settings::load(), &std::env::temp_dir(), Some(bench::USD)).map(|s| (s.model, s.cfg)),
+        };
+        let _ = told[bench::many()].send(match ready.and_then(|(model, cfg)| {
+            let ai = cfg.models.main.rsplit('/').next().unwrap_or_default().to_string();
+            bench::run(model, &cfg, &ai, bench::USD, stop.clone(), &|n, d| {
+                let (kind, how) = d.wrong.as_deref().map_or_else(|| ("step", "right".to_string()), |w| ("warn", format!("not right: {w}")));
+                let _ = told[n - 1].send(Entry::Note { kind: kind.into(), text: format!("{n} of {} · {} · {how}", bench::many(), d.can) });
+            })
+        }) {
+            Ok(b) => Entry::Health { report: b.health() },
+            Err(e) => Entry::Card { kind: "The AI couldn't be asked".into(), class: "gap-card".into(), text: e, opens: vec![] },
+        });
+    }).ok();
 }
 
 #[cfg(test)]

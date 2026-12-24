@@ -203,6 +203,7 @@ Type `/doctor` in the window, or `chuck doctor` in a terminal. It looks at every
 
 | You see | It means |
 |---|---|
+| Answers are poor, or jobs don't get done | Type `/bench`: the AI does twelve small jobs, and you see what it can't do. Another model may do better |
 | *Not finished yet*, and the budget is used up | Press **Keep going**, or raise what a job may spend in Settings › Jobs |
 | *The daily (or monthly) spending limit is reached* | Your own limit. Raise it in Settings › Jobs |
 | The voice sounds robotic | The simple voice is speaking. `chuck voice install` gets the natural one |

@@ -36,7 +36,8 @@ const KINDS: &[(&str, &str)] = &[
       firefox|chromium|google-chrome\\S*|brave|brave-browser|vlc|code|nautilus|dolphin|thunar"),
     ("it stops or restarts things that are running", "kill|pkill|killall|reboot|poweroff|shutdown|halt"),
     ("it works with containers or virtual machines", "docker|podman|docker-compose|distrobox|toolbox|virsh|lxc|incus"),
-    ("it talks to another device or machine, with your logins", "adb|fastboot|scrcpy|idevice\\w+|ideviceinfo|ssh|scp|sftp|ssh-copy-id|ssh-keygen|ssh-add|rclone|mosh"),
+    ("it talks to another device or machine, with your logins", "adb|fastboot|scrcpy|idevice\\w+|ideviceinfo|ssh|scp|sftp|ssh-copy-id|ssh-add|rclone|mosh"),
+    ("it makes or changes a key you log in with", "ssh-keygen"),
     ("it uses your logins", "gh|glab|git\\s+(?:-C\\s+\\S+\\s+)?push|aws|gcloud|az|kubectl|docker\\s+push|npm\\s+publish|cargo\\s+publish|twine"),
 ];
 

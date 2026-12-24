@@ -73,7 +73,7 @@ pub fn watch_signals() {
             match stop {
                 Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
                 _ => {
-                    chuck_tools::kill_all();
+                    chuck_tools::close();
                     crate::tty::clear_up();
                     echo(true);
                     eprintln!();
@@ -404,7 +404,7 @@ impl Session {
     fn end(&self) {
         self.mcp.stop_all();
         self.lsp.stop_all();
-        chuck_tools::kill_all();
+        chuck_tools::close();
         echo(true);
     }
 }
@@ -456,6 +456,54 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
     }
     se.end();
     if se.stopped { 130 } else { code }
+}
+
+/// `chuck bench`: the AI that is set up does twelve small jobs, and what came of each is looked up.
+pub fn bench(args: &[String]) -> i32 {
+    use chuck_runtime::bench;
+    let usd = match args {
+        [] => bench::USD,
+        [f, n] if f == "--max-usd" => n.trim_start_matches('$').parse::<f64>().ok().filter(|n| *n > 0.0).unwrap_or_else(|| fail("--max-usd needs an amount, like 0.50")),
+        _ => fail("chuck bench [--max-usd N]"),
+    };
+    connected();
+    let setup::Setup { model, cfg, notes, .. } = setup::from_settings(&Settings::load(), &std::env::temp_dir(), Some(usd)).unwrap_or_else(|e| fail(&e));
+    for n in notes {
+        eprintln!("chuck: {n}");
+    }
+    let st = look::style();
+    let ai = cfg.models.main.clone();
+    println!("{}", crate::md::fold(&format!("{} does {} small jobs, each in a folder of its own. Nothing of yours is touched. It may cost {} at the most.", st.bold(term::short_model(&ai)), bench::many(), chuck_model::fmt_usd(usd)), look::wide()));
+    println!();
+    let stop = Arc::new(AtomicBool::new(false));
+    watch_signals();
+    *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop.clone());
+    let one = Mutex::new(());
+    // (how far it is: a line of its own below, only where it can be taken away again)
+    let far = |n: usize| if is_tty() && std::io::stdout().is_terminal() {
+        print!("{}", st.dim(&format!("  {n} of {} done · Ctrl-C stops it", bench::many())));
+        let _ = std::io::stdout().flush();
+    };
+    let clear = || if is_tty() && std::io::stdout().is_terminal() { print!("\r\x1b[K") };
+    far(0);
+    let r = bench::run(model, &cfg, &ai, usd, stop, &|n, d| {
+        let _one = one.lock();
+        clear();
+        match &d.wrong {
+            None => println!("{}", look::row(&format!("{} {}", st.good("✓"), d.can), &st.dim(&d.cost()), 42, look::wide())),
+            Some(w) => println!("{}", look::row(&format!("{} {}", st.bad("✗"), d.can), &format!("{w}\n{}", st.dim(&d.cost())), 42, look::wide())),
+        }
+        far(n);
+    });
+    clear();
+    *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    chuck_tools::close();
+    let b = r.unwrap_or_else(|e| fail(&format!("{} couldn't be asked: {}", term::short_model(&ai), e.strip_prefix("it failed: ").unwrap_or(&e))));
+    println!("\n{} {}", st.bold(&b.verdict()), st.dim(&b.cost()));
+    if let Some(p) = &b.record {
+        println!("Everything that was said, word for word:\n  {}", look::typed(p));
+    }
+    if b.stopped { 130 } else { i32::from(b.right() < b.did.len()) }
 }
 
 const CHAT_HELP: &str = "\

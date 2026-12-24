@@ -126,6 +126,10 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk:
 }
 
 pub(super) fn capital(s: &str) -> String {
+    // (config.ini, ~/x, my_folder: a name stays as it is)
+    if s.split_whitespace().next().is_some_and(|w| w.trim_end_matches(['.', ',', ':', ';']).contains(['.', '/', '_', '(', '='])) {
+        return s.into();
+    }
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }

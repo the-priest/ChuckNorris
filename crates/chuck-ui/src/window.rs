@@ -233,7 +233,7 @@ impl Lane {
 type Hold = Rc<Cell<Option<(gtk::Widget, f64)>>>;
 
 /// The field of a card that waits out of sight.
-type Asked = Rc<RefCell<Option<gtk::Widget>>>;
+type Asked = Rc<RefCell<Option<glib::WeakRef<gtk::Widget>>>>;
 
 /// How far down in `view` a part is.
 /// The last things of a conversation and how high up each is on the screen, the lowest first, when the view begins at `from`.
@@ -416,6 +416,8 @@ struct State {
     deleted: Vec<(u64, chat::Deleted, bool, bool)>,
     /// Long-term memory (shared with every job).
     memory: Arc<chuck_store::memory::Memory>,
+    /// Stops the trial of the AI (`/bench`); its thread holds the other end while it goes on.
+    trying: Option<Arc<AtomicBool>>,
     /// Cards still being worked out off the main thread (/doctor, /update).
     later: Vec<Receiver<Entry>>,
     /// Files are being put back (/undo): no job starts in the middle of that.
@@ -1496,6 +1498,9 @@ fn shut_down(shared: &Shared) {
             st.save();
         });
     }
+    if let Some(s) = &st.trying {
+        s.store(true, Ordering::SeqCst);
+    }
     st.keep_box();
     st.save();
     for l in st.daemon_live.values() {
@@ -1622,6 +1627,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("More tools (MCP)", "Settings", "servers mail calendar", "", with(|sh| settings_dialog(sh, "tools"))),
         it("What was spent", "Settings", "cost money budget tokens", "", run("/cost")),
         it("Does everything Chuck needs work?", "Settings", "doctor diagnose", "", run("/doctor")),
+        it("Try the AI out: twelve small jobs", "Settings", "bench benchmark test score model", "", run("/bench")),
         it("Update Chuck", "Settings", "upgrade version newest", "", run("/update")),
         it("Every command and key", "Settings", "help keys slash shortcuts", "F1", run("/help")),
     ];
@@ -1777,6 +1783,7 @@ fn gi(size: i32) -> gtk::Image {
 pub fn build(app: &adw::Application, opts: Options) {
     crate::style::apply();
     crate::icons::install();
+    crate::hidden_lets_go();
     let settings = Settings::load();
 
     let window = adw::ApplicationWindow::builder().application(app).title("Chuck").width_request(420).height_request(420)
@@ -1890,7 +1897,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         a3.set_value(a3.upper() - a3.page_size());
         b.set_visible(false);
         // (what waits down there can be answered at once)
-        if let Some(f) = field.take() {
+        if let Some(f) = field.take().and_then(|f| f.upgrade()) {
             f.grab_focus();
         }
     });
@@ -2002,7 +2009,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let l2 = lights_up.clone();
     input.buffer().connect_changed(move |_| l2());
     attach.connect_visible_notify(move |_| lights_up());
-    comp.append(&row);
+    comp.append(&crate::wrap::Gives::new(&row));
     // (what is said least of first: the model's name is the last to go)
     let talk_word = talk_btn.child().and_then(|l| l.last_child()).and_downcast::<gtk::Label>().expect("it has its word");
     words_that_fit(&row, vec![talk_word, access.clone(), effort.clone(), model.clone()]);
@@ -2251,7 +2258,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
+        trying: None, later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)

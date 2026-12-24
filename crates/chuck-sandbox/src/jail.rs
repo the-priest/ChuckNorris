@@ -119,12 +119,20 @@ fn real(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// A public key, the names of other computers, the ones one has been to: no login.
+pub(crate) fn for_everybody(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x == "pub") || p.ends_with(".ssh/known_hosts") || p.ends_with(".ssh/config")
+}
+
 /// Is `p` a credential the jail hides (~/.ssh, the API key, …)? Chuck's own
 /// read and grep run outside any jail, so in a restricted folder they refuse
 /// these too, or the model could read what its commands can't.
 pub fn secret_path(p: &Path) -> bool {
     let rp = real(p);
     let h = home();
+    if for_everybody(&rp) {
+        return false;
+    }
     HIDE_DIRS.iter().chain(HIDE_FILES).any(|rel| {
         let s = real(&h.join(rel));
         rp == s || rp.starts_with(&s)
@@ -290,6 +298,12 @@ impl Jail {
             let p = h.join(rel);
             if p.is_dir() {
                 a.extend(["--tmpfs".into(), s(&p)]);
+                // (a public key is there to be read: "no such file" would have a new one made in its place)
+                for e in std::fs::read_dir(&p).into_iter().flatten().flatten().filter(|_| *rel == ".ssh").map(|e| e.path()) {
+                    if e.is_file() && for_everybody(&real(&e)) {
+                        a.extend(["--ro-bind".into(), s(&e), s(&e)]);
+                    }
+                }
                 hidden.push(p);
             }
         }

@@ -163,12 +163,23 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let h = home();
     let mut out: Vec<PathBuf> = Vec::new();
+    // (`cd build && cmake ..`: that is the folder again. Not where it only goes there for a moment: `(cd a; x); ls ..`)
+    let (mut here, stays) = (root.clone(), !cmd.contains("(cd ") && !cmd.contains("( cd ") && !cmd.contains("pushd"));
+    let mut went = false;
     for w in words(&without_data_heredocs(cmd)) {
+        let goes = std::mem::replace(&mut went, w == "cd");
         // NAME=/path and --opt=/path name a path too
         let w = match w.split_once('=') {
             Some((k, v)) if !k.is_empty() && (k.starts_with('-') || k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) => v.to_string(),
             _ => w,
         };
+        if goes && stays {
+            here = match resolve(&w, &here) {
+                Some(p) => p,
+                None if w.contains(['$', '*', '~']) || w.starts_with('-') => root.clone(),
+                None => tidy(&here.join(&w)),
+            };
+        }
         if w.contains("://") || w.starts_with('-') || w.contains('$') || w.contains('*') && !w.starts_with('/') {
             continue;
         }
@@ -179,7 +190,7 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
         } else if w.starts_with('/') {
             PathBuf::from(&w)
         } else if w == ".." || w.starts_with("../") || w.contains("/../") {
-            root.join(&w)
+            if goes && stays { here.clone() } else { here.join(&w) }
         } else {
             continue;
         };
@@ -205,10 +216,13 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
 /// tokens, browser profiles). A public key isn't one.
 pub fn secrets_named(cmd: &str, root: &Path) -> Option<PathBuf> {
     let h = home();
-    words(&without_data_heredocs(cmd)).into_iter().find_map(|w| {
+    // (ssh-keygen makes a key, or shows the public one)
+    static MAKES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let makes = MAKES.get_or_init(|| regex::Regex::new(r"\bssh-keygen\b[^\n;&|<>`$]*").expect("a fixed pattern"));
+    words(&makes.replace_all(&without_data_heredocs(cmd), " ")).into_iter().find_map(|w| {
         let w = w.replace("${HOME}", "~").replace("$HOME", "~");
         let w = w.split_once('=').map_or(w.as_str(), |(_, v)| v).trim_start_matches('@');
-        if w.ends_with(".pub") || w.contains("://") {
+        if w.contains("://") {
             return None;
         }
         let p = resolve(w, root).unwrap_or_else(|| tidy(&root.join(w)));
@@ -288,7 +302,8 @@ mod tests {
         for ok in [format!("cd \"{r}\" && ls -la src"), "cargo build --release".into(), "cat /etc/os-release > /tmp/x".into(),
                    "ls /usr/lib/jvm".into(), "echo hi > /dev/null".into(), format!("{}/.cargo/bin/cargo test", h.display()),
                    "curl -s https://example.org/a/../b".into(), "find . -name '*.py'".into(), "sed -i s/a/b/ src/x.rs".into(),
-                   "export ANDROID_HOME=/opt/android-sdk".into(), format!("ls {r}/../{}/src", root.file_name().unwrap().to_string_lossy())] {
+                   "export ANDROID_HOME=/opt/android-sdk".into(), "mkdir -p build && cd build && cmake .. && make".into(),
+                   "cd web\nnpm run build\ncp -r dist ../site\ncd ..\nls".into(), "cd a/b && cat ../../README.md".into(), format!("ls {r}/../{}/src", root.file_name().unwrap().to_string_lossy())] {
             assert!(outside_paths(&ok, &root).is_empty(), "{ok}: {:?}", outside_paths(&ok, &root));
         }
         // outside: asked
@@ -298,6 +313,11 @@ mod tests {
         assert_eq!(outside_paths("rm -rf /home/someone/x", &root), vec![PathBuf::from("/home/someone/x")]);
         assert_eq!(outside_paths("cp a.txt --target-directory=/srv/data", &root), vec![PathBuf::from("/srv/data")]);
         assert_eq!(outside_paths("ls /", &root), vec![PathBuf::from("/")]);
+        // (up from where it went, and back again)
+        let up = root.parent().unwrap().to_path_buf();
+        for cmd in ["cd build && cd .. && ls ..", "cd build && ls ../..", "(cd build && make); ls ..", "cd $D && ls ..", "cd ..", "cd build\ncd -\nls .."] {
+            assert_eq!(outside_paths(cmd, &root), vec![up.clone()], "{cmd}");
+        }
         // patterns that look like paths, and text a heredoc only writes out
         for ok in ["sed -n '/## 3. Setup/,/## 4/p' README.md", "awk '/^fn main/ {print NR}' src/main.rs",
                    "grep -n '/api/v1/users' src/*.js", "cat > notes.md <<'EOF'\nsee ~/Documents/x and /home/someone/y\nEOF",

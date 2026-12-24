@@ -103,6 +103,7 @@ impl Seen {
     pub fn strays(&self) -> Vec<String> {
         let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
         let mut talks = std::collections::HashSet::new();
+        static TOLD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         for w in self.0.values().filter_map(|w| w.upgrade()).filter(|w| w.root().is_none()) {
             let top = std::iter::successors(Some(w.clone()), |w| w.parent()).last().unwrap();
             if top.has_css_class("a-talk") {
@@ -117,6 +118,9 @@ impl Seen {
             } else if !["GtkTooltipWindow", "AdwGizmo", "AdwBreakpointBin", "AdwFloatingSheet", "AdwBottomSheet", "GtkWindowHandle"].contains(&w.type_().name()) {
                 // (those are GTK's one tooltip, and the bare frame of a dialog: libadwaita 1.5 keeps some of itself, with nothing in it)
                 // (whom something holds beside what it stands in: that is where to look)
+                if w == top && std::env::var_os("CHUCK_WHO").is_some() && TOLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+                    eprintln!("{} is held by:\n   {}", top.type_().name(), holders(&top).join("\n   "));
+                }
                 let held = w.ref_count().saturating_sub(1 + w.parent().is_some() as u32 + (w == top) as u32);
                 *kinds.entry(format!("in {} .{}: {} .{}{}", top.type_().name(), top.css_classes().join("."), w.type_().name(), w.css_classes().join("."),
                                      if held > 0 { format!(", held {held} times") } else { String::new() })).or_default() += 1;
@@ -125,6 +129,41 @@ impl Seen {
         let many = (talks.len() > 18).then(|| format!("{} conversations and right sides", talks.len()));
         kinds.into_iter().map(|(k, n)| format!("{n} × {k}")).chain(many).collect()
     }
+}
+
+/// Who has the address of it in memory: every place, with what stands around it (`CHUCK_WHO=1`, to find what keeps a stray).
+#[cfg(target_pointer_width = "64")]
+pub fn holders(w: &gtk::Widget) -> Vec<String> {
+    use std::os::unix::fs::FileExt;
+    let Ok(mem) = std::fs::File::open("/proc/self/mem") else { return vec![] };
+    let word = |at: usize| { let mut b = [0u8; 8]; mem.read_exact_at(&mut b, at as u64).ok().map(|_| usize::from_ne_bytes(b)) };
+    fn kinds(t: glib::Type, out: &mut std::collections::HashMap<usize, String>) {
+        out.insert(t.into_glib(), t.name().to_string());
+        t.children().iter().for_each(|c| kinds(*c, out));
+    }
+    let mut known = Default::default();
+    kinds(glib::Type::OBJECT, &mut known);
+    kinds(gtk::EventController::static_type(), &mut known);
+    // an object begins with its class, a class with its type
+    let kind = |at: usize| (at > 4096 && at.is_multiple_of(8)).then(|| word(at)).flatten().filter(|c| *c > 4096 && c.is_multiple_of(8)).and_then(word).and_then(|t| known.get(&t)).cloned();
+    let me = w.as_ptr() as usize;
+    let mut found = Vec::new();
+    for l in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines().filter(|l| l.contains(" rw") && !l.contains("[stack")) {
+        let Some((a, b)) = l.split(' ').next().and_then(|r| r.split_once('-')).and_then(|(a, b)| Some((usize::from_str_radix(a, 16).ok()?, usize::from_str_radix(b, 16).ok()?))) else { continue };
+        let mut all = vec![0u8; b - a];
+        if mem.read_exact_at(&mut all, a as u64).is_err() {
+            continue;
+        }
+        for (i, c) in all.chunks_exact(8).enumerate().filter(|(_, c)| usize::from_ne_bytes((*c).try_into().unwrap()) == me) {
+            let (_, at) = (c, a + i * 8);
+            // (the object it stands in, if it is one)
+            let of = (0..160).find_map(|n| kind(at - n * 8).map(|k| format!("in {k} +{}", n * 8)));
+            let around: Vec<String> = (-4i64..=4).map(|n| (at as i64 + n * 8) as usize).filter_map(word)
+                .map(|v| kind(v).unwrap_or_else(|| if v < 1 << 20 { v.to_string() } else { "…".into() })).collect();
+            found.push(format!("{at:x} {} [{}]", of.unwrap_or_default(), around.join(", ")));
+        }
+    }
+    found
 }
 
 /// Chuck's window (not one of its dialogs).

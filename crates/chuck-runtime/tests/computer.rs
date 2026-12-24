@@ -141,6 +141,27 @@ fn logins_are_not_read_and_a_replaced_file_is_kept() {
 }
 
 #[test]
+fn a_public_key_is_for_everybody() {
+    let h = home();
+    std::fs::write(h.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA-PUBLIC me@box\n").unwrap();
+    std::os::unix::fs::symlink(h.join(".ssh/id_ed25519"), h.join(".ssh/looks_like.pub")).unwrap();
+    // (hidden, it would look as if there were none, and a new one would be made in its place)
+    let ask = "```bash\ncat ~/.ssh/id_ed25519.pub\n```\n```read ~/.ssh/id_ed25519.pub```\n```bash\ntest -s ~/.ssh/id_ed25519.pub && echo ONE IS THERE\ngrep -rh PRIVATE ~/.s*\n```";
+    for access in [Access::Full, Access::Guarded, Access::Sandbox] {
+        let model = Arc::new(Scripted::new().replies([ask, "Read."]));
+        let (_, asked, _) = run(RuntimeConfig { access, ..cfg("public") }, &model, "what is my public key?", Some(vec![]));
+        let fb = said(&model.seen.lock().unwrap()[1]);
+        assert!(asked.is_empty() && fb.matches("AAAA-PUBLIC").count() == 2 && fb.contains("ONE IS THERE\n") && !fb.contains("PRIVATE KEY MATERIAL"), "{access:?}: {asked:?} {fb}");
+    }
+    if std::process::Command::new("ssh-keygen").arg("-?").output().is_ok() {
+        let model = Arc::new(Scripted::new().replies(["```bash\nssh-keygen -q -t ed25519 -N '' -f ~/.ssh/for_github && cat ~/.ssh/for_github.pub\n```", "Made."]));
+        let (_, asked, _) = run(RuntimeConfig { access: Access::Full, ..cfg("public") }, &model, "make me a key for GitHub", Some(vec![]));
+        let fb = said(&model.seen.lock().unwrap()[1]);
+        assert!(asked.is_empty() && fb.contains("ssh-ed25519 "), "{asked:?} {fb}");
+    }
+}
+
+#[test]
 fn full_access_asks_only_about_logins_and_no_limits_about_nothing() {
     let h = home();
     let ask = "```bash\ncat ~/.ssh/id_ed25519\n```\n```read ~/.ssh/id_ed25519```\n```bash\necho x > ~/Documents/x.txt\n```";

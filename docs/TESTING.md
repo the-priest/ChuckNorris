@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 800 tests in 108 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 800 tests in 112 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -55,6 +55,9 @@ in the last column makes them go on for hours.
 | [`keys`](../crates/chuck-ui/tests/keys.rs), [`effort`](../crates/chuck-ui/tests/effort.rs) | Chuck without a mouse: every key on the help page. And how hard it thinks, set by button, key, mouse, command and in Settings. | Each key does what the page says and none reaches through an open dialog; all five say the same, and the next job goes by it | |
 | [`plans`](../crates/chuck-ui/tests/plans.rs), [`jobs`](../crates/chuck-runtime/tests/jobs.rs) | "Plan it first" with an AI that can't wait: it writes files, runs commands and stops services while it should only plan. The yes comes as a button, as a word, while it still plans, or after the conversation was closed and opened again. | Before the yes nothing is changed and nobody is asked; after it the plan is done, all of it, once | |
 | [`branches`](../crates/chuck-ui/tests/branches.rs), [`inbox`](../crates/chuck-ui/tests/inbox.rs) | One conversation goes on in two and in three, also while a job is at work in it; a watcher's report is read, answered and taken away while the next one comes. | Each knows what was said up to where it left the first and nothing after it, and the first stays as it was | |
+| [`bench`](../crates/chuck-runtime/tests/bench.rs), [`trying`](../crates/chuck-ui/tests/trying.rs) | `chuck bench` with an AI that does everything right, one that does nothing and says it did, one that does too much, and one that refuses the key. | Every job is judged by what is in the files: 12, 0 and 0 of 12, and the reason why | |
+| [`narrow`](../crates/chuck-ui/tests/narrow.rs) | The window at 130 widths, up and down, with a job at work and the longest names in the row below the message box. | Everything fits, to the pixel. `vandal` *found:* between 560 and 605 it needed a few more | |
+| [`too_late`](../crates/chuck-tools/tests/too_late.rs) | Commands that begin in the very moment Chuck closes, again and again. | None of them outlives it. *It began with* `monkey`, on GitHub's slow computer | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with
@@ -82,6 +85,8 @@ test:
 - Some long replies took minutes to read, and the window would have stood still. Found by the first version of `tongues`.
 - Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.
 - Stop didn't reach what ran as root.
+- `rm -rf build`, and `cp -r src .` in the next line: together that was "deletes everything here", and a job where nobody could say
+  yes stopped. The first run of `chuck bench` found it.
 - On a slow disk, with several Chucks at work, one could wait for its turn in vain, write all the same, and a reminder or a cost of
   another was gone. A slow day of GitHub's own computers found that one.
 
@@ -90,6 +95,7 @@ test:
 - **How good the AI's work is.** They show that Chuck does its part. Judgement comes from the model.
 - **Real AI services.** No test has a key, so what a service does differently from its documentation shows only in use.
   That is how 19.8.0 came to show commands as answers: the tests knew one spelling of DeepSeek's format, and the model used another.
+  `chuck bench` closes that gap where you are: twelve small jobs with the AI you use, your key, and every word written down.
 - **Your computer.** They run on Ubuntu, with a virtual screen and X11. Eleven other systems were tried from their container images,
   which has no real hardware, boot or services in it. Wayland, real graphics cards, printers, phones and
   sound cards are tried by hand at best, or not at all.

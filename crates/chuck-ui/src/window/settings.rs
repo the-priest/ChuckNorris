@@ -958,6 +958,10 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let run = side_button("Check Chuck");
     doctor.add_suffix(&run);
     about.add(&doctor);
+    let trial = adw::ActionRow::builder().title("Is the AI good enough?").subtitle("It does twelve small jobs, and each is checked. Costs a few cents").build();
+    let try_it = side_button("Try it out");
+    trial.add_suffix(&try_it);
+    about.add(&trial);
     let newest = adw::ActionRow::builder().title("Is this the newest Chuck?").subtitle("If not, the newest is put in").build();
     let look_now = side_button("Look now");
     newest.add_suffix(&look_now);
@@ -965,7 +969,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     about_page.add(&about);
 
     let dialog = paged(&[&ai, &jobs, &skills, &devices, &web, &talk, &tools, &look, &about_page], at);
-    for (b, cmd) in [(&run, "/doctor"), (&look_now, "/update")] {
+    for (b, cmd) in [(&run, "/doctor"), (&try_it, "/bench"), (&look_now, "/update")] {
         let (d2, sh2) = (dialog.clone(), shared.clone());
         b.connect_clicked(move |_| {
             d2.close();

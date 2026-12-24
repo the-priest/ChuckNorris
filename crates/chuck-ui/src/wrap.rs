@@ -158,6 +158,38 @@ mod whole {
     }
 
     #[derive(Default)]
+    pub struct Gives;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Gives {
+        const NAME: &'static str = "ChuckGives";
+        type Type = super::Gives;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for Gives {
+        fn dispose(&self) {
+            if let Some(c) = self.obj().first_child() {
+                c.unparent();
+            }
+        }
+    }
+
+    impl WidgetImpl for Gives {
+        fn measure(&self, way: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
+            let Some(c) = self.obj().first_child() else { return (0, 0, -1, -1) };
+            let m = c.measure(way, -1);
+            (if way == gtk::Orientation::Horizontal { m.0.min(super::LEAST) } else { m.0 }, m.1, -1, -1)
+        }
+
+        fn size_allocate(&self, w: i32, h: i32, _: i32) {
+            if let Some(c) = self.obj().first_child() {
+                c.allocate(w.max(c.measure(gtk::Orientation::Horizontal, -1).0), h, -1, None);
+            }
+        }
+    }
+
+    #[derive(Default)]
     pub struct AsTall;
 
     #[glib::object_subclass]
@@ -205,6 +237,23 @@ glib::wrapper! {
     /// the window gets narrow in one go, unmaximized or put beside another, libadwaita lays it out once the way it was before
     /// it lets the sides float: they get what the middle leaves over, a few pixels.)
     pub struct AsWide(ObjectSubclass<whole::AsWide>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+/// What a row that gives way asks for at least: the narrowest window has that much.
+const LEAST: i32 = 340;
+
+glib::wrapper! {
+    /// A row whose words are taken out by themselves when it gets too narrow for them: it doesn't hold the window apart
+    /// for the words it had a moment ago. (They go before anything is painted.)
+    pub struct Gives(ObjectSubclass<whole::Gives>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Gives {
+    pub fn new(c: &impl IsA<gtk::Widget>) -> Gives {
+        let t: Gives = glib::Object::builder().property("overflow", gtk::Overflow::Hidden).build();
+        c.as_ref().set_parent(&t);
+        t
+    }
 }
 
 impl AsWide {

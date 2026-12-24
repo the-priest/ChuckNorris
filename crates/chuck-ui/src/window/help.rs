@@ -38,6 +38,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
         ("What it may do without asking", "Or say it at once: /access full, /access ask, /access look", "/access", "/access"),
         ("Where it works", "Or say it at once: /folder ~/code/shop", "/folder", "/folder"),
         ("Does everything it needs work?", "", "/doctor", "/doctor"),
+        ("Is the AI any good at this?", "It does twelve small jobs, and each is checked. Costs a few cents", "/bench", "/bench"),
         ("What keeps getting in its way", "", "/snags", "/snags"),
         ("Get the newest version", "A row on the left says when there is one", "/update", "/update"),
     ]),
