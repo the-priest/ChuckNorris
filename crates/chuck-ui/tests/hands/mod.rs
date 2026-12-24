@@ -171,6 +171,25 @@ pub fn root() -> Option<gtk::Window> {
     gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible() && w.has_css_class("main-window"))
 }
 
+/// The window's ✕, and "Stop and close" once that is asked, should a job still be at work.
+#[allow(dead_code)]
+pub fn close(win: &gtk::Window) {
+    win.close();
+    stop_and_close();
+}
+
+#[allow(dead_code)]
+pub fn stop_and_close() {
+    glib::timeout_add_local(std::time::Duration::from_millis(50), || {
+        let Some((_, on)) = on_screen() else { return glib::ControlFlow::Continue };
+        if let Some(b) = on.iter().filter_map(|w| w.downcast_ref::<gtk::Button>()).find(|b| b.label().is_some_and(|l| l == "Stop and close")) {
+            b.emit_clicked();
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
 pub fn press(w: &gtk::Widget, key: gdk::Key, mods: gdk::ModifierType) {
     let all = w.observe_controllers();
     for i in 0..all.n_items() {

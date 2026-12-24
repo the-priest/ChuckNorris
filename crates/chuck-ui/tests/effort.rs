@@ -127,7 +127,7 @@ fn main() {
                 true
             },
             15 => on_screen().unwrap().1.iter().any(|w| words(w).contains("Four, as ever")),
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, 0);

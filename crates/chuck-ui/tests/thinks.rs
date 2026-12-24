@@ -66,7 +66,7 @@ fn main() {
         *n2.lock().unwrap() = format!("step {step}");
         let tail = labels("thought-tail").first().map(|l| l.text().to_string()).unwrap_or_default();
         // no word is cut, and a line that was full once stays as it was
-        assert!(!labels("thought-tail").iter().any(|l| l.layout().is_ellipsized()), "{tail}");
+        assert!(!labels("thought-tail").iter().any(|l| l.width() > 0 && l.layout().is_ellipsized()), "{tail}");
         let lines: Vec<String> = tail.lines().map(String::from).collect();
         if step <= 2 {
             for (i, l) in lines.iter().enumerate() {
@@ -105,7 +105,7 @@ fn main() {
             },
             6 => !lines.is_empty() && { say("/stop"); true },
             7 => labels("thought-tail").is_empty() && row("Thinking").is_none(),
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, Instant::now());

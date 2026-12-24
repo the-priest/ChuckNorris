@@ -858,12 +858,25 @@ fn sha1(s: &str) -> String {
     chuck_store::checkpoint::sha1_hex(s.as_bytes())
 }
 
+/// Seconds from `then` to now. A `then` that is still to come was written while the clock was wrong: long ago.
+fn gone(then: f64, now: f64) -> f64 {
+    if then > now + 120.0 { f64::INFINITY } else { now - then }
+}
+
+/// What keeps happening is told once in so many seconds, not at every look: each time wakes an AI.
+const AGAIN: f64 = 300.0;
+/// What never comes to rest (a day's download) is told after this long all the same.
+const RESTLESS: f64 = 1800.0;
+
 /// Is this daemon due? -> (due, why, its new state). No model call.
 pub fn check(when: &Value, state: &Value, last_run: f64, now: f64, probe: &dyn Probe) -> (bool, String, Value) {
     let mut st: Map<String, Value> = state.as_object().cloned().unwrap_or_default();
+    let again = |st: &Map<String, Value>| st.get("told").and_then(Value::as_f64).is_none_or(|at| gone(at, now) >= AGAIN);
     if let Some(n) = when.get("every").and_then(Value::as_f64) {
-        return (now - last_run >= n, describe(when), Value::Object(st));
+        return (gone(last_run, now) >= n, describe(when), Value::Object(st));
     }
+    // (more than a day ahead: the clock was wrong then. Less can be a clock that is put right a little after each start)
+    let last_run = if last_run > now + 86_400.0 { 0.0 } else { last_run };
     if let Some(at) = when.get("at").and_then(Value::as_f64) {
         return (now >= at && last_run < at, "it's time".into(), Value::Object(st));
     }
@@ -877,17 +890,43 @@ pub fn check(when: &Value, state: &Value, last_run: f64, now: f64, probe: &dyn P
     }
     if let Some(w) = when.get("watch").and_then(Value::as_str) {
         let sig = probe.signature(w);
-        let prev = st.insert("sig".into(), json!(sig));
-        return (prev.is_some_and(|p| p != json!(sig)), format!("{w} changed"), Value::Object(st));
+        // (one an older Chuck wrote has no names in it: "newest:files:bytes")
+        let same = |p: &str| p == sig || p.matches(':').count() == 2 && sig.strip_prefix(p).is_some_and(|r| r.starts_with(':'));
+        let known = st.get("sig").and_then(Value::as_str).map(same);
+        if known != Some(false) {
+            st.insert("sig".into(), json!(sig));
+            st.remove("seen");
+            st.remove("since");
+            return (false, String::new(), Value::Object(st));
+        }
+        // it changed: told when it has come to rest, as one thing (a download that goes on isn't a new one at every look)
+        let rests = st.insert("seen".into(), json!(sig)).is_some_and(|p| p == json!(sig));
+        let since = st.get("since").and_then(Value::as_f64).unwrap_or(now);
+        st.insert("since".into(), json!(since));
+        let due = (rests || gone(since, now) >= RESTLESS) && again(&st);
+        if due {
+            st.insert("sig".into(), json!(sig));
+            st.insert("told".into(), json!(now));
+            st.remove("seen");
+            st.remove("since");
+        }
+        return (due, format!("{w} changed"), Value::Object(st));
     }
     if when.get("unit_failed").and_then(Value::as_bool) == Some(true) {
         let mut units = probe.failed_units();
         units.sort();
         let prev: Option<Vec<String>> = st.get("units").and_then(|v| serde_json::from_value(v.clone()).ok());
-        st.insert("units".into(), json!(units));
         let new: Vec<&String> = units.iter().filter(|u| !prev.as_ref().is_some_and(|p| p.contains(u))).collect();
         let why = format!("failed: {}", new.iter().take(5).map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
-        return (prev.is_some() && !new.is_empty(), why, Value::Object(st));
+        let fails = prev.is_some() && !new.is_empty();
+        // (one that starts and fails, over and over: what failed since the last time told waits for the next)
+        let due = fails && again(&st);
+        if due {
+            st.insert("told".into(), json!(now));
+        }
+        let told = |u: &String| due || !fails || prev.as_ref().is_some_and(|p| p.contains(u));
+        st.insert("units".into(), json!(units.iter().filter(|u| told(u)).collect::<Vec<_>>()));
+        return (due, why, Value::Object(st));
     }
     if when.get("startup").is_some() {
         let boot = probe.boot();
@@ -898,24 +937,28 @@ pub fn check(when: &Value, state: &Value, last_run: f64, now: f64, probe: &dyn P
         let at = when.get("at_percent").and_then(Value::as_f64).unwrap_or(20.0);
         let Some((pct, charging)) = probe.battery() else { return (false, String::new(), Value::Object(st)) };
         // once each time: low and not on the charger; full enough, and still on it
-        let is = if side == "below" { pct < at && !charging } else { pct > at && charging };
-        let was = st.insert("battery".into(), json!(is)).and_then(|v| v.as_bool()).unwrap_or(false);
+        // (it stays told while it goes up and down by a hundredth or two around that)
+        let was = st.get("battery").and_then(Value::as_bool).unwrap_or(false);
+        let near = if was { 3.0 } else { 0.0 };
+        let is = if side == "below" { pct < at + near && !charging } else { pct > at - near && charging };
+        st.insert("battery".into(), json!(is));
         return (is && !was, format!("the battery is at {pct:.0}%"), Value::Object(st));
     }
     if let Some(d) = when.get("disk").and_then(Value::as_str) {
         let above = when.get("above").and_then(Value::as_f64).unwrap_or(90.0);
         let pct = probe.disk_percent(d);
         let was = st.get("above").and_then(Value::as_bool).unwrap_or(false);
-        let now_above = pct.is_some_and(|p| p > above);
+        // (told once, not each time it goes a little under and over)
+        let now_above = pct.is_some_and(|p| p > if was { above - 2.0 } else { above });
         st.insert("above".into(), json!(now_above));
         // edge-triggered, and again every 6 hours while it stays above
-        let due = now_above && (!was || now - last_run >= 6.0 * 3600.0);
+        let due = now_above && (!was || pct.is_some_and(|p| p > above) && gone(last_run, now) >= 6.0 * 3600.0);
         return (due, pct.map(|p| format!("disk {d} is {p:.0}% full")).unwrap_or_default(), Value::Object(st));
     }
     if let Some(c) = when.get("command").and_then(Value::as_str) {
         // a command (checkupdates asks the mirrors) runs every few minutes, not every tick
         let poll = when.get("poll").and_then(Value::as_f64).unwrap_or(COMMAND_POLL);
-        if now - st.get("polled").and_then(Value::as_f64).unwrap_or(0.0) < poll {
+        if gone(st.get("polled").and_then(Value::as_f64).unwrap_or(0.0), now) < poll {
             return (false, String::new(), Value::Object(st));
         }
         st.insert("polled".into(), json!(now));
@@ -1179,7 +1222,11 @@ mod tests {
         assert!(!due && st["sig"] == "s0", "the first look records, doesn't fire");
         assert!(!check(&watch, &st, 0.0, 0.0, &p).0);
         p.sigs.borrow_mut().insert("/x".into(), "s1".into());
-        assert!(check(&watch, &st, 0.0, 0.0, &p).0);
+        let (due, _, st) = check(&watch, &st, 0.0, 20.0, &p);
+        assert!(!due, "it may go on changing");
+        let (due, why, st) = check(&watch, &st, 0.0, 40.0, &p);
+        assert!(due && why == "/x changed", "it has come to rest");
+        assert!(!check(&watch, &st, 0.0, 60.0, &p).0 && !check(&watch, &st, 0.0, 9e5, &p).0, "once");
 
         let units = json!({"unit_failed": true});
         let (_, _, st) = check(&units, &json!({}), 0.0, 0.0, &p);
@@ -1205,5 +1252,78 @@ mod tests {
         let (due, _, st) = check(&cmd, &st, 0.0, 1300.0, &p);
         assert!(due);
         assert!(detail(&cmd, &st).contains("6.3"));
+    }
+
+    /// Looks every 20 seconds for `hours`, with the world as `then` makes it at each. -> when it was due, in seconds.
+    fn a_day(when: Value, hours: f64, then: impl Fn(&Fake, f64)) -> Vec<f64> {
+        let (p, from) = (Fake::default(), 1.8e9);
+        let (mut st, mut last, mut due) = (json!({}), from, Vec::new());
+        let mut t = 0.0;
+        while t < hours * 3600.0 {
+            then(&p, t);
+            let r = check(&when, &st, last, from + t, &p);
+            st = r.2;
+            if r.0 {
+                last = from + t;
+                due.push(t);
+            }
+            t += 20.0;
+        }
+        due
+    }
+
+    #[test]
+    fn what_goes_on_and_on_wakes_nobody_at_every_look() {
+        let sig = |p: &Fake, s: String| drop(p.sigs.borrow_mut().insert("/d".into(), s));
+        let watch = json!({"watch": "/d"});
+        // a download of three hours, which begins after one: told now and then, and when it is there
+        let due = a_day(watch.clone(), 8.0, |p, t| sig(p, format!("{}", t.clamp(3600.0, 4.0 * 3600.0))));
+        assert!((2..=8).contains(&due.len()) && due[0] > 3600.0, "{due:?}");
+        assert!(due.last().is_some_and(|t| (4.0 * 3600.0..4.0 * 3600.0 + 400.0).contains(t)), "the end of it: {due:?}");
+        // a log that gets a line every two minutes
+        let due = a_day(watch.clone(), 24.0, |p, t| sig(p, format!("{}", (t / 120.0).floor())));
+        assert!(due.len() <= 24 * 12 && due.len() >= 24 * 2, "{}", due.len());
+        // two files, an hour apart: each told, soon
+        let due = a_day(watch.clone(), 4.0, |p, t| sig(p, format!("{}", (t / 3600.0).floor().min(2.0))));
+        assert!(due.len() == 2 && due[0] <= 3660.0 && due[1] <= 7260.0, "{due:?}");
+        // something that comes and goes again between two looks is nothing
+        assert!(a_day(watch, 1.0, |p, t| sig(p, format!("{}", t == 600.0))).is_empty());
+
+        let units = json!({"unit_failed": true});
+        let set = |p: &Fake, on: &[(&str, bool)]| *p.units.borrow_mut() = on.iter().filter(|u| u.1).map(|u| u.0.to_string()).collect();
+        // a service that dies every minute, and one that really does after an hour
+        let due = a_day(units.clone(), 24.0, |p, t| set(p, &[("a", t > 0.0 && (t / 60.0) as i64 % 2 == 0)]));
+        assert!(due.len() <= 24 * 12, "{}", due.len());
+        let due = a_day(units, 2.0, |p, t| set(p, &[("a", t >= 3600.0), ("b", t >= 3640.0)]));
+        assert!(due.len() == 2 && due[0] == 3600.0 && due[1] <= 3600.0 + AGAIN + 20.0, "the second isn't lost: {due:?}");
+
+        // a disk that goes a little under and over its limit
+        let due = a_day(json!({"disk": "/", "above": 90}), 24.0, |p, t| *p.disk.borrow_mut() = if (t / 20.0) as i64 % 2 == 0 { 90.4 } else { 89.6 });
+        assert!((4..=5).contains(&due.len()), "{due:?}");
+        let due = a_day(json!({"battery": "below", "at_percent": 20}), 2.0, |p, t| *p.battery.borrow_mut() = Some((20.0 - (t / 20.0) % 2.0, false)));
+        assert_eq!(due.len(), 1, "{due:?}");
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_silences_nothing() {
+        let (p, now, year) = (Fake::default(), 1.8e9, 365.0 * 86_400.0);
+        *p.out.borrow_mut() = "new".into();
+        assert!(check(&json!({"every": 3600}), &json!({}), now + 9.0 * year, now, &p).0);
+        assert!(check(&json!({"at": now - 60.0}), &json!({}), now + 9.0 * year, now, &p).0);
+        assert!(check(&json!({"command": "x", "changes": true}), &json!({"polled": now + 9.0 * year, "hash": "old"}), 0.0, now, &p).0);
+        *p.disk.borrow_mut() = 95.0;
+        assert!(check(&json!({"disk": "/", "above": 90}), &json!({"above": true}), now + 9.0 * year, now, &p).0);
+        // put right by an hour after the start, as beside a Windows: what was done at its time isn't done twice
+        assert!(!check(&json!({"at": now - 60.0}), &json!({}), now + 3600.0, now, &p).0);
+        assert!(!check(&json!({"every": 3600}), &json!({}), now + 30.0, now, &p).0);
+    }
+
+    #[test]
+    fn an_older_chucks_mark_of_a_folder_is_no_change() {
+        let p = Fake::default();
+        p.sigs.borrow_mut().insert("/d".into(), "17:3:900:ab12".into());
+        let look = |old: &str| check(&json!({"watch": "/d"}), &json!({"sig": old}), 0.0, 1.8e9, &p);
+        assert!(!look("17:3:900").0 && look("17:3:900").2 == json!({"sig": "17:3:900:ab12"}));
+        assert!(look("17:3:90").2.get("seen").is_some() && look("17:3:900:ab13").2.get("seen").is_some());
     }
 }

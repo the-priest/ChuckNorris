@@ -109,7 +109,7 @@ fn main() {
                 std::thread::sleep(Duration::from_secs(to.to_string_lossy().parse().unwrap_or(1)));
             }
             d2.set(true);
-            win.close();
+            hands::close(win.upcast_ref());
             return glib::ControlFlow::Break;
         }
         glib::ControlFlow::Continue

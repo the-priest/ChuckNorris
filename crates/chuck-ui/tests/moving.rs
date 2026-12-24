@@ -207,7 +207,7 @@ fn main() {
             },
             _ => {
                 d2.set(true);
-                root().unwrap().close();
+                hands::close(&hands::root().unwrap());
                 return glib::ControlFlow::Break;
             }
         };

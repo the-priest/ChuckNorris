@@ -85,7 +85,7 @@ fn main() {
             7 => labels().iter().any(|l| l.text().contains("Running")) && { say("/branch"); true },
             8 => labels().iter().any(|l| l.text().contains("(3)")) && { say("and of dates"); true },
             9 => shown("Of dates: said.").is_some() && talk(&h2, "tell me of apples (2)").is_some_and(|t| t.0.iter().any(|x| x == "Of nuts: said.")),
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, 0);

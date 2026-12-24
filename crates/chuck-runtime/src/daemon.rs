@@ -34,12 +34,13 @@ pub struct DaemonRun {
 impl DaemonRun {
     /// What `d` is woken to do, with the limits in the settings.
     pub fn of(d: &Daemon, why: &str, s: &chuck_store::Settings) -> DaemonRun {
-        let folder = PathBuf::from(d.folder());
-        let folder = if folder.is_dir() { folder } else { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into()) };
+        let (folder, acts) = (PathBuf::from(d.folder()), d.kind() == "job");
+        // (what only looks can look around from home; a job is never done in another folder than its own)
+        let folder = if folder.is_dir() || acts && !d.folder().is_empty() { folder } else { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into()) };
         DaemonRun { name: d.name().into(), brief: d.brief().into(), why: why.into(), detail: chuck_daemon::detail(d.when(), d.state()),
                     folder, tokens: d.quota(), minutes: s.num("daemon_minutes", 15.0, 1.0, 240.0) as u64,
                     steps: s.num("daemon_steps", 30.0, 3.0, 200.0) as usize, stop: Arc::new(AtomicBool::new(false)),
-                    acts: d.kind() == "job" }
+                    acts }
     }
 }
 
@@ -61,6 +62,10 @@ pub struct DaemonReport {
 impl Runtime {
     /// Wake a daemon: blocks until its report (run it on its own thread).
     pub fn daemon(&self, d: DaemonRun) -> DaemonReport {
+        if d.acts && !d.folder.is_dir() {
+            return DaemonReport { status: 1, report: format!("Not done: its folder {} isn't there.\nDeleted, renamed, or on a disk that isn't plugged in? \
+                Nothing was run or changed. It is tried again at its next time; if the folder has moved, delete this one and schedule it from the new place.", d.folder.display()), tokens: 0, usd: 0.0 };
+        }
         if d.acts {
             let mut job = Job::new(format!("{}\n\n(A job the user scheduled; it's due now: {}. Nobody is watching or can answer. Finish it, \
                 then say what you did.)", d.brief.trim(), d.why), &d.folder);

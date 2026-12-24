@@ -288,6 +288,27 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     (page, Box::new(apply))
 }
 
+/// Why a project's commands can't be kept inside its folder here, and what makes that possible.
+/// (Not in the letters of code: with a line of taller ones in it, GTK 4.14 makes a row wider than its list.)
+fn not_yet(why: &str, fix: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder().title("“Inside the folder” can't be chosen yet")
+        .subtitle(md::escape(&format!("{}. {}", capital(why), fix.replace('`', "")))).build();
+    row.set_subtitle_lines(0);
+    row.set_subtitle_selectable(true);
+    if let Some(cmd) = fix.split('`').nth(1).filter(|c| c.contains(' ')).map(String::from) {
+        let b = side_button("Copy");
+        b.set_tooltip_text(Some("Copy the command, for a terminal"));
+        b.connect_clicked(move |b| {
+            b.clipboard().set_text(&cmd);
+            b.set_label("Copied");
+            let b = b.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1300), move || b.set_label("Copy"));
+        });
+        row.add_suffix(&b);
+    }
+    row
+}
+
 /// What a job may do and spend.
 fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let page = page("Jobs", "jobs", "shield");
@@ -309,6 +330,9 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let (own, own_list) = combo("In this project", &tilde(&folder), setup::access_of(s, &folder));
     own.set_visible(!whole);
     may.add(&own);
+    if let (false, Err(n)) = (whole, chuck_sandbox::jail_here()) {
+        may.add(&not_yet(n.why(), &n.fix()));
+    }
     let mail = adw::SwitchRow::builder().title("Read my mail and calendar")
         .subtitle("Off: it asks in each job. On: scheduled jobs can too. It only reads; a reply opens as a draft that you send")
         .active(s.map.get(chuck_runtime::mail::SETTING).and_then(|v| v.as_bool()) == Some(true)).build();
@@ -472,7 +496,7 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
         .description("Linux, Mac or Windows, over SSH on your network.").build();
     let addr = adw::EntryRow::builder().title("Address, like sam@192.168.1.20").build();
     let name = adw::EntryRow::builder().title("What to call it (laptop, dads-pc…)").build();
-    let state = adw::ActionRow::builder().title("Connect").subtitle("Its SSH server has to be on, and this computer's key known to it").build();
+    let state = adw::ActionRow::builder().title("Over SSH").subtitle("Its SSH server has to be on, and this computer's key known to it").build();
     state.set_subtitle_lines(0);
     state.set_subtitle_selectable(true);
     let go = side_button("Connect");

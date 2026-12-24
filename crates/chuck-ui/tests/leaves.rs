@@ -144,7 +144,7 @@ fn main() {
                     assert!(l.is_empty() || hurry < 400, "the menus in a hurry: in no window any more and still there:\n   {}", l.join("\n   "));
                     if l.is_empty() {
                         d2.set(true);
-                        root().unwrap().close();
+                        hands::close(&hands::root().unwrap());
                         return glib::ControlFlow::Break;
                     }
                 }

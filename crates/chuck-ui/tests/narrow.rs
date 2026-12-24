@@ -7,7 +7,7 @@ mod hands;
 use adw::prelude::*;
 use chuck_model::Scripted;
 use gtk::{gdk, glib};
-use hands::{complaints, on_screen, press, root};
+use hands::{complaints, on_screen, press};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -67,7 +67,7 @@ fn main() {
         assert!(needs <= has, "{} wide: the row needs {needs} and has {has}", win.width());
         if at == widths.len() {
             d2.set(true);
-            root().unwrap().close();
+            hands::close(&hands::root().unwrap());
             return glib::ControlFlow::Break;
         }
         *n2.lock().unwrap() = format!("{} wide, from {}", widths[at], win.width());

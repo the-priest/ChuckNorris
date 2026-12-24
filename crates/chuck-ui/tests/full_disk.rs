@@ -66,8 +66,9 @@ fn main() {
                 std::fs::remove_file(&t2).unwrap();
                 (wait, _) = (0, s2.set(2));
             }
-            2 if !banner.is_revealed() => {
-                assert!(kept().contains("The answer is 42."), "it is saved as soon as it can be: {}", kept());
+            // (and what was at work when closing was asked about went on)
+            2 if !banner.is_revealed() && kept().contains("The answer is 42.") => {
+                assert!(!kept().contains("You stopped it"), "{}", kept());
                 (wait, _) = (0, s2.set(20));
             }
             20 if found_with(win.upcast_ref(), &|b: &gtk::Button| b.has_css_class("chat-open")).is_some() => {

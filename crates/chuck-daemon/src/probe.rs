@@ -8,8 +8,8 @@ use std::time::Duration;
 
 pub struct SystemProbe;
 
-/// The newest mtime, file count and size of a file or folder: cheap, and it
-/// changes when anything in it does.
+/// The newest mtime, file count, size and names in a file or folder: cheap, and it
+/// changes when anything in it does, also when a file is only renamed.
 pub fn tree_signature(path: &str, limit: usize) -> String {
     let p = crate::when_expand(path);
     let p = Path::new(&p);
@@ -19,7 +19,7 @@ pub fn tree_signature(path: &str, limit: usize) -> String {
     if meta.is_file() {
         return format!("{}:{}", ns(&meta), meta.len());
     }
-    let (mut newest, mut n, mut size) = (0u128, 0usize, 0u64);
+    let (mut newest, mut n, mut size, mut names) = (0u128, 0usize, 0u64, 0u64);
     let walk = walkdir::WalkDir::new(p).follow_links(false).into_iter().filter_entry(|e| e.depth() == 0
         || !(e.file_type().is_dir() && {
             let name = e.file_name().to_string_lossy();
@@ -27,6 +27,9 @@ pub fn tree_signature(path: &str, limit: usize) -> String {
         }));
     for e in walk.flatten().filter(|e| e.file_type().is_file()) {
         if let Ok(m) = e.metadata() {
+            // (added up, as a folder may list them in another order next time)
+            let name = e.path().strip_prefix(p).unwrap_or(e.path()).as_os_str().as_encoded_bytes();
+            names = names.wrapping_add(name.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)));
             newest = newest.max(ns(&m));
             n += 1;
             size += m.len();
@@ -35,7 +38,7 @@ pub fn tree_signature(path: &str, limit: usize) -> String {
             break;
         }
     }
-    format!("{newest}:{n}:{size}")
+    format!("{newest}:{n}:{size}:{names:x}")
 }
 
 /// The computer's own battery under `dir`: how full (0 to 100), on the charger?
@@ -102,5 +105,37 @@ impl Probe for SystemProbe {
         // the whole system read-only; the network stays (checkupdates asks the mirrors)
         o.wrap = jail.then(|| chuck_sandbox::Jail::new(&home).read_only().wrap());
         chuck_tools::bash(cmd, o).output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folders_mark_changes_with_all_that_is_in_it() {
+        let d = std::env::temp_dir().join(format!("chuck-mark-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        for f in ["a.txt", "b.txt", "sub/c.txt"] {
+            std::fs::write(d.join(f), "same").unwrap();
+        }
+        let mark = || tree_signature(d.to_str().unwrap(), 1000);
+        let mut seen = vec![mark()];
+        assert_eq!(mark(), seen[0]);
+        std::fs::rename(d.join("a.txt"), d.join("z.txt")).unwrap();
+        seen.push(mark());
+        std::fs::rename(d.join("z.txt"), d.join("sub/z.txt")).unwrap();
+        seen.push(mark());
+        std::fs::remove_file(d.join("b.txt")).unwrap();
+        seen.push(mark());
+        std::fs::write(d.join("sub/c.txt"), "other").unwrap();
+        seen.push(mark());
+        assert!((0..seen.len()).all(|i| !seen[..i].contains(&seen[i])), "{seen:?}");
+        // (what is hidden, and what a build makes, isn't looked at)
+        std::fs::create_dir_all(d.join("target")).unwrap();
+        std::fs::write(d.join("target/x"), "x").unwrap();
+        assert_eq!(Some(&mark()), seen.last());
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(mark(), "missing");
     }
 }

@@ -774,7 +774,8 @@ pub(super) struct AtWork {
 
 /// Its last lines as they come, the older ones paler. (Measured as they will be drawn: a line that was full stays the line it was, and no word is cut.)
 fn show_thought(tail: &gtk::Label, t: &str, big: bool) {
-    let room = tail.parent().map_or(0, |p| p.width() - 30);
+    // (nothing around it was drawn yet: what that stands in was)
+    let room = std::iter::successors(tail.parent(), |p| p.parent()).map(|p| p.width() - 30).find(|w| *w > 0).unwrap_or(0);
     let text = chuck_tools::close_up(t).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
     let on = tail.create_pango_layout(Some(&text));
     on.set_width(if room > 150 { room } else { 560 } * pango::SCALE);

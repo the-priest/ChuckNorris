@@ -82,7 +82,7 @@ const PIC: (&str, &str) = ("⟦picture ", "⟧");
 static SHOWN: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
 /// Models that turned out not to take pictures.
 static BLIND: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
-/// The newest pictures that are really sent (older ones go four at a time,
+/// The newest pictures that are really sent (older ones go as many at a time,
 /// so the part of the conversation the API has cached changes rarely).
 const PICS: usize = 8;
 
@@ -139,9 +139,9 @@ fn with_pictures(msgs: &[Value], model: &str) -> (Vec<Value>, bool) {
         let mut words = String::new();
         let mut rest = text;
         while let Some(at) = rest.find(PIC.0) {
-            words.push_str(&rest[..at]);
             let after = &rest[at + PIC.0.len()..];
-            let Some(end) = after.find(PIC.1) else { break };
+            let Some(end) = after.find(PIC.1) else { break }; // (cut off in the middle: words like any other)
+            words.push_str(&rest[..at]);
             let path = &after[..end];
             rest = &after[end + PIC.1.len()..];
             n += 1;
@@ -1294,6 +1294,16 @@ mod tests {
         let (m, any) = with_pictures(&msgs, "openai/gpt-oss-120b");
         assert!(!any && m[1]["content"].is_string());
         let _ = std::fs::remove_file(&d);
+    }
+
+    #[test]
+    fn a_pictures_mark_cut_in_the_middle_says_nothing_twice() {
+        let m = |t: &str| vec![json!({"role": "user", "content": t})];
+        let cut = format!("Look at this: {}/tmp/a.p", PIC.0);
+        assert_eq!(with_pictures(&m(&cut), "m"), (m(&cut), false));
+        let (out, _) = with_pictures(&m(&format!("One {}/tmp/none.png{} two {cut}", PIC.0, PIC.1)), "m");
+        let said = out[0]["content"].as_str().unwrap();
+        assert!(said.starts_with("One (") && said.matches(" two ").count() == 1 && said.matches("Look at this").count() == 1, "{said}");
     }
 
     #[test]

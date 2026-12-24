@@ -106,7 +106,7 @@ fn main() {
             // nothing was changed after this one: nothing is asked
             12 => choose("Go back to before this…"),
             13 => typed() == "what is it?" && !says("It is what it is.") && !says("Put the files back"),
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, 0);

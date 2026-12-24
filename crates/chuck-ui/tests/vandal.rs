@@ -375,7 +375,7 @@ fn window(seed: u64) {
             }
             ending.store(true, Ordering::SeqCst);
             done2.set(true);
-            win.close();
+            hands::close(&win);
             return glib::ControlFlow::Break;
         }
         let did = |s: String| {

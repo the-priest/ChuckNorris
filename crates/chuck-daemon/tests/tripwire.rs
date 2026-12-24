@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 const PARTS: &[&str] = &["wire", "wire", "wire", " ", " ", " ", " ", " ", ";", "&", "&&", "|", "||", "|&", "(", ")", "{", "}", ",", "<", ">", ">>", ">|", "&>", "<>", "2>&1", "2>/dev/null", "\n", "\\\n", "\\", "'", "'", "\"", "\"", "$'", "$\"", "\\'", "\\\"", "`",
     "$(", "$((", "))", "${", "#", "!", "$", "$X", "$_", "$HOME", "\"$X\"", "X=wire", "X=-delete", "X=out", "PATH=.", "*", "?", "[a]", "{-delete,-print}", "-{delete,print}", "{ls,wire}", "{sort,-oout,in}", "ls", "cat", "echo", "printf", "-v", "X", "find", ".", "-delete", "-exec wire \\;", "-name",
-    "-print", "sort", "-o", "-uo", "out", "in", "--compress-program=wire", "-S1", "--outp=out", "uniq", "in out", "awk", "'BEGIN{system(\"wire\")}'", "'{print > \"out\"}'", "-f prog", "'{print}'", "xxd", "tree", "-R", "tee out", "date", "+%s", "test", "[", "]", "cd .", "./ls", "sub/ls",
+    "-print", "sort", "-o", "-uo", "out", "in", "--compress-program=wire", "-S1", "--outp=out", "uniq", "in out", "awk", "'BEGIN{system(\"wire\")}'", "'{print > \"out\"}'", "'1 > 0 {print 1 > \"out\"}'", "'BEGIN{x = 2 > 1; print \"a;b\" > \"out\"}'", "'BEGIN{print 1; if (2 > 1) print 2}'", "'BEGIN{print 1", "; if (2 > 1)", "print 2 > \"out\"", "print /;/ > \"out\"", "}'", "-f prog", "'{print}'", "xxd", "tree", "-R", "tee out", "date", "+%s", "test", "[", "]", "cd .", "./ls", "sub/ls",
     "command", "-v", "exec", "eval", "env", "time", "if", "then", "fi", "for i in 1;do", "done", "[[", "]]", "true", "false", "\\x27", "\\n", "\\47", "~", "=", "+=", "%", "a", "b c", "é", "\t", "\r", "\u{a0}"];
 
 fn dice(seed: u64) -> impl FnMut(usize) -> usize {

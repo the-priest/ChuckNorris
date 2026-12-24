@@ -90,3 +90,22 @@ fn a_scheduled_job_does_its_task_and_says_what_it_did() {
     assert!(first.contains("Nobody is watching") && first.contains("it is 08:00"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_scheduled_job_whose_folder_is_gone_is_done_nowhere_else() {
+    let gone = std::env::temp_dir().join(format!("chuck-dmn-gone-{}", std::process::id()));
+    let d = |kind: &str, folder: &std::path::Path| chuck_daemon::Daemon(serde_json::json!({"id": 1, "name": "clean", "when": {"daily": "03:00"},
+        "brief": "delete the old files here", "folder": folder, "kind": kind}).as_object().unwrap().clone());
+    let s = chuck_store::Settings::default();
+    let of = |kind: &str, folder: &std::path::Path| DaemonRun::of(&d(kind, folder), "it's 03:00", &s);
+    let model = Arc::new(Scripted::new().replies(["```bash\nls\n```", "Deleted."]));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: gone.with_extension("store"), ..RuntimeConfig::default() }, Events::none());
+    let r = rt.daemon(of("job", &gone));
+    assert_eq!((r.status, r.tokens), (1, 0));
+    assert!(r.report.starts_with(&format!("Not done: its folder {} isn't there.\n", gone.display())), "{}", r.report);
+    assert!(model.seen.lock().unwrap().is_empty() && !gone.exists(), "nobody was asked, nothing was made");
+    // one that only looks, and a job set for no folder, are at home
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    assert!(of("report", &gone).folder == home && of("job", std::path::Path::new("")).folder == home);
+    assert_eq!(of("job", &std::env::temp_dir()).folder, std::env::temp_dir());
+}

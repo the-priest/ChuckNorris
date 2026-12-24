@@ -8,11 +8,6 @@ use std::sync::{mpsc, Mutex};
 
 type Again = Rc<dyn Fn()>;
 
-fn capital(t: &str) -> String {
-    let n = t.chars().next().map_or(0, char::len_utf8);
-    t[..n].to_uppercase() + &t[n..]
-}
-
 /// Do something that takes a while, and then what follows from it (not when what it belongs to is gone).
 fn aside<T: Send + 'static>(of: &impl IsA<gtk::Widget>, work: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(T) + 'static) {
     let (tx, rx) = mpsc::channel();

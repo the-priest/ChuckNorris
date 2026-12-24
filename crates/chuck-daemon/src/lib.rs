@@ -71,13 +71,13 @@ impl Daemon {
     pub fn folder(&self) -> &str {
         self.0.get("folder").and_then(Value::as_str).unwrap_or("")
     }
-    /// "report" (look and report), "remind" (just tell the user), "act" (the
-    /// Python app's: here it looks and proposes, as a report).
     /// What sort it is, in a word.
     pub fn sort(&self) -> &'static str {
         match self.kind() { "remind" => "reminder", "job" => "job", _ => "watcher" }
     }
 
+    /// "report" (look and report), "remind" (just tell the user), "act" (the
+    /// Python app's: here it looks and proposes, as a report).
     pub fn kind(&self) -> &str {
         self.0.get("kind").and_then(Value::as_str).unwrap_or("report")
     }

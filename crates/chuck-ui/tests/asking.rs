@@ -1,6 +1,8 @@
 //! Chuck asks something in the middle of a long conversation: for a choice, a key, a yes. The view stays where it
 //! is, in every single picture: at the end, or where you are reading. Needs a display (`xvfb-run`).
 
+mod hands;
+
 use adw::prelude::*;
 use chuck_model::{ChatModel, ChatRequest, ModelError, Outcome, Sink};
 use gtk::glib;
@@ -244,7 +246,7 @@ fn main() {
             return glib::ControlFlow::Continue;
         }
         d2.set(true);
-        win.close();
+        hands::close(win.upcast_ref());
         glib::ControlFlow::Break
     });
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(Asks(AtomicUsize::new(0)))), folder: Some(home.join("demo")), send: Some("paint it".into()),

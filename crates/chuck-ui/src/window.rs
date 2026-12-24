@@ -1566,16 +1566,49 @@ fn unkept(why: &str, talk: bool) -> String {
 }
 
 /// Closing would lose what couldn't be saved: the user says whether it may.
-fn lose(w: &adw::ApplicationWindow, why: &str) {
+fn lose(w: &adw::ApplicationWindow, shared: &Shared, why: &str) {
     let d = adw::AlertDialog::new(Some("This conversation isn't saved"), Some(&format!("It couldn't be: {why}. Make some room, and Chuck saves it by itself.")));
     d.add_responses(&[("stay", "Keep it open"), ("go", "Close and lose it")]);
     d.set_response_appearance("go", adw::ResponseAppearance::Destructive);
     d.set_default_response(Some("stay"));
     d.set_close_response("stay");
-    let win = w.clone();
+    let (win, sh) = (w.clone(), shared.clone());
+    d.connect_response(Some("go"), move |_, _| ended(&win, &sh));
+    d.present(Some(w));
+}
+
+/// Everything is stopped, and Chuck is gone. (`close` would only close the dialog that was answered.)
+fn ended(w: &adw::ApplicationWindow, shared: &Shared) {
+    vanish(w, shared);
+    shut_down(shared);
+    if let Some(app) = w.application() {
+        app.quit();
+    }
+}
+
+/// What can't be kept? Then it is asked whether it may be lost.
+fn lost(w: &adw::ApplicationWindow, shared: &Shared) -> bool {
+    let kept = shared.borrow_mut().save_all();
+    chuck_store::whole::trouble().filter(|_| !kept).inspect(|why| {
+        w.present();
+        lose(w, shared, why);
+    }).is_some()
+}
+
+/// Closing would stop `n` jobs: that is no click by mistake.
+fn stop_and_close(w: &adw::ApplicationWindow, shared: &Shared, n: usize) {
+    let (what, them) = if n > 1 { (format!("Chuck is still working on {n} things"), "them") } else { ("Chuck is still working".to_string(), "it") };
+    let d = adw::AlertDialog::new(Some(&what), Some(&format!("Closing stops {them}. What is done so far stays, and next time you can have {them} carry on from there.")));
+    d.add_responses(&[("stay", "Keep working"), ("go", "Stop and close")]);
+    d.set_response_appearance("stay", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("stay"));
+    d.set_close_response("stay");
+    let (win, sh) = (w.clone(), shared.clone());
     d.connect_response(Some("go"), move |_, _| {
-        if let Some(app) = win.application() {
-            app.quit();
+        vanish(&win, &sh);
+        shut_down(&sh);
+        if !lost(&win, &sh) {
+            ended(&win, &sh);
         }
     });
     d.present(Some(w));
@@ -2662,16 +2695,19 @@ pub fn build(app: &adw::Application, opts: Options) {
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
     window.connect_close_request(move |w| {
-        vanish(w, &sh);
-        shut_down(&sh);
-        // (what isn't kept anywhere is gone with the window: that is asked first)
-        let kept = sh.borrow_mut().save_all();
-        if let (false, Some(why)) = (kept, chuck_store::whole::trouble()) {
-            w.present();
-            lose(w, &why);
+        // what isn't kept anywhere is gone with the window: that is asked before anything is stopped
+        // (and again when stopping has left something more to keep)
+        if lost(w, &sh) {
             return glib::Propagation::Stop;
         }
-        glib::Propagation::Proceed
+        let n = { let st = sh.borrow(); st.running.iter().count() + st.away.iter().filter(|t| t.running.is_some()).count() };
+        if n > 0 {
+            w.present();
+            stop_and_close(w, &sh, n);
+            return glib::Propagation::Stop;
+        }
+        shut_down(&sh);
+        if lost(w, &sh) { glib::Propagation::Stop } else { glib::Propagation::Proceed }
     });
     // (one that was killed couldn't)
     std::thread::spawn(chuck_tools::end_leftovers);
@@ -2875,6 +2911,7 @@ fn act(sh: &Shared, what: &str) {
             let of: gtk::Widget = if what == "side" { sh.borrow().panel.root.clone().upcast() } else { sh.borrow().ui.transcript.clone().upcast() };
             all(&of);
         }
+        ("close", _) => { let w = sh.borrow().ui.window.clone(); w.close(); }
         ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
             open_chat(sh, l);
         },

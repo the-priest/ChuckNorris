@@ -212,18 +212,29 @@ pub fn resize_text(by: Option<i64>) -> i64 {
     to
 }
 
-/// The stylesheet with every size of text times `by`.
+/// The stylesheet with every size of text times `by`; the icons beside it grow too, by half as much, and what is a button by
+/// itself (an icon on its squircle) a little.
 fn sized(css: &str, by: f64) -> String {
     if (by - 1.0).abs() < 0.001 {
         return css.into();
     }
+    let icons = |n: f64| (n * (1.0 + (by - 1.0) * if n > 24.0 { 0.15 } else { 0.5 })).round();
+    let css = times(css, "font-size: ", |n| (n * by * 100.0).round() / 100.0);
+    let mut css = times(&css, "-gtk-icon-size: ", icons);
+    // (those no rule names are 16; the window's own buttons stay as the desktop has them)
+    css.push_str(&format!("window, .main-window, popover {{ -gtk-icon-size: {}px; }}\nwindowcontrols {{ -gtk-icon-size: 16px; }}\n", icons(16.0)));
+    css
+}
+
+/// Every `name`'s number of pixels, changed.
+fn times(css: &str, name: &str, to: impl Fn(f64) -> f64) -> String {
     let mut out = String::with_capacity(css.len() + 400);
-    let mut parts = css.split("font-size: ");
+    let mut parts = css.split(name);
     out.push_str(parts.next().unwrap_or_default());
     for p in parts {
-        out.push_str("font-size: ");
+        out.push_str(name);
         match p.split_once("px").and_then(|(n, rest)| Some((n.parse::<f64>().ok()?, rest))) {
-            Some((n, rest)) => out.push_str(&format!("{:.2}px{rest}", n * by)),
+            Some((n, rest)) => out.push_str(&format!("{}px{rest}", to(n))),
             None => out.push_str(p),
         }
     }
@@ -284,6 +295,12 @@ window, .main-window { background-color: @bg; color: @body; }
 /* (a newer GTK gives what pops up the desktop's own typeface again) */
 window, .main-window, popover, tooltip { font-family: "Inter Variable", "Inter", "Adwaita Sans", "Cantarell", "Noto Sans", system-ui, sans-serif; }
 window, .main-window, popover { font-size: 14.5px; }
+/* (libadwaita has these in points, which would stay as they are when text gets bigger) */
+.heading, .body { font-size: 14.5px; }
+.caption, .caption-heading { font-size: 12px; }
+.title-1 { font-size: 26px; }
+.title-2, .title-3 { font-size: 20px; }
+.title-4 { font-size: 17px; }
 headerbar { background: transparent; border: none; box-shadow: none; min-height: 48px; padding: 0 8px; }
 .top-bar, toolbarview > .top-bar { background: transparent; box-shadow: none; }
 scrollbar { background: transparent; border: none; }
@@ -842,6 +859,16 @@ mod tests {
     fn contrast(a: &str, b: &str) -> f64 {
         let (a, b) = (light(a), light(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn bigger_text_takes_its_icons_along() {
+        let css = "a { font-size: 14.5px; -gtk-icon-size: 16px; min-height: 16px; }\nb { -gtk-icon-size: 36px; font-size: 12px; }\n";
+        assert_eq!(sized(css, 1.0), css);
+        let big = sized(css, 1.5);
+        assert!(big.starts_with("a { font-size: 21.75px; -gtk-icon-size: 20px; min-height: 16px; }\nb { -gtk-icon-size: 39px; font-size: 18px; }\n"), "{big}");
+        assert!(big.contains("popover { -gtk-icon-size: 20px; }"), "{big}");
+        assert!(sized(css, 0.8).contains("-gtk-icon-size: 14px"));
     }
 
     #[test]

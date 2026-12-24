@@ -1,6 +1,9 @@
 //! Closing the window with a dialog open closes the dialog: the jobs go on.
-//! Closing it again closes the window, and nothing is left running. Needs a
+//! Closing it while a job is at work asks first, and the job goes on meanwhile;
+//! told to stop and close, it does, and nothing is left running. Needs a
 //! display (`xvfb-run`).
+
+mod hands;
 
 use adw::prelude::*;
 use gtk::glib;
@@ -46,9 +49,30 @@ fn main() {
             1 if wait > 15 && (win.visible_dialog().is_none() || wait > 60) => {
                 assert!(win.visible_dialog().is_none(), "Settings is closed");
                 assert!(count() > had + 5, "the job goes on: {} then, {} now", had, count());
+                (wait, had) = (0, count());
                 s2.set(2);
                 win.close();
-                return glib::ControlFlow::Break;
+            }
+            // (answered with "Keep working", and asked again)
+            n @ (2 | 3) if rest > 3 && wait > 15 => {
+                let d = win.visible_dialog().and_downcast::<adw::AlertDialog>().expect("a job is at work: that is asked");
+                assert!(d.heading().unwrap().contains("still working") && d.close_response() == "stay", "{:?}", d.heading());
+                assert!(count() > had + 5, "it isn't stopped before that is answered: {} then, {} now", had, count());
+                (wait, had) = (0, count());
+                let mut on = Vec::new();
+                hands::all(d.upcast_ref(), &mut on);
+                let what = if n == 2 { "Keep working" } else { "Stop and close" };
+                on.iter().filter_map(|w| w.downcast_ref::<gtk::Button>()).find(|b| b.label().is_some_and(|l| l == what)).unwrap().emit_clicked();
+                s2.set(if n == 2 { 30 } else { 4 });
+                if n == 3 {
+                    return glib::ControlFlow::Break;
+                }
+            }
+            30 if wait > 15 && win.visible_dialog().is_none() => {
+                assert!(count() > had + 5, "it goes on: {} then, {} now", had, count());
+                (wait, had) = (0, count());
+                s2.set(3);
+                win.close();
             }
             _ => assert!(wait < 200, "it hangs at step {}", s2.get()),
         }
@@ -56,7 +80,7 @@ fn main() {
     });
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(model)), folder: Some(proj.clone()), send: Some("count".into()), settings: Some("look".into()),
                                       shot: Some((home.join("end.png"), 60_000)), width: 1200, height: 860, ..Default::default() });
-    assert_eq!(step.get(), 2, "the window closed at the second go");
+    assert_eq!(step.get(), 4, "the window closed once that was said");
     let n = std::fs::read_to_string(proj.join("ticks")).unwrap().lines().count();
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(std::fs::read_to_string(proj.join("ticks")).unwrap().lines().count(), n, "its command ended with the window");

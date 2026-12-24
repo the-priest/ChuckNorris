@@ -121,7 +121,7 @@ fn main() {
                 assert!(yes().is_empty() && !plans_first());
                 true
             },
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, 0);

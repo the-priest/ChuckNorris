@@ -111,7 +111,7 @@ fn main() {
             6 => button("Mark all read").is_none() && with("badge-new").is_empty() && { assert_eq!(rows().len(), 3); true },
             // (what was at work ends where it began)
             7 => talks(&h2).iter().any(|t| t.contains("The work is done.")),
-            _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
+            _ => { d2.set(true); hands::close(&hands::root().unwrap()); return glib::ControlFlow::Break; }
         };
         if go {
             (step, waited) = (step + 1, 0);

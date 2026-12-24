@@ -1,5 +1,29 @@
 # Changelog
 
+## 19.22.3
+
+- **Bigger text takes everything along.** With Ctrl and + the headings in Settings and the words in dialogs stayed small, and
+  the icons looked lost beside big letters: they all grow now, and nothing gets pushed out of its place.
+- **A watcher no longer wakes the AI over and over for one and the same thing.** A folder with a long download or a busy log in it
+  was "changed" at every look, every 20 to 30 seconds, and each time cost a run. It is told now when it has come to rest (or after
+  half an hour that it doesn't), a service that keeps failing at most every five minutes, and a disk or a battery that goes
+  a little up and down around its limit once.
+- **A scheduled job whose folder is gone isn't done.** It was done in your home folder instead, which is no place for "delete the
+  old files here". Its report says what happened, and it is tried again at its next time.
+- **Closing the window while Chuck works asks first.** One stray click on ✕ ended a job that had been at it for an hour. "Keep
+  working" changes nothing; "Stop and close" does as it says, and the job can carry on next time.
+- **With a full disk, "Keep it open" keeps your job, too.** Chuck stopped everything first and asked then whether to close.
+- **A watched folder notices a file that is only renamed**, and a clock that was years off for a moment no longer silences what is
+  to happen every so often.
+- **Settings › Jobs says why "Inside the folder" isn't there to choose** where bubblewrap is missing or forbidden, and copies the
+  command that puts it right.
+- **A watcher may compare numbers with `awk`**: `df -P / | awk '$5+0 > 80'` was refused, because `>` can also mean "into a file".
+  What really writes a file still is.
+- **A stray invisible letter at the end of a command** (a hard space, or the `\r` of a file from Windows) made the check that a
+  command only looks see a harmless one where a shell would have written a file. Found by the test that tries thousands of
+  random commands for real.
+- A message shortened in the middle of a picture's place told the AI the words before it twice.
+
 ## 19.22.2
 
 - "1 day" and "1 hour" in a health check, and "1 file" where it is one.

@@ -389,7 +389,7 @@ A good way to compare two models, or two steps of thinking.
 | `/help` | every command and key; a click uses one |
 | `/update` · `/restart` | get the newest Chuck · open it |
 
-**With the window closed.** Closing Chuck ends everything it started. To have reminders and scheduled jobs run anyway,
+**With the window closed.** Closing Chuck ends everything it started (it asks first when a job is at work). To have reminders and scheduled jobs run anyway,
 from login on, switch on Settings › Jobs › Keep working in the background, or:
 
 ```bash

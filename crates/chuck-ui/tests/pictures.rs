@@ -251,6 +251,7 @@ fn main() {
                 assert!(seen.strays().is_empty(), "in no window any more, and still there:\n   {}", seen.strays().join("\n   "));
                 d2.set(true);
                 key(gdk::Key::q, CTRL);
+                hands::stop_and_close();
                 return glib::ControlFlow::Break;
             },
             _ => unreachable!(),

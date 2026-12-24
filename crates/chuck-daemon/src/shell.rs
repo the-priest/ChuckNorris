@@ -383,6 +383,26 @@ fn long(args: &[&str], names: &[&str]) -> bool {
     args.iter().filter_map(|a| a.split('=').next()).any(|a| a.len() > 2 && a.starts_with("--") && names.iter().any(|n| n.starts_with(a)))
 }
 
+/// Does this awk program write to a file, or to a program? `$5 > 80` only compares: what writes is `print … > "file"`, with
+/// its `print` before it in the same statement. (Where a `/` or a `#` may hide where a statement ends, before it anywhere.)
+fn awk_writes(program: &str) -> bool {
+    let p = program.replace("||", " or ");
+    if p.contains('|') {
+        return true;
+    }
+    let Some(last) = p.rfind('>') else { return false };
+    if !p[..last].contains("print") {
+        return false;
+    }
+    // (every second piece between two quotes is a text)
+    let parts: Vec<&str> = p.split('"').collect();
+    if p.contains(['/', '#', '\\', '\'']) || parts.len().is_multiple_of(2) {
+        return true;
+    }
+    let bare: String = parts.iter().step_by(2).copied().collect::<Vec<_>>().join("_");
+    bare.split([';', '{', '}']).any(|s| s.rfind('>').is_some_and(|at| s[..at].contains("print")))
+}
+
 /// Is one of these letters among the short options, alone or in a row (`-uo`)? `values`: the letters after which the rest is a value.
 fn short(args: &[&str], letters: &str, values: &str) -> bool {
     args.iter().filter(|a| a.starts_with('-') && !a.starts_with("--")).any(|a| a[1..].chars().take_while(|c| !values.contains(*c)).any(|c| letters.contains(c)))
@@ -557,7 +577,7 @@ fn argv_problem(argv: &[Word], strict: bool) -> String {
             return "date may only read".into();
         }
         // (its program in a file isn't seen, and gawk has options that write)
-        "awk" if a.iter().any(|a| a.contains("system") || a.contains(['|', '>']) || ["@load", "@include", "@/"].iter().any(|w| a.contains(w)))
+        "awk" if a.iter().any(|a| a.contains("system") || awk_writes(a) || ["@load", "@include", "@/"].iter().any(|w| a.contains(w)))
             || a.iter().take_while(|o| o.starts_with('-')).any(|o| !o.starts_with("-F") && !o.starts_with("-v")) => return "awk may only read, and its program has to be written out".into(),
         "printf" if strict && a.first().is_some_and(|o| o.starts_with("-v")) => return "printf may only show".into(),
         "sensors" if short(&a, "s", "c") || long(&a, &["--set"]) => return "sensors may only read".into(),
@@ -584,7 +604,8 @@ fn argv_problem(argv: &[Word], strict: bool) -> String {
 /// Why a daemon may NOT run `cmd` ("" when it may). `strict`: there is no
 /// sandbox, so only commands on the read-only list run.
 pub fn read_only_problem(cmd: &str, strict: bool) -> String {
-    let c = cmd.trim();
+    // (a hard space or a \r is a letter to a shell: `2>&1\r` is a file)
+    let c = cmd.trim_matches([' ', '\t', '\n']);
     if c.is_empty() {
         return "an empty command".into();
     }
@@ -634,7 +655,8 @@ mod tests {
                   "nice systemctl suspend", "sh -c 'systemctl suspend'", "\"systemctl\" suspend", "s\\ystemctl suspend",
                   "(systemctl suspend)", "$(printf systemctl) suspend", "git log --output=/tmp/x",
                   "sort -o ~/.bashrc /dev/null", "git stash", "git reflog expire --all", "loginctl list-users",
-                  "awk 'BEGIN{system(\"id\")}'", "echo x > f", "echo `id`", "cat <(id)", "echo ${HOME}", "FOO=1 rm x",
+                  "awk 'BEGIN{system(\"id\")}'", "cat 2>&1\u{a0}", "ls 2>&1\r", "\r# in tree ; rm x", "awk '{print > \"x\"}' f", "awk '$5 > 80 {print $1 > \"x\"}' f", "awk '{print \"a;b\" > \"x\"}' f", "awk '/\"/ {print \"x\" > \"f\"}' g", "awk '{print /;/ > $1}' f",
+                  "awk '{printf \"%s\", $1 >> \"x\"}' f", "awk '$1 || $2 {print | \"sh\"}' f", "awk '{\"id\" | getline x}' f", "awk '{print $1, \n $2 > \"x\"}' f", "awk '{print 1 # \"\n > \"x\"}' f", "echo x > f", "echo `id`", "cat <(id)", "echo ${HOME}", "FOO=1 rm x",
                   "apk add x", "apk del x", "apk", "eopkg it x", "emerge x", "emerge --sync", "emerge -p --sync", "nix-env -i x", "nix-env",
                   "rc-service x stop", "rc-service x", "service x restart", "sv", "sv down x", "sv once x", "rc-update del x", "snapper undochange 1",
                   "mokutil --disable-validation", "rpm-ostree upgrade", "guix pull",
@@ -699,7 +721,8 @@ mod tests {
     #[test]
     fn and_what_people_look_at_still_goes() {
         for c in ["ls *", "du -sh * | sort -h", "wc -l *.rs", "rg foo ./*", "find . -name '*.rs'", "grep 'x$' f", "grep -c \"x$\" f", "ls ~/{a,b}", "ls $HOME/x", "du -sh \"$HOME/x y\"", "LC_ALL=C sort f", "D=~/x; ls $D; du -sh \"$D\"",
-                  "du -sh \"$XDG_CONFIG_HOME\"", "echo $?", "docker inspect x --format '{{.State}}'", "journalctl --since '1 hour ago' -o cat | grep -i error | awk '{print $1}' | sort | uniq -c", "top -bn1", "top -b -n 1 | head",
+                  "du -sh \"$XDG_CONFIG_HOME\"", "echo $?", "docker inspect x --format '{{.State}}'", "journalctl --since '1 hour ago' -o cat | grep -i error | awk '{print $1}' | sort | uniq -c", "top -bn1", "top -b -n 1 | head", "df -P / | awk 'NR==2 && $5+0 > 80'", "awk '$3/1024 > 5 || $2 >= 10 {print $1}' f",
+                  "ps aux | awk '{print $1; if ($3 > 50.0) print $11}'", "awk 'NR>1 {print $1, \"is > half\"}' f",
                   "df --output=pcent /", "lsblk --output NAME,SIZE,FSTYPE", "lsblk -o NAME,SIZE", "journalctl --output=json -n 5", "date '+%F %T'", "date -d yesterday +%F", "date -Iseconds", "date -d '-3 minutes'", "date -u", "ip a s eth0",
                   "ip -br a", "ip -s link", "ip route get 1.1.1.1", "ip r", "ip neigh", "ip addr show dev eth0", "ss -tulpn", "dmesg -T --level=err,warn", "git branch", "git branch -a", "git branch --show-current", "git branch --sort=-committerdate",
                   "git branch --contains abc", "git -C ~/x status -sb", "git --no-pager log -3 --stat", "git diff --text", "xxd -l 16 a", "uniq -f 1 a", "pdftotext -layout a.pdf -", "exiftool -GPSLatitude a.jpg", "exiftool a.jpg",
