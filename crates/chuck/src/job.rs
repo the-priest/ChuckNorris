@@ -452,7 +452,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
     let mut se = Session::new(&a, true);
     let st = term::Style { color: std::io::stderr().is_terminal() && look::colours() };
     let Some(keys) = se.keys.clone() else { fail("chuck chat needs a terminal; `chuck run \"…\"` doesn't") };
-    eprintln!("{} {}", st.accent(&st.bold("chuck")), st.dim("tell me what to do · /help · Ctrl-D to leave"));
+    eprintln!("{}", crate::md::fold(&format!("{} {}", st.accent(&st.bold("chuck")), st.dim("tell me what to do · /help · Ctrl-D to leave")), crate::tty::size().0.max(24)));
     let mut first = Some(std::mem::take(&mut a.task)).filter(|t| !t.is_empty());
     let mut images = a.images;
     if let Some(r) = resume::load(&se.folder) {

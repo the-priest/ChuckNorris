@@ -1,5 +1,13 @@
 # Changelog
 
+## 19.15.4
+
+- **Make the terminal's window wider or narrower while Chuck works, and nothing is left behind.** Pieces of the line that moves stayed on
+  the screen at every change, sometimes twenty of them, and what you were typing could be there twice. Nothing has to be counted any more,
+  so nothing can be miscounted. What you have half typed is drawn again at once when the window changes, also when nothing runs.
+- The first line of `chuck chat` no longer breaks "Ctrl-D" in two in a narrow window.
+- New test: a window that changes its size all the time while a job prints and somebody types.
+
 ## 19.15.3
 
 - **The right side has no frame around it any more**, and what is said stands exactly over the message box again. Since 19.15.1 a mark that a

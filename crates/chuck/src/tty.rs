@@ -95,8 +95,8 @@ fn set_mode(m: u8) {
     }
     // SAFETY: both calls may be made in a signal handler, on descriptors that are open
     unsafe {
-        // a terminal says where a paste begins and ends, if it is asked to
-        let ask: &[u8] = if m == FOUND { b"\x1b[?2004l" } else { b"\x1b[?2004h" };
+        // a terminal says where a paste begins and ends, if it is asked to (and its cursor is seen again)
+        let ask: &[u8] = if m == FOUND { b"\x1b[?2004l\x1b[?25h" } else { b"\x1b[?2004h" };
         libc::write(2, ask.as_ptr().cast(), ask.len());
         libc::tcsetattr(0, libc::TCSANOW, &all[m as usize]);
     }
@@ -114,6 +114,20 @@ extern "C" fn on_continue(_: libc::c_int) {
         if libc::tcgetpgrp(0) == libc::getpgrp() {
             let m = MODE.swap(FOUND, Ordering::SeqCst);
             set_mode(m);
+        }
+    }
+}
+
+/// The window has another size: said through here to the one that waits for keys.
+static RESIZED: OnceLock<[libc::c_int; 2]> = OnceLock::new();
+
+extern "C" fn on_resize(_: libc::c_int) {
+    if let Some(p) = RESIZED.get() {
+        // SAFETY: one byte into a pipe of our own, which never waits
+        unsafe {
+            let was = *libc::__errno_location();
+            libc::write(p[1], b"r".as_ptr().cast(), 1);
+            *libc::__errno_location() = was;
         }
     }
 }
@@ -138,6 +152,10 @@ fn take_terminal() -> bool {
         if MODES.set([was, keys, all]).is_ok() {
             libc::atexit(give_back);
             libc::signal(libc::SIGCONT, on_continue as *const () as libc::sighandler_t);
+            let mut p = [0; 2];
+            if libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) == 0 && RESIZED.set(p).is_ok() {
+                libc::signal(libc::SIGWINCH, on_resize as *const () as libc::sighandler_t);
+            }
         }
     }
     true
@@ -208,6 +226,99 @@ fn clipped(s: &str, cols: usize) -> String {
     o + "…"
 }
 
+/// What is on the screen of the line being typed.
+struct Shown {
+    /// Its rows, without colours.
+    rows: Vec<String>,
+    /// Where the cursor is: the row, and the column in it.
+    at: (usize, usize),
+    /// While Chuck works something is drawn all the time, also while somebody makes the window narrower, and then the
+    /// terminal breaks the rows into more, or doesn't. So nothing has to be counted: its cursor waits, unseen, at the
+    /// beginning of the first row, and the one that is seen is drawn.
+    held: bool,
+    /// Drawn for a window of this size.
+    size: (usize, usize),
+}
+
+/// Does this terminal break long rows into more when its window gets narrower? (Most do. The others cut them off.)
+fn rewraps() -> bool {
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let (term, tmux) = (var("TERM"), !var("TMUX").is_empty());
+    tmux || var("XTERM_VERSION").is_empty() && var("STY").is_empty() && !["linux", "rxvt", "st-", "vt"].iter().any(|t| term.starts_with(t)) && term != "st"
+}
+
+/// How many rows are above the cursor, once a window of `cols` columns has broken these into more.
+fn above(rows: &[String], (at, col): (usize, usize), cols: usize) -> usize {
+    let cols = cols.max(1);
+    // (as a terminal does it: letter by letter, and one that is two wide goes to the next row whole)
+    let broken = |r: &str, upto: usize| {
+        let (mut n, mut here, mut all) = (0, 0, 0);
+        for c in r.chars() {
+            let w = width(c.encode_utf8(&mut [0; 4]));
+            if all >= upto {
+                break;
+            }
+            if here + w > cols {
+                (n, here) = (n + 1, 0);
+            }
+            (here, all) = (here + w, all + w);
+        }
+        // (behind the last letter of a full row it is on the next)
+        if upto != usize::MAX && here >= cols { n + 1 } else { n }
+    };
+    rows.iter().take(at).map(|r| broken(r, usize::MAX) + 1).sum::<usize>() + rows.get(at).map_or(0, |r| broken(r, col))
+}
+
+/// A row without its colours.
+fn bare(row: &str) -> String {
+    let (mut o, mut it) = (String::new(), row.chars());
+    while let Some(c) = it.next() {
+        if c == '\x1b' { it.by_ref().find(char::is_ascii_alphabetic); } else { o.push(c) }
+    }
+    o
+}
+
+/// This row, with a cursor drawn at column `col`.
+fn with_cursor(row: &str, col: usize) -> String {
+    let (mut o, mut at, mut on, mut seen) = (String::new(), 0, false, false);
+    let mut it = row.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            o.push(c);
+            // (up to its last letter)
+            for c in it.by_ref() {
+                o.push(c);
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            // (colours that end here end the cursor's too)
+            if on {
+                o += "\x1b[7m";
+            }
+            continue;
+        }
+        let w = width(c.encode_utf8(&mut [0; 4]));
+        if on && w > 0 {
+            o += "\x1b[27m";
+            on = false;
+        }
+        if at == col && w > 0 && !seen {
+            o += "\x1b[7m";
+            (on, seen) = (true, true);
+        }
+        o.push(c);
+        at += w;
+    }
+    if on {
+        o += "\x1b[27m";
+    }
+    if !seen {
+        o += "\x1b[7m \x1b[27m";
+    }
+    o
+}
+
 /// The line being typed, at the bottom of what is printed.
 struct Line {
     live: Option<Live>,
@@ -222,8 +333,7 @@ struct Line {
     hidden: bool,
     /// Half typed when a question came: it goes on after the answer.
     aside: Vec<Bit>,
-    /// The rows on the screen, by how wide each is, and the one with the cursor.
-    drawn: Option<(Vec<usize>, usize)>,
+    drawn: Option<Shown>,
     /// Ctrl-C was pressed with nothing to stop.
     leaving: bool,
     folder: PathBuf,
@@ -251,10 +361,13 @@ impl Line {
 
     /// What takes it off the screen, so that something can be printed where it was.
     fn wiped(&mut self) -> String {
-        let Some((rows, at)) = self.drawn.take() else { return String::new() };
+        let Some(d) = self.drawn.take() else { return String::new() };
+        if d.held {
+            return "\r\x1b[J\x1b[?25h".into();
+        }
         // (a window made narrower since has broken its rows into more)
         let cols = size().0;
-        let up: usize = rows[..at].iter().map(|w| w.div_ceil(cols).max(1)).sum();
+        let up = if cols < d.size.0 && rewraps() { above(&d.rows, d.at, cols) } else { d.at.0 };
         format!("\r{}\x1b[J", if up > 0 { format!("\x1b[{up}A") } else { String::new() })
     }
 
@@ -270,23 +383,29 @@ impl Line {
         let mut d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, (cols, rows.saturating_sub(live.len()).max(2)), self.color) };
         d.row += live.len();
         d.rows.splice(0..0, live);
-        self.drawn = Some((d.rows.iter().map(|r| width(r)).collect(), d.row));
-        let below = d.rows.len() - 1 - d.row;
-        format!("{}\r{}{}", d.rows.join("\r\n"), if below > 0 { format!("\x1b[{below}A") } else { String::new() },
-                if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() })
+        let held = self.to == To::Steer;
+        self.drawn = Some(Shown { rows: d.rows.iter().map(|r| bare(r)).collect(), at: (d.row, d.col), held, size: (cols, rows) });
+        let up = |n: usize| if n > 0 { format!("\x1b[{n}A") } else { String::new() };
+        if held {
+            d.rows[d.row] = with_cursor(&d.rows[d.row], d.col);
+            // (a row that is too long all the same, because the window has just changed, is cut off: each stays one)
+            return format!("\x1b[?25l\x1b[?7l{}\r{}\x1b[?7h", d.rows.join("\r\n"), up(d.rows.len() - 1));
+        }
+        format!("{}\r{}{}", d.rows.join("\r\n"), up(d.rows.len() - 1 - d.row), if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() })
     }
 
     /// A moment later: only what moves is drawn again.
     fn turned(&mut self) {
         let Some(live) = &mut self.live else { return };
         live.turn += 1;
-        let (Some((rows, at)), To::Steer) = (&self.drawn, self.to) else { return };
-        let cols = size().0;
-        if std::mem::take(&mut live.new) || *at == 0 || rows.iter().any(|w| *w > cols) {
+        let (Some(d), To::Steer) = (&self.drawn, self.to) else { return };
+        let now = size();
+        if std::mem::take(&mut live.new) || d.size != now || !d.held {
             return self.draw();
         }
-        let row = live.rows(cols, self.color).swap_remove(0);
-        put!("\x1b7\x1b[{at}A\r{row}\x1b[K\x1b8");
+        // (its row is the one the cursor waits in)
+        let row = live.rows(now.0, self.color).swap_remove(0);
+        put!("\x1b[?7l\r{row}\x1b[K\r\x1b[?7h");
     }
 
     fn wipe(&mut self) {
@@ -488,9 +607,25 @@ impl Keys {
         let mut buf = [0u8; 4096];
         loop {
             let waits = self.lock().ed.waits();
-            let mut p = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
-            // SAFETY: one descriptor, and a buffer of our own with its length
-            let ready = unsafe { libc::poll(&mut p, 1, if waits { 400 } else { -1 }) };
+            // (a descriptor below 0 is left out)
+            let mut p = [0, RESIZED.get().map_or(-1, |p| p[0])].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+            // SAFETY: two descriptors, and a buffer of our own with its length
+            let ready = unsafe { libc::poll(p.as_mut_ptr(), 2, if waits { 400 } else { -1 }) };
+            if ready > 0 && p[1].revents != 0 {
+                // (once the hand that drags its edge rests a moment)
+                loop {
+                    unsafe { while libc::read(p[1].fd, buf.as_mut_ptr().cast(), buf.len()) > 0 {} }
+                    p[1].revents = 0;
+                    if unsafe { libc::poll(&mut p[1], 1, 120) } <= 0 {
+                        break;
+                    }
+                }
+                let mut l = self.lock();
+                if l.drawn.as_ref().is_some_and(|d| d.size != size()) {
+                    l.draw();
+                }
+                continue;
+            }
             let mut l = if ready == 0 {
                 let mut l = self.lock();
                 l.ed.settle();
@@ -756,5 +891,26 @@ mod tests {
         assert!(l.rows(200, false)[0].ends_with("wide · 1 min 15 s"), "{:?}", l.rows(200, false));
         assert_eq!((clipped("abcdef", 6), clipped("abcdef", 5), clipped("日本語", 5)), ("abcdef".into(), "abcd…".into(), "日本…".into()));
         assert_eq!(crate::edit::plain("\x1b[32m ok\x1b[0m\tdone\x07"), "ok done");
+    }
+
+    #[test]
+    fn the_cursor_is_drawn_where_it_is() {
+        let c = |r: &str, col| with_cursor(r, col).replace("\x1b[7m", "[").replace("\x1b[27m", "]");
+        assert_eq!((c("› abc", 2), c("› abc", 4), c("› abc", 5), c("  ", 2)), ("› [a]bc".into(), "› ab[c]".into(), "› abc[ ]".into(), "  [ ]".into()));
+        // letters of two columns, an accent of its own, and colours before, after and around it
+        assert_eq!((c("漢字x", 2), c("e\u{301}f", 0)), ("漢[字]x".into(), "[e\u{301}]f".into()));
+        assert_eq!(c("\x1b[2m›\x1b[0m ab", 2), "\x1b[2m›\x1b[0m [a]b");
+        assert_eq!(bare(&with_cursor("\x1b[2m›\x1b[0m a\x1b[2m[pasted]\x1b[0m", 3)), "› a[pasted]");
+    }
+
+    #[test]
+    fn a_narrower_window_breaks_rows_into_more() {
+        let rows = vec!["a".repeat(100), "  漢字漢字漢字".into(), "› ".to_string() + &"b".repeat(50)];
+        assert_eq!(above(&rows, (2, 0), 200), 2);
+        assert_eq!(above(&rows, (2, 0), 40), 3 + 1);
+        // (13 columns of the second hold two blanks and five letters: one column stays empty)
+        assert_eq!(above(&rows, (2, 0), 13), 8 + 2);
+        assert_eq!((above(&rows, (2, 39), 40), above(&rows, (2, 40), 40), above(&rows, (2, 52), 40)), (4, 5, 5));
+        assert_eq!((above(&rows, (0, 100), 50), above(&[], (0, 0), 0)), (2, 0));
     }
 }
