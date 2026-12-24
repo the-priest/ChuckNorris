@@ -72,7 +72,7 @@ impl LeadRun<'_> {
         let mut c = convo.clone();
         c.fit(crate::agent::room(self.ctx, model));
         c.user(HAND_OVER);
-        let none = Some(chuck_model::Reasoning { budget: 0, ..self.ctx.cfg.reasoning });
+        let none = Some(chuck_model::Reasoning { budget: 0 });
         if let Ok(notes) = crate::agent::think_as(self.ctx, self.id, model, &c, &[], none, Some(8000)) {
             let notes = chuck_tools::prose(&notes, crate::exec::LEAD_TAGS);
             // (a word or two are no notes: the plain way of making room does it then)
@@ -92,7 +92,7 @@ impl LeadRun<'_> {
         const DATA: &str = "[earlier conversations: what was true then may have changed since]";
         if what.is_empty() {
             let l: Vec<String> = talks.iter().take(25).map(|t| format!("- #{} · {}{}: {}", t.id, when(t.at), place(&t.folder), t.title())).collect();
-            return (true, format!("{} conversations", talks.len()), format!("RECENT CONVERSATIONS\n{}\n(```recall <words>``` looks in all of them, ```recall #id``` opens one)", l.join("\n")));
+            return (true, crate::mail::many(talks.len(), "conversation"), format!("RECENT CONVERSATIONS\n{}\n(```recall <words>``` looks in all of them, ```recall #id``` opens one)", l.join("\n")));
         }
         if let Some(id) = what.strip_prefix('#') {
             let Some(t) = talks.iter().find(|t| t.id == id.trim()) else {
@@ -156,7 +156,7 @@ impl LeadRun<'_> {
         let label = |p: &chuck_store::Point| p.said().replacen("Before ", "before ", 1);
         if what.is_empty() || what == "list" {
             let l: Vec<String> = points.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({} s ago)", i + 1, label(p), (now - p.at).max(0))).collect();
-            return (true, format!("{} points", points.len()), format!("POINTS OF THIS JOB, newest first (```undo <n>``` puts the folder back to one, ```undo start``` to the \
+            return (true, crate::mail::many(points.len(), "point"), format!("POINTS OF THIS JOB, newest first (```undo <n>``` puts the folder back to one, ```undo start``` to the \
                 beginning, ```undo <file>``` one file):\n{}", l.join("\n")));
         }
         let to = match what {

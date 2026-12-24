@@ -77,7 +77,7 @@ impl Anthropic {
         let mut p = json!({
             "model": req.model,
             // what it thinks counts too, so a short answer still needs room
-            "max_tokens": req.max_tokens.clamp(16_000, 64_000),
+            "max_tokens": if version(&req.model) >= (4, 6) { 64_000 } else { req.max_tokens.clamp(16_000, 64_000) },
             "stream": true,
             "messages": messages,
         });
@@ -162,10 +162,10 @@ fn read(resp: Reply, sink: &mut dyn Sink, stall: Duration) -> Result<Outcome, St
         out.usage = Some(u);
     }
     match r {
-        Err(e) => return Err(Box::new((e, (!out.text.is_empty()).then_some(out)))),
+        Err(e) => return Err(Box::new((e, net::so_far(out)))),
         Ok(false) if stop.is_none() => {
             let e = ModelError::Network("the stream ended before the reply".into());
-            return Err(Box::new((e, (!out.text.is_empty()).then_some(out))));
+            return Err(Box::new((e, net::so_far(out))));
         }
         Ok(_) => {}
     }

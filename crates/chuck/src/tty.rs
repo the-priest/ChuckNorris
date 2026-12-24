@@ -516,8 +516,8 @@ impl Line {
                 self.asked();
             }
             // a command is for the terminal, not for the AI
-            (To::Steer, _, Some(_)) if self.chat && matches!(t.as_str(), "/stop" | "/quit" | "/exit" | "/q") => {
-                if t != "/stop" {
+            (To::Steer, _, Some(_)) if self.chat && matches!(t.as_str(), "/quit" | "/exit" | "/q") || chuck_runtime::words::stop(&t) => {
+                if !chuck_runtime::words::stop(&t) {
                     let _ = tx.send(Some(t));
                 }
                 // SAFETY: as Ctrl-C does

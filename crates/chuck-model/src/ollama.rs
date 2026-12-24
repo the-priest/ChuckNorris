@@ -70,8 +70,8 @@ fn read(resp: Reply, sink: &mut dyn Sink, stall: Duration) -> Result<Outcome, St
     match r {
         Ok(true) => Ok(out),
         Ok(false) => Err(Box::new((ModelError::Network("the stream ended before the reply".into()),
-                                   (!out.text.is_empty()).then_some(out)))),
-        Err(e) => Err(Box::new((e, (!out.text.is_empty()).then_some(out)))),
+                                   net::so_far(out)))),
+        Err(e) => Err(Box::new((e, net::so_far(out)))),
     }
 }
 

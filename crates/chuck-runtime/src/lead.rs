@@ -5,7 +5,7 @@
 //! each time the user's yes, and is looked at before it's called done.
 //! Stuck, it starts over with what is known and another approach.
 
-use crate::agent::{Convo, Ctx, USER_SPOKE};
+use crate::agent::{Convo, Ctx, Halt, USER_SPOKE};
 use crate::events::{Choice, Event, Outcome};
 use crate::exec::{Approve, AskSecret, Exec, Grant, Grants, LeadCall, Need, Sandbox, StepResult, LEAD_TAGS};
 use crate::prompts;
@@ -1187,13 +1187,22 @@ impl<'a> LeadRun<'a> {
                 _ if ctx.cfg.reasoning.budget > 0 => ctx.cfg.reasoning.budget,
                 _ => ctx.cfg.think_when_stuck,
             };
-            let reasoning = Some(chuck_model::Reasoning { budget, ..ctx.cfg.reasoning });
+            let reasoning = Some(chuck_model::Reasoning { budget });
             first_turn = false;
             if self.last_msgs.is_empty() {
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
             }
-            let (reply, told) = match crate::agent::think_told(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None) {
+            let (reply, told) = match crate::agent::think_told(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None, Some(&|| self.spoken_to())) {
                 Ok(r) => r,
+                // spoken to in the middle of a thought: what they say now comes first, and the thought isn't lost
+                Err(Halt::Spoken(so_far)) => {
+                    if !so_far.is_empty() {
+                        convo.user(&format!("[they spoke to you while you were thinking. What you had thought until then follows; it is yours: \
+                            go on from its end, with what they say now taken in]\n<thoughts_so_far>\n{so_far}\n</thoughts_so_far>"));
+                    }
+                    (self.think_hard, think_next) = (budget, true);
+                    continue;
+                }
                 Err(h) => return self.pause(&h.describe()),
             };
             // calls in the model's own format run as the blocks they mean; what it wrote as the

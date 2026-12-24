@@ -73,9 +73,20 @@ fn unwrapped(s: String) -> String {
         s = sub(rx!(r#"\\([!\x22#$%&'()+,./:;<=>?@\[\\\]^_{|}~-])"#), &s, "$1");
     }
     if s.contains('<') {
-        s = sub(rx!(r"(?i)<sup>2</sup>"), &s, "²");
-        s = sub(rx!(r"(?i)<sup>3</sup>"), &s, "³");
         s = sub(rx!(r"(?i)<br\s*/?>"), &s, " ");
+    }
+    // (x<sup>2</sup>, H~2~O, ==so==, a page's [!NOTE]; a footnote is no word)
+    if ["<su", "[!", "==", "^", "~"].iter().any(|m| s.contains(m)) {
+        s = s.split('\n').map(|l| if l.contains("[^") { l.into() } else { chuck_core::tags::read(l) }).collect::<Vec<_>>().join("\n");
+    }
+    // (what is crossed out isn't said, unless there is nothing else)
+    if s.contains("~~") {
+        s = s.split('\n').map(|l| {
+            let rest = sub(rx!(r"~~(?=\S)[^~\n]+(?<=\S)~~[ \t]*"), l, "");
+            if rest.contains(char::is_alphanumeric) { rest } else { l.to_string() }
+        }).collect::<Vec<_>>().join("\n");
+    }
+    if s.contains('<') {
         s = sub(rx!(r"(?i)</?(?:b|i|u|s|em|strong|code|kbd|samp|var|sub|sup|mark|small|big|span|div|p|hr|details|summary|a|img|center|font|del|ins|h[1-6]|[uo]l|li|abbr|cite|q)(?:\s[^<>\n]*)?/?>"), &s, "");
     }
     if s.contains('&') {
@@ -772,6 +783,8 @@ mod tests {
             ("Press Ctrl+Shift+T, Ctrl-C, Ctrl+, or `Alt+F4`, then Esc.", "Press Control Shift T, Control C, Control comma or Alt F4, then Escape."),
             ("`/` is 91% full: `git add .`, then `cmake ..` and `rm *.log`.", "slash is 91% full: git add dot, then cmake dot dot and rm star dot log."),
             ("If `x == 1 && y != 2`, open C:\\Users\\me\\My Files\\a.txt.", "If x equals 1 and y is not 2, open a dot txt."),
+            ("~~$10~~ $5 now, H~2~O and 10<sup>6</sup>, ==this== one.", "5 dollars now, H2O and 10 to the power of 6, this one."), ("- ~~Buy milk~~\n- Pay", "Buy milk.\nPay."),
+            ("> [!NOTE]\n> Back it up.", "Note.\nBack it up."),
             ("<kbd>Ctrl</kbd>+<kbd>C</kbd> is <b>bold</b> &amp; x<sup>2</sup>.<br>Next.", "Control C is bold and x squared. Next."),
             ("Commit 6b9fb51a0c3d4e5f60718293a4b5c6d7e8f90123, id 550e8400-e29b-41d4-a716-446655440000.", "Commit the code shown, id the code shown."),
             ("Mail me@example.com about issue #42, #7 by @ana.", "Mail me at example dot com about issue 42, number 7 by ana."),

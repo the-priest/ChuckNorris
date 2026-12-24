@@ -59,11 +59,12 @@ impl Report {
     pub fn verdict(&self) -> String {
         let (bad, warn, good) = (self.count(Level::Bad), self.count(Level::Warn), self.count(Level::Good));
         let n = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let good = if good == 1 { "1 check is fine".to_string() } else { format!("{good} checks are fine") };
         match (bad, warn) {
-            (0, 0) => format!("All {good} checks are fine."),
-            (0, w) => format!("Nothing is broken; {} worth a look. {good} checks are fine.", n(w, "thing is", "things are")),
-            (b, 0) => format!("{} fixing. {good} checks are fine.", n(b, "thing needs", "things need")),
-            (b, w) => format!("{} fixing and {} worth a look. {good} checks are fine.", n(b, "thing needs", "things need"),
+            (0, 0) => if good.starts_with("1 ") { format!("{good}.") } else { format!("All {good}.") },
+            (0, w) => format!("Nothing is broken; {} worth a look. {good}.", n(w, "thing is", "things are")),
+            (b, 0) => format!("{} fixing. {good}.", n(b, "thing needs", "things need")),
+            (b, w) => format!("{} fixing and {} worth a look. {good}.", n(b, "thing needs", "things need"),
                               n(w, "is", "are")),
         }
     }

@@ -99,6 +99,10 @@ impl Now {
             Event::Writing { path, lines, done: false, .. } if self.runs.is_empty() => {
                 return Some((Some(format!("Writing {path} · {lines} line{}", if *lines == 1 { "" } else { "s" })), !wrote));
             }
+            Event::Thinking { text, done: false, .. } if self.runs.is_empty() => {
+                let t = chuck_runtime::words::newest(text);
+                return Some((Some(if t.is_empty() { "Thinking".into() } else { format!("Thinking · {t}") }), false));
+            }
             Event::Typing { .. } if self.runs.is_empty() && !wrote => return Some((Some("Writing".into()), true)),
             Event::Said { .. } if self.runs.is_empty() => {}
             Event::Finished(_) => return Some((None, true)),
@@ -220,6 +224,7 @@ impl View {
                     (true, "") => String::new(),
                     (true, r) => format!(" {}", st.dim(&if r.starts_with(['+', '−', '-']) { r.to_string() } else { format!("· {r}") })),
                     (false, "") if d.held() => String::new(),
+                    (false, r) if d.held() => format!(" {}", st.dim(&format!("· {r}"))),
                     (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
                 })
             }
@@ -227,7 +232,7 @@ impl View {
             Event::Snag { .. } if !self.verbose => return,
             Event::Snag { who, kind, text, .. } => st.dim(&format!("  ⚠ {who} · {kind}: {}", one_line(text, 140))),
             Event::Gallery { query, items } => {
-                let mut s = format!("  {} {query}", st.accent(&format!("◉ {} pictures", items.len())));
+                let mut s = format!("  {} {query}", st.accent(&format!("◉ {} picture{}", items.len(), if items.len() == 1 { "" } else { "s" })));
                 for p in items {
                     s.push_str(&format!("\n      {} {}", p.path.display(), st.dim(&format!("({})", p.page))));
                 }
@@ -287,7 +292,9 @@ impl View {
                 let _ = id;
                 st.dim(&format!("  ⏵ {}", one_line(cmd, 100)))
             }
-            Event::Gate { .. } | Event::Board { .. }
+            // (what there is to say about a short one is what comes after it)
+            Event::Thinking { id, secs, done: true, .. } if *secs >= 10 && self.is_lead(*id) => st.dim(&format!("  · thought for {}", chuck_runtime::words::span(*secs))),
+            Event::Gate { .. } | Event::Board { .. } | Event::Thinking { .. }
             | Event::Writing { .. } | Event::Changed { .. } => return,
             Event::Folder { path } => st.dim(&format!("  ▸ working in {}", path.display())),
             Event::Plan { steps } => {
@@ -296,6 +303,7 @@ impl View {
                 let next = steps.iter().position(|s| !s.1);
                 match next {
                     Some(n) if done > 0 => st.dim(&format!("  ☑ {done} of {} done · next: {}", steps.len(), one_line(&steps[n].0, 90))),
+                    None if steps.len() == 1 => st.dim("  ☑ done"),
                     None => st.dim(&format!("  ☑ all {} steps done", steps.len())),
                     _ => format!("  {}\n{}", st.accent("the plan"), steps.iter().enumerate()
                         .map(|(i, (t, _))| format!("    {}. {t}", i + 1)).collect::<Vec<_>>().join("\n")),
@@ -323,7 +331,7 @@ impl View {
                 s
             }
             Event::Confirm { command, why, outside, critical, .. } => {
-                let mut s = format!("\n{} {}\n  {}\n  {}", if *critical { st.bad(&st.bold("! This can't be undone")) } else { st.warn(&st.bold("?")) },
+                let mut s = format!("\n{} {}\n  {}\n  {}", if *critical { st.bad(&st.bold(if why.contains("it runs a program") { "! This runs something unchecked." } else { "! This can't be undone." })) } else { st.warn(&st.bold("?")) },
                                     st.bold(if *critical { "Chuck wants to run:" } else { "OK to do this?" }),
                                     command.trim().replace('\n', "\n  "), st.dim(why));
                 if !outside.is_empty() {

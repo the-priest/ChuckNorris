@@ -34,6 +34,9 @@ pub enum Event {
     /// (`Said` brings the whole, once the reply is in. None at all: what
     /// was written doesn't count, it goes away.)
     Typing { id: AgentId, text: String },
+    /// What it thinks, as it thinks it: for how long by now, and the newest of it. `done`: it is over, and `text` is as
+    /// much of it as is worth reading again.
+    Thinking { id: AgentId, secs: u64, text: String, done: bool },
     /// The prose of a reply (tool blocks removed).
     Said { id: AgentId, text: String },
     Action { id: AgentId, tool: String, arg: String, ok: bool, summary: String },

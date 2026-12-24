@@ -24,7 +24,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
 }
 
 /// Those that say or do something in the conversation.
-const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/branch", "/export", "/undo", "/diff", "/doctor", "/bench", "/update", "/restart"];
+const REST: &[&str] = &["/stop", "/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/branch", "/export", "/undo", "/diff", "/doctor", "/bench", "/update", "/restart"];
 
 /// Does it begin with one of Chuck's commands?
 pub(super) fn known(text: &str) -> bool {
@@ -281,6 +281,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 st.later.push(rx);
             }
         }
+        "/stop" => st.say("step", "Nothing is at work here."),
         "/doctor" => {
             st.say("step", "A look at what Chuck needs. It changes nothing.");
             let (tx, rx) = channel();

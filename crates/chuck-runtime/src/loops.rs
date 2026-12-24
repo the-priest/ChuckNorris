@@ -31,12 +31,19 @@ struct Measure {
 }
 
 const WRITING: Measure = Measure { least: 2000, steps: [(16, 30, 2000), (64, 30, 2000), (1200, 8, 3000)] };
+/// Thoughts: a map of nothing but zeros drawn, a line weighed ten times over, is still one.
+const THINKING: Measure = Measure { least: 6000, steps: [(16, 60, 6000), (64, 60, 6000), (1200, 8, 8000)] };
 /// Commands: nobody types the same one six times over.
 const COMMANDS: Measure = Measure { least: 700, steps: [(16, 40, 1500), (64, 18, 800), (1200, 6, 600)] };
 
 /// Text that has started repeating itself. None: it hasn't.
 pub fn text(s: &str) -> Option<Circle> {
     circle(s, &WRITING)
+}
+
+/// The same for what it thinks.
+pub fn thought(s: &str) -> Option<Circle> {
+    circle(s, &THINKING)
 }
 
 /// The same for a reply: words and files by one measure, a shell block still

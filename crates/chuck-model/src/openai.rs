@@ -10,7 +10,10 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// What a reply may be longer when it is thought about first: as much as services give (they say when it is less).
+const A_LONG_THOUGHT: u32 = 98_304;
 
 pub(crate) fn host(base: &str) -> String {
     base.split("://").nth(1).unwrap_or(base).split(['/', ':']).next().unwrap_or("").to_lowercase()
@@ -131,14 +134,17 @@ impl OpenAi {
         let word = (budget > 0).then(|| self.effort_word(model, budget, dial)).flatten();
         match dial {
             Dial::SiliconFlow => {
+                let ds = model.to_lowercase().contains("deepseek-v4");
                 if takes("enable_thinking") {
                     p["enable_thinking"] = json!(budget > 0);
                 }
                 if budget > 0 && takes("thinking_budget") {
-                    p["thinking_budget"] = json!(budget.clamp(128, 32_768));
+                    // (that many, and it is cut off in the middle of its thought. How deep it goes, DeepSeek is told in a
+                    // word; a model that knows none gets its depth this way, and only the shallowest is a limit)
+                    let shallow = Effort::of(budget) == Effort::Low && !(ds && word.is_some());
+                    p["thinking_budget"] = json!(if shallow { budget.max(128) } else { 32_768 });
                 }
                 // (how deep its DeepSeek goes by itself is "high": only the other two need saying)
-                let ds = model.to_lowercase().contains("deepseek-v4");
                 if let Some(w) = word.filter(|w| ds && *w != "high") {
                     p["reasoning_effort"] = json!(w);
                 }
@@ -172,11 +178,11 @@ impl OpenAi {
         }
     }
 
-    fn payload(&self, req: &ChatRequest, think_on: bool) -> Value {
+    fn payload(&self, req: &ChatRequest) -> Value {
         let has = |set: &Mutex<HashSet<String>>| set.lock().unwrap().contains(&req.model);
-        let budget = if think_on { req.reasoning.budget } else { 0 };
-        // what it thinks counts as reply: the reply keeps its room beside it
-        let max = req.max_tokens.saturating_add(budget).clamp(256, 131_072)
+        let budget = req.reasoning.budget;
+        // what it thinks counts as reply: the reply keeps its room beside it, and a thought gets all there is
+        let max = req.max_tokens.saturating_add(if budget > 0 { A_LONG_THOUGHT } else { 0 }).clamp(256, 131_072)
             .min(self.max_cap.lock().unwrap().get(&req.model).copied().unwrap_or(u32::MAX));
         // OpenAI's own current models call the reply's limit by its new name and take no temperature
         let openai = host(&self.base) == "api.openai.com";
@@ -204,13 +210,13 @@ impl OpenAi {
         p
     }
 
-    fn post(&self, payload: &Value) -> Result<Reply, ModelError> {
+    fn post(&self, payload: &Value, quiet: Duration) -> Result<Reply, ModelError> {
         let body = serde_json::to_vec(payload).unwrap_or_default();
         let mut r = self.agent.post(&format!("{}/chat/completions", self.base)).header("Content-Type", "application/json");
         if !self.key.is_empty() {
             r = r.header("Authorization", &format!("Bearer {}", self.key));
         }
-        r.send(&body[..]).map_err(net::net_err)
+        r.config().timeout_per_read(Some(quiet.max(Duration::from_secs(1)))).build().send(&body[..]).map_err(net::net_err)
     }
 
     /// Read a refusal (HTTP 400/422) for what the server didn't like, and
@@ -290,25 +296,18 @@ fn most_named(low: &str, asked: u32) -> Option<u32> {
 
 impl ChatModel for OpenAi {
     fn chat(&self, req: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError> {
-        // a model that thinks past its clock or budget is asked once more, with thinking off (where that
-        // can be asked for; elsewhere its thinking is waited out)
-        for think_on in [true, false] {
-            let sent = std::cell::RefCell::new(Value::Null);
-            let cut = std::cell::Cell::new(None);
-            let r = net::run(sink, &req.model,
-                || {
-                    *sent.borrow_mut() = self.payload(req, think_on);
-                    self.post(&sent.borrow())
-                },
-                |status, body, sink| matches!(status, 400 | 422)
-                    && self.adapt(&sent.borrow(), &req.model, &body.to_lowercase(), sink),
-                |resp, sink| stream(resp, req, sink, think_on && !matches!(self.dial(&req.model), Dial::None | Dial::Effort(false)), self.stall, &cut));
-            match cut.get() {
-                Some(secs) if think_on => sink.notice(Notice::ThinkCut { secs }),
-                _ => return r,
-            }
-        }
-        unreachable!("the second pass always returns")
+        let sent = std::cell::RefCell::new(Value::Null);
+        // (some think without a word of it, for as long as it takes: that silence is no broken line)
+        let hidden = matches!(self.dial(&req.model), Dial::Effort(false));
+        let patience = net::Patience { first: if hidden { self.stall.max(Duration::from_secs(1800)) } else { self.stall }, then: self.stall };
+        net::run(sink, &req.model,
+            || {
+                *sent.borrow_mut() = self.payload(req);
+                self.post(&sent.borrow(), patience.first)
+            },
+            |status, body, sink| matches!(status, 400 | 422)
+                && self.adapt(&sent.borrow(), &req.model, &body.to_lowercase(), sink),
+            |resp, sink| stream(resp, sink, patience))
     }
 
     fn list_models(&self) -> Result<Vec<String>, ModelError> {
@@ -402,16 +401,12 @@ fn begins_another((name, args): &(String, String), its_name: &str, more: &str) -
         && serde_json::from_str::<Value>(args).is_ok_and(|v| v.is_object())
 }
 
-/// Read one reply. `cut`: set to the seconds it thought when it was stopped
-/// for thinking too long (then the error means nothing).
-fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, stall: Duration,
-          cut: &std::cell::Cell<Option<u64>>) -> Result<Outcome, StreamErr>
-{
+/// Read one reply.
+fn stream(resp: Reply, sink: &mut dyn Sink, stall: net::Patience) -> Result<Outcome, StreamErr> {
     // each call's name and arguments, and the (index, id) its pieces come under
     let mut calls: Vec<(String, String)> = Vec::new();
     let mut under: Vec<(usize, String)> = Vec::new();
     let mut out = Outcome::default();
-    let mut think_t0: Option<Instant> = None;
     let (mut finished, mut broken, mut events) = (false, None, net::Events::default());
     let r = each_line(resp, sink, stall, |line, sink| {
         // (some servers answer whole, whatever was asked)
@@ -454,18 +449,6 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
             said = Said::Words;
             sink.think(&r);
             out.reasoning.push_str(&r);
-            if out.text.is_empty() && may_cut {
-                let secs = think_t0.get_or_insert_with(Instant::now).elapsed().as_secs();
-                let rb = &req.reasoning;
-                if (rb.max_think_secs > 0 && secs >= rb.max_think_secs as u64)
-                    // (as deep as it goes: only the clock ends it)
-                    || (rb.budget > 0 && rb.budget < Effort::Max.tokens()
-                        && out.reasoning.len() > rb.budget.max(Effort::Medium.tokens()) as usize * 6)
-                {
-                    cut.set(Some(secs));
-                    return Err(ModelError::Stopped);
-                }
-            }
         }
         // (some send the words as parts: `[{"type": "text", "text": "…"}]`)
         let words = match &delta["content"] {
@@ -521,7 +504,7 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
     });
     out.calls = calls.into_iter().filter(|(n, _)| !n.trim().is_empty()).collect();
     if let Err(e) = r {
-        return Err(Box::new((e, (!out.text.is_empty() || !out.calls.is_empty()).then_some(out))));
+        return Err(Box::new((e, net::so_far(out))));
     }
     if let Some(why) = broken.filter(|_| out.text.trim().is_empty() && out.calls.is_empty()) {
         return Err(Box::new((if ["filter", "safety", "recitation", "blocked", "prohibited"].iter().any(|w| why.to_ascii_lowercase().contains(w)) {
@@ -532,9 +515,10 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
     }
     if !finished {
         // the connection ended mid-reply: never pass half a reply off as whole (nor the last call, which may be half)
-        if out.text.is_empty() && out.calls.is_empty() {
+        let Some(o) = net::so_far(out) else {
             return Err(Box::new((ModelError::Network("the stream ended before the reply".into()), None)));
-        }
+        };
+        out = o;
         out.finish = Some("broken".into());
     }
     Ok(out)
@@ -555,7 +539,7 @@ mod tests {
     #[test]
     fn each_service_gets_the_options_it_knows() {
         let req = ChatRequest::new("m", vec![json!({"role": "user", "content": "hi"})]);
-        let ask = |base: &str| OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req, true);
+        let ask = |base: &str| OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req);
         let p = ask("https://api.openai.com/v1");
         assert!(p.get("max_completion_tokens").is_some() && p.get("max_tokens").is_none() && p.get("temperature").is_none());
         let p = ask("https://api.groq.com/openai/v1/");
@@ -566,29 +550,28 @@ mod tests {
 
     #[test]
     fn thinking_is_switched_the_way_each_service_does_it() {
-        let ask = |base: &str, model: &str, budget: u32, on: bool| {
+        let ask = |base: &str, model: &str, budget: u32| {
             let mut req = ChatRequest::new(model, vec![json!({"role": "user", "content": "hi"})]);
             req.reasoning.budget = budget;
-            OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req, on)
+            OpenAi::new(base, "k", Duration::from_secs(5)).payload(&req)
         };
         let v41 = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
-        let p = ask("https://api.siliconflow.com/v1", v41, 0, true);
+        let p = ask("https://api.siliconflow.com/v1", v41, 0);
         assert!(p["enable_thinking"] == json!(false) && p["temperature"] == json!(1.0), "{p}");
-        let p = ask("https://api.siliconflow.com/v1", v41, 4096, true);
-        assert!(p["thinking_budget"] == json!(4096) && p["temperature"] == json!(1.0) && p["top_p"] == json!(0.95), "{p}");
-        // stopped for thinking too long: asked again without
-        assert_eq!(ask("https://api.siliconflow.com/v1", v41, 4096, false)["enable_thinking"], json!(false));
-        assert_eq!(ask("https://api.deepseek.com/v1", "deepseek-flash", 0, true)["thinking"], json!({"type": "disabled"}));
-        let p = ask("https://api.deepseek.com/v1", "deepseek-flash", 6144, true);
+        let p = ask("https://api.siliconflow.com/v1", v41, 4096);
+        assert!(p["thinking_budget"] == json!(32768) && p["temperature"] == json!(1.0) && p["top_p"] == json!(0.95), "{p}");
+        assert_eq!(ask("https://api.deepseek.com/v1", "deepseek-flash", 0)["thinking"], json!({"type": "disabled"}));
+        let p = ask("https://api.deepseek.com/v1", "deepseek-flash", 6144);
         assert!(p["thinking"]["type"] == json!("enabled") && p["reasoning_effort"] == json!("high"), "{p}");
         // every level, as each service calls it
         let at = |base: &str, model: &str, path: &str| Effort::ALL.map(|e| {
-            let p = ask(base, model, e.tokens(), true);
+            let p = ask(base, model, e.tokens());
             p.pointer(path).map_or("-".into(), |v| v.as_str().map_or(v.to_string(), String::from))
         });
         assert_eq!(at("https://api.deepseek.com/v1", "deepseek-flash", "/reasoning_effort"), ["low", "high", "high", "max"]);
         let sf = "https://api.siliconflow.com/v1";
-        assert_eq!(at(sf, v41, "/thinking_budget"), ["2048", "8192", "16384", "32768"]);
+        assert_eq!(at(sf, v41, "/thinking_budget"), ["32768"; 4], "never cut off in the middle: the word says how deep");
+        assert_eq!(at(sf, "Qwen/Qwen3-32B", "/thinking_budget"), ["2048", "32768", "32768", "32768"]);
         assert_eq!(at(sf, v41, "/enable_thinking"), ["true"; 4]);
         assert_eq!(at(sf, v41, "/reasoning_effort"), ["low", "-", "-", "max"]);
         assert_eq!(at(sf, "Qwen/Qwen3-32B", "/reasoning_effort"), ["-"; 4]);
@@ -598,13 +581,13 @@ mod tests {
         assert_eq!(at("https://api.openai.com/v1", "gpt-6", "/reasoning_effort"), ["low", "medium", "high", "xhigh"]);
         assert_eq!(at("http://localhost:11434/v1", "deepseek-v4:32b", "/reasoning_effort"), ["low", "high", "high", "max"]);
         assert_eq!(at("http://192.168.1.4:8000/v1", v41, "/chat_template_kwargs/reasoning_effort"), ["-", "-", "high", "max"]);
-        assert_eq!(ask("http://localhost:11434/v1", "deepseek-v4:32b", 0, true)["reasoning_effort"], json!("none"));
-        assert!(ask("https://api.openai.com/v1", "gpt-6", 0, true).get("reasoning_effort").is_none());
+        assert_eq!(ask("http://localhost:11434/v1", "deepseek-v4:32b", 0)["reasoning_effort"], json!("none"));
+        assert!(ask("https://api.openai.com/v1", "gpt-6", 0).get("reasoning_effort").is_none());
         // the answer keeps its room beside the thought
-        assert!(ask(sf, v41, 32_768, true)["max_tokens"].as_u64() >= ask(sf, v41, 0, true)["max_tokens"].as_u64().map(|n| n + 32_768));
-        assert_eq!(ask("https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash", 0, true)["reasoning"], json!({"enabled": false}));
-        assert_eq!(ask("http://192.168.1.4:8000/v1", v41, 0, true)["chat_template_kwargs"], json!({"thinking": false, "enable_thinking": false}));
-        let p = ask("http://192.168.1.4:8000/v1", "llama-4", 0, true);
+        assert!(ask(sf, v41, 32_768)["max_tokens"].as_u64() >= ask(sf, v41, 0)["max_tokens"].as_u64().map(|n| n + 90_000));
+        assert_eq!(ask("https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash", 0)["reasoning"], json!({"enabled": false}));
+        assert_eq!(ask("http://192.168.1.4:8000/v1", v41, 0)["chat_template_kwargs"], json!({"thinking": false, "enable_thinking": false}));
+        let p = ask("http://192.168.1.4:8000/v1", "llama-4", 0);
         assert!(["thinking", "reasoning", "chat_template_kwargs", "enable_thinking"].iter().all(|k| p.get(k).is_none()), "{p}");
     }
 
@@ -623,10 +606,10 @@ mod tests {
             let mut req = req.clone();
             req.model = model.into();
             for s in says {
-                let sent = ai.payload(&req, true);
+                let sent = ai.payload(&req);
                 assert!(ai.adapt(&sent, &req.model, &s.to_lowercase(), &mut Quiet), "{s}: {sent}");
             }
-            ai.payload(&req, true)
+            ai.payload(&req)
         };
         let p = after("https://api.openai.com/v1", "gpt-5.1", &["Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model."]);
         assert_eq!(p["reasoning_effort"], json!("high"), "{p}");

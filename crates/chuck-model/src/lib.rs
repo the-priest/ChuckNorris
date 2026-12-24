@@ -9,6 +9,7 @@
 
 mod anthropic;
 mod net;
+pub use net::cause as net_cause;
 pub use net::{follow, roots};
 mod ollama;
 mod openai;
@@ -29,18 +30,19 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How much a thinking model may think: a token budget sent to the API
-/// (0 = thinking off) and a clock (0 = none). Past the clock with no answer
-/// yet, the call is stopped and asked again with thinking off.
+pub use net::A_THOUGHT;
+
+/// How deep a thinking model is asked to think, in tokens (0: not at all).
+/// It is a depth and no limit: a thought takes the time and the length it
+/// takes. Whoever listens (`Sink::should_stop`) judges whether it still is one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reasoning {
     pub budget: u32,
-    pub max_think_secs: u32,
 }
 
 impl Default for Reasoning {
     fn default() -> Reasoning {
-        Reasoning { budget: 2048, max_think_secs: 90 }
+        Reasoning { budget: 2048 }
     }
 }
 
@@ -131,8 +133,6 @@ impl ChatRequest {
 /// Things worth telling the user while a call runs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
-    /// Thought this long without answering: asked again with thinking off.
-    ThinkCut { secs: u64 },
     /// A transient failure; trying again.
     Retrying { attempt: u32, why: String },
     /// The server refused an optional parameter; it was dropped.
@@ -225,7 +225,7 @@ pub enum ModelError {
     RateLimited,
     #[error("API error (HTTP {status}): {message}")]
     Http { status: u16, message: String },
-    #[error("Can't reach the API ({0}) — check your connection.")]
+    #[error("The AI's service can't be reached: {0}. Is this computer online?")]
     Network(String),
     #[error("The API went silent for too long. Try again.")]
     Timeout,
@@ -238,6 +238,17 @@ pub enum ModelError {
 }
 
 impl ModelError {
+    /// Only what went wrong, to stand within a sentence.
+    pub fn why(&self) -> String {
+        match self {
+            ModelError::Network(why) => why.clone(),
+            ModelError::Timeout => "it was silent for too long".into(),
+            ModelError::RateLimited => "it says there are too many requests just now".into(),
+            ModelError::Http { status, message } => format!("error {status}: {}", message.trim_end_matches('.')),
+            e => e.to_string().trim_end_matches('.').to_string(),
+        }
+    }
+
     /// Worth retrying: a dropped connection, a timeout, 429 or 5xx.
     pub fn transient(&self) -> bool {
         match self {

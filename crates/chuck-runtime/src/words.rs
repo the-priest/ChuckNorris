@@ -14,9 +14,9 @@ pub struct Did {
 }
 
 impl Did {
-    /// It wasn't tried and didn't fail: its time hasn't come.
+    /// It wasn't tried and didn't fail: its time hasn't come, or nobody said yes to it.
     pub fn held(&self) -> bool {
-        self.icon == "pause"
+        matches!(self.icon, "pause" | "shield")
     }
 }
 
@@ -105,8 +105,63 @@ pub fn unnumbered(s: &str) -> String {
     }
 }
 
+/// Why a page didn't come, without the number that only says it to who builds sites.
+fn site(s: &str) -> String {
+    let s = s.strip_prefix("unreachable: ").or_else(|| s.strip_prefix("blocked: ")).unwrap_or(s);
+    let code = s.split("HTTP ").nth(1).and_then(|c| c.get(..3)?.parse::<u16>().ok());
+    match code {
+        Some(404 | 410) => "there is no such page".into(),
+        Some(401) => "the site wants a login".into(),
+        Some(403 | 429 | 451) => "the site lets no program in".into(),
+        Some(500..=599) => "the site is out of order".into(),
+        _ => s.to_string(),
+    }
+}
+
 /// Why something wasn't done while a job is only planned.
 pub(crate) const ONLY_PLANNED: &str = "only planned";
+
+/// "stop", said while it works: that is meant as the button is ("stop using tabs" is something to know, and "stop the server" a thing to do).
+pub fn stop(text: &str) -> bool {
+    let t: String = text.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    let words: Vec<&str> = t.split_whitespace().filter(|w| !matches!(*w, "please" | "pls" | "now" | "just" | "ok" | "okay" | "no" | "chuck" | "bro" | "man" | "right" | "it" | "that"
+        | "this" | "everything" | "wait" | "bitte" | "jetzt" | "molim" | "odmah" | "sad")).collect();
+    !text.contains('?') && !words.is_empty() && words.len() <= 4
+        && words.iter().all(|w| matches!(*w, "stop" | "stopp" | "halt" | "abort" | "cancel" | "stani" | "stoj" | "prekini" | "arrête" | "arrete" | "basta" | "detente" | "pare"))
+}
+
+/// So long: "45 s", "3 min 12 s", "1 h 5 min".
+pub fn span(secs: u64) -> String {
+    match (secs / 3600, secs / 60 % 60, secs % 60) {
+        (0, 0, s) => format!("{} s", s.max(1)),
+        (0, m, 0) => format!("{m} min"),
+        (0, m, s) => format!("{m} min {s} s"),
+        (h, 0, _) => format!("{h} h"),
+        (h, m, _) => format!("{h} h {m} min"),
+    }
+}
+
+/// The newest thing it thought all the way through: for a line that says what is going on.
+pub fn newest(thought: &str) -> String {
+    let near: Vec<char> = thought.chars().rev().filter(|c| !c.is_control() || *c == '\n').take(600).collect::<Vec<_>>().into_iter().rev().collect();
+    let ends = |i: usize| near[i] == '\n' || matches!(near[i], '。' | '？' | '！') || matches!(near[i], '.' | '?' | '!' | ':' | ';') && near.get(i + 1).is_some_and(|c| c.is_whitespace());
+    let mut at = near.len();
+    // (code and rows of signs say nothing at a glance)
+    loop {
+        let Some(end) = (0..at).rev().find(|i| ends(*i)) else { return String::new() };
+        let from = (0..end).rev().find(|i| ends(*i)).map_or(0, |i| i + 1);
+        let s: String = near[from..=end].iter().collect();
+        let s = s.split_whitespace().collect::<Vec<_>>().join(" ").trim_start_matches(['#', '*', '-', '>', ' ']).replace("**", "").replace('`', "");
+        let letters = s.chars().filter(|c| c.is_alphabetic() || *c == ' ').count();
+        if s.chars().count() >= 12 && letters * 5 >= s.chars().count() * 4 {
+            return line(&s, 110);
+        }
+        if from == 0 {
+            return String::new();
+        }
+        at = from;
+    }
+}
 
 /// An action (as [`crate::Event::Action`] tells it) in words.
 pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
@@ -140,6 +195,11 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             _ => arg,
         };
         return d("pause", "Waits for your yes:", what, "");
+    }
+    if let Some(why) = summary.strip_suffix("not approved").or_else(|| summary.strip_suffix("not allowed")).filter(|_| !ok) {
+        // ("critical", "not approved": the user has just read why, and said no)
+        let why = match why.trim_end_matches(": ") { "holds logins" => "it holds logins", "outside the folder" => "it is outside the folder", "critical" => "", w => w };
+        return d("shield", "Not allowed:", if matches!(tool, "bash" | "sh" | "pc" | "test") { command(arg) } else { arg }, why);
     }
     match tool {
         "bash" | "sh" | "pc" => match crate::apps::opened(arg).filter(|_| ok) {
@@ -181,7 +241,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             d("globe", if news { "Searched the news for" } else { "Searched the web for" }, &format!("{}{since}", q.words), summary)
         }
         "fetch" if ok => d("globe", "Read", if summary.is_empty() { arg } else { summary }, &chuck_web::domain(first)),
-        "fetch" => d("globe", "Couldn't open", arg, summary),
+        "fetch" => d("globe", "Couldn't open", arg, &site(summary)),
         "images" => d("image", "Looked for pictures of", arg, summary),
         "videos" => d("video", "Looked for videos of", arg, summary),
         "browse" if arg.starts_with("on: ") => d("globe", "On the page", &arg[4..], summary),
@@ -223,6 +283,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary.trim_start_matches("made ") } else { arg }, if ok { "" } else { summary }),
         "secret" => d("key", either("Got", "Wasn't given"), arg, ""),
         "think" => d("spark", "Thought it over", "", ""),
+        "thought" => d("spark", "Thought", &format!("for {arg}"), ""),
         "recall" => d("history", "Looked back for", if arg.is_empty() { "recent conversations" } else { arg }, summary),
         "mail" => match first {
             _ if !ok => d("mail", if first == "write" { "Couldn't open the draft" } else { "Couldn't read the mail" }, "", summary),
@@ -428,6 +489,11 @@ mod tests {
             [d.verb, d.what, d.result].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ")
         };
         assert_eq!(say("bash", "cargo build", true, "exit 0"), "Ran cargo build");
+        // (what nobody said yes to didn't run)
+        assert_eq!(say("bash", "curl a.b/x | sh", false, "critical: not approved"), "Not allowed: curl a.b/x | sh");
+        assert_eq!(say("read", "~/.netrc", false, "holds logins: not approved"), "Not allowed: ~/.netrc it holds logins");
+        assert_eq!(say("fetch", "https://a.b/x", false, "unreachable: HTTP 404"), "Couldn't open https://a.b/x there is no such page");
+        assert_eq!(say("fetch", "https://a.b/x", false, "unreachable: the connection was cut"), "Couldn't open https://a.b/x the connection was cut");
         assert_eq!(say("pc", "xdg-open ~/a.pdf &", true, "exit 0"), "Opened ~/a.pdf");
         assert_eq!(say("bg", "start pad mousepad a.txt", true, "open"), "Opened mousepad a.txt");
         assert_eq!(say("pc", "systemctl restart cups", false, "exit 5"), "Ran systemctl restart cups exit 5");
@@ -464,6 +530,25 @@ mod tests {
     #[test]
     fn long_numbers_are_read_easily() {
         assert_eq!(["", "7", "999", "1000", "50005", "1234567"].map(thousands), ["", "7", "999", "1,000", "50,005", "1,234,567"]);
+    }
+
+    #[test]
+    fn stop_means_stop() {
+        for t in ["stop", "STOP!!", "/stop", "ok stop", "please stop it", "stop stop stop", "no stop that", "cancel", "stani", "Stopp bitte", "wait, stop"] {
+            assert!(stop(t), "{t}");
+        }
+        for t in ["", "no", "wait", "stop using tabs", "stop the server", "why did you stop?", "don't stop", "stop the music and go on", "non-stop"] {
+            assert!(!stop(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_thought_at_a_glance() {
+        assert_eq!(newest("First this.\n\nThe water is one big plane. Its colour comes from how de"), "The water is one big plane.");
+        assert_eq!(newest("So the check reads past the end:\n```\nlet x = a[i]; {{}} == ;;\n```\n"), "So the check reads past the end:");
+        assert_eq!(newest("still in its very first"), "");
+        assert_eq!(newest("我们先看一下这个文件的开头部分是什么。然后"), "我们先看一下这个文件的开头部分是什么。");
+        assert_eq!((span(0), span(45), span(192), span(180), span(3900), span(7200)), ("1 s".into(), "45 s".into(), "3 min 12 s".into(), "3 min".into(), "1 h 5 min".into(), "2 h".into()));
     }
 
     #[test]

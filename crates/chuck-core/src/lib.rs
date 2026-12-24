@@ -8,6 +8,7 @@ pub mod evidence;
 pub mod kernel;
 pub mod lean;
 pub mod models;
+pub mod tags;
 pub mod tex;
 pub mod types;
 

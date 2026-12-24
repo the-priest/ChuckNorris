@@ -14,6 +14,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ]),
     ("The job", &[
         ("Plan it first", "It looks at everything and says how it would do it. Nothing is changed until you say yes: /plan add a login. The map below the message box does the same", "/plan", "/plan "),
+        ("Stop", "So does saying “stop”, the button, or Esc. What was done stays, and it can carry on", "/stop", "/stop"),
         ("Carry on", "A job that paused goes on exactly where it stopped. Add what you like", "/continue", "/continue "),
         ("What changed", "Every change the last job made", "/diff", "/diff"),
         ("Put it back", "The project as it was before the last job", "/undo", "/undo"),

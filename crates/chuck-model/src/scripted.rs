@@ -114,6 +114,21 @@ impl ChatModel for Scripted {
             sink.think(t);
             return Ok(Outcome { reasoning: t.to_string(), finish: Some("stop".into()), model: req.model.clone(), usage: Some(Usage { prompt: 50, completion: 5, ..Usage::default() }), ..Outcome::default() });
         }
+        // `@thinks 3000\n…\n@says\n` first: it thinks that, over so many milliseconds, and then goes on
+        let (mut thought, mut text) = (String::new(), text);
+        if let Some((ms, (t, says))) = text.strip_prefix("@thinks ").and_then(|r| r.split_once('\n')).and_then(|(ms, r)| Some((ms.trim().parse::<u64>().ok()?, r.split_once("\n@says\n")?))) {
+            let letters: Vec<char> = t.chars().collect();
+            let pieces = letters.len().div_ceil((ms / 30).max(1) as usize).max(1);
+            let pause = std::time::Duration::from_micros(ms * 1000 / letters.len().div_ceil(pieces).max(1) as u64);
+            for p in letters.chunks(pieces) {
+                if sink.should_stop() {
+                    return Err(ModelError::Stopped);
+                }
+                sink.think(&p.iter().collect::<String>());
+                std::thread::sleep(pause);
+            }
+            (thought, text) = (t.to_string(), says.to_string());
+        }
         // `@call name {json}` lines are function calls, as the API returns them when tools were offered
         let mut calls = Vec::new();
         let text = if req.tools.is_some() && text.contains("@call ") {
@@ -143,7 +158,7 @@ impl ChatModel for Scripted {
         Ok(Outcome {
             usage: Some(Usage { prompt: (req.sent_chars() / 4) as u64 + 50, completion: (text.len() / 4) as u64 + 5,
                                 ..Usage::default() }),
-            text, reasoning: String::new(), finish: Some(if let Some(why) = cut { why } else if calls.is_empty() { "stop" } else { "tool_calls" }.into()),
+            text, reasoning: thought, finish: Some(if let Some(why) = cut { why } else if calls.is_empty() { "stop" } else { "tool_calls" }.into()),
             model: req.model.clone(), calls,
         })
     }

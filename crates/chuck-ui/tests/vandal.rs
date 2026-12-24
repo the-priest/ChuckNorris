@@ -154,8 +154,9 @@ fn sabotage(d: &mut Dice, home: &Path, chats: &Path, config: &Path) -> String {
             let p = d.of(&all);
             let t = std::fs::read_to_string(p).unwrap_or_default();
             // (what the AI is told of comes before the conversation itself, and begins further on in it)
-            // (and a card may name another one: the first thing said in it)
-            let first = t.split_once("\"entries\":").map_or(&t[..], |x| x.1).split("{\"k\":\"user\",").skip(1).find_map(|e| marks(e.split("{\"k\":").next().unwrap_or(""), 'm').into_iter().next()).unwrap_or_default();
+            // (and a card may name another one: the first thing said in it, before a job or during one)
+            let first = t.split_once("\"entries\":").map_or(&t[..], |x| x.1).split("{\"k\":\"").skip(1).filter(|e| e.starts_with("user\"") || e.starts_with("steer\""))
+                .find_map(|e| marks(e, 'm').into_iter().next()).unwrap_or_default();
             let half = t.char_indices().nth(t.chars().count() / 2).map_or(0, |(i, _)| i);
             let _ = std::fs::write(p, &t[..half]);
             format!("broke {first}")

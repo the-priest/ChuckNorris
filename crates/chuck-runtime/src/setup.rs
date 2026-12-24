@@ -181,16 +181,11 @@ pub fn thinking(s: &Settings) -> Thinking {
     }
 }
 
-/// How hard, how long and when a job thinks, as the settings have it.
+/// How hard and when a job thinks, as the settings have it.
 pub fn think_as(s: &Settings, cfg: &mut RuntimeConfig) {
     let deep = match thinking(s) { Thinking::Always(e) => Some(e), _ => None };
-    // (a deeper thought takes longer: the clock everybody starts with gives it the time, one somebody set is kept)
-    let clock = match (s.num("max_think_seconds", 90.0, 0.0, 1800.0) as u32, deep) {
-        (90, Some(Effort::High)) => 300,
-        (90, Some(Effort::Max)) => 900,
-        (n, _) => n,
-    };
-    cfg.reasoning = Reasoning { budget: deep.map_or(0, Effort::tokens), max_think_secs: clock };
+    // (how deep. How long that takes is up to it: see `musing`)
+    cfg.reasoning = Reasoning { budget: deep.map_or(0, Effort::tokens) };
     cfg.think_each_step = deep >= Some(Effort::High);
     cfg.think_to_plan = thinking(s) == Thinking::Smart;
     // no thinking keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
@@ -258,7 +253,9 @@ pub fn settle(m: &mut Models, account: &Account, live: &[String]) -> Result<Vec<
         m.vision = m.main.clone();
     }
     if account.local() && !live.is_empty() && !live.contains(&m.main) {
-        notes.push(format!("{} isn't on {} yet (it has: {})", m.main, p.name, live.join(", ")));
+        let on = if p.id == "custom" { "your service" } else { p.name };
+        let more = if live.len() > 6 { format!(" and {} more", live.len() - 6) } else { String::new() };
+        notes.push(format!("{} isn't on {on} (it has: {}{more})", m.main, live[..live.len().min(6)].join(", ")));
     }
     Ok(notes)
 }

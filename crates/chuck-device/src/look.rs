@@ -49,17 +49,41 @@ fn android(cmd: &str) -> String {
     chuck_daemon::read_only_problem(&rest.join("\n"), true)
 }
 
+/// Does it delete whole folders, or whatever fits a pattern? There is no Undo on another device, and nothing is kept
+/// there: only builds, caches and what lies in /tmp go without a word.
+fn deletes_folders(cmd: &str) -> bool {
+    cmd.split(['\n', ';', '&', '|']).any(|part| {
+        let words: Vec<&str> = part.split_whitespace().skip_while(|w| matches!(*w, "sudo" | "doas" | "env" | "command" | "nice") || w.contains('=')).collect();
+        let Some(first) = words.first().map(|w| w.rsplit('/').next().unwrap_or(w)) else { return false };
+        let named = |many: bool| words[1..].iter().filter(|w| !w.starts_with(['-', '>', '2'])).any(|w| (many || w.contains('*')) && !chuck_sandbox::made_again(w));
+        match first {
+            "rm" => named(words[1..].iter().any(|w| *w == "--recursive" || w.starts_with('-') && !w.starts_with("--") && w.contains(['r', 'R']))),
+            "find" if words.contains(&"-delete") || words.windows(2).any(|w| matches!(w[0], "-exec" | "-execdir" | "-ok") && w[1].ends_with("rm")) =>
+                words[1..].iter().take_while(|w| !w.starts_with(['-', '(', '!', '\\'])).any(|w| !chuck_sandbox::made_again(w)),
+            _ => false,
+        }
+    })
+}
+
+/// Why a critical command is one, for whoever is asked.
+pub fn why(cmd: &str) -> String {
+    if chuck_sandbox::classify_command(cmd) != chuck_sandbox::Level::Critical && deletes_folders(cmd) {
+        return "it deletes there for good: nothing on another device is kept, and there is no Undo".into();
+    }
+    chuck_sandbox::critical_why(cmd)
+}
+
 /// Can it destroy what nothing brings back?
 pub fn critical(dev: &Device, cmd: &str) -> bool {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    if chuck_sandbox::classify_command(cmd) == chuck_sandbox::Level::Critical {
+    if chuck_sandbox::classify_command(cmd) == chuck_sandbox::Level::Critical || dev.os != Os::Windows && deletes_folders(cmd) {
         return true;
     }
     match dev.os {
-        Os::Windows => rx(&R, r"(?i)format-volume|clear-disk|initialize-disk|remove-partition|\bdiskpart\b|\bformat\s+[a-z]:|remove-item\b.*-recurse.*(?:[a-z]:\\(?:\s|$|users|windows)|\$env:|~)|\bcipher\s+/w|bcdedit|vssadmin\s+delete|reset-computermachinepassword").is_match(cmd),
+        Os::Windows => rx(&R, r"(?i)format-volume|clear-disk|initialize-disk|remove-partition|\bdiskpart\b|\bformat\s+[a-z]:|(?:remove-item|\b(?:ri|rm|del|erase|rd|rmdir))\b[^\n;|]*\s(?:-r(?:ec(?:urse)?)?|/s)\b|\bcipher\s+/w|bcdedit|vssadmin\s+delete|reset-computermachinepassword").is_match(cmd),
         Os::Android => {
             static A: OnceLock<regex::Regex> = OnceLock::new();
-            rx(&A, r"(?i)master_clear|factory.?reset|\bwipe\b|recovery\s+--wipe|rm\s+-\w*r\w*\s+(?:/sdcard|/storage\S*|/data\S*|/)\s*(?:\*|/\*)?\s*$|pm\s+clear\b|\bdd\b|flash|content\s+delete").is_match(cmd)
+            rx(&A, r"(?i)master_clear|factory.?reset|\bwipe\b|recovery\s+--wipe|pm\s+clear\b|\bdd\b|flash|content\s+delete").is_match(cmd)
         }
         _ => false,
     }
@@ -91,9 +115,21 @@ mod tests {
             assert_ne!(problem(&phone, bad), "", "{bad}");
         }
         assert!(critical(&phone, "rm -rf /sdcard/*") && critical(&phone, "pm clear com.whatsapp") && !critical(&phone, "rm /sdcard/a.jpg"));
+        for gone in ["rm -rf /sdcard/DCIM", "rm -r '/sdcard/My Pictures'", "rm /sdcard/DCIM/Camera/*.jpg", "cd /sdcard && rm -rf WhatsApp", "find /sdcard/DCIM -name '*.jpg' -delete"] {
+            assert!(critical(&phone, gone) && why(gone).contains("no Undo"), "{gone}");
+        }
+        for fine in ["rm -rf /data/local/tmp/x", "rm /sdcard/a.jpg", "rm -f /sdcard/chuck.png", "ls -R /sdcard; echo rm"] {
+            assert!(!critical(&phone, fine), "{fine}");
+        }
+        for gone in ["Remove-Item -Recurse -Force D:\\Photos", "rd /s /q D:\\Photos", "rm -r C:\\Users\\me\\x", "del /s *.log"] {
+            assert!(critical(&win, gone), "{gone}");
+        }
+        assert!(!critical(&win, "Remove-Item C:\\a.txt") && !critical(&win, "Get-ChildItem -Recurse C:\\x"));
         assert!(critical(&win, "Format-Volume -DriveLetter D") && !critical(&win, "Restart-Service x"));
         let pc = Device::ssh("l", "h", None, Os::Linux);
         assert_eq!(problem(&pc, "systemctl --failed; df -h"), "");
         assert_ne!(problem(&pc, "sudo systemctl restart x"), "");
+        assert!(["sudo rm -rf /srv/www", "cd ~/app && rm -rf data", "rm -f *.db", "find /var/log -name '*.gz' -exec rm {} +"].iter().all(|c| critical(&pc, c)));
+        assert!(!["rm -rf /tmp/build", "cd ~/app && rm -rf node_modules dist && npm ci", "rm -f app.log", "find . -name '*.pyc'"].iter().any(|c| critical(&pc, c)));
     }
 }

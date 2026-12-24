@@ -1772,8 +1772,8 @@ pub fn research(web: Option<&chuck_web::Web>, sources: usize, chars: usize, tag:
     if tag == "search" {
         match web.search(what, sources.max(1)) {
             Ok(hits) => {
-                let mut out = format!("SEARCH {what}: {} results (at most two per site). These are a page's title and a line of it, not yet what it \
-                    says: ```fetch <url>``` the best two or three, in one reply\n", hits.len());
+                let mut out = format!("SEARCH {what}: {} (at most two per site). These are a page's title and a line of it, not yet what it \
+                    says: ```fetch <url>``` the best two or three, in one reply\n", crate::mail::many(hits.len(), "result"));
                 let today = chuck_web::dates::today();
                 for (i, h) in hits.iter().enumerate() {
                     let when = h.when.map(|w| format!(" ({})", w.told(today))).unwrap_or_default();
@@ -1783,7 +1783,7 @@ pub fn research(web: Option<&chuck_web::Web>, sources: usize, chars: usize, tag:
                     }
                 }
                 let first = hits.first().map(|h| chuck_web::domain(&h.url)).unwrap_or_default();
-                (true, format!("{} results{}", hits.len(), if first.is_empty() { String::new() } else { format!(", first: {first}") }), out)
+                (true, format!("{}{}", crate::mail::many(hits.len(), "result"), if first.is_empty() { String::new() } else { format!(", first: {first}") }), out)
             }
             Err(e) => (false, e.clone(), format!("[search {what}: {e}]")),
         }

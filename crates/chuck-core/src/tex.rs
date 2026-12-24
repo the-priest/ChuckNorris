@@ -514,7 +514,7 @@ pub fn apart(a: &Node, b: &Node) -> bool {
         || matches!((a, b), (Node::Text(t), n) if word(n) && t.ends_with(char::is_alphanumeric))
 }
 
-fn raised(c: char) -> Option<char> {
+pub(crate) fn raised(c: char) -> Option<char> {
     Some(match c {
         '0' => '⁰', '1' => '¹', '2' => '²', '3' => '³', '4'..='9' => char::from_u32('⁴' as u32 + c as u32 - '4' as u32)?, '+' => '⁺', '−' | '-' => '⁻', '=' => '⁼',
         '(' => '⁽', ')' => '⁾', 'n' => 'ⁿ', 'i' => 'ⁱ', 'x' => 'ˣ', 'y' => 'ʸ', 'k' => 'ᵏ', 'm' => 'ᵐ', 'a' => 'ᵃ', 'b' => 'ᵇ', 'T' => 'ᵀ', 't' => 'ᵗ', '′' => '′', '∘' | '°' => '°', '∗' => '*',
@@ -522,7 +522,7 @@ fn raised(c: char) -> Option<char> {
     })
 }
 
-fn lowered(c: char) -> Option<char> {
+pub(crate) fn lowered(c: char) -> Option<char> {
     Some(match c {
         '0'..='9' => char::from_u32('₀' as u32 + c as u32 - '0' as u32)?, '+' => '₊', '−' | '-' => '₋', '=' => '₌', '(' => '₍', ')' => '₎', 'i' => 'ᵢ', 'j' => 'ⱼ', 'n' => 'ₙ',
         'm' => 'ₘ', 'k' => 'ₖ', 'x' => 'ₓ', 'a' => 'ₐ', 'e' => 'ₑ', 'o' => 'ₒ', 't' => 'ₜ', 's' => 'ₛ', 'p' => 'ₚ', 'l' => 'ₗ', 'r' => 'ᵣ', 'u' => 'ᵤ', 'v' => 'ᵥ',

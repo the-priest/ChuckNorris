@@ -126,10 +126,6 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
 
     let fine = adw::PreferencesGroup::builder().title("Fine tuning").build();
     let more = adw::ExpanderRow::builder().title("For the curious").subtitle("Good as they are for DeepSeek V4.1 on SiliconFlow").build();
-    let think = adw::SpinRow::with_range(0.0, 1800.0, 10.0);
-    think.set_title("Longest one thought may take (seconds)");
-    think.set_subtitle("At 90, what suits the effort: High has 5 minutes, Max 15");
-    think.set_value(s.num("max_think_seconds", 90.0, 0.0, 1800.0));
     let stall = adw::SpinRow::with_range(0.0, 1800.0, 10.0);
     stall.set_title("Give up on a silent connection after (seconds)");
     stall.set_subtitle("0: what suits the service");
@@ -137,7 +133,6 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let native = adw::SwitchRow::builder().title("Tool calls as API functions")
         .subtitle("Off: Chuck writes them as text, so a file goes out as itself. Faster, and what works best on SiliconFlow")
         .active(s.map.get("native_tools").and_then(|v| v.as_bool()) == Some(true)).build();
-    more.add_row(&think);
     more.add_row(&stall);
     more.add_row(&native);
     fine.add(&more);
@@ -202,7 +197,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         s.set("think_when_stuck", stuck.is_active().into());
         s.set("check_facts", facts.is_active().into());
         s.set("find_cause", cause.is_active().into());
-        s.set("max_think_seconds", (think.value() as i64).into());
+        s.map.remove("max_think_seconds"); // (an older Chuck stopped a thought by the clock)
         if stall.value() > 0.0 {
             s.set("stall_seconds", (stall.value().max(20.0) as i64).into());
         } else {

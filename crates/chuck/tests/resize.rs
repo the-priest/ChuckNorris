@@ -231,3 +231,49 @@ fn a_window_that_changes_its_size_leaves_nothing_behind() {
         }
     });
 }
+
+/// A question stands there once, whole, with what is typed under it, whatever the window does meanwhile, and the answer
+/// that arrives is the one that was typed.
+#[test]
+fn a_question_stays_whole_while_the_window_changes() {
+    if !Command::new("tmux").arg("-V").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no tmux");
+        return;
+    }
+    let seed = 7_000_001;
+    let mut d = Dice(seed);
+    let home = home(seed, vec![
+        "First this.\n\n```ask\nWhich colour should the front page have, given that the old one was thought to be a little too dark by nearly everybody?\n- Blue, like the logo\n- Green\n- Something else entirely\n```".into(),
+        "```write colour.txt\nasked\n```".into(),
+        "```done\nThe page is as you said: FINALWORD.\n```".into(),
+    ]);
+    let t = Tmux(format!("chuck-resize-{seed}-{}", std::process::id()));
+    t.run(&["new-session", "-d", "-x", "100", "-y", "30", &format!("cd '{0}/proj'; export HOME='{0}' XDG_RUNTIME_DIR='{0}' LANG=C.UTF-8; '{1}' chat; echo left; sleep 100", home.display(), env!("CARGO_BIN_EXE_chuck"))]);
+    t.wait("to leave");
+    t.run(&["send-keys", "-l", "make the page"]);
+    t.run(&["send-keys", "Enter"]);
+    t.wait("your own answer");
+    for part in ["Gre", "en with a", " little gold ", "at the edges"] {
+        for _ in 0..4 {
+            resized(&t, &mut d);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        t.run(&["send-keys", "-l", part]);
+    }
+    let none = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let since = Instant::now();
+    while !none(&t.all()).ends_with(">Greenwithalittlegoldattheedges") {
+        assert!(since.elapsed() < Duration::from_secs(20), "the answer isn't there as it was typed:\n{}", t.all());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let all = none(&t.all());
+    for once in ["Whichcolourshould", "darkbynearlyeverybody?", "1.Blue,likethelogo", "2.Green", "3.Somethingelseentirely", "typeanumber,oryourownanswer", "Greenwithalittlegoldattheedges"] {
+        assert_eq!(all.matches(once).count(), 1, "{once} is not there once:\n{}", t.all());
+    }
+    t.run(&["send-keys", "Enter"]);
+    t.wait("FINALWORD");
+    drop(t);
+    let kept = Command::new("grep").args(["-rlF", "Green with a little gold at the edges"]).arg(home.join(".local/share/chucknorris")).output().unwrap();
+    assert!(!kept.stdout.is_empty(), "the answer that was typed isn't the one that arrived");
+    let _ = std::fs::remove_dir_all(home);
+}

@@ -20,6 +20,7 @@ mod hear;
 mod hints;
 pub mod lead;
 pub mod loops;
+pub mod musing;
 pub mod mail;
 mod make;
 pub mod apps;
@@ -173,7 +174,7 @@ impl Default for RuntimeConfig {
             models: Models::default(),
             // DeepSeek's Flash models think by default, and in a tool loop that is where a job's time goes
             // (and, at worst, a whole budget thought through with nothing said): off unless asked for
-            reasoning: Reasoning { budget: 0, ..Reasoning::default() },
+            reasoning: Reasoning { budget: 0 },
             ask_wait: crate::lead::ASK_WAIT,
             // calls written as fenced blocks: a file goes out as itself, not JSON-escaped (fewer tokens),
             // and a reply cut mid-file continues as text. Function calls stay an option (Settings)

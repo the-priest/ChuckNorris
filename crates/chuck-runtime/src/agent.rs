@@ -2,6 +2,7 @@
 //! conversation kept within the context.
 
 use crate::events::{Event, Events};
+use crate::musing::{self, Lost, Watch};
 use crate::RuntimeConfig;
 use chuck_core::{AgentId, Kernel};
 use chuck_tools::torn::{self, Torn};
@@ -31,6 +32,8 @@ pub enum Halt {
     Stopped,
     /// The API failed after its own retries.
     Model(String),
+    /// Somebody spoke to it while it was only thinking: they are heard first. What it had thought until then.
+    Spoken(String),
 }
 
 impl Halt {
@@ -39,6 +42,7 @@ impl Halt {
             Halt::Killed(why) => format!("stopped by the kernel: {why}"),
             Halt::Stopped => "stopped by you".into(),
             Halt::Model(e) => e.clone(),
+            Halt::Spoken(_) => "spoken to".into(),
         }
     }
 }
@@ -433,7 +437,6 @@ struct Stuck {
 }
 
 enum Place {
-    Thought,
     Text,
     Call(usize),
 }
@@ -446,8 +449,11 @@ struct AgentSink<'a> {
     got: String,
     checked: usize,
     stuck: Option<Stuck>,
-    /// The newest of its thoughts (a thought can go round in circles, too).
-    musing: String,
+    /// What it thinks, and where that stopped being a thought (it is stopped there, too).
+    mind: &'a mut Mind,
+    lost: Option<Lost>,
+    /// Has somebody said something to it?
+    heard: Option<&'a dyn Fn() -> bool>,
     /// When the call began, what has streamed in so far (characters of
     /// reasoning, of reply), and when the agent's line last said so.
     t0: std::time::Instant,
@@ -466,6 +472,62 @@ struct AgentSink<'a> {
     /// How much of its words has been shown, and when.
     typed: usize,
     typed_at: Option<std::time::Instant>,
+}
+
+/// Its thoughts about one step, over as many calls as they take.
+#[derive(Default)]
+struct Mind {
+    watch: Watch,
+    /// What calls before this one had worked out.
+    before: String,
+    since: Option<std::time::Instant>,
+    /// When it was last shown.
+    shown: Option<std::time::Instant>,
+}
+
+impl Mind {
+    /// The end of one call's thoughts, with more of them to come: what they came to is kept.
+    fn turn(&mut self, lost: Option<&Lost>, most: usize) {
+        let new = std::mem::take(&mut self.watch);
+        self.before = musing::gist(&format!("{}\n\n{}", self.before, new.sound(lost)), most);
+    }
+
+    /// (a few times a second: the newest of it)
+    fn show(&mut self, ctx: &Ctx, id: AgentId) {
+        let since = *self.since.get_or_insert_with(std::time::Instant::now);
+        if self.shown.is_some_and(|t| t.elapsed() < Duration::from_millis(350)) {
+            return;
+        }
+        self.shown = Some(std::time::Instant::now());
+        let t = &self.watch.text;
+        // (from the beginning of a paragraph: lines made of it stay the lines they were)
+        let near = |mut i: usize| { while !t.is_char_boundary(i) { i += 1 } i };
+        let from = t[..near(t.len().saturating_sub(1500))].rfind('\n').map_or(0, |i| i + 1).max(near((t.len() / 6000).saturating_sub(1) * 6000));
+        ctx.events.emit(Event::Thinking { id, secs: since.elapsed().as_secs(), text: t[from..].to_string(), done: false });
+    }
+
+    /// It has begun to answer, or was stopped: the thought is over.
+    fn close(&mut self, ctx: &Ctx, id: AgentId) {
+        if let Some(t) = self.since.take() {
+            self.turn(None, 60_000);
+            let text = std::mem::take(self).before;
+            ctx.events.emit(Event::Thinking { id, secs: t.elapsed().as_secs(), text, done: true });
+        }
+    }
+}
+
+/// So many times it may lose its way in one step, thinking (after that it is asked to act without), and so many replies
+/// one thought may fill.
+const ASTRAY: u32 = 2;
+const REPLIES: u32 = 12;
+
+/// It thinks on where it was: what it is told, and what it had thought.
+fn think_on(why: &str, mind: &Mind) -> String {
+    if mind.before.trim().is_empty() {
+        return format!("[{why}]");
+    }
+    format!("[{why} What you had thought until then follows. It is yours: go on from its end, don't start over, and act as soon as you \
+        know enough.]\n<thoughts_so_far>\n{}\n</thoughts_so_far>", mind.before)
 }
 
 /// May another call be paid for? Err: the limit that's reached.
@@ -600,7 +662,6 @@ impl AgentSink<'_> {
     /// when it had got nowhere), and which part of it looped.
     fn unstick(&mut self, s: &Stuck, tags: &[&str]) -> (String, String) {
         match s.place {
-            Place::Thought => (String::new(), "thinking".into()),
             Place::Text => {
                 self.got.truncate(s.circle.at);
                 // words with nothing done in them aren't worth keeping: the next try says them better
@@ -671,9 +732,9 @@ impl AgentSink<'_> {
         self.shown = Some(std::time::Instant::now());
         let secs = self.t0.elapsed().as_secs();
         let what = if self.wrote > 0 {
-            format!("writing · ~{} tokens · {secs}s", (self.wrote / 4).max(1))
+            format!("writing · ~{} · {secs}s", crate::mail::many((self.wrote / 4).max(1), "token"))
         } else {
-            format!("thinking · ~{} tokens · {secs}s", (self.thought / 4).max(1))
+            format!("thinking · ~{} · {secs}s", crate::mail::many((self.thought / 4).max(1), "token"))
         };
         self.ctx.kernel.progress(self.id, &what);
     }
@@ -682,23 +743,15 @@ impl AgentSink<'_> {
 impl Sink for AgentSink<'_> {
     fn think(&mut self, c: &str) {
         self.thought += c.len();
-        self.musing.push_str(c);
-        if self.musing.len() > 48_000 {
-            let mut from = self.musing.len() - 24_000;
-            while !self.musing.is_char_boundary(from) {
-                from += 1;
-            }
-            self.musing.drain(..from);
+        if self.lost.is_none() {
+            self.lost = self.mind.watch.more(c);
         }
-        if self.stuck.is_none() && self.thought >= self.checked + 1024 {
-            self.checked = self.thought;
-            self.stuck = crate::loops::text(&self.musing).map(|circle| Stuck { place: Place::Thought, circle });
-        }
+        self.mind.show(self.ctx, self.id);
         self.progress();
     }
     fn delta(&mut self, c: &str) {
-        if self.got.is_empty() {
-            self.checked = 0; // (counted its thoughts until now)
+        if self.got.is_empty() && !c.trim().is_empty() {
+            self.mind.close(self.ctx, self.id);
         }
         self.got.push_str(c);
         if self.stuck.is_none() && self.got.len() >= self.checked + 512 {
@@ -719,6 +772,9 @@ impl Sink for AgentSink<'_> {
     }
     fn call(&mut self, i: usize, name: &str, piece: &str) {
         let i = i.min(255);
+        if self.calls.is_empty() {
+            self.mind.close(self.ctx, self.id);
+        }
         while self.calls.len() <= i {
             self.calls.push((String::new(), String::new()));
         }
@@ -739,8 +795,11 @@ impl Sink for AgentSink<'_> {
     }
     fn notice(&mut self, n: Notice) {
         let text = match n {
-            Notice::ThinkCut { secs } => format!("Thought for {secs} s without answering: asked again with thinking off"),
-            Notice::Retrying { attempt, why } => format!("Trying again ({attempt}): {why}"),
+            Notice::Retrying { attempt, why } => {
+                // (it begins its thought anew)
+                self.mind.watch = Watch::default();
+                format!("Trying again ({attempt}): {why}")
+            }
             Notice::OptionDropped(o) => format!("The AI's service doesn't take `{o}`: sent without it"),
         };
         let who = self.ctx.kernel.ps(true).into_iter().find(|p| p.pid == self.id).map(|p| p.name).unwrap_or_default();
@@ -748,7 +807,7 @@ impl Sink for AgentSink<'_> {
         self.ctx.events.emit(Event::Notice { id: self.id, text });
     }
     fn should_stop(&self) -> bool {
-        self.stuck.is_some() || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
+        self.stuck.is_some() || self.lost.is_some() || self.wrote == 0 && self.heard.is_some_and(|h| h()) || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
     }
 }
 
@@ -789,13 +848,27 @@ pub fn think_with(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
 /// each: the agent's own, the full `max_tokens`).
 pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
                 reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<String, Halt> {
-    think_told(ctx, id, model, convo, tags, reasoning, max_tokens).map(|r| r.0)
+    think_told(ctx, id, model, convo, tags, reasoning, max_tokens, None).map(|r| r.0)
 }
 
-/// [`think_as`], and what the AI (and nobody else) is to hear about its reply when it had to be stopped.
-pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
-                reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<(String, Option<String>), Halt> {
+/// [`think_as`], and what the AI (and nobody else) is to hear about its reply when it had to be stopped. `heard`: whether
+/// somebody spoke to it, which ends a thought ([`Halt::Spoken`]); a reply that has begun is heard out.
+#[allow(clippy::too_many_arguments)]
+pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str], reasoning: Option<chuck_model::Reasoning>,
+                max_tokens: Option<u32>, heard: Option<&dyn Fn() -> bool>) -> Result<(String, Option<String>), Halt> {
+    let mut mind = Mind::default();
+    let r = think_through(ctx, id, model, convo, tags, (reasoning, max_tokens), heard, &mut mind);
+    mind.close(ctx, id);
+    r
+}
+
+#[allow(clippy::too_many_arguments)]
+fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str], (reasoning, max_tokens): (Option<chuck_model::Reasoning>, Option<u32>),
+                heard: Option<&dyn Fn() -> bool>, mind: &mut Mind) -> Result<(String, Option<String>), Halt> {
     let mut told = None;
+    // how often its thoughts lost their way, how often one went on in another reply, and what it hears about that
+    let (mut astray, mut replies, mut aside) = (0, 0, None::<String>);
+    let keep = (room(ctx, model) / 5).min(48_000);
     let tools = ((ctx.cfg.native_tools != convo.other_way) && !tags.is_empty()).then(|| crate::schemas::tools(tags));
     let mut msgs = convo.msgs.clone();
     let mut text = String::new();
@@ -826,6 +899,9 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
         }
         ctx.kernel.note(id, "waiting for the model's first word");
         let (base, asked) = (msgs.len(), msgs.last().cloned());
+        if let Some(a) = &aside {
+            add_to_ask(&mut msgs, a);
+        }
         if let Some(note) = &go_on {
             if text.trim().is_empty() {
                 add_to_ask(&mut msgs, note);
@@ -842,7 +918,7 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
         let first = go_on.is_none();
         let mut req = ChatRequest::new(model, sent);
         req.reasoning = reasoning.unwrap_or(ctx.cfg.reasoning);
-        if mute > 0 {
+        if mute > 0 || astray > ASTRAY {
             req.reasoning.budget = 0; // (it was all thought away)
         }
         // a continuation gets the full budget: the reply was cut, so it IS a long one (and one in the middle of a
@@ -852,8 +928,9 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
         req.max_tokens = if first { max_tokens.unwrap_or(full) } else { full };
         // the text of a file goes on as text (a cut function call can't be continued as one)
         req.tools = if in_a_file { None } else { tools.clone() };
-        req.unstick = circles > 0;
-        let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, musing: String::new(),
+        // (the penalty on words already said grows with every word: a long thought can't be written under it)
+        req.unstick = (circles > 0 || astray > 0) && req.reasoning.budget == 0;
+        let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, mind, lost: None, heard,
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
                                    live: None, live_at: None, fenced_write: false,
                                    tags: if first { tags } else { &[] }, typed: 0, typed_at: None };
@@ -862,6 +939,44 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
             sink.live_file(true); // the file as the reply left it
         }
         ctx.kernel.release(id);
+        let ended = |r: &Result<chuck_model::Outcome, ModelError>| matches!(r, Err(ModelError::Stopped)) && !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id);
+        let lost = sink.lost.take().filter(|_| ended(&r));
+        // they spoke to it while it was thinking: heard now, and not when the thought is over
+        if lost.is_none() && ended(&r) && sink.stuck.is_none() && sink.wrote == 0 && heard.is_some_and(|h| h()) {
+            let usage = sink.so_far(&req);
+            if usage.completion > 0 {
+                book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+            }
+            let mut so_far = std::mem::take(&mut sink.mind.before);
+            so_far.push_str("\n\n");
+            so_far.push_str(sink.mind.watch.sound(None));
+            return Err(Halt::Spoken(musing::gist(&so_far, keep / 2)));
+        }
+        // its thoughts went round in circles, or stopped making sense: it goes on from where they still did
+        if let Some(l) = &lost {
+            let usage = sink.so_far(&req);
+            book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+            sink.mind.turn(Some(l), keep);
+            let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
+            let (why, says) = match l {
+                Lost::Circle { what, .. } => (format!("Your thoughts went round in circles and were stopped there. What kept coming back: `{}`. \
+                    Take that as settled, whichever way looks more likely, and don't weigh it again.", what.replace('`', "'")),
+                    "Its thoughts were going round in circles: it goes on from where they were still getting somewhere"),
+                Lost::Garbage { what, .. } => (format!("Your thoughts stopped making sense and were stopped there. They had become: `{}`.", what.replace('`', "'")),
+                    "Its thoughts no longer made sense: it goes on from where they still did"),
+            };
+            crate::snag(&ctx.events, id, &who, "runaway thought", &why);
+            astray += 1;
+            if astray <= ASTRAY + 2 {
+                ctx.events.emit(Event::Step { id, text: says.into() });
+                aside = Some(think_on(&why, sink.mind));
+                continue;
+            }
+            told = Some(format!("[{why}]"));
+        }
+        let r = if lost.is_some() {
+            Ok(chuck_model::Outcome { finish: Some("stop".into()), usage: Some(sink.so_far(&req)), model: req.model.clone(), ..Default::default() })
+        } else { r };
         // a reply caught in a loop: stopped at once. What came before the loop is kept when there is something in it;
         // when there isn't, it is asked again, and nobody has to read or run what it was writing
         let r = match (r, sink.stuck.take()) {
@@ -918,8 +1033,8 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
             Err(e) if e.transient() && outage < ctx.cfg.outage_wait => {
                 let pause = Duration::from_secs(match outage.as_secs() { 0..=59 => 15, 60..=599 => 60, _ => 300 })
                     .min((ctx.cfg.outage_wait / 10).max(Duration::from_millis(100)));
-                ctx.events.emit(Event::Notice { id, text: format!("The AI's service isn't answering ({}). Trying again in {:.0} s; \
-                    the job waits (Stop ends it)", chuck_core::evidence::clip(&e.to_string(), 120), pause.as_secs_f64()) });
+                ctx.events.emit(Event::Notice { id, text: format!("The AI's service isn't answering: {}. Trying again in {:.0} s; \
+                    the job waits for it (Stop ends it)", chuck_core::evidence::clip(&e.why(), 120), pause.as_secs_f64()) });
                 ctx.kernel.note(id, "waiting for the API");
                 let until = std::time::Instant::now() + pause;
                 while std::time::Instant::now() < until {
@@ -967,6 +1082,14 @@ pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
         let usd = dollars(ctx, id, &usage, &out.model);
         book(ctx, id, &usage, usd);
         if out.was_cut() && out.text.trim().is_empty() && out.calls.is_empty() {
+            // a thought longer than one reply, or one the line broke off in the middle of: it goes on in the next
+            if mind.watch.text.len() >= chuck_model::A_THOUGHT && replies < REPLIES {
+                replies += 1;
+                mind.turn(None, keep);
+                aside = Some(think_on(if out.broke() { "The connection broke in the middle of your thought." }
+                    else { "Your thought filled the whole length a reply may have." }, mind));
+                continue;
+            }
             if mute == 2 {
                 break;
             }

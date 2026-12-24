@@ -362,6 +362,8 @@ struct State {
     /// What each agent just changed in a file, for the line that says so.
     changed: HashMap<AgentId, String>,
     at_work: HashMap<AgentId, AtWork>,
+    /// More than its last lines are shown of what it thinks.
+    reads_along: Rc<Cell<bool>>,
     /// The cards that wait for an answer.
     waiting: Vec<Waits>,
     /// Screenshots pasted for the next message.
@@ -772,6 +774,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
         }
         Event::Typing { .. } => {}
+        Event::Thinking { id, secs, text, done } if st.is_lead(id) => {
+            if done { st.thought(id, secs, &text) } else { st.thinks(id, secs, &text) }
+        }
+        Event::Thinking { .. } => {}
         Event::Folder { path } => {
             // a job on the computer that opened a project of its own: its checkpoints and changes are there
             st.say("step", format!("Working in {}", tilde(&path)));
@@ -1137,6 +1143,16 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     if st.running.is_some() {
         // a command is one while a job runs, too
         let (mut words, mut there) = (text.clone(), false);
+        // ("stop" is no news for the AI. Said to a question, it is the answer)
+        if images.is_empty() && chuck_runtime::words::stop(&text) && (text.starts_with('/') || !st.waiting.iter().any(Waits::open)) {
+            st.add(Entry::Steer { text });
+            st.auto_cancel.set(true);
+            st.voice.stop();
+            if let Some(r) = &st.running {
+                r.stop.store(true, Ordering::SeqCst);
+            }
+            return st.save();
+        }
         if images.is_empty() && !st.behind && (slash::known(&text) || slash::mistyped(&text)) {
             if let Some(more) = text.strip_prefix("/continue") {
                 if more.trim().is_empty() {
@@ -2248,7 +2264,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), listed: RefCell::new(Vec::new()), stage: clamp, glide, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
-        models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
+        reads_along: Rc::default(), models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), coming: Rc::default(), unsent_pics: HashMap::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),

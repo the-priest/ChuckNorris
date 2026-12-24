@@ -38,6 +38,7 @@ Three ideas hold it together:
 | `exec`, `command` | carrying out a reply; where a command runs and what is asked first |
 | `agent` | a model call, and the conversation kept within the model's context |
 | `loops` | finds a reply, a thought or a call that repeats itself, and where it began to |
+| `musing` | reads along while the model thinks, and says when a thought is lost: in circles, counting, or no language any more |
 | `facts` | holds an answer against what was run and read, before the user sees it |
 | `hints` | the fact that goes with a failure: who holds the port, what the command is called |
 | `hands` | other devices, the screen, health checks, programs left running, the plan |
@@ -121,6 +122,12 @@ that pays: at the first step of a job that needs a plan, after something failed,
 step, always equally deep: a service that is asked for another depth reads the whole conversation anew, at the full price.
 How this is asked for differs per service, and `openai.rs` knows each one's way (`Dial`); a level a service doesn't know
 becomes the next one it does.
+
+A thought has no clock and no length. `musing::Watch` gets every piece of it as it comes, and has four judges: passages that repeat to the
+letter (`loops`), pages in which hardly a word is new, lines that only count, and text that is no language (three samples in a row). Each was
+set on 5,000 real texts, code and prose in many languages, until only tables made by machines looked lost to it. A lost thought is cut back to
+where it was sound and handed to the model again (`think_on`), with thinking still on: twice, then it is asked to act without. The same way
+a thought goes on that filled a whole reply, whose line broke, or into which the user spoke (`Halt::Spoken`).
 
 A reply has a limit, a file hasn't. When a reply ends in the middle of a file, what there is of it is on the disk
 already (`agent::on_disk`), its text leaves the conversation (`shelve`), and the model is told the last lines and goes on

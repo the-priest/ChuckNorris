@@ -179,9 +179,11 @@ fn killed(h: &Home) {
     let on = || std::fs::read_to_string(h.0.join(format!("box.{}", one.id()))).is_ok_and(|t| t.contains("a thought"));
     assert!((0..600).any(|_| { std::thread::sleep(Duration::from_millis(100)); on() }), "it isn't in the first window's box");
     let two = h.window("", 1200);
+    // (asked while it lives: what a killed one was just writing down is half a file)
+    assert!((0..50).any(|_| on() || { std::thread::sleep(Duration::from_millis(40)); false }), "it is gone from the first window's box");
     let _ = one.kill();
     let _ = one.wait();
-    assert_eq!((h.seen(one.id()).0.as_str(), two.0.as_str()), ("a thought half wri", ""));
+    assert_eq!(two.0, "");
     kill("300 say job slow: go; 700 say a word in between; 1000 type and then", "and then");
     // (what a killed one left running, the next one ends)
     h.window("", 1200);

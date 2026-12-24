@@ -296,7 +296,7 @@ impl Ledger {
             prev = e["hash"].as_str().unwrap_or("").to_string();
         }
         Verified { ok: true, count: entries.len(), first_bad: None,
-                   message: format!("chain intact across {} entries", entries.len()) }
+                   message: format!("chain intact across {} {}", entries.len(), if entries.len() == 1 { "entry" } else { "entries" }) }
     }
 }
 

@@ -10,6 +10,7 @@ use gtk::{gdk, glib};
 use hands::{complaints, on_screen, press, root, words};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,6 +43,9 @@ fn main() {
     let now = Arc::new(Mutex::new("the start".to_string()));
     let wrong = complaints(&now);
     let done = Rc::new(Cell::new(false));
+    // (how long the AI takes for a reply: the second time so long that a stop comes in the middle)
+    let takes = Arc::new(AtomicU64::new(150));
+    let t2 = takes.clone();
     let (mut step, mut waited, d2, n2, h2) = (0, 0, done.clone(), now.clone(), home.clone());
     let kept = move || std::fs::read_dir(h2.join(".local/share/chucknorris/bench")).map(|d| d.count()).unwrap_or(0);
     glib::timeout_add_local(Duration::from_millis(60), move || {
@@ -63,11 +67,17 @@ fn main() {
                 assert!(t.contains("What came out right (1)") && t.contains("There is no longest.sh") && t.contains("Writes a small program"), "{t}");
                 assert_eq!(kept(), 1);
                 assert!(button("Read what was said").is_some());
+                t2.store(2000, SeqCst);
                 button("Try again").unwrap().emit_clicked();
                 true
             },
             4 => t.matches("small jobs, each").count() >= 2 && { say("/bench stop"); true },
-            5 => t.contains("trial stops") && kept() == 2 && { say("/bench stop"); true },
+            5 => t.contains("trial stops") && kept() == 2 && t.contains("was stopped") && {
+                // (four at once: those that had begun may be told, no other one begins)
+                assert_eq!(t.matches("Writes a long file without a gap").count(), 2, "the stop came too late:\n{t}");
+                say("/bench stop");
+                true
+            },
             6 => t.contains("Nothing is being tried out."),
             _ => { d2.set(true); root().unwrap().close(); return glib::ControlFlow::Break; }
         };
@@ -76,12 +86,12 @@ fn main() {
         }
         glib::ControlFlow::Continue
     });
-    let model = Arc::new(Scripted::new().respond(|r| {
+    let model = Arc::new(Scripted::new().respond(move |r| {
         let all = r.messages.iter().map(|m| m["content"].to_string()).collect::<String>();
         if all.contains("how are you") {
             return "I am well.".into();
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(takes.load(SeqCst)));
         if !all.contains("colour is the front door") { "All done.".into() } else if all.contains("teal") { "Teal.".into() } else { "```read notes.txt\n```".into() }
     }));
     chuck_ui::run(chuck_ui::Options { model: Some(model), folder: Some(home.clone()), shot: Some((home.join("end.png"), 100_000)), width: 1100, height: 1400, ..Default::default() });

@@ -329,25 +329,61 @@ pub(crate) fn halves(block: &str, there: &dyn Fn(&str) -> bool) -> (String, Stri
 }
 
 /// Is what stands before a command said to the user, for them to run: "If you
-/// ever want to undo it:", "Run this on it and paste what it prints:"? What it
-/// says of itself ("I'll start it, so you can look") is no such thing.
+/// ever want to undo it:", "Run this in a terminal and paste what it prints:"?
+/// Only who the sentence itself speaks to counts: "Checking if you have Docker:",
+/// "Starting it so you can try it:" and "The packages you need:" speak of its own work.
 pub(crate) fn to_the_user(before: &str) -> bool {
-    static R: OnceLock<[regex::Regex; 3]> = OnceLock::new();
-    let [me, cue, undo] = R.get_or_init(|| [
+    static R: OnceLock<[regex::Regex; 5]> = OnceLock::new();
+    let [me, lead, main, wish, looks] = R.get_or_init(|| [
         re(r"\b(?:I|(?i:my|we|let me|let['’]s|let us|ich|yo))\b"),
-        re(concat!(r"(?i)\b(?:if|when|whenever|once|in case|should|unless) (?:you|you['’](?:d|re|ll|ve))\b",
-            r"|\byou (?:can|could|may|might)(?: \w+)? (?:run|undo|revert|remove|uninstall|delete|start|restart|stop|update|open|try|use|install|change|check|go|put|bring|get|do|repeat|always)\b",
-            r"|\byou(?:['’]ll)? (?:need|have|only need|just need|only have) to\b|\b(?:yourself|by hand|next time|any ?time you|for you to run)\b",
-            r"|\b(?:run|type|paste|enter|execute|use|copy) (?:this|these|it|the following|that)\b[^.]{0,80}\b(?:in (?:a|your|the) terminal|on (?:it|that|the other|your)|there|and (?:paste|send|tell|show|copy|let me know)|later)\b",
-            r"|\b(?:wenn|falls|sobald) (?:du|sie)\b|\b(?:du kannst|kannst du|sie können|können sie)\b|\b(?:ako|kad) (?:želiš|zelis|hoćeš|hoces|želite|zelite|hoćete|budeš|budes)\b|\b(?:možeš|mozes|možete|mozete) (?:\w+ )?\w+ti\b",
-            r"|\bsi (?:tu|vous) \w+|\b(?:tu peux|vous pouvez)\b|\bsi (?:quieres|deseas|necesitas|quiere|desea)\b|\b(?:puedes|puede)\b|\bse vuoi\b|\b(?:puoi|può)\b|\bse (?:quiser|quiseres)\b")),
-        re(r"(?i)^\W*(?:how )?to (?:undo|revert|roll back|go back|uninstall|put (?:it|them|everything|that) back|bring (?:it|them) back)\b"),
+        // (what a sentence may begin with before it begins)
+        re(r"(?i)^[\W\d_]*(?:(?:and|or|but|then|also|later|now|finally|done|ok|okay|afterwards?|after that|from now on|for later|of course|instead|alternatively|otherwise|if so|here|und|oder|später|i|ili|et|ou|y|también|o|e)\b[\s,:]+)*"),
+        re(concat!(r"(?i)^(?:if|when|whenever|once|in case|should|unless|as soon as|(?:the )?next time) you(?:['’](?:d|re|ll|ve))?\b|^next time,",
+            r"|(?:^|[,;:–—]\s(?:(?:and|but|then|now|later|so)\s)?|\b(?:and|but|or)\s)you(?:['’]ll)?(?: (?:always|still|only|just|also|then))* (?:can|could|may|might|(?:need|have) to)\b",
+            r"|^(?:run|type|paste|enter|execute|copy|use|try|do) (?:this|these|it|the following|that)\b[^.]{0,80}(?:\bin(?:to)? (?:a|your|the) (?:terminal|shell|console)\b|\bon (?:your (?:own|other|phone|server|computer|machine|laptop|pc|mac|tablet|side|end|router|desktop|pi|nas)|the other|(?:it|that)[, ]+and)\b|\band (?:paste|send|tell|show|copy|say)\b|\blater(?:\W*$|\W+(?:if|when|on|to)\b))",
+            r"|\byourself\b|\bfor you to (?:run|type|paste|do)\b|^by hand\b.*\byou\b|^to\b.*\bby hand\b",
+            r"|^(?:how )?to (?:undo|revert|roll back|go back|uninstall|put (?:it|them|everything|that) back|bring (?:it|them) back)\b",
+            r"|^(?:wenn|falls|sobald) (?:du|sie)\b|^(?:\w+ )?(?:du kannst|kannst du|sie können|können sie)\b",
+            r"|^(?:ako|kad|kada) (?:želiš|zelis|hoćeš|hoces|želite|zelite|hoćete|budeš|budes|ti|vam)\b|^(?:(?:kasnije|to|uvijek|poslije) )?(?:možeš|mozes|možete|mozete)\b",
+            r"|^si (?:tu|vous)\b|^(?:tu peux|vous pouvez)\b|^si (?:quieres|deseas|necesitas|quiere|desea)\b|^(?:puedes|puede)\b|^se (?:vuoi|vuole|quiser|quiseres)\b|^(?:puoi|può|podes|você pode)\b")),
+        // "…, if you ever want it back:"
+        re(concat!(r"(?i)\b(?:if|when|whenever|once|in case) you(?:['’](?:re|d))?(?: ever)? (?:want|need|like|prefer|wish|ready|rather|change|feel|decide|care)\b",
+            r"|\b(?:wenn|falls) (?:du|sie)\b[^,;:]*\b(?:willst|wollen|möchtest|möchten|brauchst|brauchen)\b|\bako (?:želiš|zelis|hoćeš|hoces|želite|zelite|hoćete|zatreba)\b")),
+        re(r"(?i)\b(?:check|see|look|find|test|verif|mak|ensur|know|determin|learn|confirm|detect|depend|decid|ask|tell|show|say|prüf|schau|provjer|vid)\w*\b[^,;:]{0,40}$"),
     ]);
     let line = before.trim_end().lines().last().unwrap_or("").trim();
     // (its last sentence: what comes before it may be about anything)
     let from = line.char_indices().filter(|(i, c)| matches!(c, '.' | '!' | '?') && line[i + c.len_utf8()..].starts_with(' ')).map(|(i, c)| i + c.len_utf8()).next_back().unwrap_or(0);
-    let said = line[from..].replace("let me know", "say").replace("tell me", "say").replace("send me", "send");
-    !me.is_match(&said) && (cue.is_match(&said) || undo.is_match(&said))
+    let said = line[from..].replace("let me know", "say").replace("tell me", "tell").replace("send me", "send");
+    if me.is_match(&said) {
+        return false;
+    }
+    let said = &said[lead.find(&said).map_or(0, |m| m.end())..];
+    main.is_match(said) || wish.find_iter(said).any(|m| !looks.is_match(&said[..m.start()]))
+}
+
+/// A command with a blank to fill in: a word of it is `<your-name>` or begins with `YOUR_KEY`, `/path/to/`. What looks for
+/// such a word, or puts another in its place (`sed -i s#/path/to/app#/srv/app# app.ini`), is work like any other.
+fn to_fill_in(cmd: &str) -> bool {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| re(r"(?:^|[\s=:@,(])(?:(?i:<your[\w .-]*>)|/path/to/|YOUR_[A-Z])"));
+    if cmd.contains("<<") || !r.is_match(&cmd.replace(['"', '\''], " ")) {
+        return false;
+    }
+    // (each command by itself; what is between quotes parts nothing)
+    let mut quote = None;
+    let each = cmd.split(|c: char| match quote {
+        Some(q) => { if c == q { quote = None } false }
+        None if matches!(c, '"' | '\'') => { quote = Some(c); false }
+        None => matches!(c, '\n' | ';' | '|' | '&'),
+    });
+    each.into_iter().any(|p| {
+        let ws: Vec<&str> = p.split_whitespace().skip_while(|w| matches!(*w, "sudo" | "env" | "time" | "if" | "then" | "else" | "do" | "while" | "!" | "{" | "(")).collect();
+        let prog = ws.first().map_or("", |w| w.trim_start_matches(['(', '$']).rsplit('/').next().unwrap_or(w));
+        let looks = matches!(prog, "grep" | "egrep" | "fgrep" | "zgrep" | "rg" | "ag" | "ack" | "sed" | "awk" | "gawk" | "perl" | "python" | "python3" | "node" | "ruby" | "jq" | "tr" | "echo" | "printf" | "test" | "[" | "[[")
+            || prog == "git" && ws.contains(&"grep");
+        !looks && r.is_match(&p.replace(['"', '\''], " "))
+    })
 }
 
 /// Commands an answer shows the user, to run themselves some day, are no calls:
@@ -358,9 +394,8 @@ pub fn for_the_user(text: &str, tags: &[&str]) -> String {
         return out;
     }
     for b in tool_blocks(text, tags).iter().rev().filter(|b| matches!(b.tag.as_str(), "bash" | "sh" | "pc") && b.arg.trim().is_empty() && !b.body.trim().is_empty()) {
-        let blank = !b.body.contains("<<") && ["<your", "YOUR_", "/path/to/"].iter().any(|p| b.body.contains(p));
         let Some(at) = text[b.start..b.end].find(&b.tag).map(|i| b.start + i) else { continue };
-        if blank || to_the_user(&text[..b.start]) {
+        if to_fill_in(&b.body) || to_the_user(&text[..b.start]) {
             out.replace_range(at..at + b.tag.len(), "shell");
         }
     }
@@ -840,6 +875,50 @@ mod tests {
         assert_eq!((b.len(), b[0].arg.as_str(), b[0].body.as_str()), (1, "rust gtk4", ""));
     }
 
+    /// Who a sentence before a command speaks to: a command of its own that is only shown is work that never happens.
+    #[test]
+    fn who_a_command_is_for() {
+        let its_own = [
+            "Checking if you have Docker installed:", "First, check if you have Python:", "Checking whether you are root:",
+            "Starting the server so you can open it:", "Starting it now so that you can try it:", "Verify that you can open it:",
+            "Making sure you can run it:", "Building it by hand:", "Fixing the file by hand, then the test:",
+            "Enabling it so it starts by itself next time:", "Now copy it there:", "Copy it there and set the rights:", "Run it on your data:",
+            "Run that on it:", "Let me see when you last updated:", "Finding out when you last updated:",
+            "Looking for the service you have to restart:", "See what you can open it with:", "Next, install what you need to build it:",
+            "Now the packages you need to have:", "The log says what you need to do. Doing it:", "Now that you have the key, the upload:",
+            "Since you use Arch, pacman:", "As you may have changed it, a look first:", "Restoring the file you deleted:",
+            "Undo the last change first:", "Now use this to find the port:", "Type check it:", "Run the tests, then enter it in the list:",
+            "Then run it later in the background:", "Next I check when you installed it:", "Test if you can reach the server:",
+            "To know if you need to update:", "To see what you can use here:", "Next time stamps:", "Vérifions si tu as Docker :",
+            "Pokrećem ga da možeš vidjeti:", "Provjera imaš li Docker:", "Ich starte es, damit du es öffnen kannst:", "Prüfen, ob du es brauchst:",
+            "Compruebo si puedes entrar:", "Hay que ver si quieres la nueva:", "Checking the disk before you use it:", "Check for updates once more:",
+            "Now what you asked for:", "Here's what you wanted:", "Making the script you can run later:",
+            "The command you need to run is wrong, so the right one:", "Wait until you can reach it:", "Stopping what you started by hand:",
+            "Setting it up for you to use:", "Use the file you gave me:", "You were right. The other file:", "If you're right, I see it here:",
+            "To undo my change:", "To find what is slow:", "The error means you have to restart it. Restarting:",
+            "Removing the lines you don't need:", "Killing it so you can start again:", "Reading what you wrote:",
+            "Now the part you wanted, once more:", "Show which one you can use:", "Installing it for you:", "Restarting it for you:",
+            "Opening it on your screen:", "Building on your computer:", "Copying it to your phone:",
+        ];
+        let yours = [
+            "If you ever want to undo it:", "If you want the old one back:", "When you're ready to publish, run:", "Once you have the key, run this:",
+            "To undo it:", "You can start it with:", "You can always go back with:", "You need to run this yourself:", "Run this in your terminal:",
+            "Run this on your phone:", "Run this on the other computer:", "Paste this into a terminal and tell me what it says:",
+            "Next time, this does it:", "Should you need it again:", "In case you want it back:", "How to uninstall:", "You'll have to log in once:",
+            "To start it yourself:", "By hand you can do it with:", "If you'd rather do it by hand:", "Wenn du es rückgängig machen willst:",
+            "Du kannst es so starten:", "Ako želiš vratiti staro:", "Možeš ga pokrenuti ovako:", "Si tu veux revenir en arrière :",
+            "Tu peux le lancer avec :", "Puedes iniciarlo con:", "Si quieres volver atrás:", "Whenever you want to update:", "You can check it with:",
+            "Execute this later:", "For later, you can use:", "It's easy to undo, if you ever want to:", "The command, if you need it again:",
+            "It's installed, and you can start it with:", "Done: you can start it with:", "Here is the command for you to run:",
+            "Later you can stop it with:", "Now you can open it with:", "- When you're ready to publish, run:", "### How to uninstall",
+            "Or run this on it and paste what it prints:", "Type this in a terminal, and tell me what it says:", "You’ll need to run this yourself:",
+            "Falls du es rückgängig machen willst:", "Možeš to vratiti ovako:", "You only need to log in once:",
+            "Du kannst es rückgängig machen, wenn du willst:", "I changed the config. To put it back:", "As soon as you have it:",
+        ];
+        let wrong: Vec<&str> = its_own.into_iter().filter(|s| to_the_user(s)).chain(yours.into_iter().filter(|s| !to_the_user(s))).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn a_command_for_the_user_is_shown_and_one_of_its_own_runs() {
         let tags = &["bash", "sh", "pc", "done", "write"][..];
@@ -860,6 +939,13 @@ mod tests {
         // one to be filled in is nothing to run
         assert!(tool_blocks(&for_the_user("The upload:\n```bash\nscp a.zip <your-name>@host:/path/to/www\n```", tags), tags).is_empty());
         assert_eq!(for_the_user("You can run:\n```bash", tags), "You can run:\n```bash");
+        // (a word that is only looked for or replaced is no blank, and an address may have a "path" and a "to" in it)
+        for (cmd, shown) in [("curl -H 'Authorization: Bearer YOUR_API_KEY' https://a.b", true), ("export KEY=YOUR_KEY", true), ("cp \"/path/to/your file\" .", true), ("cd x && cp /path/to/a .", true),
+                             ("ssh <YOUR-NAME>@host", true), ("sed -i 's|/path/to/app|/srv/app|; s/YOUR_KEY/k/' app.ini", false), ("grep -rn YOUR_API_KEY . | head", false),
+                             ("curl -fsSL https://a.b/a/path/to/x.sh -o x.sh", false), ("git grep -n '/path/to/'", false), ("ls src/path/to/", false), ("[ \"$K\" = \"YOUR_KEY\" ] && echo unset", false),
+                             ("cat .env | grep -v YOUR_", false), ("echo 'KEY=YOUR_KEY' > .env.example", false), ("cat > a <<'E'\nYOUR_KEY\nE", false), ("python3 -c \"print(open('/path/to/x'))\"", false)] {
+            assert_eq!(tool_blocks(&for_the_user(&format!("This does it.\n```bash\n{cmd}\n```"), tags), tags).is_empty(), shown, "{cmd}");
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 """english.py by itself: how some sentences are said (tests/english.rs runs this)."""
 import os
+import random
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -73,4 +74,17 @@ for s in (say, british):
     if odd:
         bad += 1
         print("sounds it was never taught:", odd)
+# and it falls over nothing: whatever is written, something is said
+dice = random.Random(7)
+BITS = ["0", "1", "5", "12", "007", "1990", "3.5", ".", ",", "'", "s", "th", "st", "nd", "p", "x", "K", "B", "GB", "e", "-", "–", "−", "/", ":", "%", "$", "€", "°", "#", "@", "&", "+", "=", "_", "(", ")", "’",
+        "a", "I", "USB", "iPhone", "http", "error", "May", "ß", "é", "Ž", "日本", "٣", "²", "½", "№", "\u200b", "\u0301", "😀", "\\", "`", "*", " ", " ", " "]
+for _ in range(6000):
+    line = "".join(dice.choice(BITS) for _ in range(dice.randint(1, 9)))
+    try:
+        say(line)
+    except Exception as e:
+        bad += 1
+        print(f"it fell over {line!r}: {type(e).__name__}: {e}")
+        if bad > 12:
+            break
 sys.exit(1 if bad else 0)

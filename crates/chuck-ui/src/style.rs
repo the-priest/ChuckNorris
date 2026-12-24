@@ -491,8 +491,11 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .did-warn image, .did-warn .did-note { color: @warn; }
 .did-step image { color: @accent_hi; }
 .did-live image { color: @accent_hi; }
+.did-live image.unfold-arrow { color: @faint; }
 .did-live .did-verb { color: @ink; }
 .did-tail { margin: 2px 0 4px 26px; }
+.thought-tail { margin: 1px 0 6px 26px; color: @mute; font-size: 13.5px; }
+.thought { color: @mute; font-size: 13.5px; padding: 0 4px; }
 .did-diff { background-color: @term; border: 1px solid @line; border-radius: 10px; margin: 2px 0 8px 24px; }
 .did-diff .code-body { padding: 10px 14px; }
 .did-out { background-color: @term; border-radius: 10px; padding: 10px 12px; margin: 2px 0 6px 24px; }

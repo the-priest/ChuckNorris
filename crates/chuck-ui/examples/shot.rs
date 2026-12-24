@@ -300,6 +300,16 @@ fn main() {
         }
         // a slow check, so the render catches the job mid-flight
         "midrun" => Arc::new(Scripted::new().respond(solo_script)),
+        // it thinks for a while (CHUCK_SHOT_THINK: so many milliseconds), works, and thinks again
+        "thinking" => {
+            let ms = std::env::var("CHUCK_SHOT_THINK").unwrap_or("12000".into());
+            const LAKE: &str = "The user wants a fishing game in the browser: first person, sitting in a boat, the mouse is the rod. Nineteen places to choose from, each of them a real one.\n\n\
+                So what makes it feel real? The water, first of all. One big plane, its colour from how deep it is there: I need the height of the ground under every point, so the shader can mix from the shore to the deep. At Lake Tahoe you see ten metres down, so the fish have to be drawn below the surface, and dimmed by the water between.\n\n\
+                The rod: a chain of twelve joints, the line hangs from its tip and pulls on the last of them. When a fish bites, the pull goes up in jerks, and the player has to give line or it snaps. The wheel reels in. If the pull is above what the line holds for more than half a second, it breaks.\n\n\
+                What about the fish getting tired? Each has a strength that goes down while it pulls against the line and comes back slowly when it rests. That gives the rhythm that was asked for: let it run, pull a bit, let it run again, and then all the way in.\n\n\
+                For the places I don't want nineteen separate scenes. A table: height of the mountains, what grows there, colour of the water, where the sun stands, which fish live in it. The same code draws all of them.";
+            Arc::new(Scripted::new().replies([format!("@thinks {ms}\n{LAKE}\n@says\n```bash\nls -la\n```"), format!("@thinks {ms}\nThere is nothing here yet, so I start from an empty folder. {LAKE}\n@says\nDone.")]))
+        }
         _ => Arc::new(Scripted::new().respond(solo_script)),
     };
     let send = match mode.as_str() {

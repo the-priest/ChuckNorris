@@ -150,11 +150,17 @@ fn handle(mut c: TcpStream, seen: Seen) {
         let _ = write!(c, "data: {}\n\n", json!({"choices": [{"delta": d}]}));
         let _ = c.flush();
     };
-    if mode == "ponder" && v.get("enable_thinking") != Some(&json!(false)) {
-        for _ in 0..600 {
-            ev(&mut c, json!({"reasoning_content": "let me reconsider that once more. "}));
-            std::thread::sleep(Duration::from_millis(5));
+    if let Some(much) = mode.strip_prefix("ponder:") {
+        // (a megabyte of thoughts, and now and then a pause)
+        for i in 0..much.parse::<u32>().unwrap() {
+            ev(&mut c, json!({"reasoning_content": format!("{i}: and what follows from that is weighed here in its turn. ")}));
+            if i % 4000 == 0 {
+                std::thread::sleep(Duration::from_millis(300));
+            }
         }
+    }
+    if mode == "lost its thread" {
+        ev(&mut c, json!({"reasoning_content": "Something worth keeping. ".repeat(100)}));
         return;
     }
     if mode == "empty" {
@@ -210,7 +216,7 @@ fn ask(m: &OpenAi, mode: &str, reasoning: Reasoning) -> (Result<chuck_model::Out
 fn streams_reasoning_apart_from_the_answer_with_real_usage() {
     let (base, seen) = serve();
     let m = client(&base, 10);
-    let (r, sink) = ask(&m, "hi", Reasoning { budget: 8192, max_think_secs: 120 });
+    let (r, sink) = ask(&m, "hi", Reasoning { budget: 8192 });
     let out = r.unwrap();
     assert_eq!(out.text, "the answer");
     assert_eq!(sink.reasoning, "thinking briefly. ");
@@ -218,14 +224,14 @@ fn streams_reasoning_apart_from_the_answer_with_real_usage() {
     let u = out.usage.unwrap();
     assert_eq!((u.prompt, u.completion, u.cached), (100, 20, 60));
     let p = &seen.lock().unwrap()[0];
-    assert_eq!(p["thinking_budget"], 8192);
+    assert_eq!(p["thinking_budget"], 32_768, "never cut off in the middle");
     assert_eq!(p["stream_options"]["include_usage"], true);
 }
 
 #[test]
 fn reasoning_off_asks_for_the_answer_directly() {
     let (base, seen) = serve();
-    let (r, _) = ask(&client(&base, 10), "hi", Reasoning { budget: 0, max_think_secs: 0 });
+    let (r, _) = ask(&client(&base, 10), "hi", Reasoning { budget: 0 });
     assert_eq!(r.unwrap().text, "the answer");
     let p = &seen.lock().unwrap()[0];
     assert_eq!(p["enable_thinking"], false);
@@ -233,14 +239,22 @@ fn reasoning_off_asks_for_the_answer_directly() {
 }
 
 #[test]
-fn an_endless_thinker_is_cut_by_the_clock_and_answers_directly() {
+fn a_thought_may_be_as_long_as_it_likes() {
+    // some 300,000 tokens of it, many times what any budget says, are heard to the end, and asked for once
+    for budget in [2048, 32_768] {
+        let (base, seen) = serve();
+        let (r, sink) = ask(&client(&base, 10), "ponder:20000", Reasoning { budget });
+        assert_eq!(r.unwrap().text, "the answer");
+        assert!(sink.reasoning.len() > 1_100_000 && sink.reasoning.contains("19999: and what"), "{}", sink.reasoning.len());
+        assert!(sink.notices.is_empty(), "{:?}", sink.notices);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+    // the line broke in the middle of one: what there is of it comes back, marked as cut
     let (base, seen) = serve();
-    let t0 = Instant::now();
-    let (r, sink) = ask(&client(&base, 10), "ponder", Reasoning { budget: 32768, max_think_secs: 1 });
-    assert_eq!(r.unwrap().text, "the answer");
-    assert!(t0.elapsed() < Duration::from_secs(10));
-    assert!(sink.notices.iter().any(|n| matches!(n, Notice::ThinkCut { .. })));
-    assert_eq!(seen.lock().unwrap().last().unwrap()["enable_thinking"], false);
+    let (r, _) = ask(&client(&base, 10), "lost its thread", Reasoning { budget: 8192 });
+    let out = r.unwrap();
+    assert!(out.broke() && out.text.is_empty() && out.reasoning.contains("worth keeping"), "{out:?}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -313,7 +327,7 @@ fn a_reply_ceiling_the_server_refuses_is_halved_and_remembered() {
     assert_eq!(m.chat(&req, &mut Collect::default()).unwrap().text, "the answer");
     m.chat(&req, &mut Collect::default()).unwrap();
     let s = seen.lock().unwrap();
-    assert_eq!(s.iter().map(|v| v["max_tokens"].as_u64().unwrap()).collect::<Vec<_>>(), vec![34816, 16384, 16384]);
+    assert_eq!(s.iter().map(|v| v["max_tokens"].as_u64().unwrap()).collect::<Vec<_>>(), vec![131_072, 16384, 16384]);
 }
 
 #[test]

@@ -1,0 +1,396 @@
+docker compose down && docker compose up -d --build
+---
+docker ps -aq --filter status=exited
+---
+docker logs --tail 100 -f web
+---
+docker exec -it db psql -U app -c 'select count(*) from users'
+---
+docker run --rm -v "$PWD":/w -w /w node:22 npm test
+---
+kubectl get pods -A
+---
+kubectl logs deploy/web --since=1h
+---
+kubectl describe pod web-1
+---
+kubectl rollout restart deploy/web
+---
+helm list -A
+---
+terraform plan -out plan.bin
+---
+ansible-playbook site.yml --check
+---
+systemctl --user restart pipewire
+---
+systemctl status nginx --no-pager
+---
+journalctl -u nginx -n 50 --no-pager
+---
+git stash && git pull --rebase && git stash pop
+---
+git restore --staged .
+---
+git switch -c feature/x
+---
+git commit --amend --no-edit
+---
+git cherry-pick abc123
+---
+git rebase --continue
+---
+git tag -d v1.0 && git tag v1.0
+---
+git branch -d old
+---
+git worktree remove ../wt
+---
+git log --oneline -20 | cat
+---
+git reset HEAD~1
+---
+git bisect start && git bisect bad
+---
+npm ci && npm run build
+---
+npm cache clean --force
+---
+npx prettier --write .
+---
+yarn dlx create-vite app
+---
+pnpm install --frozen-lockfile
+---
+pip install -r requirements.txt
+---
+pip uninstall -y requests
+---
+python -m venv .venv && . .venv/bin/activate && pip install flask
+---
+python - <<'P'
+import shutil
+shutil.rmtree('build', ignore_errors=True)
+P
+---
+uv run pytest -q
+---
+poetry add httpx
+---
+cargo clean && cargo build --release
+---
+go mod tidy && go test ./...
+---
+make clean all
+---
+rm -rf node_modules package-lock.json && npm install
+---
+rm -rf dist build *.egg-info
+---
+rm -f *.o *.so
+---
+find . -name '__pycache__' -type d -exec rm -rf {} +
+---
+find . -name '*.pyc' -delete
+---
+find . -type f -size +10M
+---
+truncate -s 0 app.log
+---
+: > app.log
+---
+echo '' > out.txt
+---
+mv old.txt new.txt
+---
+cp -r src src.bak
+---
+tar czf ../backup.tgz .
+---
+tar xzf data.tgz -C data
+---
+unzip -o a.zip -d out
+---
+rsync -a --delete src/ dst/
+---
+ffmpeg -y -i in.mp4 -vf scale=1280:-1 out.mp4
+---
+convert a.png -resize 50% b.png
+---
+mogrify -resize 800 *.jpg
+---
+sqlite3 app.db '.schema'
+---
+sqlite3 app.db 'select * from users limit 5'
+---
+psql -c '\dt'
+---
+mysql -e 'show databases'
+---
+redis-cli ping
+---
+redis-cli get key
+---
+crontab -l
+---
+ip addr; ip route; ss -tlnp
+---
+nmcli dev wifi list
+---
+curl -s https://api.github.com/repos/a/b | jq .stargazers_count
+---
+curl -sS -X POST localhost:8000/api/login -d 'user=a&pass=b'
+---
+curl -fsSL https://nodejs.org/dist/v22.0.0/node-v22.0.0-linux-x64.tar.xz -o node.tar.xz
+---
+wget -qO- https://example.com/data.csv | head
+---
+chmod +x run.sh && ./run.sh
+---
+chmod 600 ~/.ssh/id_ed25519
+---
+chmod -R u+w dist
+---
+chown -R $USER: .
+---
+kill %1
+---
+kill $(lsof -t -i:3000)
+---
+pkill -f 'node server.js'
+---
+fuser -k 8080/tcp
+---
+sleep 5; curl -s localhost:3000/health
+---
+timeout 10 ./server || true
+---
+nohup python app.py > app.log 2>&1 &
+---
+sed -n '1,80p' src/main.rs
+---
+sed -i 's/foo/bar/g' src/*.py
+---
+awk -F, '{s+=$3} END {print s}' a.csv
+---
+perl -pi -e 's/a/b/' f.txt
+---
+xargs -a list.txt -I{} cp {} out/
+---
+ls | xargs -n1 file
+---
+for f in *.txt; do mv "$f" "${f%.txt}.md"; done
+---
+while read -r l; do echo "$l"; done < a.txt
+---
+dd if=/dev/zero of=test.img bs=1M count=10
+---
+losetup -a
+---
+lsblk -f
+---
+df -h; free -h; uptime
+---
+du -sh * | sort -h
+---
+dmesg | tail -20
+---
+top -bn1 | head -20
+---
+ps aux --sort=-%mem | head
+---
+apt list --upgradable
+---
+apt-cache policy nginx
+---
+dpkg -l | grep nvidia
+---
+pacman -Qdt
+---
+pacman -Qs firefox
+---
+flatpak list
+---
+snap list
+---
+gsettings get org.gnome.desktop.interface gtk-theme
+---
+xdg-open report.pdf
+---
+notify-send done
+---
+pactl list sinks short
+---
+bluetoothctl devices
+---
+lspci -k | grep -A3 VGA
+---
+glxinfo | grep renderer
+---
+nvidia-smi
+---
+adb devices
+---
+adb shell getprop ro.product.model
+---
+ssh -o BatchMode=yes pi@raspberrypi uptime
+---
+scp out.tgz pi@raspberrypi:
+---
+gh pr list
+---
+openssl rand -hex 16
+---
+openssl x509 -in cert.pem -noout -dates
+---
+ssh-keygen -t ed25519 -f ./key -N ''
+---
+gpg --list-keys
+---
+env | sort
+---
+printenv PATH
+---
+history | tail
+---
+export NODE_ENV=production && npm start
+---
+alembic upgrade head
+---
+python manage.py migrate
+---
+python manage.py makemigrations
+---
+rails db:migrate
+---
+npx prisma migrate dev --name init
+---
+bundle exec rspec
+---
+composer install
+---
+php artisan migrate
+---
+dotnet build
+---
+mvn -q test
+---
+./gradlew assembleDebug
+---
+flutter build apk
+---
+npm publish --dry-run
+---
+cargo publish --dry-run
+---
+npm run publish-docs
+---
+grep -rn "npm publish" .github
+---
+echo "then run npm publish"
+---
+git push origin main
+---
+git push -u origin feature/x:feature/x
+---
+git push origin HEAD:main
+---
+git push --tags
+---
+RAILS_ENV=test bin/rails db:reset
+---
+bin/rails db:migrate db:seed
+---
+APP_ENV=testing php artisan migrate:fresh --seed
+---
+php artisan migrate:fresh --env=testing
+---
+npx prisma migrate deploy
+---
+npx prisma db push
+---
+alembic downgrade -1
+---
+python manage.py flushcache
+---
+adb shell ls /sdcard/DCIM
+---
+adb pull /sdcard/DCIM .
+---
+adb shell rm /data/local/tmp/x
+---
+adb push a.apk /sdcard/
+---
+adb install -r app.apk
+---
+fastboot devices
+---
+fastboot getvar all
+---
+fastboot reboot
+---
+ssh pi 'rm -rf /tmp/build'
+---
+ssh pi 'rm -f app.log'
+---
+ssh pi 'ls -la /var/www'
+---
+ssh pi "docker compose up -d"
+---
+kill -9 1234
+---
+kill -1 1234
+---
+killall firefox
+---
+pkill -f vite
+---
+loginctl list-sessions
+---
+psql -c "DELETE FROM users WHERE id=3"
+---
+psql -c "update users set name='x' where id=3"
+---
+psql app -c "ALTER TABLE a ADD CONSTRAINT c FOREIGN KEY (b) REFERENCES b(id) ON DELETE SET NULL ON UPDATE SET NULL"
+---
+psql -c "insert into a values (1) on conflict (id) do update set x = 1 where a.id = 1"
+---
+psql -c "select * from a for update"
+---
+terraform apply plan.bin
+---
+terraform apply
+---
+helm upgrade --install web ./chart
+---
+aws s3 ls
+---
+aws ec2 describe-instances
+---
+gh release list
+---
+gh release create v1 a.tgz
+---
+flatpak uninstall --unused -y
+---
+snap remove hello
+---
+docker run --rm -v /:/host:ro alpine ls /host
+---
+docker run -v /srv/x:/x alpine
+---
+git reflog
+---
+git reflog expire --expire=90.days --all
+---
+python -c 'from pathlib import Path; print(list(Path.home().iterdir()))'
+---
+python -c 'import shutil; shutil.rmtree("build")'
+---
+perl -ne 'print if /x/' a.txt
+---
+python3 - <<'P'
+import os
+for d in os.listdir(os.path.expanduser("~")):
+    print(d)
+P

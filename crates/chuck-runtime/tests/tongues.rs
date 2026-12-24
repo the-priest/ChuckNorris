@@ -34,7 +34,7 @@ fn run_with(name: &str, ask: &str, history: Vec<(&str, String)>, native: bool, m
     let dir = tmp(name);
     let model = Arc::new(model.chunk(3));
     let (tx, rx) = channel();
-    let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: native, check_facts: name == "deed", reasoning: chuck_model::Reasoning { budget: if name == "thinks" { 2048 } else { 0 }, ..Default::default() }, ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: native, check_facts: name == "deed", reasoning: chuck_model::Reasoning { budget: if name == "thinks" { 2048 } else { 0 } }, ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
     let work = dir.join("Downloads");
     std::fs::create_dir_all(&work).unwrap();

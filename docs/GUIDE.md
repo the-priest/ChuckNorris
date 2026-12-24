@@ -210,7 +210,7 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 | Key | Does |
 |---|---|
 | Enter · Shift+Enter | send · new line |
-| Esc | stop everything |
+| Esc | stop everything (so does saying *stop*) |
 | Ctrl+K | find any command |
 | Ctrl+N · Ctrl+F | a new conversation · find an earlier one |
 | Alt+↑ · Alt+↓ | the conversation above, or below |
@@ -262,6 +262,18 @@ takes longer and costs more.
 
 Every service has its own way to ask for this, and some know fewer steps. DeepSeek itself knows low, high and max, so there
 Medium is sent as high. What a service doesn't know, Chuck notices and leaves out.
+
+**It may think as long as it needs.** There is no clock. You see what it thinks while it thinks it, in the window as it
+comes and in a terminal the newest sentence; click on *Thinking* for more of it. A long thought leaves a line, *Thought for 3 min 12 s*,
+that opens to be read again. Some services keep their AI's thoughts to themselves; then there is nothing to show.
+
+Chuck reads along, and steps in only when a thought is lost: the same words over and over, the same thoughts again and again in other
+words, counting without end, or no language any more. Even then nothing good is thrown away. It goes on from where it still made
+sense, and is told what went wrong. When a thought is longer than one reply may be, or the connection breaks in the middle, it goes on
+in the next.
+
+Say something while it thinks, and it hears that at once: its thought so far is kept, and it goes on with what you said in mind. Saying
+*stop* stops it, as Esc does.
 
 ### Is the AI good enough?
 

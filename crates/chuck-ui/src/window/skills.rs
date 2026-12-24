@@ -298,7 +298,7 @@ fn found_sheet(found: Vec<get::Found>, done: Rc<dyn Fn()>, over: &impl IsA<gtk::
             row.add_row(&l);
         }
         let read = adw::ActionRow::builder().title("What it says").subtitle(md::escape(&format!("{}{}", if f.license.is_empty() { "No licence named" } else { &f.license },
-            if f.files.len() > 1 { format!(", {} files with it", f.files.len() - 1) } else { String::new() }))).activatable(true).build();
+            match f.files.len() { 0 | 1 => String::new(), 2 => ", a file with it".into(), n => format!(", {} files with it", n - 1) }))).activatable(true).build();
         read.add_suffix(&crate::icons::image("right"));
         let (f2, d2) = (f.clone(), d.clone());
         read.connect_activated(move |_| {

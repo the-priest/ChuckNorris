@@ -678,7 +678,7 @@ fn summary(s: &Saved) -> (String, String) {
         Entry::User { text } if !text.starts_with('/') => Some(chuck_store::chats::called(text)),
         _ => None,
     })).or_else(|| s.entries.iter().find_map(|e| match e {
-        Entry::Health { report } => Some(if report.device == chuck_device::THIS { "Health check".into() } else { format!("Health check of {}", report.device) }),
+        Entry::Health { report } => Some(if report.device == chuck_device::THIS { "Health check".into() } else if report.device == chuck_runtime::bench::ITSELF { "How the AI did".into() } else { format!("Health check of {}", report.device) }),
         _ => None,
     })).unwrap_or_else(|| "New conversation".into());
     let mut hay = String::new();

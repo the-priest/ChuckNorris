@@ -2,7 +2,7 @@
 //! lists, quotes, tables, **bold**, *italic*, `code`, links and fenced code
 //! blocks.
 
-use chuck_core::escapes;
+use chuck_core::{escapes, tags};
 
 /// A reply split into prose (as Pango markup) and code blocks.
 #[derive(Debug, PartialEq)]
@@ -33,6 +33,11 @@ fn quoted(line: &str) -> Option<&str> {
         said = Some(rest);
     }
     said
+}
+
+/// A line under words made of nothing but `=`: they are a heading.
+fn underlined(l: &str) -> bool {
+    l.len() >= 3 && l.bytes().all(|b| b == b'=')
 }
 
 pub fn escape(s: &str) -> String {
@@ -182,7 +187,9 @@ fn emphasis(s: &str) -> String {
     let plain = links(s, &mut held);
     let mut m = plain.clone();
     for (r, to) in rx {
-        let next = r.replace_all(&m, *to).into_owned();
+        // (__init__.py is a name)
+        let next = if to.contains("<b>$2") { r.replace_all(&m, |c: &regex::Captures| if tags::dunder(&c[2]) { c[0].to_string() } else { format!("{}<b>{}</b>{}", &c[1], &c[2], &c[3]) }) }
+            else { r.replace_all(&m, *to) }.into_owned();
         // (marks that cross each other stay as they were written)
         if balanced(&next) {
             m = next;
@@ -226,42 +233,6 @@ fn links(s: &str, held: &mut Vec<String>) -> String {
 fn marked(words: &str) -> String {
     let w = words.replace("https://", "https:/\u{200b}/").replace("http://", "http:/\u{200b}/");
     if w.contains(['*', '_', '~']) { emphasis(&w) } else { w }
-}
-
-/// What a web page's text brings along: `&nbsp;`, `&#39;`, `<br>`, `<b>…</b>`.
-/// A line with `code` in it is left alone.
-fn unhtml(line: &str) -> std::borrow::Cow<'_, str> {
-    use std::sync::OnceLock;
-    if line.contains('`') || !line.contains(['&', '<']) {
-        return line.into();
-    }
-    static RX: OnceLock<(regex::Regex, regex::Regex, Vec<(regex::Regex, &str)>)> = OnceLock::new();
-    let (char, br, tags) = RX.get_or_init(|| {
-        let re = |p: &str| regex::Regex::new(p).expect("a fixed pattern");
-        let mut tags = vec![(re(r"(?i)<(?:/?details|summary)>"), ""), (re(r"(?i)</summary>"), "")];
-        for (t, mark) in [("b", "**$1**"), ("strong", "**$1**"), ("i", "*$1*"), ("em", "*$1*"), ("s", "~~$1~~"), ("del", "~~$1~~"), ("u", "$1"), ("sub", "$1"), ("sup", "$1"),
-                          ("small", "$1"), ("center", "$1"), ("span", "$1"), ("div", "$1"), ("font", "$1"), ("p", "$1"), ("mark", "$1"), ("kbd", "$1")] {
-            tags.push((re(&format!(r"(?i)<{t}(?:\s[^<>]*)?>([^<>]*)</{t}>")), mark));
-        }
-        (re(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]{2,8});"), re(r"(?i)\s*<br\s*/?>\s*"), tags)
-    });
-    let mut t = line.to_string();
-    for (r, to) in tags {
-        t = r.replace_all(&t, *to).into_owned();
-    }
-    let t = br.replace_all(&t, "\n");
-    char.replace_all(&t, |c: &regex::Captures| {
-        let n = &c[1];
-        let code = n.strip_prefix('#').and_then(|n| n.strip_prefix(['x', 'X']).map_or_else(|| n.parse().ok(), |h| u32::from_str_radix(h, 16).ok()));
-        match (code.and_then(char::from_u32), n) {
-            (Some(ch), _) if !ch.is_control() => ch.to_string(),
-            (_, "nbsp") => " ".into(), (_, "amp") => "&".into(), (_, "lt") => "<".into(), (_, "gt") => ">".into(), (_, "quot") => "\"".into(), (_, "apos") => "'".into(),
-            (_, "ndash") => "–".into(), (_, "mdash") => "—".into(), (_, "hellip") => "…".into(), (_, "lsquo") => "‘".into(), (_, "rsquo") => "’".into(),
-            (_, "ldquo") => "“".into(), (_, "rdquo") => "”".into(), (_, "bull") => "•".into(), (_, "middot") => "·".into(), (_, "euro") => "€".into(),
-            (_, "pound") => "£".into(), (_, "deg") => "°".into(), (_, "times") => "×".into(), (_, "copy") => "©".into(), (_, "reg") => "®".into(), (_, "trade") => "™".into(),
-            _ => c[0].to_string(),
-        }
-    }).into_owned().into()
 }
 
 /// Where a text of several pages can be parted: at the first empty line after
@@ -482,7 +453,7 @@ pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
     let (text, formulas) = crate::formula::hold(&set_apart(&chuck_tools::close_up(&crate::shown(text))));
     let text = text.as_str();
-    let cell = |c: &String| inline(&escape(&unhtml(&escapes::hold(&cut_words(c)))));
+    let cell = |c: &String| inline(&escape(&tags::read(&escapes::hold(&cut_words(c)))));
     let mut parts = Vec::new();
     let mut prose: Vec<String> = Vec::new();
     let mut lines = text.lines().peekable();
@@ -530,7 +501,7 @@ pub fn parse(text: &str) -> Vec<Part> {
             parts.extend(fenced(line, ticks, &mut lines));
             continue;
         }
-        let e = escape(&unhtml(&escapes::hold(line)));
+        let e = escape(&tags::read(&escapes::hold(line)));
         let te = e.trim_start();
         let depth = ((e.len() - te.len()) / 2).min(4);
         let numbered = te.split_once(['.', ')']).filter(|(n, r)| !n.is_empty() && n.len() <= 3
@@ -561,15 +532,21 @@ pub fn parse(text: &str) -> Vec<Part> {
             let h = h.trim();
             let h = h.strip_prefix("**").and_then(|x| x.strip_suffix("**")).filter(|x| !x.contains("**")).unwrap_or(h);
             parts.push(Part::Heading { level: n as u8, text: inline(h) });
+        } else if underlined(te) && prose.last().is_some_and(|l| !l.trim().is_empty()) {
+            let text = prose.pop().unwrap_or_default().trim().to_string();
+            flush(&mut prose, &mut parts);
+            parts.push(Part::Heading { level: 1, text });
         } else if let Some(q) = quoted(te) {
+            // (a list in what is quoted)
+            let q = ["- ", "* ", "+ "].iter().find_map(|m| q.strip_prefix(m)).map_or_else(|| q.to_string(), |i| format!("• {i}"));
             let more = prose.iter().all(|l| l.trim().is_empty());
             flush(&mut prose, &mut parts);
             match parts.last_mut() {
                 Some(Part::Quote(w)) if more => {
                     w.push('\n');
-                    w.push_str(&inline(q));
+                    w.push_str(&inline(&q));
                 }
-                _ => parts.push(Part::Quote(inline(q))),
+                _ => parts.push(Part::Quote(inline(&q))),
             }
         } else if rule {
             flush(&mut prose, &mut parts);
@@ -767,6 +744,9 @@ mod tests {
         assert_eq!(parse("1. so:\n   ```sh\n   a\n     b\n   ```")[1], Part::Code { lang: "sh".into(), text: "a\n  b".into() });
         assert_eq!(parse("> a\n> b"), vec![Part::Quote("a\nb".into())]);
         assert_eq!(parse("> a\n>> b\n>\n> > c\n>d"), vec![Part::Quote("a\nb\n\nc\nd".into())]);
+        assert_eq!(parse("> [!NOTE]\n> - a\n> - b"), vec![Part::Quote("<b>Note</b>\n• a\n• b".into())]);
+        assert_eq!(parse("so\nTitle\n=====\nx"), vec![Part::Prose("so".into()), Part::Heading { level: 1, text: "Title".into() }, Part::Prose("x".into())]);
+        assert_eq!(parse("a\n\n====="), vec![Part::Prose("a\n\n=====".into())]);
         assert_eq!(parse(">50% of them"), vec![Part::Prose("&gt;50% of them".into())]);
     }
 
@@ -775,6 +755,8 @@ mod tests {
         for (t, m) in [("AT&amp;T said &quot;no&quot;&nbsp;&#8211; it&#39;s off", "AT&amp;T said \"no\" – it's off"), ("a<br>b<br/>c", "a\nb\nc"), ("<b>Now</b> and <em>then</em>", "<b>Now</b> and <i>then</i>"),
                        ("a **b *c* d** e", "a <b>b <i>c</i> d</b> e"), ("***x***, __y__, _z_, ~~w~~", "<b><i>x</i></b>, <b>y</b>, <i>z</i>, <s>w</s>"), ("snake_case_name and _x", "snake_case_name and _x"),
                        ("use `<br>` or `&nbsp;`", "use <tt>&lt;br&gt;</tt> or <tt>&amp;nbsp;</tt>"), ("a <p> tag, x < y", "a &lt;p&gt; tag, x &lt; y"), ("a &foo; b", "a &amp;foo; b"),
+                       ("see __init__.py, __main__ and __Bold__", "see __init__.py, __main__ and <b>Bold</b>"), ("said.[^1]\n[^1]: A book", "said.¹\n¹ A book"),
+                       ("Press <kbd>q</kbd> in `<b>`", "Press q in <tt>&lt;b&gt;</tt>"),
                        ("one\n\n \n\u{200b}\n&nbsp;\n<br>\n\n\ntwo\n\u{feff}\n\n", "one\n\ntwo")] {
             assert_eq!(parse(t), vec![Part::Prose(m.into())], "{t}");
         }

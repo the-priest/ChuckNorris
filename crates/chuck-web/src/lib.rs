@@ -946,8 +946,7 @@ fn rotation() -> usize {
 }
 
 fn short_err(e: &ureq::Error) -> String {
-    let s = e.to_string();
-    html::cut(&s, 200).to_string()
+    html::cut(&chuck_model::net_cause(e), 200).to_string()
 }
 
 /// One window of a page's text, for an agent: `page` counts from 1.

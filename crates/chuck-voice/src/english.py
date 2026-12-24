@@ -107,6 +107,9 @@ def number(t, before, after):
     if m:
         w = year(int(m[1])) if len(m[1]) == 4 else numbered(int(m[1].replace(",", "")))
         return w[:-1] + "ies" if w.endswith("y") else w + "s"
+    m = re.match(r"^(\d[\d,]*\.\d+)('?s|st|nd|rd|th)$", t)
+    if m:                                                   # 0.6s is a time; .5th is no word at all
+        return number(m[1], before, after) + (" seconds" if m[2] == "s" else "")
     whole, _, rest = t.partition(".")
     plain = whole.replace(",", "") or "0"
     if rest:

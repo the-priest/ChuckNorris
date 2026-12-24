@@ -150,8 +150,8 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
             convo.user("[this is your LAST turn: write the REPORT now, with no tool blocks]");
         }
         convo.fit(crate::agent::room(ctx, &model) / 2);
-        let thinks = (thought > 0).then_some(chuck_model::Reasoning { budget: thought, ..ctx.cfg.reasoning });
-        let (reply, told) = match think_told(ctx, id, &model, &convo, TAGS, thinks, None) {
+        let thinks = (thought > 0).then_some(chuck_model::Reasoning { budget: thought });
+        let (reply, told) = match think_told(ctx, id, &model, &convo, TAGS, thinks, None, None) {
             Ok(r) => r,
             Err(Halt::Stopped) => return (1, "(stopped)".to_string()),
             Err(h) => return (1, format!("(stopped: {})", h.describe())),

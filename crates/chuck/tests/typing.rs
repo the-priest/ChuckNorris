@@ -239,22 +239,26 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.key("again\r");
     c.wait_asked(&h, before); // (what is said before the AI is asked goes along with that)
     assert_eq!(c.text().matches("up to $").count(), 1, "the AI, the folder and the limit are the same: said once\n{}", c.text());
+    let before = asked(&h);
     c.key("/nope\r"); // (not a command: said)
     c.wait("told Chuck", 1);
+    c.wait_asked(&h, before);
     c.key("/help\r");
     c.wait("when this is done", 1);
     c.key("/stop\r");
     c.wait("stopped by you", 4);
     c.wait("what is wrong with a machine", 1);
-    // what it was told and never got to read is back on the line; the first Ctrl-C empties that
+    // (that it heard at once: it isn't put back on the line)
+    assert!(!c.text().rsplit("/quit").next().unwrap_or("").contains("/nope"), "{}", c.text());
+    c.key("half a word");
+    c.wait("half a word", 1);
+    leaves(c);
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+/// The first Ctrl-C empties the line, the second asks, the third goes.
+fn leaves(mut c: Chat) {
     let n = c.text().matches("Ctrl-C again").count();
-    let t = Instant::now();
-    loop {
-        let after_help = c.text().rsplit("/quit").next().unwrap_or("").to_string();
-        if after_help.contains("/nope") { break }
-        assert!(t.elapsed() < Duration::from_secs(10), "{after_help:?}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
     c.key("\x03");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(c.text().matches("Ctrl-C again").count(), n);
@@ -263,6 +267,31 @@ fn ctrl_c_stops_the_job_and_not_the_chat() {
     c.key("\x03");
     assert_eq!(c.ends(), 0);
     assert!(c.as_found());
+}
+
+#[test]
+fn what_it_never_got_to_read_is_heard_when_it_goes_on() {
+    let h = home_where("back", |n, _| if n == 1 { "```bash\ntouch began; sleep 30\n```" } else { "The blue ones have water." }.into());
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("water the garden\r");
+    let t = Instant::now();
+    while !h.join("proj/began").exists() {
+        assert!(t.elapsed() < Duration::from_secs(20), "{}", c.text());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    c.key("the blue ones first\r"); // (a command is running: the AI hears nothing until it's over)
+    c.wait("told Chuck", 1);
+    c.key("\x03");
+    c.wait("stopped by you", 1);
+    c.open_after("stopped by you");
+    c.key("keep going\r");
+    c.wait("The blue ones have water.", 1);
+    assert!(std::fs::read_to_string(h.join("sent")).unwrap().contains("the blue ones first"), "it was told that");
+    c.key("stop\r"); // (it goes on until that is proven, or somebody says so)
+    c.wait("stopped by you", 3); // (once it is why it went on)
+    c.open_after("stopped by you");
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
     std::fs::remove_dir_all(&h).unwrap();
 }
 

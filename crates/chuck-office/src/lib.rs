@@ -113,7 +113,7 @@ pub fn write(path: &Path, src: &str) -> Result<String, String> {
         }
         "pptx" => {
             let (b, n, said) = pptx::make(&md::parse(src), dir)?;
-            (b, [vec![format!("{n} slides")], said].concat().join("\n"))
+            (b, [vec![format!("{n} slide{}", if n == 1 { "" } else { "s" })], said].concat().join("\n"))
         }
         // the others: made as one of these, then turned into it
         e @ ("odt" | "doc" | "rtf" | "epub" | "ods" | "xls" | "odp" | "ppt") => {

@@ -111,7 +111,7 @@ pub struct Coming {
 
 impl Coming {
     pub fn said(&self) -> String {
-        format!("{} is being tested right now and should be ready in about {} minutes", self.build.name(), self.minutes)
+        format!("{} is being tested right now and should be ready in about {}", self.build.name(), crate::mail::many(self.minutes as usize, "minute"))
     }
 
     /// What GitHub says of the newest push, and how long it has been at it.

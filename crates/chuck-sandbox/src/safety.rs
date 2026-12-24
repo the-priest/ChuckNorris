@@ -93,7 +93,7 @@ fn at_work(cmd: &str, at: usize) -> bool {
         Some(w) => w.starts_with('#') || matches!(w, "echo" | "printf" | "grep" | "rg" | "ag" | "cat" | "less" | "head" | "tail" | "man" | "which" | "type" | "ls" | "find" | "sed" | "awk" | "apt" | "apt-get" | "dnf" | "pacman" | "apk" | "pip"),
         None => false,
     };
-    (word.is_empty() || word.ends_with("bin/")) && !shows
+    (word.is_empty() || word.ends_with("bin/") || word.starts_with('.') && word.ends_with('/')) && !shows
 }
 
 /// What no copy of a file brings back, and why it doesn't. (One pass over the text for each: a command can be very long.)
@@ -101,6 +101,8 @@ fn for_good(cmd: &str) -> Option<&'static str> {
     type Known = (Vec<(regex::Regex, &'static str)>, regex::Regex, regex::Regex);
     static R: OnceLock<Known> = OnceLock::new();
     const DATA: &str = "it deletes what is in a database: nothing brings that back";
+    const EMPTIED: &str = "it empties the app's database: nothing brings back what is in it";
+    const PUBLISHED: &str = "it publishes for everyone, and a version that is out can't be taken back";
     let (all, client, drop) = R.get_or_init(|| {
         let re = |p: &str| regex::Regex::new(&format!("(?i){p}")).expect("a fixed pattern");
         ([
@@ -110,18 +112,45 @@ fn for_good(cmd: &str) -> Option<&'static str> {
             (r"\bcrontab\s+(?:-u\s+\S+\s+)?-[a-z]*r\b", "it deletes all the jobs this user's cron runs: nothing brings them back"),
             (r"\b(?:(?:zfs|zpool)\s+destroy|lvremove|vgremove|pvremove|btrfs\s+subvolume\s+delete)\b|\bvirsh\b[^\n;&|]*(?:--remove-all-storage|\bvol-delete\b)|\bVBoxManage\s+unregistervm\b[^\n;&|]*--delete",
              "it deletes a whole disk, volume or virtual machine: nothing brings that back"),
-            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+push\b[^\n;&|]*\s(?:--force(?:\s|$|[;&|])|-[a-z]*f[a-z]*\b|--delete\b|--mirror\b)", "it writes over, or deletes, what is on the server, for everyone who uses it"),
+            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+push\b[^\n;&|]*\s(?:--force(?:\s|$|[;&|])|-[a-z]*f[a-z]*\b|--delete\b|--mirror\b|[:+][\w./-]+(?:\s|$|[;&|]))", "it writes over, or deletes, what is on the server, for everyone who uses it"),
             (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+stash\s+clear\b", "it throws away all the work that was put aside with git stash"),
+            (r"\bgit(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+reflog\s+(?:delete\b|expire\b[^\n;&|]*--expire(?:-unreachable)?=(?:now|all)\b)", "it deletes what git keeps to undo things with"),
             (r"\bgpg2?\b[^\n;&|]*--delete-secret", "it deletes a secret key: what is locked with it can never be opened again"),
             (r"\bterraform\s+(?:[^\s;&|]+\s+)*destroy\b|\bkubectl\b[^\n;&|]*\sdelete\b|\baws\s+s3\s+(?:rb\b[^\n;&|]*--force|rm\b[^\n;&|]*--recursive)|\bgh\s+repo\s+delete\b|\bgcloud\b[^\n;&|]*\sdelete\b|\brclone\s+(?:purge|delete)\b",
              "it deletes things on a server: nothing here brings them back"),
+            (concat!(r"\bhelm\s+(?:\S+\s+)*?(?:uninstall|delete)\s|\b(?:tofu|pulumi)\s+(?:\S+\s+)*?destroy\b|\baws\s[^\n;&|]*\s(?:terminate|delete|deregister)-[a-z-]+\b|\b(?:az|doctl|hcloud|linode-cli|oci)\s[^\n;&|]*\sdelete\b|",
+                r"\bgh\s+(?:release|secret|variable|workflow|cache|ssh-key|gist)\s+delete\b|\bheroku\s+(?:apps:destroy|pg:reset)\b|\bfly(?:ctl)?\s[^\n;&|]*\bdestroy\b|\bvercel\s+(?:rm|remove)\b|\bnetlify\s+sites:delete\b"),
+             "it deletes things on a server: nothing here brings them back"),
+            (r"\b(?:terraform|tofu)\s+(?:[^\s;&|]+\s+)*apply\b[^\n;&|]*\s-auto-approve\b|\bpulumi\s+up\b[^\n;&|]*\s(?:-y|--yes|--skip-preview)\b", "it changes what runs on servers without a look at the plan first"),
+            (concat!(r"\b(?:rails|rake)\s+(?:\S+\s+)*?db:(?:drop|reset|purge|truncate_all|migrate:reset)\b|\bmanage\.py\s+(?:flush|reset_db)\b|\bartisan\s+(?:migrate:(?:fresh|reset|refresh)|db:wipe)\b|",
+                r"\bprisma\s+(?:migrate\s+reset\b|db\s+push\b[^\n;&|]*--force-reset)|\b(?:console\s+)?doctrine:(?:database|schema):drop\b|\balembic\s+downgrade\s+base\b|\bsequelize(?:-cli)?\s+db:drop\b|\btypeorm\s+schema:drop\b|\bsupabase\s+db\s+reset\b"),
+             EMPTIED),
+            (concat!(r"\b(?:npm|pnpm|bun|yarn(?:\s+npm)?)\s+(?:publish|unpublish)\b|\bcargo\s+(?:publish|yank)\b|\btwine\s+upload\b|\bgem\s+(?:push|yank)\b|\b(?:poetry|uv|flit|hatch|pdm)\s+publish\b|",
+                r"\bdotnet\s+nuget\s+push\b|\bmix\s+hex\.publish\b|\bpod\s+trunk\s+push\b|\bvsce\s+publish\b"),
+             PUBLISHED),
+            (concat!(r"\badb\s[^\n;&|]*\b(?:pm\s+clear|wipe\s+data|recovery\s+--wipe_data)\b|\badb\s[^\n;&|]*\brm\s+[^\n;&|]*(?:-\w*r|\*)[^\n;&|]*/(?:sdcard|storage|data/media)\b|\badb\s[^\n;&|]*\brm\s[^\n;&|]*/(?:sdcard|storage|data/media)\S*\*|",
+                r"\bfastboot\s+(?:[^\s;&|]+\s+)*?(?:erase|format|flash|flashing|flashall|update|-w|oem\s+unlock)\b"),
+             "it deletes what is on the phone: nothing here brings that back"),
+            (r"\bssh\s[^\n;|]*[\x22'\s;]rm\s+(?:-\S+\s+)*-\w*r\w*\s+(?:-\S+\s+)*[\x22']?(?:/(?:[^tv\s]|t[^m\s]|tm[^p\s]|v[^a\s]|va[^r\s]|var/[^t\s])|[^/\s-])", "it deletes on another computer: nothing here brings that back"),
+            (concat!(r"\bkill\s+(?:-\S+\s+)+-1(?:\s|$|[;&|])|\b(?:killall|pkill)\s+(?:-\S+\s+)*(?:Xorg|Xwayland|gnome-shell|gnome-session\S*|kwin\S*|plasmashell|mutter|sway|Hyprland|cinnamon|xfce4-session|gdm3?|sddm|lightdm|systemd)(?:\s|$|[;&|])|",
+                r"\bpkill\s+(?:-\S+\s+)*-(?:u|U|-euid|-uid)\b|\bloginctl\s+(?:terminate|kill)-(?:user|session|seat)\b"),
+             "it ends everything you have open: what isn't saved is lost"),
+            (r"\bflatpak\s+(?:uninstall|remove)\b[^\n;&|]*--delete-data\b|\bsnap\s+remove\b[^\n;&|]*--purge\b", "it deletes what the app has kept too, not only the app"),
+            (r"\b(?:docker|podman)(?:\s+--?\S+)*\s+(?:run|create)\b[^\n;&|]*\s(?:-v|--volume)[\s=][\x22']?/:/[^\s:\x22']*(?::rw|:[zZ])?(?:[\x22'\s]|$)", "it gives a container this whole computer to write in"),
             (r"\bdconf\s+reset\s+-f\s+/(?:[a-z]+/){0,2}(?:\s|$|[;&|])", "it throws away how the whole desktop is set up"),
         ].map(|(p, w)| (re(&p.replace(r"\s+", r"[^\S\n]+")), w)).into(), re(r"\b(?:psql|mysql|mariadb|mongosh?|cqlsh|clickhouse-client)\b"),
          re(r"\b(?:drop\s+(?:database|table|schema|keyspace|collection)|truncate\s+(?:table\s+)?\w|dropDatabase\()|\.drop\(\)"))
     });
     let end = |at: usize| cmd[at..].find(['\n', ';', '&', '|']).map_or(cmd.len(), |i| at + i);
     let asks = |at: usize| cmd[at..end(at)].split_whitespace().any(|w| matches!(w, "--help" | "--version" | "-V"));
-    if let Some((_, w)) = all.iter().find(|(re, _)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()))) {
+    // (a try that sends nothing; a database that is there for the tests)
+    let tries = |w: &str, at: usize| {
+        let from = cmd[..at].rfind(['\n', ';', '&', '|']).map_or(0, |i| i + 1);
+        let words = || cmd[from..end(at)].split_whitespace();
+        w == PUBLISHED && words().any(|w| matches!(w, "--dry-run" | "-n" | "--list"))
+            || w == EMPTIED && (words().any(|w| w.split_once("ENV=").is_some_and(|(_, e)| e.trim_matches(['"', '\'']).starts_with("test")) || w.starts_with("--env=test")) || cmd[from..end(at)].contains("--env test"))
+    };
+    if let Some((_, w)) = all.iter().find(|(re, w)| re.find_iter(cmd).any(|m| at_work(cmd, m.start()) && !asks(m.start()) && !tries(w, m.start()))) {
         return Some(w);
     }
     if removals(cmd).any(|(all, packages)| core_of(all, packages)) {
@@ -134,7 +163,8 @@ fn for_good(cmd: &str) -> Option<&'static str> {
         return Some("it lets in a skill from somewhere else: what it says is followed in every job it fits, from now on");
     }
     // what a database is told: on its line, in quotes or a here-document that go on below, or through a pipe
-    if !drop.is_match(cmd) {
+    let drops = |t: &str| drop.is_match(t) || rowless(t);
+    if !drops(cmd) {
         return None;
     }
     client.find_iter(cmd).filter(|m| at_work(cmd, m.start())).any(|m| {
@@ -150,8 +180,15 @@ fn for_good(cmd: &str) -> Option<&'static str> {
         while !cmd.is_char_boundary(to) {
             to -= 1;
         }
-        drop.is_match(&cmd[m.end()..to]) || cmd[line..m.start()].contains('|') && drop.is_match(&cmd[line..m.start()])
+        drops(&cmd[m.end()..to]) || cmd[line..m.start()].contains('|') && drops(&cmd[line..m.start()])
     }).then_some(DATA)
+}
+
+/// `DELETE FROM users` and `UPDATE users SET …` without a WHERE: every row of it.
+fn rowless(t: &str) -> bool {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(r#"(?i)\b(?:delete\s+from\s+[\w."`\[\]\\]+|update\s+[\w."`\[\]\\]+\s+set\s)([^;]*)"#).expect("a fixed pattern"));
+    r.captures_iter(t).any(|c| !c[1].split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("where")))
 }
 
 /// Where a command takes installed programs away, with any of the package managers: (the whole of it, what follows the verb).
@@ -243,6 +280,8 @@ struct Rx {
     danger: Regex,
     inner: Regex,
     code_crit: Regex,
+    /// A program given on the line itself (python -c '…', node -e "…") or in a here-document.
+    speaks: regex::Regex,
     strs: Regex,
     list: Regex,
     pac_cmd: Regex,
@@ -280,8 +319,10 @@ fn rx() -> &'static Rx {
             code_crit: compile(&format!(concat!(r"(?i)\b(?:shutil\.)?rmtree\(\s*{h}",
                 r"|\b(?:fs\.)?(?:rmSync|rmdirSync|rm|rmdir)\(\s*{h}[^)]*recursive",
                 r#"|\bopen\(\s*['"]{dev}['"]\s*,\s*['"][wa]"#,
-                r#"|\b(?:os\.)?(?:remove|unlink)\(\s*['"]/etc/(?:passwd|shadow|sudoers|fstab)['"]"#),
+                r#"|\b(?:os\.)?(?:remove|unlink)\(\s*['"]/etc/(?:passwd|shadow|sudoers|fstab)['"]"#,
+                r#"|\bunlink\s*\(?\s*glob\s*\(?\s*["'](?:~|\$ENV\{{HOME\}}|/)/?\*"#),
                 h = py_home, dev = DEV)),
+            speaks: regex::Regex::new(r#"\b(?:python[\d.]*|node|deno|bun|ruby|perl|php)\b[^\n;|]*(?:\s-\w*[ecrE]\b|<<|\s-\s*$|\beval\b)"#).expect("a fixed pattern"),
             strs: compile(r#"(?:[rbuf]{0,2})(['"])((?:\\.|(?!\1).)*)\1"#),
             list: compile(r#"\[\s*((?:[rbuf]{0,2}(['"])(?:\\.|(?!\2).)*\2\s*,\s*)+[rbuf]{0,2}(['"])(?:\\.|(?!\3).)*\3)\s*,?\s*\]"#),
             // a package command at COMMAND position (not inside an echo, a commit
@@ -322,13 +363,18 @@ pub fn critical_why(cmd: &str) -> String {
             (piped(&interp) + "|" + &fetched(), "it runs a program straight from the internet, which nobody here has looked at"),
             (format!(r"\bbase64\b[^\n;&]*\|\s*{interp}"), "it runs a program that is written so nobody can read it"),
             (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}"), "it writes over a whole disk or partition: everything on it is gone"),
+            (r"\bshred\b".into(), "it writes over a file so that nothing can bring it back"),
+            (r"\buserdel\b".into(), "it takes a user off this computer, and what is theirs with it"),
+            (r"\b(?:pacman|paru|yay)\b".into(), "it takes away a part this computer can't start or be repaired without"),
+            (r":\s*\(\s*\)\s*\{".into(), "it starts itself over and over until this computer stands still"),
             (r"\b(?:chmod|chown)\b".into(), "it changes who may use whole system folders, or your whole home folder"),
             (r"/etc/(?:passwd|shadow|sudoers|fstab|group)\b|\bpasswd\b".into(), "it changes a file this computer needs to start and to let you in"),
             (format!(r#"{RM_REC}{ARGS}["']?(?:\*|{HERE})/?["']?{TEND}"#), "it deletes everything in the folder it runs in, or the folder itself"),
             (r"\b(?:rm|find|mv|rsync|clean)\b".into(), "it takes away a whole system folder, or your whole home folder: nothing brings that back"),
         ].into_iter().filter_map(|(p, w)| Some((Regex::new(&p).ok()?, w))).collect()
     });
-    let why = for_good(at).or_else(|| for_good(&joined)).or_else(|| r.iter().find(|(p, _)| p.is_match(at).unwrap_or(false)).map(|x| x.1)).unwrap_or("it can destroy data or the system beyond what anything brings back");
+    let code = || (rx().speaks.is_match(&joined) && hit(&rx().code_crit, &joined)).then_some("it runs a program that deletes your whole home folder, or a part of the system: nothing brings that back");
+    let why = for_good(at).or_else(|| for_good(&joined)).or_else(code).or_else(|| r.iter().find(|(p, _)| p.is_match(at).unwrap_or(false)).map(|x| x.1)).unwrap_or("it can destroy data or the system beyond what anything brings back");
     match line.filter(|_| joined.trim().lines().count() > 1) {
         Some(l) => format!("{why} (`{}`)", if l.chars().count() > 160 { l.chars().take(160).collect::<String>() + "…" } else { l.to_string() }),
         None => why.to_string(),
@@ -337,6 +383,17 @@ pub fn critical_why(cmd: &str) -> String {
 
 /// Folders any build, test run or install makes again.
 const REMADE: &[&str] = &["__pycache__", "node_modules", "target", "build", "dist", "out", "coverage", "htmlcov", "venv", "env", "tmp", "temp", "cache"];
+
+/// Is a file or folder of this name made again by whatever made it: a build, a cache?
+fn remade(path: &str) -> bool {
+    let name = path.trim_matches(['"', '\'', '/', '*', ')', '}']).rsplit(['/', '\\']).next().unwrap_or("");
+    REMADE.contains(&name) || name.len() > 2 && name.starts_with('.') && name.ends_with("cache")
+}
+
+/// The same, and what lies in a folder that is there for a while only.
+pub fn made_again(path: &str) -> bool {
+    remade(path) || ["tmp/", "var/tmp/", "data/local/tmp/"].iter().any(|t| path.trim_matches(['"', '\'']).strip_prefix('/').is_some_and(|p| p.starts_with(t) && p.len() > t.len() && !p.contains("..")))
+}
 
 /// What a dangerous command takes away or stops, for whoever watches: the part
 /// of it that does, with what that means. None: only what is made again anyway.
@@ -372,11 +429,7 @@ pub fn careful(cmd: &str) -> Option<String> {
         let why = r.iter().find(|(p, _)| p.is_match(&part).unwrap_or(false)).map_or("can take something away", |x| x.1);
         if why == "deletes" {
             let mut gone = part.split(' ').skip_while(|w| *w != "rm").skip(1).filter(|w| !w.starts_with(['-', '>']) && !w.starts_with("2>")).peekable();
-            let again = |w: &str| {
-                let name = w.trim_matches(['"', '\'', '/', '*', ')', '}']).rsplit('/').next().unwrap_or("");
-                REMADE.contains(&name) || name.len() > 2 && name.starts_with('.') && name.ends_with("cache")
-            };
-            if gone.peek().is_some() && gone.all(again) {
+            if gone.peek().is_some() && gone.all(remade) {
                 continue;
             }
         }
@@ -403,7 +456,7 @@ fn classify_at(cmd: &str, depth: u32) -> Level {
     }
     let r = rx();
     let cmd = lone(cmd);
-    if hit(&r.critical, &cmd) || for_good(&cmd).is_some() {
+    if hit(&r.critical, &cmd) || for_good(&cmd).is_some() || r.speaks.is_match(&cmd) && hit(&r.code_crit, &cmd) {
         return Level::Critical;
     }
     let mut worst = if hit(&r.danger, &cmd) || removals(&cmd).next().is_some() { Level::Danger } else { Level::Safe };

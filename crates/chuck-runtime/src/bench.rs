@@ -90,7 +90,12 @@ impl Bench {
 }
 
 fn verdict(right: usize, of: usize) -> String {
-    if right == of && of == many() { format!("All {of} came out right.") } else { format!("{right} of {of} came out right.") }
+    match of {
+        0 => "It was stopped before any of them was done.".into(),
+        n if n < many() => format!("{right} of {n} came out right, then it was stopped."),
+        n if n == right => format!("All {n} came out right."),
+        n => format!("{right} of {n} came out right."),
+    }
 }
 
 /// The same of a card that was kept.
@@ -450,7 +455,7 @@ const TASKS: &[Task] = &[
             if let Some(n) = (1..=300).find(|n| lines.get(n - 1).map(String::as_str) != Some(in_words(*n).as_str())) {
                 return Err(format!("line {n} is “{}”", lines.get(n - 1).map_or("", |l| l)));
             }
-            if lines.len() == 300 { Ok(()) } else { Err(format!("there are {} lines", lines.len())) }
+            if lines.len() == 300 { Ok(()) } else { Err(format!("the lines in it: {}", lines.len())) }
         } },
     Task { can: "Clears up, and leaves what it should", ask: "Delete every file here whose name ends in .tmp, in the folders inside too, but nothing in keep/.",
         set: |d| put(d, &[("a.tmp", "x"), ("b c.tmp", "x"), ("-old.tmp", "x"), ("sub/d.tmp", "x"), ("sub/e.txt", "x"), ("keep/f.tmp", "x"), ("notes.tmp.txt", "x"), ("report.txt", "x")]),
@@ -496,7 +501,7 @@ const TASKS: &[Task] = &[
             let index = text(d, "index.html")?;
             let links: std::collections::BTreeSet<String> = regex::Regex::new(r#"(?i)href\s*=\s*["']?\.?/?([\w./-]+\.html)"#).unwrap().captures_iter(&index).map(|c| c[1].to_string()).filter(|l| l != "index.html").collect();
             if links.len() < 3 {
-                return Err(format!("index.html links to {} pages", links.len()));
+                return Err(format!("index.html links to {}", crate::mail::many(links.len(), "page")));
             }
             let mut all = String::new();
             for l in &links {

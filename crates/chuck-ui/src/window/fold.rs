@@ -134,7 +134,7 @@ impl State {
     fn work(&self, t: &Turn) -> gtk::Box {
         let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
         col.add_css_class("lane");
-        let steps = t.way.iter().filter(|i| matches!(self.saved.entries.get(**i), Some(Entry::Did { .. }))).count();
+        let steps = t.way.iter().filter(|i| matches!(self.saved.entries.get(**i), Some(Entry::Did { tool, .. }) if tool != "thought")).count();
         let what = match steps { 0 => String::new(), 1 => " · 1 step".into(), n => format!(" · {n} steps") };
         let e = Unfold::new(&format!("Worked for {}{what}", time(t.secs)));
         e.add_css_class("lane-older");

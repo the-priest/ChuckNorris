@@ -1,5 +1,37 @@
 # Changelog
 
+## 19.18.0
+
+- **The AI may think as long as it needs.** Until now a clock stopped it: after 90 seconds, or whatever number was once saved in Settings (180, say), its
+  whole thought was thrown away, and it was asked again with thinking off. The clock is gone, and so is the limit on how long a thought may be. A number an older
+  Chuck saved there counts for nothing any more.
+- **Instead, Chuck reads along.** It steps in only when a thought is really lost: the same words over and over, the same thoughts going round in circles in other
+  words, counting without end, or gibberish. Then the good part is kept, the AI is told what went wrong, and it thinks on from there. On 5,089 real texts it kept
+  still at all but 8, and those were tables made by machines.
+- **You can watch it think**, in the window and in a terminal, and read a long thought again later: "Thought for 3 min 12 s".
+- **Say something while it thinks**, and it hears it at once instead of after the thought. What it had thought so far isn't lost.
+- A thought that is longer than one reply, or that a broken connection cuts off, goes on where it was.
+- "stop", or `/stop`, typed while it works stops it, as Esc does. It used to be passed on to the AI as a remark.
+- **A command that only looks for a placeholder, or puts something in its place, runs.** `sed -i 's|/path/to/app|/srv/app|' app.ini`, `grep -rn YOUR_API_KEY .`
+  or a download from an address with "/path/to/" in it was taken for an example to be filled in, and shown to you as the answer. Only a real blank is one now:
+  `cp /path/to/your/file .`, `ssh <your-name>@host`.
+- And **a command of its own that comes after "Checking if you have Docker:", "Starting it so you can open it:" or "Now copy it there:" runs too**: such a sentence was taken
+  for one that hands you the command. Only a sentence that speaks to you does that now ("You can start it with:", "If you ever want to undo it:"); the same in German, Croatian, French, Spanish, Italian and Portuguese.
+- **What an AI writes is read as it means**, the same in the window, in the terminal and by the voice: `__init__.py` keeps its lines, `10<sup>6</sup>` is 10⁶ and no longer 106,
+  H~2~O, `[^1]`, `> [!NOTE]`, lists in what is quoted, headings underlined with `===`; in the terminal also `_so_`, `***so***`, `~~so~~`, `<br>`, `&nbsp;` and cells of several
+  lines. What is crossed out isn't read aloud.
+- **More of what nothing brings back is asked about first**, whatever the access: on a phone or a server you connected, whole folders and everything that fits a pattern
+  (nothing is kept there, and there is no Undo), an app's data on a phone, `fastboot`; a framework's "empty the database" (`prisma migrate reset`, `rails db:reset`,
+  `artisan migrate:fresh`), `DELETE FROM users` and `UPDATE users SET …` without a WHERE; `helm uninstall`, `terraform apply -auto-approve`, servers ended with `aws`;
+  publishing a package for everyone; `kill -9 -1` and ending the desktop itself; a program on the command line that deletes your home folder. Each says why in words of its
+  own, and 195 commands of any working day, kept as a test, go without a question.
+- The voice's English reader fell over "0.6s" when it stood alone, and said nothing.
+- **What wasn't allowed says so**: "Not allowed: …", calmly, and no longer "Ran … critical: not approved".
+- **When the connection fails, it says why in words**: "the connection was cut", "its address can't be found", "nothing answers at its address", for the AI's service and
+  for web pages ("there is no such page", "the site lets no program in").
+- No more "1 results", "1 pages" and "1 minutes". A conversation that began with `/bench` is called "How the AI did", and one stopped at once
+  says so instead of "0 of 0 came out right".
+
 ## 19.17.2
 
 - **The voice reads what is meant, not what is written.** "The 1990s" were 1990 *seconds*, 100 m² were 100 metres, 10⁶ was 10, x² was x, and "0.6s" was "0 dot

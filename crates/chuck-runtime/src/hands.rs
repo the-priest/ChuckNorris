@@ -389,7 +389,7 @@ impl LeadRun<'_> {
             }
             let kind = if look::critical(&dev, cmd) { Asks::Critical } else if secret { Asks::Logins } else { Asks::Change(dev.trust) };
             let (why, key, always) = match kind {
-                Asks::Critical | Asks::Schedule => (format!("on {name}: {}", chuck_sandbox::critical_why(cmd)), String::new(), String::new()),
+                Asks::Critical | Asks::Schedule => (format!("on {name}: {}", look::why(cmd)), String::new(), String::new()),
                 Asks::Logins => (format!("on {name}: {}", crate::exec::LOGINS), "logins".into(), "your saved logins, for this job".into()),
                 Asks::Change(_) => (format!("it can change {name} ({})", dev.os.label()), format!("on:{name}"),
                                     format!("every command of this job on {name}")),

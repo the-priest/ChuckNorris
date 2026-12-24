@@ -70,7 +70,35 @@ pub fn net_err(e: ureq::Error) -> ModelError {
         ureq::Error::Timeout(_) => ModelError::Timeout,
         ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut
             || io.kind() == std::io::ErrorKind::WouldBlock => ModelError::Timeout,
-        other => ModelError::Network(other.to_string()),
+        other => ModelError::Network(cause(&other)),
+    }
+}
+
+/// What broke, in words: "io: Peer disconnected" tells nobody anything.
+pub fn cause(e: &ureq::Error) -> String {
+    use std::io::ErrorKind as K;
+    const CUT: &str = "the connection was cut";
+    const NOBODY: &str = "nothing answers at its address";
+    const UNKNOWN: &str = "its address can't be found";
+    match e {
+        ureq::Error::HostNotFound => UNKNOWN.into(),
+        ureq::Error::ConnectionFailed => NOBODY.into(),
+        ureq::Error::Io(io) => match io.kind() {
+            K::ConnectionRefused => NOBODY.into(),
+            K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof | K::NotConnected => CUT.into(),
+            K::NetworkUnreachable | K::HostUnreachable | K::NetworkDown => "no way leads there from this computer".into(),
+            _ => match io.to_string() {
+                t if t.contains("lookup") || t.contains("resolve") => UNKNOWN.into(),
+                t if t.to_lowercase().contains("disconnect") || t.contains("closed") => CUT.into(),
+                t => t.split(" (os error").next().unwrap_or(&t).to_string(),
+            },
+        },
+        ureq::Error::Timeout(_) => "no answer came in time".into(),
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => format!("no safe connection can be made ({})", e.to_string().trim_start_matches("rustls: ")),
+        ureq::Error::BadUri(u) => format!("this is no address: {u}"),
+        ureq::Error::ConnectProxyFailed(w) => format!("the proxy doesn't let it through: {w}"),
+        ureq::Error::TooManyRedirects => "it only ever sends on to another address".into(),
+        o => o.to_string(),
     }
 }
 
@@ -206,19 +234,40 @@ pub fn run(sink: &mut dyn Sink, model: &str, mut send: impl FnMut() -> Result<Re
         if !once_more && (!e.transient() || attempt >= ATTEMPTS) {
             return Err(e);
         }
-        sink.notice(Notice::Retrying { attempt, why: e.to_string() });
+        sink.notice(Notice::Retrying { attempt, why: e.why() });
         std::thread::sleep(Duration::from_millis(500 * attempt as u64));
+    }
+}
+
+/// So much of a thought is worth keeping when the line breaks (what was only just begun is begun again).
+pub const A_THOUGHT: usize = 2000;
+
+/// What there is of a reply that broke off: its words, and its thoughts when it had come far.
+pub fn so_far(out: Outcome) -> Option<Outcome> {
+    (!out.text.is_empty() || !out.calls.is_empty() || out.reasoning.len() >= A_THOUGHT).then_some(out)
+}
+
+/// How long a silence may be: before the first word, and after it.
+#[derive(Clone, Copy)]
+pub struct Patience {
+    pub first: Duration,
+    pub then: Duration,
+}
+
+impl From<Duration> for Patience {
+    fn from(d: Duration) -> Patience {
+        Patience { first: d, then: d }
     }
 }
 
 /// The reply's lines, one at a time, checked for a stop and for silence.
 /// `line` gets each non-empty one and says whether the reply is over.
 /// Ok(false): the server closed the connection before it was.
-pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
+pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: impl Into<Patience>,
                  mut line: impl FnMut(&str, &mut dyn Sink) -> Result<Said, ModelError>) -> Result<bool, ModelError>
 {
     let mut lines = BufReader::new(resp.into_body().into_reader().take(MAX_STREAM_BYTES as u64));
-    let mut heard = Instant::now();
+    let (stall, mut heard, mut spoke) = (stall.into(), Instant::now(), false);
     let mut buf = Vec::new();
     loop {
         if sink.should_stop() {
@@ -237,7 +286,7 @@ pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
         let t = t.trim().trim_start_matches('\u{feff}');
         if !t.is_empty() {
             match line(t, sink)? {
-                Said::Words => heard = Instant::now(),
+                Said::Words => (heard, spoke) = (Instant::now(), true),
                 Said::Nothing => {}
                 Said::End => {
                     // what's left is read on its own thread: a connection read to its end goes back to the
@@ -249,7 +298,7 @@ pub fn each_line(resp: Reply, sink: &mut dyn Sink, stall: Duration,
                 }
             }
         }
-        if heard.elapsed() > stall {
+        if heard.elapsed() > if spoke { stall.then } else { stall.first } {
             return Err(ModelError::Network(format!("the API sent nothing to read for {}s (it may be queueing the \
                 request)", heard.elapsed().as_secs())));
         }

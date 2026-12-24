@@ -660,7 +660,8 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         l.set_ellipsize(pango::EllipsizeMode::End);
         row.append(&l);
     }
-    row.set_tooltip_text(Some(&crate::shown(&format!("{}{}{}", if arg.is_empty() { &d.verb } else { arg }, if summary.is_empty() { "" } else { "\n" }, summary))));
+    let more = if d.icon == "shield" { "It didn't run: nobody said yes to it." } else { summary };
+    row.set_tooltip_text(Some(&crate::shown(&format!("{}{}{more}", if arg.is_empty() { &d.verb } else { arg }, if more.is_empty() { "" } else { "\n" }))));
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
     if out.trim().is_empty() {
         row.add_css_class("did");
@@ -695,6 +696,15 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
 
 /// What is under a line of the lane: what a command printed, or what was changed in a file.
 fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
+    if tool == "thought" {
+        let text = label(&md::cut_words(&chuck_tools::close_up(out)), &["thought"]);
+        text.set_selectable(true);
+        text.set_xalign(0.0);
+        let sc = gtk::ScrolledWindow::builder().child(&text).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).build();
+        sc.add_css_class("did-out");
+        sc.set_overflow(gtk::Overflow::Hidden);
+        return crate::wrap::AsTall::new(&sc).upcast();
+    }
     if !matches!(tool, "write" | "append" | "edit" | "patch") {
         let text = label(out, &["panel-mono"]);
         text.set_selectable(true);
@@ -735,9 +745,88 @@ pub(super) fn step_row(e: &Entry) -> Option<gtk::Box> {
 pub(super) struct AtWork {
     pub row: gtk::Box,
     tail: gtk::Label,
+    /// Of a thought: for how long by now, what was shown of it last, and whether you want to read more than its last lines.
+    thought: Option<(gtk::Label, Rc<RefCell<String>>, Rc<Cell<bool>>)>,
+}
+
+/// Its last lines as they come, the older ones paler. (Measured as they will be drawn: a line that was full stays the line it was, and no word is cut.)
+fn show_thought(tail: &gtk::Label, t: &str, big: bool) {
+    let room = tail.parent().map_or(0, |p| p.width() - 30);
+    let text = chuck_tools::close_up(t).lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let on = tail.create_pango_layout(Some(&text));
+    on.set_width(if room > 150 { room } else { 560 } * pango::SCALE);
+    on.set_wrap(pango::WrapMode::WordChar);
+    on.set_attributes(Some(&crate::plain_look(&text)));
+    let all: Vec<&str> = (0..on.line_count()).filter_map(|i| on.line_readonly(i)).filter_map(|l| {
+        let from = l.start_index() as usize;
+        text.get(from..from + l.length() as usize).map(str::trim)
+    }).filter(|l| !l.is_empty()).collect();
+    let most = if big { 14 } else { 3 };
+    let lines = &all[all.len().saturating_sub(most)..];
+    let shown = lines.join("\n");
+    let attrs = crate::plain_look(&shown);
+    if all.len() > most {
+        let mut at = 0u32;
+        for (l, alpha) in lines.iter().zip([24_000, 44_000]) {
+            let mut a = pango::AttrInt::new_foreground_alpha(alpha);
+            a.set_start_index(at);
+            a.set_end_index(at + l.len() as u32);
+            attrs.insert(a);
+            at += l.len() as u32 + 1;
+        }
+    }
+    tail.set_label(&shown);
+    tail.set_attributes(Some(&attrs)); // (after the words: a label takes its plain look again with new ones)
+    tail.set_visible(!lines.is_empty());
 }
 
 impl AtWork {
+    /// It thinks: for how long, and what about.
+    fn thinking(big: Rc<Cell<bool>>) -> AtWork {
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        col.add_css_class("did-live");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let icon = crate::icons::image("spark");
+        icon.set_margin_end(2);
+        row.append(&icon);
+        let v = label("Thinking", &["did-verb"]);
+        v.set_wrap(false);
+        row.append(&crate::motion::Lit::new(&v));
+        let clock = label("", &["did-result"]);
+        clock.set_wrap(false);
+        row.append(&clock);
+        let more = crate::icons::image("right");
+        more.set_opacity(0.7);
+        more.add_css_class("unfold-arrow");
+        row.append(&more);
+        let b = gtk::Button::builder().child(&row).halign(gtk::Align::Start).build();
+        b.add_css_class("did");
+        b.set_tooltip_text(Some("Read along"));
+        if big.get() { b.add_css_class("open") }
+        col.append(&b);
+        let tail = label("", &["thought-tail"]);
+        tail.set_wrap(false);
+        tail.set_ellipsize(pango::EllipsizeMode::End);
+        tail.set_visible(false);
+        col.append(&tail);
+        let last: Rc<RefCell<String>> = Rc::default();
+        let (t, l, g) = (tail.clone(), last.clone(), big.clone());
+        b.connect_clicked(move |b| {
+            stay(b);
+            g.set(!g.get());
+            if g.get() { b.add_css_class("open") } else { b.remove_css_class("open") }
+            show_thought(&t, &l.borrow(), g.get());
+        });
+        AtWork { row: col, tail, thought: Some((clock, last, big)) }
+    }
+
+    fn thinks(&self, secs: u64, text: &str) {
+        let Some((clock, last, big)) = &self.thought else { return };
+        clock.set_label(&format!("{}:{:02}", secs / 60, secs % 60));
+        show_thought(&self.tail, text, big.get());
+        last.replace(text.to_string());
+    }
+
     fn new(tool: &str, cmd: &str) -> AtWork {
         let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
         col.add_css_class("did-live");
@@ -762,7 +851,7 @@ impl AtWork {
         tail.set_ellipsize(pango::EllipsizeMode::End);
         tail.set_visible(false);
         col.append(&tail);
-        AtWork { row: col, tail }
+        AtWork { row: col, tail, thought: None }
     }
 
     pub fn printed(&self, all: &str) {
@@ -1435,6 +1524,36 @@ impl State {
             crate::glide::arrives(&live.row);
         }
         self.at_work.insert(id, live);
+    }
+
+    /// What it is thinking, once it does so for a moment.
+    pub(super) fn thinks(&mut self, id: AgentId, secs: u64, text: &str) {
+        if !self.at_work.get(&id).is_some_and(|w| w.thought.is_some()) {
+            if secs < 2 {
+                return;
+            }
+            self.not_running(id);
+            let live = AtWork::thinking(self.reads_along.clone());
+            self.lane();
+            if let Some(l) = &self.lane {
+                l.now.append(&live.row);
+                l.shown();
+                crate::glide::arrives(&live.row);
+            }
+            self.at_work.insert(id, live);
+        }
+        if let Some(w) = self.at_work.get(&id) {
+            w.thinks(secs, text);
+        }
+    }
+
+    /// The thought is over. A long one can be read again.
+    pub(super) fn thought(&mut self, id: AgentId, secs: u64, text: &str) {
+        self.not_running(id);
+        if secs >= 10 {
+            self.add(Entry::Did { tool: "thought".into(), arg: chuck_runtime::words::span(secs), ok: true, summary: String::new(),
+                                  out: chuck_runtime::musing::gist(text, 12_000) });
+        }
     }
 
     pub(super) fn not_running(&mut self, id: AgentId) {
