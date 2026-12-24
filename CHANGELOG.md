@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.13.2
+
+- **A line with thousands of brackets or stars no longer holds up a document.** Each mark was looked for through the next
+  6,000 letters; now a line is gone through once. GitHub's slow machine needed 12 seconds for one such line, which stopped
+  19.13.1 before it came out. Everything of 19.13.0 and 19.13.1 is in here.
+- A star written as `\*` right after a web address is a star, also in documents.
+
 ## 19.13.1
 
 - The version that 19.13.0 was to be: GitHub's slower machine gave one test too little time to look, so 19.13.0 itself

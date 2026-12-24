@@ -213,5 +213,7 @@ fn a_small_file_that_holds_far_too_much_is_refused() {
     let _ = soon("parse", "quotes 60000 deep", || md::parse(&format!("{} x\n", ">".repeat(60_000))));
     let _ = soon("parse", "lists 5000 deep", || md::parse(&(0..5000).map(|i| format!("{}- x\n", " ".repeat(i * 2))).collect::<String>()));
     let _ = soon("inline", "stars", || md::inline(&"*a **b ".repeat(4_000)));
-    let _ = soon("inline", "brackets", || md::inline(&"[".repeat(20_000)));
+    for of in ["[", "[a](", "[a](b) *c* ", "*a `b ", "_a **b ~~c ", "`` ` "] {
+        let _ = soon("inline", of, || md::inline(&of.repeat(20_000)));
+    }
 }

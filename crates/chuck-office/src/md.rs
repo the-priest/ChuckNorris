@@ -486,6 +486,7 @@ fn put(out: &mut Vec<Span>, style: &Span, text: &str) {
 
 fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
     let mut i = 0;
+    let mut marks = Marks::default();
     let mut plain = String::new();
     macro_rules! flush { () => { put(out, style, &std::mem::take(&mut plain)) }; }
     while i < s.len() {
@@ -508,14 +509,14 @@ fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
                 }
             }
             '!' if rest.starts_with("![") => {
-                if let Some((alt, _, n)) = link(&rest[1..]) {
+                if let Some((alt, _, n)) = marks.link(s, i + 1) {
                     plain.push_str(alt);
                     i += 1 + n;
                     continue;
                 }
             }
             '[' => {
-                if let Some((text, url, n)) = link(rest) {
+                if let Some((text, url, n)) = marks.link(s, i) {
                     flush!();
                     walk(text, &Span { link: Some(url.into()), ..style.clone() }, out);
                     i += n;
@@ -568,7 +569,7 @@ fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
                 let ok = match c { '~' => n == 2, '_' => !s[..i].ends_with(char::is_alphanumeric), _ => true };
                 let inner = &rest[n..];
                 if ok && inner.chars().next().is_some_and(|c| !c.is_whitespace()) {
-                    if let Some(e) = closing(inner, c, n) {
+                    if let Some(e) = marks.closing(s, i + n, c, n) {
                         flush!();
                         let mut st = style.clone();
                         match (c, n) {
@@ -594,59 +595,94 @@ fn walk(s: &str, style: &Span, out: &mut Vec<Span>) {
     flush!();
 }
 
-/// How far the end of a link or of an emphasis is looked for: a mark that is
-/// only a mark costs no more than that.
+/// How long a link or an emphasis can be: one in the other goes no deeper than that.
 const FAR: usize = 6000;
 
-/// Where the run of `n` marks that ends an emphasis begins.
-fn closing(s: &str, c: char, n: usize) -> Option<usize> {
-    let mut i = 0;
-    let mut code = false;
-    while i < s.len().min(FAR) {
-        let x = s[i..].chars().next()?;
-        if x == '`' {
-            code = !code;
-        } else if x == '\\' {
-            i += 1 + s[i + 1..].chars().next().map_or(0, char::len_utf8);
-            continue;
-        } else if x == c && !code {
-            let run = s[i..].chars().take_while(|y| *y == c).count();
-            let after = s[i + run..].chars().next();
-            let inside_word = c == '_' && after.is_some_and(char::is_alphanumeric);
-            if run >= n && i > 0 && !s[..i].ends_with(char::is_whitespace) && !inside_word && (run == n || run >= 3 || n == 3) {
-                return Some(i + run.saturating_sub(n));
-            }
-            i += run;
-            continue;
-        }
-        i += x.len_utf8();
-    }
-    None
+/// Which mark of a line belongs to which. It is gone through once, when the first is met: a line of thousands that
+/// belong to nothing takes no longer than any other.
+#[derive(Default)]
+struct Marks {
+    /// Where each `[` and `(` that is closed is, and where it is closed.
+    pairs: Option<Vec<(usize, usize)>>,
+    /// The runs of `*`, `_`, `~` in their order, and for each kind of beginning the first that could still end it.
+    runs: Option<Vec<Run>>,
+    next: [usize; 18],
 }
 
-/// `[text](url)` at the start → (text, url, its length)
-fn link(s: &str) -> Option<(&str, &str, usize)> {
-    let mut depth = 0;
-    let end = s.char_indices().take(FAR).find(|(_, c)| {
-        match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            _ => {}
+struct Run {
+    at: usize,
+    c: char,
+    n: usize,
+    /// Within an odd number of backticks: what begins outside of code ends outside of it.
+    code: bool,
+    ends: bool,
+}
+
+impl Marks {
+    fn closed(&mut self, s: &str, open: usize) -> Option<usize> {
+        let pairs = self.pairs.get_or_insert_with(|| {
+            let (mut square, mut round, mut all) = (Vec::new(), Vec::new(), Vec::new());
+            for (i, c) in s.bytes().enumerate() {
+                match c {
+                    b'[' => square.push(i),
+                    b'(' => round.push(i),
+                    b']' => all.extend(square.pop().map(|o| (o, i))),
+                    b')' => all.extend(round.pop().map(|o| (o, i))),
+                    _ => {}
+                }
+            }
+            all.sort_unstable();
+            all
+        });
+        let k = pairs.binary_search_by_key(&open, |p| p.0).ok()?;
+        Some(pairs[k].1).filter(|e| e - open < FAR)
+    }
+
+    /// `[text](url)` at `at` → (text, url, its length)
+    fn link<'a>(&mut self, s: &'a str, at: usize) -> Option<(&'a str, &'a str, usize)> {
+        let end = self.closed(s, at)?;
+        if !s[end + 1..].starts_with('(') {
+            return None;
         }
-        depth == 0
-    })?.0;
-    let r = s[end + 1..].strip_prefix('(')?;
-    let mut depth = 1;
-    let close = r.char_indices().take(FAR).find(|(_, c)| {
-        match c {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            _ => {}
+        let close = self.closed(s, end + 1)?;
+        let url = s[end + 2..close].split(" \"").next().unwrap_or("").trim().trim_matches(['<', '>']);
+        Some((&s[at + 1..end], url, close + 1 - at))
+    }
+
+    /// Where the run of `n` marks that ends an emphasis begins, counted from its first word at `from`.
+    fn closing(&mut self, s: &str, from: usize, c: char, n: usize) -> Option<usize> {
+        let runs = self.runs.get_or_insert_with(|| {
+            let (mut all, mut code, mut i) = (Vec::new(), false, 0);
+            while let Some(x) = s[i..].chars().next() {
+                match x {
+                    '`' => code = !code,
+                    '\\' => i += s[i + 1..].chars().next().map_or(0, char::len_utf8),
+                    '*' | '_' | '~' => {
+                        let n = s[i..].bytes().take_while(|y| *y == x as u8).count();
+                        let inside_word = x == '_' && s[i + n..].chars().next().is_some_and(char::is_alphanumeric);
+                        let ends = i > 0 && !s[..i].ends_with(char::is_whitespace) && !inside_word;
+                        all.push(Run { at: i, c: x, n, code, ends });
+                        i += n;
+                        continue;
+                    }
+                    _ => {}
+                }
+                i += x.len_utf8();
+            }
+            all
+        });
+        let begun = runs.partition_point(|r| r.at < from).checked_sub(1).map(|k| &runs[k])?;
+        let code = begun.code;
+        // (beginnings come one after the other, so what couldn't end an earlier one of a kind can't end this one)
+        let next = &mut self.next[(match c { '*' => 0, '_' => 6, _ => 12 }) + (n - 1) * 2 + usize::from(code)];
+        while let Some(r) = runs.get(*next) {
+            if r.at > from && r.c == c && r.code == code && r.ends && r.n >= n && (r.n == n || r.n >= 3 || n == 3) {
+                return Some(r.at + r.n - n - from).filter(|e| *e < FAR);
+            }
+            *next += 1;
         }
-        depth == 0
-    })?.0;
-    let url = r[..close].split(" \"").next().unwrap_or("").trim().trim_matches(['<', '>']);
-    Some((&s[1..end], url, end + 2 + close + 1))
+        None
+    }
 }
 
 #[cfg(test)]
@@ -666,6 +702,7 @@ mod tests {
         assert_eq!(set("see [the *site*](https://a.b/c_(d)) or https://x.y/z."), [":see ", "l:the ", "il:site", ": or ", "l:https://x.y/z", ":."]);
         assert_eq!(set(r"\*not\* 1\. a|b"), [":*not* 1. a|b"]);
         assert_eq!(set("**unclosed and _this too"), [":**unclosed and _this too"]);
+        assert_eq!(set("*a `b* c` d* and **e *f* g** [h [i](j) k](l) (m) [n] *o"), ["i:a ", "ic:b* c", "i: d", ": and ", "b:e ", "bi:f", "b: g", ": ", "l:h ", "l:i", "l: k", ": (m) [n] *o"]);
         assert_eq!(set("**Größe:** 5 €"), ["b:Größe:", ": 5 €"]);
         assert_eq!(inline("one<br>two")[0].text, "one\ntwo");
     }
