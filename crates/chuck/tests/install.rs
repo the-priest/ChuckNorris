@@ -186,7 +186,7 @@ fn it_installs_and_updates_with_any_shell_and_either_downloader() {
         // the menu entry opens it, in a home like this one too
         let entry = std::fs::read_to_string(home.join(".local/share/applications/org.thepriest.chucknorris.desktop")).unwrap();
         let exec = entry.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
-        assert!(exec.starts_with('"') && exec.ends_with('"'), "a home with a space in it: {exec}");
+        assert!(exec.starts_with('"') && exec.ends_with("\" %F"), "a home with a space in it, and it takes files: {exec}");
         assert_eq!(sh(&format!("'{}' version", home.join(".local/bin/chucknorris").display().to_string().replace('\'', "'\\''"))), "chuck 19.0.0");
 
         // once more: nothing is downloaded that is there
@@ -204,6 +204,52 @@ fn it_installs_and_updates_with_any_shell_and_either_downloader() {
         assert!(ok && l.installed() == "chuck 19.0.1", "{shell:?}\n{said}");
         assert!(!said.contains("make it executable"), "{said}");
     }
+}
+
+/// "Ask Chuck" in the file managers there are and in no others, each a file of its own; what is clicked is what Chuck gets.
+#[test]
+fn ask_chuck_is_on_the_right_mouse_button() {
+    let l = Lab::new("menus");
+    let home = l.home();
+    let (bin, launch) = (home.join("managers"), home.join(".local/bin/chucknorris"));
+    for f in ["nautilus", "dolphin", "pcmanfm-qt"].map(|p| bin.join(p)).iter().chain([&launch]) {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\n").unwrap();
+        std::fs::set_permissions(f, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let put = || {
+        let o = Command::new(env!("CARGO_BIN_EXE_chuck")).args(["settle", "menus"]).arg(&launch).env_clear().env("HOME", &home).env("PATH", &bin).output().unwrap();
+        assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty(), "{o:?}");
+    };
+    put();
+    let data = home.join(".local/share");
+    let (script, kde, action) = (data.join("nautilus/scripts/Ask Chuck"), data.join("kio/servicemenus/chuck.desktop"), data.join("file-manager/actions/chuck.desktop"));
+    let when = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
+    let first = [&script, &kde, &action].map(|p| when(p));
+    // (Chuck looks in the system's own folders, too)
+    for (program, at) in [("nemo", data.join("nemo")), ("thunar", data.join("Thunar")), ("caja", home.join(".config/caja"))] {
+        assert_eq!(at.exists(), ["/usr/bin", "/usr/local/bin", "/bin"].iter().any(|d| Path::new(d).join(program).exists()), "{program}");
+    }
+    // (KDE runs only what may be run, too)
+    assert_eq!(std::fs::metadata(&kde).unwrap().permissions().mode() & 0o777, 0o755);
+    let o = Command::new(&script).args(["one file.txt", "it's.txt"]).current_dir(&home).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "[open]\n[one file.txt]\n[it's.txt]\n", "{o:?}");
+    // the line of a menu file, read as a desktop reads it: what a string means there, then its own quotes
+    for f in [&kde, &action] {
+        let t = std::fs::read_to_string(f).unwrap();
+        let line = t.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap().replace("\\\\", "\\");
+        let quoted = line.strip_prefix('"').and_then(|l| l.strip_suffix("\" open %F")).unwrap_or_else(|| panic!("{line}"));
+        let mut path = String::new();
+        let mut letters = quoted.chars();
+        while let Some(c) = letters.next() {
+            path.push(if c == '\\' { letters.next().unwrap() } else { c });
+        }
+        assert_eq!(path.replace("%%", "%"), launch.display().to_string());
+    }
+    // again: what is right already isn't written again
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    put();
+    assert_eq!([&script, &kde, &action].map(|p| when(p)), first);
 }
 
 #[test]

@@ -216,7 +216,8 @@ pub fn drawn(grows: &[&str]) -> gtk::Widget {
 
 /// What you said, as you wrote it, with its code as code. Of a long one its
 /// beginning is there, and the rest is a click away.
-fn yours(text: &str) -> gtk::Box {
+fn yours(text: &str, folder: &Path) -> gtk::Box {
+    let files = chuck_tools::named::named(folder, text);
     let col = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
     all.append(&col);
@@ -224,7 +225,10 @@ fn yours(text: &str) -> gtk::Box {
         while let Some(w) = col.first_child() {
             col.remove(&w);
         }
-        for p in md::own(text) {
+        for mut p in md::own(text) {
+            if let md::Part::Prose(m) = &mut p {
+                *m = files_open(m, &files);
+            }
             let w = widget(&p);
             if let Some(l) = w.downcast_ref::<Words>().map(Words::label) {
                 l.set_max_width_chars(70);
@@ -257,6 +261,25 @@ fn yours(text: &str) -> gtk::Box {
     });
     all.append(&more);
     all
+}
+
+/// The files named with an @ open with a press.
+fn files_open(m: &str, files: &[chuck_tools::named::Named]) -> String {
+    let mut m = m.to_string();
+    for f in files {
+        let (it, uri) = (md::escape(&f.spec), gtk::gio::File::for_path(&f.path).uri());
+        let it = if f.spec.contains(char::is_whitespace) { format!("@{0}{it}{0}", md::escape("\"")) } else { format!("@{it}") };
+        let mut from = 0;
+        while let Some(i) = m[from..].find(&it).map(|i| i + from) {
+            // (`@src` isn't the beginning of `@src/main.rs`, nor is it in an address)
+            let before = m[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || "([{\"',;:*>`".contains(c));
+            let after = m[i + it.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric() && !"/_-".contains(c));
+            let put = if before && after { format!("<a href=\"{}\">{it}</a>", md::escape(&uri)) } else { it.clone() };
+            m.replace_range(i..i + it.len(), &put);
+            from = i + put.len();
+        }
+    }
+    m
 }
 
 fn words(m: &str) -> Words {
@@ -1680,7 +1703,7 @@ impl State {
                 if steer {
                     bubble.add_css_class("steer-bubble");
                 }
-                bubble.append(&yours(text));
+                bubble.append(&yours(text, &self.folder));
                 row.attach(&bubble, 1, 1, 1, 1);
                 row.attach(&self.with_yours(text), 0, 1, 1, 1);
                 self.append(&row);

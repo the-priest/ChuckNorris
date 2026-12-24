@@ -92,7 +92,7 @@ fn call(ctx: &Ctx, id: AgentId, root: &Path, tag: &str, what: &str, body: &str) 
                 Err(e) => e,
                 Ok((dir, name)) if name.is_empty() => chuck_tools::glob(&dir, "*", 200).unwrap_or_else(|e| format!("[read {what}: {e}]")),
                 Ok((dir, name)) if crate::papers::only_seen(&dir.join(&name)) => crate::papers::look(ctx, id, &dir, &name).2,
-                Ok((dir, name)) => match chuck_tools::read_page(&dir, &format!("{name}{range}"), 20_000) {
+                Ok((dir, name)) => match chuck_tools::fs::read_there(&dir.join(&name), path, &range, 20_000) {
                     Ok(t) => format!("READ {what}:\n{t}"),
                     Err(e) if e.to_string().contains(chuck_tools::fs::NO_WORDS) => crate::papers::look(ctx, id, &dir, &name).2,
                     Err(e) => format!("[read {what}: {e}]"),

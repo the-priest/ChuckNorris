@@ -522,14 +522,20 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /skills [name]           the how-tos Chuck has, or what one says
   /NAME [what]             start one of them: /debugging the login test fails
   /new                     forget this conversation
-  /quit                    leave (or Ctrl-D)
+  /quit                    leave (or Ctrl-D: while Chuck works, after the job)
 
   Alt-Enter                a new line
   ↑ ↓                      what you asked before
-  Tab                      finishes a command or a file's name";
+  @src/main.rs             a file or folder it reads at once; @src/main.rs:10-40 for some lines
+  Tab                      finishes a command, a file's name, or any part of one after an @";
 
 /// `chuck chat`: one request after another, each knowing the ones before.
 pub fn chat_cmd(args: &[String]) -> i32 {
+    chat_about(args, None)
+}
+
+/// The same, with something typed already.
+pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
     let mut a = parse_run(args, true).unwrap_or_else(|e| fail(&e));
     connected();
     let mut se = Session::new(&a, true);
@@ -542,6 +548,9 @@ pub fn chat_cmd(args: &[String]) -> i32 {
         eprintln!("{}", st.dim(&crate::md::fold(&format!("a job here wasn't finished: \"{}\". Say \"keep going\" to carry it on",
                                                          chuck_core::evidence::clip(&r.ask, 90)), crate::tty::size().0.max(24))));
         se.paused = Some(r);
+    }
+    if let Some(t) = typed {
+        keys.back(&t);
     }
     loop {
         if ENDING.load(Ordering::SeqCst) {

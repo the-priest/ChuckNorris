@@ -11,6 +11,8 @@ mod job;
 mod look;
 mod md;
 #[cfg(feature = "window")]
+mod menus;
+#[cfg(feature = "window")]
 mod settle;
 mod skills;
 mod term;
@@ -19,7 +21,7 @@ mod watch;
 
 use chuck_store::{Ledger, Settings};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tty::fail;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -30,6 +32,7 @@ Chuck does what you want on your computer: tell it what, and it does it, checks 
   chuck                        the window (where there is no screen: chuck chat)
   chuck \"what to do\"           do it (the same as chuck run)
   chuck chat [\"what to do\"]    a conversation in the terminal: one thing after another
+  chuck open FILE… | DIR       the same as chuck, about these files or in this folder (chuck . works, too)
   chuck setup                  connect it to an AI (DeepSeek V4.1 on SiliconFlow, Claude, GPT, Gemini, Ollama…)
 
 YOUR MACHINES
@@ -458,6 +461,19 @@ fn thrifty() {
     }
 }
 
+/// `chuck open FILE… | DIR`, `chuck .`: Chuck where they are, with the files in the message box.
+fn open(args: &[String]) -> i32 {
+    let all: Vec<PathBuf> = args.iter().map(|a| Path::new(a).canonicalize().unwrap_or_else(|_| fail(&format!("there is no {a}")))).collect();
+    let home = home();
+    let (folder, files) = if all.is_empty() { (None, vec![]) } else { let o = chuck_tools::named::opened(&all, &home.canonicalize().unwrap_or(home)); (Some(o.0), o.1) };
+    #[cfg(feature = "window")]
+    if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return chuck_ui::run(chuck_ui::Options { folder, files, ..chuck_ui::Options::default() });
+    }
+    let typed = folder.as_ref().filter(|_| !files.is_empty()).map(|d| files.iter().map(|f| chuck_tools::named::called(d, f)).collect::<Vec<_>>().join(" ") + " ");
+    job::chat_about(&folder.map_or(vec![], |d| vec!["-C".into(), d.display().to_string()]), typed)
+}
+
 fn main() {
     thrifty();
     chuck_tools::path::complete();
@@ -485,6 +501,7 @@ fn main() {
             a.access = Some(chuck_sandbox::Access::ReadOnly);
             job::run(a, false)
         }
+        Some("open") => open(&args[1..]),
         Some("setup") => i32::from(!connect::setup_cmd(word(1))),
         Some("key") => {
             connect::key_cmd(word(1));
@@ -584,6 +601,8 @@ fn main() {
             println!("{}", page(HELP));
             0
         }
+        // files or folders: about those
+        Some(w) if args.iter().all(|a| Path::new(a).exists()) && (args.len() == 1 || w.contains(['/', '.'])) => open(&args),
         // no command, but words: that's the task
         Some(w) if w.contains(' ') || (args.len() > 1 && !w.starts_with('-')) => job::run_cmd(&args, false),
         Some(other) => {

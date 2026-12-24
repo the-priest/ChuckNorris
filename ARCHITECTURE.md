@@ -39,6 +39,8 @@ Three ideas hold it together:
 | `agent` | a model call, and the conversation kept within the model's context |
 | `loops` | finds a reply, a thought or a call that repeats itself, and where it began to |
 | `musing` | reads along while the model thinks, and says when a thought is lost: in circles, counting, or no language any more |
+| `given` | what the user names with an `@` (found by `chuck-tools::named`) goes along with their words: text, a folder's contents, a picture; never logins |
+| `unread` | tells the model with an edit's result that the file can't be read any more, and where (`chuck-code::broken`); a job isn't done with such a file |
 | `facts` | holds an answer against what was run and read, before the user sees it |
 | `hints` | the fact that goes with a failure: who holds the port, what the command is called |
 | `hands` | other devices, the screen, health checks, programs left running, the plan |

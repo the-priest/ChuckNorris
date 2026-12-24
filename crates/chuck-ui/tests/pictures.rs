@@ -212,7 +212,7 @@ fn main() {
                 key(gdk::Key::v, CTRL);
                 true
             },
-            19 => chips().len() == 4 && text().trim_end() == format!("ha\tb\n1\t2 \"{}\"", h2.join("notes 1.txt").display())
+            19 => chips().len() == 4 && text() == "ha\tb\n1\t2 @\"notes 1.txt\" "
                 && heard.iter().any(|t| t.contains("torn.png couldn't be opened")) && {
                 // far more than go with one message
                 copied(&[gdk::ContentProvider::for_value(&dots(40, 40, 3).to_value())]);

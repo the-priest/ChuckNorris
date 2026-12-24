@@ -85,7 +85,7 @@ fn runs(argv0: &str) -> Option<PathBuf> {
     if let Some(r) = w.get(argv0) {
         return r.clone();
     }
-    let found = chuck_mcp_which(argv0).filter(|p| {
+    let found = on_path(argv0).filter(|p| {
         let out = Command::new(p).arg("--version").stdin(Stdio::null()).output();
         match out {
             Ok(o) => {
@@ -100,8 +100,9 @@ fn runs(argv0: &str) -> Option<PathBuf> {
     found
 }
 
-fn chuck_mcp_which(cmd: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(cmd)).find(|p| {
+/// Where a program is, if it is installed.
+pub(crate) fn on_path(cmd: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(cmd)).find(|p| {
         use std::os::unix::fs::PermissionsExt;
         p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     })
@@ -114,7 +115,7 @@ fn ts_options(root: &Path) -> Option<Value> {
         return Some(json!({}));
     }
     for cand in ["tsserver", "tsc"] {
-        if let Some(p) = chuck_mcp_which(cand).and_then(|p| p.canonicalize().ok()) {
+        if let Some(p) = on_path(cand).and_then(|p| p.canonicalize().ok()) {
             let lib = p.parent()?.parent()?.join("lib/tsserver.js");
             if lib.is_file() {
                 return Some(json!({"tsserver": {"path": lib}}));
@@ -125,7 +126,7 @@ fn ts_options(root: &Path) -> Option<Value> {
 }
 
 fn tsc_major() -> u32 {
-    chuck_mcp_which("tsc").and_then(|p| Command::new(p).arg("--version").stdin(Stdio::null()).output().ok())
+    on_path("tsc").and_then(|p| Command::new(p).arg("--version").stdin(Stdio::null()).output().ok())
         .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().last()
             .and_then(|v| v.split('.').next()?.parse().ok())).unwrap_or(0)
 }

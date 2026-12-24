@@ -35,6 +35,8 @@ pub mod schemas;
 pub mod scout;
 mod takes;
 mod second;
+mod given;
+mod unread;
 pub mod skills;
 pub mod words;
 

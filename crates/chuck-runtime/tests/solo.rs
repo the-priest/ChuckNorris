@@ -521,3 +521,73 @@ fn how_hard_it_thinks() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn what_an_edit_broke_is_told_with_its_result_and_nothing_is_done_with_it() {
+    let dir = tmp("broken");
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::write(dir.join("app/config.json"), "{\n  \"port\": 80,\n  \"name\": \"web\"\n}\n").unwrap();
+    std::fs::write(dir.join("app/old.json"), "{ not json, and it never was\n").unwrap();
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let h = heard.clone();
+    let model = Arc::new(Scripted::new().respond(move |req| {
+        let last = last_user(req);
+        let mut h = h.lock().unwrap();
+        h.push(last);
+        match h.len() {
+            // one edit too few signs, and one in a file that never could be read
+            1 => "```criteria\n- the port is 8080 :: verify: grep -q 8080 app/config.json\n```\n```edit app/config.json\n<<<<<<< SEARCH\n  \"port\": 80,\n=======\n  \"port\": 8080\n\
+                >>>>>>> REPLACE\n```\n```edit app/old.json\n<<<<<<< SEARCH\nnever was\n=======\nwas never\n>>>>>>> REPLACE\n```\n```test\ngrep -q 8080 app/config.json\n```".into(),
+            // (it doesn't listen)
+            2 | 4 => "```done\nThe port is 8080 now.\n```".into(),
+            3 => "```edit app/config.json\n<<<<<<< SEARCH\n8080\n=======\n8080,\n>>>>>>> REPLACE\n```\n```test\ngrep -q 8080 app/config.json\n```".into(),
+            n => panic!("asked {n} times: {:#?}", h.last()),
+        }
+    }));
+    let (r, _) = run_within(60, solo_rt(model, &dir), Job::new("Let it listen on 8080", &dir));
+    let h = heard.lock().unwrap();
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?}\n{h:#?}", r.outcome);
+    assert!(h[1].contains("app/config.json can't be read any more. line 3:") && h[1].contains(">    3|   \"name\": \"web\""), "{}", h[1]);
+    assert!(!h[1].contains("old.json can't"), "it never could: {}", h[1]);
+    assert!(h[2].contains("done REFUSED: a file you changed can't be read"), "{}", h[2]);
+    assert!(!h[3].contains("can't be read"), "{}", h[3]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_they_name_with_an_at_comes_along_with_their_words() {
+    let (dir, other) = (tmp("named"), tmp("named-elsewhere"));
+    std::fs::create_dir_all(dir.join("src/deep")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    greet();\n}\n").unwrap();
+    std::fs::write(dir.join("src/greet it.rs"), "pub fn greet() {}\n").unwrap();
+    std::fs::write(dir.join("later.txt"), "the later one\n").unwrap();
+    std::fs::write(dir.join("shot.png"), [0x89, b'P', b'N', b'G', 13, 10, 26, 10]).unwrap();
+    std::fs::write(other.join("long.log.txt"), (1..=9000).map(|i| format!("line {i} of it\n")).collect::<String>()).unwrap();
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (h, (say, hears)) = (heard.clone(), channel());
+    let model = Arc::new(Scripted::new().respond(move |req| {
+        let mut h = h.lock().unwrap();
+        // (with a picture in it, a message is a list)
+        let m = req.messages.iter().rev().find(|m| m["role"] == "user").unwrap();
+        h.push(m["content"].as_array().map_or_else(|| text(m), |parts| parts.iter().map(|p| p["text"].as_str().unwrap_or("<PICTURE>")).collect()));
+        match h.len() {
+            1 => { say.send("and @later.txt too".to_string()).unwrap(); "```read src/deep```".into() }
+            _ => "It greets.".into(),
+        }
+    }));
+    let ask = format!("What do @src/main.rs:2-3, @\"src/greet it.rs\" and @src/ do? See @shot.png and @{}/long.log.txt, says @anna (a@later.txt).", other.display());
+    let mut job = Job::new(&ask, &dir);
+    job.steer = Some(hears);
+    let (r, _) = run_within(60, solo_rt(model, &dir), job);
+    let h = heard.lock().unwrap();
+    assert!(matches!(r.outcome, Outcome::Answered { .. } | Outcome::Done { .. }), "{:?}", r.outcome);
+    let first = &h[0];
+    assert!(first.starts_with(&ask) && first.contains("greet();") && !first.contains("fn main()"), "the lines they mean, and only those: {first}");
+    assert!(first.contains("pub fn greet() {}") && first.contains("deep/\ngreet it.rs\nmain.rs"), "{first}");
+    assert!(first.contains("@shot.png: <PICTURE>"), "{first}");
+    assert!(first.contains("line 1 of it") && first.contains(&format!("```read {}/long.log.txt:", other.display())), "how it goes on, with its whole path: {}", &first[first.len() - 900..]);
+    assert!(first.len() < 30_000 && !first.contains("the later one") && !first.contains("@anna:"), "{}", first.len());
+    assert!(h[1].contains("and @later.txt too") && h[1].contains("the later one"), "said meanwhile: {}", h[1]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+}

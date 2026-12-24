@@ -8,6 +8,7 @@ pub mod kinds;
 mod foreign;
 pub mod letters;
 pub mod markers;
+pub mod named;
 pub mod native;
 pub mod snapshot;
 pub mod fs;

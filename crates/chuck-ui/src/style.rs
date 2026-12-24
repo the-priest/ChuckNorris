@@ -367,6 +367,9 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .suggest > row:hover { background-color: alpha(@ink, 0.04); }
 .suggest-row { padding: 6px 10px 6px 6px; }
 .suggest-what { color: @mute; font-size: 13px; }
+.suggest-icon { color: @mute; }
+.suggest > row:selected .suggest-icon { color: @accent; }
+.suggest-file { color: @ink; }
 .suggest > row:selected .suggest-what { color: @body; }
 .skill-sheet { padding: 6px 28px 32px; }
 .skill-about { color: @ink; font-size: 15px; }

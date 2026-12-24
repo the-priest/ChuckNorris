@@ -55,6 +55,7 @@ const KEYS: &[(&str, &[&str])] = &[
     ("A hands-free talk", &["Ctrl+T"]),
     ("Send, or start a new line", &["Enter", "Shift+Enter"]),
     ("What you said last, once more", &["↑"]),
+    ("Name a file or a folder of where you work", &["@"]),
     ("Paste a picture or a file", &["Ctrl+V"]),
     ("Bigger text, smaller, as it was", &["Ctrl +", "Ctrl −", "Ctrl 0"]),
     ("Stop everything", &["Esc"]),

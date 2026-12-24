@@ -92,6 +92,8 @@ pub struct Options {
     pub poke: Option<(f64, f64)>,
     /// Pictures to attach before anything is sent (as if pasted).
     pub attach: Vec<PathBuf>,
+    /// Files it is opened with: they stand in the message box (as if dropped there).
+    pub files: Vec<PathBuf>,
     /// What the user does after so many ms, for a scripted session: `new`,
     /// `say <text>`, `open <words of its title>`, `rename <words> as <name>`, `delete <words>`, `back`, `menu <words>`,
     /// `unfold`, `talk`, `mic`, `stop`; `idle` waits until no job runs, `till <words>` until they are on the screen (or in the conversation's file).
@@ -2680,6 +2682,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     for p in &opts.attach {
         attach_file(&shared, p.clone());
+    }
+    if !opts.files.is_empty() {
+        add_files(&shared, &opts.files);
     }
     let sent = Rc::new(Cell::new(opts.send.is_none()));
     if let Some(text) = opts.send.clone() {

@@ -256,7 +256,7 @@ Type=Application
 Name=Chuck
 GenericName=AI Agent
 Comment=An AI agent for your computer: ask for anything, it works until it is done
-Exec=${EXEC}
+Exec=${EXEC} %F
 Icon=org.thepriest.chucknorris
 StartupWMClass=org.thepriest.chucknorris
 Terminal=false
@@ -264,6 +264,8 @@ Categories=Utility;System;Development;
 Keywords=assistant;agent;ai;code;fix;repair;health;phone;
 StartupNotify=true
 EOF
+# "Ask Chuck" on the right mouse button of the file managers there are
+"${BIN}/chuck" settle menus "$LAUNCH" >/dev/null 2>&1 || true
 fi
 # the separate entry an earlier build of this branch added
 rm -f "${HOME}/.local/share/applications/org.thepriest.chuck.fleet.desktop"

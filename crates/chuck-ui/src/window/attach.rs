@@ -210,8 +210,7 @@ pub(super) fn add_files(shared: &Shared, paths: &[PathBuf]) -> bool {
         if ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&ext.as_str()) {
             pics.push(p.clone());
         } else {
-            let t = p.display().to_string();
-            named.push(if t.contains(' ') { format!("\"{t}\"") } else { t });
+            named.push(chuck_tools::named::called(&shared.borrow().folder, p));
         }
     }
     if !pics.is_empty() {
@@ -234,9 +233,14 @@ pub(super) fn add_files(shared: &Shared, paths: &[PathBuf]) -> bool {
     if !named.is_empty() {
         let input = shared.borrow().ui.input.clone();
         let buf = input.buffer();
-        let before = buf.text(&buf.start_iter(), &buf.end_iter(), false).trim_end().to_string();
-        buf.set_text(&format!("{before}{}{} ", if before.is_empty() { "" } else { " " }, named.join(" ")));
-        buf.place_cursor(&buf.end_iter());
+        // (where the cursor is, with a space on either side; Ctrl+Z takes it back)
+        buf.begin_user_action();
+        buf.delete_selection(true, true);
+        let at = buf.iter_at_offset(buf.cursor_position());
+        let mut left = at;
+        let (left, right) = (left.backward_char() && !left.char().is_whitespace(), at.is_end() || !at.char().is_whitespace());
+        buf.insert_at_cursor(&format!("{}{}{}", if left { " " } else { "" }, named.join(" "), if right { " " } else { "" }));
+        buf.end_user_action();
         input.grab_focus();
     }
     !paths.is_empty()

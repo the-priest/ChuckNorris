@@ -120,6 +120,8 @@ pub struct LeadRun<'a> {
     held_back: u8,
     /// How often it called a job done with a file only half written.
     half_done: u8,
+    /// Files it broke, until they can be read again.
+    unread: crate::unread::Unread,
     /// What its answer says was held against what it saw (once a job).
     doubted: bool,
     /// Did anything run or get read in this job; was the web asked?
@@ -326,7 +328,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
+                  images: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -485,8 +487,9 @@ impl<'a> LeadRun<'a> {
         let shelf = crate::skills::Shelf::open(Some(&self.root));
         let room = crate::agent::room(self.ctx, &self.ctx.cfg.models.main);
         let more: Vec<String> = said.iter().filter(|s| !s.starts_with('/')).filter_map(|s| self.how_tos(&shelf, s, room)).collect();
+        let given = self.given(&said.join("\n"));
         let said: Vec<String> = said.into_iter().map(|s| if s.starts_with('/') { shelf.started(&s, 20_000).unwrap_or(s) } else { s }).collect();
-        Some(std::iter::once(spoken(&said.join(" / "))).chain(more).collect::<Vec<_>>().join("\n\n"))
+        Some(std::iter::once(spoken(&said.join(" / "))).chain(given).chain(more).collect::<Vec<_>>().join("\n\n"))
     }
     /// What they said that it never read, now that the job is over (what is
     /// sent from here on comes back to the sender).
@@ -497,6 +500,14 @@ impl<'a> LeadRun<'a> {
         }
         let said = said.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
         (!said.is_empty()).then_some(said)
+    }
+    /// The files they name with an @, for it to read.
+    fn given(&self, said: &str) -> Option<String> {
+        let main = &self.ctx.cfg.models.main;
+        let (note, known) = crate::given::along(&self.root, said, crate::agent::room(self.ctx, main), crate::agent::sees(main))?;
+        let mut g = self.grants.lock().unwrap();
+        known.iter().for_each(|p| g.guard.files.turned_to(p));
+        Some(note)
     }
     /// The how-tos that are plainly about what was just said, with their text, without its having to ask for them;
     /// one that is only near it, comes from a stranger or is too long for here, by name.
@@ -735,6 +746,9 @@ impl<'a> LeadRun<'a> {
             return Err(more);
         }
         if let Some(more) = self.half_written() {
+            return Err(more);
+        }
+        if let Some(more) = self.unread.at_the_end() {
             return Err(more);
         }
         let bare = self.gate.lock().unwrap().criteria.is_empty();
@@ -1042,6 +1056,7 @@ impl<'a> LeadRun<'a> {
             g.guard.strangers = k.strangers;
             g.guard.files.since_then(&k.files)
         }).unwrap_or_default();
+        let said_first = first.to_string();
         let first = &if other.is_empty() { first.to_string() } else {
             format!("{first}\n\n[Since your last work in this conversation these were changed or taken away, not by you: {}. ```read``` them again before you touch them]", self.names(&other))
         };
@@ -1087,7 +1102,8 @@ impl<'a> LeadRun<'a> {
                 how-to, `{}`: ```skill {}``` if this goes on with it]", k.name, k.name)))?;
             Some(format!("{first}\n\n{of}"))
         });
-        let first = &format!("{}{}", with_skill.as_deref().unwrap_or(first), self.programs.still());
+        let given = self.given(&said_first);
+        let first = &format!("{}{}{}", with_skill.as_deref().unwrap_or(first), given.map(|g| format!("\n\n{g}")).unwrap_or_default(), self.programs.still());
         let mut convo = Convo::with_history(&system, history, first);
         if let Some(r) = self.resume.take() {
             // carry on where it stopped: same conversation, criteria, evidence and starting checkpoint
@@ -1314,7 +1330,9 @@ impl<'a> LeadRun<'a> {
                     }
                     line
                 };
-                let got = exec.run_in_order(part, Some(&mut now));
+                let mut got = exec.run_in_order(part, Some(&mut now));
+                let half = job_gate.lock().unwrap().half.as_ref().map(|h| root_dir.join(h));
+                got.feedback.extend(self.unread.after(std::mem::take(&mut got.wrote), half.as_deref()));
                 self.mutated |= got.mutated;
                 self.acted += got.computer;
                 match got.last_exit {

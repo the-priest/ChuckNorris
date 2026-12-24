@@ -359,10 +359,34 @@ impl Editor {
         Drawn { rows, row: row - top, col }
     }
 
+    /// Finish the name of a file after an @, of which `long` letters stand there. -> what to choose from
+    fn name(&mut self, folder: &std::path::Path, long: usize, typed: &str) -> Vec<String> {
+        use chuck_tools::named;
+        let all = if typed.starts_with(['/', '~']) || typed.starts_with("..") { vec![] } else { named::names(folder, std::time::Duration::from_millis(900)) };
+        let found = named::matching(&all, folder, typed, 41);
+        let Some(first) = found.first() else { return vec![] };
+        // (as far as they are all the same, when that is more than what is there)
+        let same = found.iter().skip(1).fold(first.as_str(), |a, b| &a[..a.char_indices().zip(b.chars()).find(|((_, x), y)| x != y).map_or(a.len().min(b.len()), |((i, _), _)| i)]);
+        let one = found.len() == 1;
+        if !one && !(same.len() > typed.len() && same.to_lowercase().starts_with(&typed.to_lowercase())) {
+            return found;
+        }
+        // (into a folder it goes on)
+        let put = named::written(same);
+        let put = if one && !same.ends_with('/') { put + " " } else { put.trim_end_matches('"').to_string() };
+        self.text.drain(self.at - long..self.at);
+        self.at -= long;
+        self.insert(put.chars().filter(|c| !c.is_control()).map(Bit::Char).collect());
+        vec![]
+    }
+
     /// Finish what is being typed from what there is. -> what to choose from,
     /// when that doesn't say which.
     pub fn complete(&mut self, folder: &std::path::Path, commands: &[&str]) -> Vec<String> {
         let before: String = self.text[..self.at].iter().map(|b| if let Bit::Char(c) = b { *c } else { ' ' }).collect();
+        if let Some((at, typed)) = chuck_tools::named::typing(&before, before.len()) {
+            return self.name(folder, before[at..].chars().count(), typed);
+        }
         let word = before.rsplit(char::is_whitespace).next().unwrap_or("").to_string();
         let mut found: Vec<String> = vec![];
         if before.starts_with('/') && before == word && !word[1..].contains('/') {
@@ -596,6 +620,14 @@ mod tests {
         assert_eq!(tab("read report-202").1, ["report-2025.pdf", "report-2026.pdf"]);
         assert_eq!(tab("in s"), ("in src/".into(), vec![]));
         assert_eq!(tab(&format!("{}/é", d.display())).0, format!("{}/é.txt ", d.display()));
+        // after an @ every file of the folder, by any part of its name
+        std::fs::write(d.join("src/main menu.rs"), "").unwrap();
+        assert_eq!(tab("make @menu"), ("make @\"src/main menu.rs\" ".into(), vec![]));
+        assert_eq!(tab("make @\"src/main m"), ("make @\"src/main menu.rs\" ".into(), vec![]));
+        assert_eq!(tab("in @sr"), ("in @src/".into(), vec![]));
+        assert_eq!(tab("see @re"), ("see @report-202".into(), vec![]));
+        assert_eq!(tab("see @report-202").1.len(), 2);
+        assert_eq!(tab("me@re"), ("me@re".into(), vec![]));
         assert_eq!((tab("nothing here zz"), tab("").0, tab("read ").0), (("nothing here zz".into(), vec![]), String::new(), "read ".into()));
         std::fs::remove_dir_all(&d).unwrap();
     }

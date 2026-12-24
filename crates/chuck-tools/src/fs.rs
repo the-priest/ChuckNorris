@@ -500,10 +500,21 @@ const LONG_LINE: usize = 2000;
 
 pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsError> {
     let (path, start, end) = page_spec(root, spec);
-    let p = safe(root, path)?;
-    let meta = fs::metadata(&p).map_err(|e| FsError::Failed(format!("{path}: {e}")))?;
+    page_at(&safe(root, path)?, path, (start, end), limit)
+}
+
+/// The same of a file that lies elsewhere, called as whoever asked for it calls it; `lines` as they stand after its
+/// name (`:10-20`, or nothing).
+pub fn read_there(p: &Path, called: &str, lines: &str, limit: usize) -> Result<String, FsError> {
+    let mut l = lines.trim_start_matches(':').splitn(2, |c: char| !c.is_ascii_digit()).map(|n| n.trim_matches(|c: char| !c.is_ascii_digit()).parse::<usize>().ok());
+    let start = l.next().flatten().unwrap_or(1).max(1);
+    page_at(p, called, (start, l.next().flatten().filter(|e| *e >= start)), limit)
+}
+
+fn page_at(p: &Path, path: &str, (start, end): (usize, Option<usize>), limit: usize) -> Result<String, FsError> {
+    let meta = fs::metadata(p).map_err(|e| FsError::Failed(format!("{path}: {e}")))?;
     if meta.is_dir() {
-        let mut names: Vec<String> = fs::read_dir(&p).map_err(|e| FsError::Failed(e.to_string()))?
+        let mut names: Vec<String> = fs::read_dir(p).map_err(|e| FsError::Failed(e.to_string()))?
             .flatten().map(|e| {
                 let n = e.file_name().to_string_lossy().into_owned();
                 if e.path().is_dir() { n + "/" } else { n }
@@ -514,7 +525,7 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     if !meta.is_file() {
         return Err(FsError::Refused(format!("{path} isn't a regular file")));
     }
-    let also = ALSO.get().and_then(|f| f(&p));
+    let also = ALSO.get().and_then(|f| f(p));
     let kept = |page: String, l: crate::letters::Letters| match l.name() {
         // (what a program that reads it has to be told)
         Some(n) => format!("{page}[it is kept in {n}, not plain UTF-8: a program has to be told, as in Python's open(…, encoding=\"{}\"); ```edit``` and ```write``` keep it so]\n", l.codec()),
@@ -522,11 +533,11 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     };
     if meta.len() > BIG && also.is_none() {
         // (a document this big is read by what knows it, below)
-        let e = chuck_office::ext(&p);
+        let e = chuck_office::ext(p);
         // (a table is looked at whole, for rows that don't fit)
         let table = matches!(e.as_str(), "csv" | "tsv") && meta.len() < 80 << 20;
         if !(table || e == "pdf" || chuck_office::read::can(&e)) {
-            if let Some((page, l)) = big_page(&p, path, start, end, limit).map_err(|e| FsError::Failed(e.to_string()))? {
+            if let Some((page, l)) = big_page(p, path, start, end, limit).map_err(|e| FsError::Failed(e.to_string()))? {
                 return Ok(kept(page, l));
             }
         }
@@ -536,7 +547,7 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
     }
     let text = if let Some(said) = also {
         said
-    } else if let Some(said) = chuck_office::say(&p) {
+    } else if let Some(said) = chuck_office::say(p) {
         let t = said.map_err(|e| FsError::Failed(if e == chuck_office::lock::LOCKED {
             format!("{path}: {e}. ```read {path} password: …``` opens it with the one the user gave (ask for it, if they didn't)")
         } else { format!("{path}: {e}") }))?;
@@ -545,7 +556,7 @@ pub fn read_page(root: &Path, spec: &str, limit: usize) -> Result<String, FsErro
         }
         t
     } else {
-        let bytes = fs::read(&p).map_err(|e| FsError::Failed(e.to_string()))?;
+        let bytes = fs::read(p).map_err(|e| FsError::Failed(e.to_string()))?;
         let Some(l) = letters_of(&bytes) else {
             return Err(FsError::Refused(format!("{path} is a binary file ({}): a command that knows its kind can say more (file, strings, sqlite3, exiftool…)", kind_of(&bytes))));
         };

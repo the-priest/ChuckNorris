@@ -390,7 +390,7 @@ fn main() {
         }
         gtk::glib::ControlFlow::Continue
     });
-    let code = chuck_ui::run(chuck_ui::Options { model, folder: Some(if matches!(mode.as_str(), "computer" | "health" | "setup" | "welcome")
+    let code = chuck_ui::run(chuck_ui::Options { model, files: vec![], folder: Some(if matches!(mode.as_str(), "computer" | "health" | "setup" | "welcome")
                                                      { chuck_sandbox::jail::home() } else { proj }), send,
                                                  shot: Some((out, ms)), back: None,
                                                  checkpoints: Some(chuck_store::checkpoint::default_store()),

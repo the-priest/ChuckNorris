@@ -165,13 +165,18 @@ fn a_thought_longer_than_one_reply_goes_on_in_the_next() {
 fn what_you_say_is_heard_in_the_middle_of_a_thought_and_the_thought_goes_on() {
     let (tx, rx) = channel();
     let t = Instant::now();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
-        tx.send("for braided line, I mean".into()).unwrap();
-        std::thread::sleep(Duration::from_secs(30));
-    });
     // (left alone, the first one would take a minute)
-    let r = run("spoken", 50, Some(rx), None, |n, _| if n == 1 { (honest(480_000), "Too late.", "stop") } else { ("Braided, then.".into(), "The Palomar knot, doubled.", "stop") });
+    let r = run("spoken", 50, Some(rx), None, move |n, _| {
+        if n > 1 {
+            return ("Braided, then.".into(), "The Palomar knot, doubled.", "stop");
+        }
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            tx.send("for braided line, I mean".into()).unwrap();
+        });
+        (honest(480_000), "Too late.", "stop")
+    });
     answered(&r, "The Palomar knot, doubled.");
     assert!(r.asked.len() == 2 && t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
     let l = last(&r.asked[1]);
@@ -183,12 +188,16 @@ fn what_you_say_is_heard_in_the_middle_of_a_thought_and_the_thought_goes_on() {
 fn stop_ends_a_thought_at_once() {
     let stop = Arc::new(AtomicBool::new(false));
     let s = stop.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
-        s.store(true, Ordering::Relaxed);
-    });
     let t = Instant::now();
-    let r = run("stop", 50, None, Some(stop), |_, _| (honest(480_000), "Too late.", "stop"));
+    let r = run("stop", 50, None, Some(stop), move |_, _| {
+        // (half a second after it began to think, however long it took until then)
+        let s = s.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            s.store(true, Ordering::Relaxed);
+        });
+        (honest(480_000), "Too late.", "stop")
+    });
     assert!(!matches!(r.outcome, Outcome::Answered { .. }) && r.asked.len() == 1 && t.elapsed() < Duration::from_secs(5), "{:?} {:?}", r.outcome, t.elapsed());
     assert!(thoughts(&r).len() == 1, "what it had thought can still be read");
 }

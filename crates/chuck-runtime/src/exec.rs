@@ -68,6 +68,8 @@ pub struct StepResult {
     pub waiting: u32,
     /// A command the user has just said yes to, for another reason.
     pub(crate) agreed: Option<String>,
+    /// Files this reply wrote, as they were before each time.
+    pub(crate) wrote: Vec<crate::unread::Wrote>,
     /// Web calls of this reply, asked all at once.
     ready: Ready,
 }
@@ -233,6 +235,8 @@ pub fn friction(line: &str) -> Option<&'static str> {
         "file op failed"
     } else if l.starts_with("[refused") || l.contains(" denied: ") {
         "refused"
+    } else if l.contains(" can't be read as it is. ") || l.contains(" can't be read any more. ") {
+        "file broken"
     } else if l.contains("proves nothing") || l.contains("doesn't count as verification") {
         "check not counted"
     } else if l.contains("failed in a row, so this reply's") || l.contains("commands of a reply run") {
@@ -871,6 +875,7 @@ impl<'a> Exec<'a> {
                 res.mutated = true;
                 res.looked = false;
                 res.changes += 1;
+                res.wrote.push((ch.path.clone(), ch.rel.clone(), ch.before.clone()));
                 let s = format!("{} {} (+{added} −{removed})", if ch.before.is_some() { "changed" } else { "created" }, ch.rel);
                 self.act(&b.tag, &ch.rel, true, &s);
                 let s = ch.note.iter().fold(s, |s, n| format!("{s}; {n}"));
@@ -1115,6 +1120,7 @@ impl<'a> Exec<'a> {
         res.changes += 1;
         let s = format!("patched {} file(s) (+{plus} −{minus}): {}", done.len(), names.join(", "));
         done.iter().for_each(|ch| self.knows(&ch.path));
+        res.wrote.extend(done.iter().filter(|ch| ch.after.is_some()).map(|ch| (ch.path.clone(), ch.rel.clone(), ch.before.clone())));
         self.kernel.syscall(self.id, "patch", &names.join(" "), 0.0, body.len(), false);
         self.changed(&seen);
         self.act("patch", &names.join(" "), true, &s);
@@ -1237,9 +1243,7 @@ impl<'a> Exec<'a> {
                         if abs.is_dir() {
                             chuck_tools::glob(abs, "*", 200)
                         } else {
-                            let dir = abs.parent().unwrap_or(abs);
-                            chuck_tools::read_page(dir, &format!("{}{lines}", abs.file_name().map(|n| n.to_string_lossy())
-                                .unwrap_or_default()), self.page).map_err(|e| e.to_string())
+                            chuck_tools::fs::read_there(abs, spec.strip_suffix(&lines).unwrap_or(spec), &lines, self.page).map_err(|e| e.to_string())
                         }
                     }
                     ("read", None) => chuck_tools::read_page(self.root, if arg.is_empty() { t.body.trim() } else { arg }, self.page)
@@ -1484,6 +1488,7 @@ impl<'a> Exec<'a> {
                     res.looked = false;
                     res.changes += 1;
                     self.knows(&ch.path);
+                    res.wrote.push((ch.path, ch.rel.clone(), ch.before));
                     done.push(ch.rel);
                 }
                 Err(e) => {

@@ -355,6 +355,8 @@ struct Line {
     unsure: std::time::Instant,
     /// Ctrl-C was pressed with nothing to stop.
     leaving: bool,
+    /// Ctrl-D was pressed while a job worked: the chat ends after it.
+    goes: bool,
     folder: PathBuf,
     /// A conversation, with commands of its own.
     chat: bool,
@@ -605,7 +607,7 @@ impl Keys {
             ed.before = remembered();
         }
         let line = Arc::new(Mutex::new(Line {
-            live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, unsure: std::time::Instant::now(), leaving: false,
+            live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, unsure: std::time::Instant::now(), leaving: false, goes: false,
             folder: folder.to_path_buf(), chat, answers: None, steer: None, question: None, told: vec![], keys, color: crate::look::colours(),
         }));
         let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
@@ -689,6 +691,11 @@ impl Keys {
                     Did::End if l.to == To::Request => {
                         l.wipe();
                         return;
+                    }
+                    Did::End if l.to == To::Steer && l.chat => {
+                        l.goes = !l.goes;
+                        let says = if l.goes { "  (Chuck leaves when this is done; Ctrl-D again: it stays; Ctrl-C stops the job)" } else { "  (Chuck stays)" };
+                        l.quietly(says);
                     }
                     // SAFETY: as if the terminal had seen to it
                     // (also when what it stops hasn't quite begun)
@@ -879,6 +886,9 @@ impl Keys {
         }
         {
             let mut l = self.lock();
+            if std::mem::take(&mut l.goes) {
+                return None;
+            }
             (l.prompt, l.open) = (prompt.to_string(), true);
             l.mode();
             l.careful();

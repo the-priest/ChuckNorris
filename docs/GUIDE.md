@@ -240,6 +240,22 @@ Right-click an answer and take "Go on from here in a new conversation" (or say `
 one knows all that was said up to there and nothing after it, and the first one stays as it is. The files are the same for
 both: what one of them changes, the other finds changed.
 
+### Files, by name
+
+Type `@` and the files of the folder you work in come up, the last ones you changed first. A few letters of the name are
+enough (`@pars` finds `src/deep/parser.py`), Enter takes it, Tab goes on into a folder. What is in the file goes along with
+your words, so Chuck starts with it read: "Why does @src/parser.py fail on an empty line?"
+
+- `@src/parser.py:40-80` for some of its lines, `@src/` for what is in a folder, `@~/notes.txt` or `@/etc/hosts` for something elsewhere.
+- Files you drop on the window or pick with the paperclip are named the same way.
+- A long file goes along as far as there is room, and Chuck reads on by itself. Files with logins in them (keys, passwords) never do.
+- In a message you sent, press a file's name to open it.
+- In a terminal it is the same, and Tab finishes the name.
+
+**From a file manager**: right-click a file or a folder and choose *Ask Chuck*. It is in the menu itself in Dolphin, Nemo and PCManFM,
+under *Scripts* in Files (Nautilus) and Caja, and under *Send To* in Thunar. In a terminal, `chuck .` opens the window in this
+folder, and `chuck report.pdf data.csv` with these files.
+
 ### Pictures
 
 Copy a screenshot, and Ctrl+V puts it with your next message: from any screenshot tool, browser or file manager, up to eight.
@@ -331,6 +347,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 |---|---|
 | `chuck "free up some disk space"` | do it |
 | `chuck chat` | a conversation, one thing after another |
+| `chuck .` · `chuck report.pdf data.csv` | the window in this folder · with these files in the message box (without a screen: `chuck chat`) |
 | `chuck ask "what changed in GTK 4.16?"` | an answer; nothing is changed |
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
 | `chuck --plan "move the shop to PostgreSQL"` | how it would do it, and only on your yes it does (`/plan` in a conversation) |
@@ -414,6 +431,12 @@ chuck watch off
 
 ```bash
 rm -f ~/.local/bin/chuck ~/.local/bin/chucknorris ~/.local/share/applications/org.thepriest.chucknorris.desktop ~/.local/share/icons/hicolor/*/apps/org.thepriest.chucknorris.png
+```
+
+"Ask Chuck" in the file managers:
+
+```bash
+rm -f ~/.local/share/kio/servicemenus/chuck.desktop ~/.local/share/nemo/actions/chuck.nemo_action ~/.local/share/file-manager/actions/chuck.desktop ~/.local/share/Thunar/sendto/chuck.desktop ~/.local/share/nautilus/scripts/Ask\ Chuck ~/.config/caja/scripts/Ask\ Chuck
 ```
 
 Your conversations, settings and keys too:

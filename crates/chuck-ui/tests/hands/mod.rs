@@ -225,7 +225,11 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
 
 /// Programs that still run with this home.
 pub fn left_running(home: &std::path::Path) -> Vec<String> {
-    let ours = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| String::from_utf8_lossy(&e).split('\0').any(|v| v == format!("HOME={}", home.display())));
+    // (what the desktop's own bus started for anybody, a portal say, is the bus's)
+    let ours = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| {
+        let e = String::from_utf8_lossy(&e);
+        e.split('\0').any(|v| v == format!("HOME={}", home.display())) && !e.split('\0').any(|v| v.starts_with("DBUS_STARTER_"))
+    });
     std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
         .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")).collect()
 }

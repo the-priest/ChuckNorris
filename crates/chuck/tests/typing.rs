@@ -44,7 +44,12 @@ impl Chat {
         };
         let end = || Stdio::from(theirs.try_clone().unwrap());
         let mut c = Command::new(env!("CARGO_BIN_EXE_chuck"));
-        c.arg(args[0]).arg("-C").arg(home.join("proj")).args(&args[1..]).env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("TERM", term)
+        if args[0] == "open" {
+            c.args(args).current_dir(home.join("proj"));
+        } else {
+            c.arg(args[0]).arg("-C").arg(home.join("proj")).args(&args[1..]);
+        }
+        c.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("TERM", term)
             .stdin(end()).stdout(end()).stderr(end());
         // SAFETY: only calls that may be made between fork and exec
         unsafe {
@@ -376,6 +381,54 @@ fn what_you_said_meanwhile_is_known_later() {
     }
     c.key("\x04");
     assert_eq!(c.ends(), 0);
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+/// Ctrl-D while it works: it leaves after the job. Pressed again, it stays.
+#[test]
+fn ctrl_d_in_the_middle_of_a_job_leaves_after_it() {
+    let h = home_where("leaves", |n, _| if n % 2 == 1 { "```bash\nsleep 1.5; echo wet\n```" } else { "It is painted." }.into());
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("paint the fence\r");
+    c.wait("sleep 1.5", 1);
+    c.key("\x04");
+    c.wait("Chuck leaves when this is done", 1);
+    c.key("\x04");
+    c.wait("Chuck stays", 1);
+    c.wait(" tokens · ", 1);
+    c.open_after(" tokens · ");
+    c.key("once more\r");
+    c.wait("sleep 1.5", 2);
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    assert_eq!(c.text().matches("It is painted.").count(), 2, "the job is finished first\n{}", c.text());
+    assert!(c.as_found());
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+/// `chuck open` with files, where there is no window: they stand in the line, and what is in them goes along.
+#[test]
+fn opened_with_files_it_is_about_them() {
+    let h = home_where("opened", |_, t| if t.contains("the tide is at nine") { "At nine." } else { "I see no file." }.into());
+    std::fs::write(h.join("proj/Makefile"), "all:\n").unwrap();
+    std::fs::create_dir_all(h.join("proj/log")).unwrap();
+    std::fs::write(h.join("proj/log/two words.txt"), "the tide is at nine\n").unwrap();
+    let mut c = Chat::start_as(&h, "xterm-256color", &["open", "log/two words.txt"]);
+    c.wait("to leave", 1);
+    c.wait("two words.txt", 1);
+    std::thread::sleep(Duration::from_millis(300));
+    c.key("when is it?\r");
+    c.wait("At nine.", 1);
+    let sent = std::fs::read_to_string(h.join("sent")).unwrap();
+    assert!(sent.contains(r#"@\"log/two words.txt\" when is it?"#), "it works in the project they are in, with their names in the message: {sent}");
+    c.wait(" tokens · ", 1);
+    c.open_after(" tokens · ");
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    // what isn't there is said, and nothing opens
+    let mut c = Chat::start_as(&h, "xterm-256color", &["open", "nowhere.txt"]);
+    c.wait("there is no nowhere.txt", 1);
+    assert_ne!(c.ends(), 0);
     std::fs::remove_dir_all(&h).unwrap();
 }
 

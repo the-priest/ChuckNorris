@@ -11,6 +11,8 @@ const LOADERS: &[&str] = &["ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"];
 
 pub fn cmd(args: &[String]) -> i32 {
     let r = match args {
+        // (the entry in file managers' menus)
+        [what, launch] if what == "menus" => crate::menus::put(launch).map(|_| ()).map_err(|e| e.to_string()),
         [program, lib, out] => settle(Path::new(program), Path::new(lib), Path::new(out)),
         _ => Err("chuck settle PROGRAM LIB OUT (install.sh does this)".into()),
     };

@@ -141,6 +141,17 @@ fn logins_are_not_read_and_a_replaced_file_is_kept() {
 }
 
 #[test]
+fn a_login_named_with_an_at_stays_where_it_is() {
+    home();
+    let model = Arc::new(Scripted::new().respond(|_| "All right.".into()));
+    let heard = model.clone();
+    let (_, asked, _) = run(cfg("at"), &model, "compare @~/.ssh/id_ed25519 with @.ssh/id_ed25519 and @Documents/list.txt, see @.ssh/", Some(vec![]));
+    let all = format!("{:?}", heard.seen.lock().unwrap().iter().map(|r| &r.messages).collect::<Vec<_>>());
+    assert!(all.contains("milk") && all.contains("holds logins") && !all.contains("KEY MATERIAL"), "{all}");
+    assert!(asked.is_empty(), "{asked:?}");
+}
+
+#[test]
 fn a_public_key_is_for_everybody() {
     let h = home();
     std::fs::write(h.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA-PUBLIC me@box\n").unwrap();

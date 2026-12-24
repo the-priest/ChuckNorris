@@ -1,5 +1,21 @@
 # Changelog
 
+## 19.19.0
+
+- **Name a file with `@`.** Type `@` in the message box and the files of the folder you work in come up, the last changed ones first; a few letters of the name
+  are enough. What is in the file goes along with your words, so Chuck starts with it read instead of looking for it. `@src/app.py:40-80` for some lines, `@src/`
+  for a folder, `@~/notes.txt` for something elsewhere, `@shot.png` for a picture. Works while Chuck is busy, too, and in a terminal, where Tab finishes the name.
+  Files with logins in them never go along. In a message you sent, press the name to open the file.
+- **"Ask Chuck" on the right mouse button of a file or folder**, in Dolphin, Nemo, PCManFM, Files (Nautilus) and Caja (under Scripts) and Thunar (under Send To): the window
+  opens in the project they belong to, with their names in the message box. In a terminal the same is `chuck .`, `chuck notes.txt todo.txt` or `chuck open FILE…`. Nothing
+  you open today opens differently: Chuck puts itself forward for no kind of file.
+- Ctrl+D in a terminal while Chuck works did nothing. Now Chuck leaves when the job is done, and pressed again it stays.
+- Files you drop on the window go where the cursor is, not to the end, and Ctrl+Z takes them back.
+- **What an edit broke is told at once.** When a change leaves a file that can't be read any more (a bracket too few, a comma too many: JSON, TOML, YAML, XML,
+  HTML, CSS, Python, JavaScript and TypeScript, Rust, Go, PHP, Ruby, Lua, shell), Chuck's AI hears it with the result of that very edit, with the line, instead of finding out many steps later. And a job
+  can't end with a file it broke like that.
+- A long file outside the folder, read page by page: the line that says how to go on left out where the file is, so the next page wasn't found.
+
 ## 19.18.0
 
 - **The AI may think as long as it needs.** Until now a clock stopped it: after 90 seconds, or whatever number was once saved in Settings (180, say), its

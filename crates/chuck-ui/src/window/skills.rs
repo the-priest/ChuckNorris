@@ -3,6 +3,7 @@
 
 use super::*;
 use chuck_runtime::skills::{self, get, From, Shelf, Skill};
+use chuck_tools::named::{self, Name};
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -54,7 +55,31 @@ fn matching(typed: &str) -> Vec<(String, String)> {
     v.into_iter().filter(|x| seen.insert(x.2.0.clone())).map(|x| x.2.clone()).collect()
 }
 
-/// What comes up over the box while a command is typed.
+/// The icon a file goes by.
+fn picture_of(name: &str) -> &'static str {
+    match name.rsplit_once('.').map_or("", |n| n.1).to_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "heic" | "avif" | "ico" | "tiff" => "image",
+        "mp4" | "mkv" | "webm" | "mov" | "avi" => "video",
+        "mp3" | "ogg" | "opus" | "wav" | "flac" | "m4a" => "speaker",
+        "csv" | "tsv" | "xlsx" | "xls" | "ods" => "table",
+        "md" | "txt" | "pdf" | "docx" | "doc" | "odt" | "rtf" | "pptx" | "odp" | "log" | "tex" | "" => "page",
+        "json" | "toml" | "yaml" | "yml" | "ini" | "conf" | "cfg" | "lock" | "xml" | "env" => "settings",
+        "zip" | "gz" | "xz" | "zst" | "7z" | "tar" | "iso" | "deb" | "rpm" => "save",
+        _ => "code",
+    }
+}
+
+/// What is in the folder the user works in, looked through beside the window: (which folder, when, what there is).
+#[derive(Default)]
+struct There {
+    folder: PathBuf,
+    when: Option<Instant>,
+    all: Rc<Vec<Name>>,
+    /// It is being looked through right now.
+    busy: bool,
+}
+
+/// What comes up over the box while a command, or a file's name after an @, is typed.
 pub(super) struct Suggest {
     pop: gtk::Popover,
     list: gtk::ListBox,
@@ -63,6 +88,9 @@ pub(super) struct Suggest {
     input: gtk::TextView,
     /// Sent away with Esc: it stays away for this word.
     away: Cell<bool>,
+    there: RefCell<There>,
+    /// Where the @ of the name being typed stands (in characters); none: a command is.
+    at: Cell<Option<i32>>,
 }
 
 impl Suggest {
@@ -78,11 +106,15 @@ impl Suggest {
         pop.set_can_focus(false);
         pop.set_offset(0, -6);
         pop.set_parent(over);
-        let s = Rc::new(Suggest { pop, list, scroll, names: RefCell::default(), input: input.clone(), away: Cell::new(false) });
+        let s = Rc::new(Suggest { pop, list, scroll, names: RefCell::default(), input: input.clone(), away: Cell::new(false),
+            there: RefCell::default(), at: Cell::new(None) });
         let w = Rc::downgrade(&s);
         input.buffer().connect_changed(move |_| if let Some(s) = w.upgrade() { s.look() });
+        // (the cursor is moved into a name, or out of one)
         let w = Rc::downgrade(&s);
-        s.list.connect_row_activated(move |_, r| if let Some(s) = w.upgrade() { s.take(r.index()) });
+        input.buffer().connect_cursor_position_notify(move |_| if let Some(s) = w.upgrade() { if s.pop.is_visible() && s.at.get().is_some() { s.look() } });
+        let w = Rc::downgrade(&s);
+        s.list.connect_row_activated(move |_, r| if let Some(s) = w.upgrade() { s.take(r.index(), false) });
         let focus = gtk::EventControllerFocus::new();
         let w = Rc::downgrade(&s);
         focus.connect_leave(move |_| if let Some(s) = w.upgrade() { s.pop.popdown() });
@@ -97,7 +129,56 @@ impl Suggest {
         b.text(&b.start_iter(), &b.end_iter(), false).to_string()
     }
 
-    fn look(&self) {
+    /// The name after an @ that is being typed where the cursor is. -> (where its @ stands, what there is of it)
+    fn naming(&self) -> Option<(i32, String)> {
+        let b = self.input.buffer();
+        if b.has_selection() {
+            return None;
+        }
+        // (a name is on one line; a long text isn't gone through at each letter)
+        let to = b.iter_at_offset(b.cursor_position());
+        let mut from = to;
+        from.set_line_offset(0);
+        let line = b.text(&from, &to, false).to_string();
+        let (at, typed) = named::typing(&line, line.len())?;
+        Some((from.offset() + line[..at].chars().count() as i32, typed.to_string()))
+    }
+
+    /// The files there are, as far as they are known; what is old or not known yet is looked up, and comes then.
+    fn files(self: &Rc<Self>) -> Rc<Vec<Name>> {
+        let folder = KNOWN.with_borrow(|k| k.0.clone());
+        let mut t = self.there.borrow_mut();
+        if t.folder != folder {
+            *t = There { folder: folder.clone(), ..There::default() };
+        }
+        if !t.busy && t.when.is_none_or(|w| w.elapsed() > Duration::from_secs(8)) {
+            t.busy = true;
+            let (w, of) = (Rc::downgrade(self), folder.clone());
+            crate::beside(move || named::names(&folder, Duration::from_millis(2500)), move |all| {
+                let Some(s) = w.upgrade() else { return };
+                {
+                    let mut t = s.there.borrow_mut();
+                    if t.folder != of { return }
+                    (t.all, t.when, t.busy) = (Rc::new(all), Some(Instant::now()), false);
+                }
+                // (under the hand that is choosing: what is marked stays marked)
+                let marked = s.list.selected_row().and_then(|r| s.names.borrow().get(r.index() as usize).cloned());
+                s.look();
+                if let Some(i) = marked.and_then(|m| s.names.borrow().iter().position(|n| *n == m)).filter(|_| s.at.get().is_some()) {
+                    s.list.select_row(s.list.row_at_index(i as i32).as_ref());
+                }
+            });
+        }
+        t.all.clone()
+    }
+
+    fn look(self: &Rc<Self>) {
+        if let Some((at, typed)) = self.naming() {
+            return self.look_for_files(at, &typed);
+        }
+        if self.at.take().is_some() {
+            self.names.borrow_mut().clear();
+        }
         let t = self.typed();
         if !t.starts_with('/') || t.contains(char::is_whitespace) {
             self.away.set(false);
@@ -134,6 +215,58 @@ impl Suggest {
             }
             *self.names.borrow_mut() = names;
         }
+        self.come_up();
+    }
+
+    /// The files and folders that fit what is typed after an @.
+    fn look_for_files(self: &Rc<Self>, at: i32, typed: &str) {
+        if self.at.replace(Some(at)) != Some(at) {
+            self.away.set(false);
+            self.names.borrow_mut().clear();
+        }
+        if self.away.get() || !self.input.has_focus() {
+            return self.pop.popdown();
+        }
+        let all = self.files();
+        let folder = self.there.borrow().folder.clone();
+        let found = named::matching(&all, &folder, typed, 40);
+        // (nothing to choose: it is all there)
+        if found.is_empty() || found.len() == 1 && found[0] == typed {
+            return self.pop.popdown();
+        }
+        if *self.names.borrow() == found && self.pop.is_visible() {
+            return;
+        }
+        if *self.names.borrow() != found {
+            while let Some(c) = self.list.first_child() {
+                self.list.remove(&c);
+            }
+            for path in &found {
+                let dir = path.ends_with('/');
+                let (place, name) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path.trim_end_matches('/')));
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                row.add_css_class("suggest-row");
+                let i = crate::icons::image(if dir { "folder" } else { picture_of(name) });
+                i.add_css_class("suggest-icon");
+                let n = label(name, &["suggest-file"]);
+                n.set_wrap(false);
+                n.set_ellipsize(pango::EllipsizeMode::Middle);
+                let w = label(place, &["suggest-what"]);
+                w.set_wrap(false);
+                // (the end of a long place says more than its beginning)
+                w.set_ellipsize(pango::EllipsizeMode::Start);
+                w.set_hexpand(true);
+                row.append(&i);
+                row.append(&n);
+                row.append(&w);
+                self.list.append(&row);
+            }
+            *self.names.borrow_mut() = found;
+        }
+        self.come_up();
+    }
+
+    fn come_up(&self) {
         self.list.select_row(self.list.row_at_index(0).as_ref());
         self.scroll.vadjustment().set_value(0.0);
         if let Some(over) = self.pop.parent() {
@@ -142,11 +275,28 @@ impl Suggest {
         self.pop.popup();
     }
 
-    /// Row `i` goes into the box.
-    fn take(&self, i: i32) {
+    /// Row `i` goes into the box. `into`: of a folder, on to what is in it.
+    fn take(&self, i: i32, into: bool) {
         let Some(name) = self.names.borrow().get(i.max(0) as usize).cloned() else { return };
         self.pop.popdown();
         let b = self.input.buffer();
+        if let Some(at) = self.at.get() {
+            let into = into && name.ends_with('/');
+            let put = named::written(&name);
+            b.begin_user_action();
+            let mut to = b.iter_at_offset(b.cursor_position());
+            b.delete(&mut b.iter_at_offset(at), &mut to);
+            // (in the middle of a sentence the space after it is there)
+            let spaced = to.char().is_whitespace() && !to.ends_line();
+            b.insert(&mut to, &if into { put.trim_end_matches('"').to_string() } else if spaced { put } else { put + " " });
+            if spaced && !into {
+                to.forward_char();
+                b.place_cursor(&to);
+            }
+            b.end_user_action();
+            self.input.grab_focus();
+            return;
+        }
         b.begin_user_action();
         b.delete(&mut b.start_iter(), &mut b.end_iter());
         b.insert(&mut b.start_iter(), &format!("{name} "));
@@ -174,14 +324,15 @@ impl Suggest {
         match key {
             gdk::Key::Down => go(at + 1),
             gdk::Key::Up => go(at - 1),
-            gdk::Key::Tab => self.take(at),
+            gdk::Key::Tab => self.take(at, true),
             gdk::Key::Return | gdk::Key::KP_Enter => {
                 // (typed whole, it is sent as it stands)
-                if self.names.borrow().contains(&self.typed()) {
+                let whole = self.naming().map_or_else(|| self.typed(), |n| n.1);
+                if self.names.borrow().contains(&whole) {
                     self.pop.popdown();
                     return false;
                 }
-                self.take(at);
+                self.take(at, false);
             }
             gdk::Key::Escape => {
                 self.away.set(true);
