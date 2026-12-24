@@ -963,7 +963,8 @@ impl<'a> LeadRun<'a> {
 
     /// Is there anything a later "keep going" would pick up?
     pub fn worth_keeping(&self) -> bool {
-        self.mutated || self.acted > 0 || self.used.0 || !self.held.plan.is_empty() || !self.refused.is_empty() || !self.gate.lock().unwrap().criteria.is_empty()
+        // (one that was carried on and stopped again before it did anything is still the same job)
+        self.resumed || self.mutated || self.acted > 0 || self.used.0 || !self.held.plan.is_empty() || !self.refused.is_empty() || !self.gate.lock().unwrap().criteria.is_empty()
     }
 
     /// Kept after every step that did something, so a crash or a power cut

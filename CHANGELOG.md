@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.19.1
+
+- A job that was carried on with "Keep going" and stopped again before the AI had done anything couldn't be carried on a second time when it had only looked at
+  things until then, and what you had told it in the meantime was gone. (A test that lets an AI say anything at all found it.)
+- `/bench` twice within one second: the second's record took the first one's place.
+
 ## 19.19.0
 
 - **Name a file with `@`.** Type `@` in the message box and the files of the folder you work in come up, the last changed ones first; a few letters of the name

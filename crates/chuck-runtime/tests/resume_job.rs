@@ -59,6 +59,39 @@ fn a_paused_job_carries_on_where_it_stopped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A job that had only looked at things, carried on, and stopped again before the AI said a word: it can still be carried
+/// on, and what was said to it in the meantime is there.
+#[test]
+fn stopped_again_at_once_it_is_still_there() {
+    let dir = tmp("again");
+    let keep = dir.join(".resume");
+    std::fs::write(dir.join("a.txt"), "one").unwrap();
+    let cfg = RuntimeConfig { store: dir.join(".s"), resume_dir: Some(keep.clone()), ..RuntimeConfig::default() };
+    let go = |ask: &str, resume, says: &str, stop_at: usize, word: &str| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut job = Job::new(ask, &dir);
+        (job.resume, job.steer) = (resume, Some(rx));
+        if !word.is_empty() {
+            tx.send(word.to_string()).unwrap();
+        }
+        let (stop, says, n) = (job.stop.clone(), says.to_string(), std::sync::atomic::AtomicUsize::new(1));
+        let m = Arc::new(Scripted::new().respond(move |_| {
+            if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == stop_at {
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            says.clone()
+        }));
+        Runtime::new(m, cfg.clone(), Events::none()).run(job)
+    };
+    let r = go("what does a.txt mean for us?", None, "```read a.txt```", 2, "");
+    let left = r.resume.expect("it had read something");
+    let r = go("", Some(left), "Well", 1, "and quickly");
+    assert!(matches!(r.outcome, Outcome::Paused { .. }), "{:?}", r.outcome);
+    let left = r.resume.expect("the same job, still not over");
+    assert!(left.convo.iter().any(|m| text(m).contains("and quickly")), "{:?}", left.convo);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_plain_answer_keeps_nothing() {
     let dir = tmp("answer");

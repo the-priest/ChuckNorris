@@ -240,7 +240,9 @@ fn write_down(b: &Bench, cfg: &RuntimeConfig, all: &[(usize, Did, String)]) -> O
     }
     let dir = cfg.data.join("bench");
     std::fs::create_dir_all(&dir).ok()?;
-    let p = dir.join(format!("{}.md", when.replace(' ', "_").replace(':', ".")));
+    let name = when.replace(' ', "_").replace(':', ".");
+    // (two in one second: each has its own)
+    let p = (1..).map(|n| dir.join(if n == 1 { format!("{name}.md") } else { format!("{name}-{n}.md") })).find(|p| !p.exists())?;
     chuck_store::write_private(&p, chuck_store::redact(&t).as_bytes()).ok()?;
     Some(p)
 }
