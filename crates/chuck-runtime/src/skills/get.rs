@@ -171,6 +171,11 @@ pub fn look(s: &Source) -> Result<Vec<Found>, String> {
     })
 }
 
+/// Those among files that are at hand already.
+pub fn among(files: &BTreeMap<String, Vec<u8>>, from: &str) -> Vec<Found> {
+    skills_in(files, "", "skill", |_| from.to_string())
+}
+
 fn some(v: Vec<Found>, place: &str) -> Result<Vec<Found>, String> {
     if v.is_empty() { Err(format!("there is no skill in {place}: a skill is a folder with a SKILL.md that says what it is for")) } else { Ok(v) }
 }

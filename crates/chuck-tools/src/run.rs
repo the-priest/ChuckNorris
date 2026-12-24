@@ -134,8 +134,8 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let argv = match &o.wrap {
         Some(w) => match w(argv) {
             Some(a) => a,
-            None => return RunResult { exit: 126, output: "(not run: this folder is sandboxed but bubblewrap \
-                isn't installed — install bubblewrap, or give the folder full access)".into(),
+            None => return RunResult { exit: 126, output: "(not run: this folder is sandboxed, but bubblewrap \
+                isn't there or can't work here: `chuck doctor` says why. Or give the folder full access)".into(),
                 timed_out: false, stopped: false, ms: 0, letters: None },
         },
         None => argv,

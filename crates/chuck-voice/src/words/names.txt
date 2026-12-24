@@ -2,17 +2,22 @@
 # wrong, in Misaki's letters for sounds: one word and its sounds a line. A word
 # in small letters is found however it is written.
 ai	ˌAˈI
+aires	ˈIɹəs
 alsa	ˈælsə
+angeles	ˈænʤələs
 appimage	ˈæpˌɪmɪʤ
 arm64	ˈɑɹm sˈɪksti fˈɔɹ
-async	ˈAsˌɪŋk
 asus	Asˈus
+async	ˈAsˌɪŋk
 bloomberg	blˈumbˌɜɹɡ
 btrfs	bˈʌɾəɹ ˌɛfˈɛs
+butted	bˈʌɾᵻd
 chmod	ʧˈAnʤ mˈOd
 chown	ʧˈAnʤ ˈOnəɹ
 config	kˈɑnfˌɪɡ
 configs	kˈɑnfˌɪɡz
+conjured	kˈɑnʤəɹd
+conjures	kˈɑnʤəɹz
 crontab	kɹˈɑntˌæb
 cuda	kˈudə
 cuphead	kˈʌphˌɛd
@@ -21,6 +26,7 @@ deepseek	dˈipsˌik
 dirs	dˈɜɹz
 dpkg	dˈi pˈækɪʤ
 duckduckgo	dˌʌkdˌʌkɡˈO
+elias	əlˈIəs
 emacs	ˈimˌæks
 erdogan	ˈɛɹdəwˌɑn
 euronews	jˈʊɹOnˌuz
@@ -35,11 +41,14 @@ golang	ɡˈOlˌæŋ
 grub	ɡɹˈʌb
 h264	ˈAʧ tˈu sˈɪks fˈɔɹ
 h265	ˈAʧ tˈu sˈɪks fˈIv
+hanes	hˈAnz
+hines	hˈInz
 initramfs	ɪnˈɪt ɹˈæm ˌɛfˈɛs
 ios	ˌIˌOˈɛs
 jinping	ʤˌɪnpˈɪŋ
 journalctl	ʤˈɜɹnᵊl kəntɹˈOl
 json	ʤˈAsᵊn
+karen	kˈɛɹən
 khamenei	kˌɑmənˈA
 kubectl	kjˈub kəntɹˈOl
 kyiv	kˈiv
@@ -50,17 +59,22 @@ LUKS	lˈʌks
 lutris	lˈutɹɪs
 macron	mɑkɹˈOn
 manjaro	mænʤˈɑɹO
+maria	məɹˈiə
 mariadb	məɹˈiə dˌibˈi
 merz	mˈɛɹts
 modi	mˈOdi
 mountpoint	mˈWntpˌYnt
 neovim	nˌiOvˈɪm
 nginx	ˈɛnʤɪn ˈɛks
+nunes	nˈunz
 ollama	Olˈɑmə
 openai	ˌOpᵊnˌAˈI
 orban	ˈɔɹbɑn
 orbán	ˈɔɹbɑn
 paypal	pˈApˌæl
+peres	pˈɛɹəs
+pierre	piˈɛɹ
+pius	pˈIəs
 postgres	pˈOstɡɹˌɛs
 postgresql	pˈOstɡɹˌɛs kjˌuˈɛl
 pulseaudio	pˈʌlsˌɔdiO
@@ -70,8 +84,12 @@ qwen	kwˈɛn
 realtek	ɹˈiəltˌɛk
 rebase	ɹˌibˈAs
 redis	ɹˈɛdɪs
+rees	ɹˈis
 rocm	ɹˈɑkəm
+résumé	ɹˈɛzəmˌA
+résumés	ɹˈɛzəmˌAz
 SATA	sˈAɾə
+shing	ʃˈɪŋ
 snapd	snˈæp dˈi
 sqlite	sˈikwəlˌIt
 stderr	stˈændəɹd ˈɛɹəɹ
@@ -95,6 +113,7 @@ xi	ʃˈi
 xiaomi	ʃˈWmi
 xorg	ˈɛksˌɔɹɡ
 yaml	jˈæmᵊl
+ying	jˈɪŋ
 zelensky	zəlˈɛnski
 zelenskyy	zəlˈɛnski
 ZIP	zˈɪp

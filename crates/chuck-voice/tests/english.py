@@ -35,6 +35,10 @@ WANT = [
     ("3.2% of 500", "θɹˈi pˈYnt tˈu pəɹsˈɛnt ʌv fˈIv hˈʌndɹəd"), ("in 1905", None),
     # an own name, one from the list, one nobody knows
     ("Cuphead", "kˈʌphˌɛd"), ("sudo", "sˈudu"), ("json", "ʤˈAsᵊn"), ("Glojpo", "ɡlˈYpO"),
+    # many and past, of the word they come from: the sky and not a ski, a baby and not Babi, to bail and not a baile
+    ("The skies and the babies", "ðə skˈIz ænd ðə bˈAbiz"), ("movies, ties, copies, cities", "mˈuviz, tˈIz, kˈɑpiz, sˈɪTiz"),
+    ("She bailed out", "ʃˌi bˈAld ˈWt"), ("copied, tried, paused, seated", "kˈɑpid, tɹˈId, pˈɔzd, sˈiTᵻd"), ("Maria and Karen", "məɹˈiə ænd kˈɛɹən"),
+    ("Resume the job. Send your resume. Press the resume button.", "ɹəzˈum ðə ʤˈɑb. sˈɛnd jʊɹ ɹˈɛzəmˌA. pɹˈɛs ðə ɹəzˈum bˈʌtn."),
     ("me@home", "mˌi æt hˈOm"), ("", ""), ("…", "…"), ("?!", "?!"), ("“Yes,” they said.", None),
 ]
 bad = 0

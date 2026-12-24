@@ -25,7 +25,7 @@ mod pipe;
 mod signin;
 mod web;
 
-pub use config::{all, config_path, elsewhere, filled, load_config, name_for, name_of, name_ok, put, remove, spec, switch, trust, typed, Known, Service, SERVICES};
+pub use config::{all, config_path, each_mut, elsewhere, filled, load_config, name_for, name_of, name_ok, put, put_off, remove, spec, switch, trust, typed, Known, Service, SERVICES};
 pub use pipe::which;
 pub use signin::{Asked, Hands};
 

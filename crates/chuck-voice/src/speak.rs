@@ -29,8 +29,8 @@ pub const KOKORO_VOICES: &[(&str, &str)] = &[
 ];
 
 const KOKORO_SERVER: &str = include_str!("kokoro_server.py");
-/// How English is said: beside the server, which reads them.
-const ENGLISH: [(&str, &[u8]); 4] = [("english.py", include_bytes!("english.py")), ("american.z", include_bytes!("words/american.z")),
+/// Where it pauses, and how English is said: beside the server, which reads them.
+const ENGLISH: [(&str, &[u8]); 5] = [("rhythm.py", include_bytes!("rhythm.py")), ("english.py", include_bytes!("english.py")), ("american.z", include_bytes!("words/american.z")),
     ("british.z", include_bytes!("words/british.z")), ("names.txt", include_bytes!("words/names.txt"))];
 pub(crate) const STT_SERVER: &str = include_str!("stt_server.py");
 

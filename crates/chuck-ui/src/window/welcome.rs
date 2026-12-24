@@ -119,6 +119,14 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk:
             });
         })
     };
+    // (somebody who has a Chuck elsewhere)
+    let from = gtk::Button::with_label("I have a packed Chuck from another computer");
+    from.add_css_class("flat");
+    from.add_css_class("quiet-link");
+    from.set_halign(gtk::Align::Start);
+    let sl = slot.clone();
+    from.connect_clicked(move |_| if let Some(sh) = sl.borrow().clone() { moving::bring(&sh) });
+    c.append(&from);
     let t = tried.clone();
     go.connect_clicked(move |_| t());
     key.connect_activate(move |_| tried());

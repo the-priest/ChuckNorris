@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 800 tests in 112 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 900 tests in 128 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -41,6 +41,7 @@ in the last column makes them go on for hours.
 | [`skillful`](../crates/chuck-ui/tests/skillful.rs) | The Skills page and the list after `/`, by hand: search with typos, read, switch off and on, pick with the keys, send. | It does what it says, and what is sent has the skill with it | |
 | [`fuzz_text`](../crates/chuck-runtime/tests/fuzz_text.rs), [`fuzz_readers`](../crates/chuck-runtime/tests/fuzz_readers.rs), `broken` | Everything that reads what others wrote gets it cut, doubled, mixed and damaged: answers, web pages, mail, calendars, Word, Excel and PDF files. | No crash, no waiting for seconds | `CHUCK_FUZZ=50`, `CHUCK_BROKEN=20000` |
 | [`parity`](../crates/chuck-sandbox/tests/parity.rs) | 1,371 commands, each with a fixed verdict: harmless, dangerous, or never without your yes. | Not one verdict differs | |
+| [`tripwire`](../crates/chuck-daemon/tests/tripwire.rs) | Random commands, thrown together from everything a shell knows: quotes, brackets, `$'…'`, `{a,b}`, `>\|`, variables. What Chuck takes for "only looks" is really run by bash, dash, zsh, ksh and busybox, with a program in reach that leaves a mark. | Not one mark, not one file changed | `SECS=600 SEED=7` |
 | [`asking`](../crates/chuck-ui/tests/asking.rs) | Chuck asks for a choice, a key and a yes in a conversation of 400 messages, while you follow the end and while you read further up. | In every single picture that is painted, the view is where it was | |
 | [`smooth`](../crates/chuck-ui/tests/smooth.rs) | An AI writes a long answer in lumps of a hundred letters and more, as services send them, and every single picture the window paints is looked at. | The words flow in instead of jumping, no `**` or half a table is ever seen, the page glides, and its end is never out of sight, on a busy computer too. *It found:* an AI's last answer went off the screen together with the finished work when it had said the same words twice on the way | |
 | [`moving`](../crates/chuck-ui/tests/moving.rs) | Conversations, first screen, sides, dialogs and colours are switched faster than the window can move, and then with animations off. | Everything ends exactly in its place, the mark is on the right row, nothing is left half way, and with animations off nothing moves at all | |
@@ -60,6 +61,10 @@ in the last column makes them go on for hours.
 | [`bench`](../crates/chuck-runtime/tests/bench.rs), [`trying`](../crates/chuck-ui/tests/trying.rs) | `chuck bench` with an AI that does everything right, one that does nothing and says it did, one that does too much, and one that refuses the key. | Every job is judged by what is in the files: 12, 0 and 0 of 12, and the reason why | |
 | [`narrow`](../crates/chuck-ui/tests/narrow.rs) | The window at 130 widths, up and down, with a job at work and the longest names in the row below the message box. | Everything fits, to the pixel. `vandal` *found:* between 560 and 605 it needed a few more | |
 | [`too_late`](../crates/chuck-tools/tests/too_late.rs) | Commands that begin in the very moment Chuck closes, again and again. | None of them outlives it. *It began with* `monkey`, on GitHub's slow computer | |
+| [`call`](../crates/chuck-ui/tests/call.rs) | A whole call with a voice that takes its time: an answer with lines across, lists and a table, notes on the way, a job that has to stop, and somebody who speaks into it. | Every sentence is read, once, in its turn, and it falls silent when you speak. *It began with* a call that read only the first part | |
+| [`rhythm`](../crates/chuck-voice/tests/rhythm.py), [`english`](../crates/chuck-voice/tests/english.py), [`cited`](../crates/chuck-voice/src/cited.rs) | Sentences of every kind, and a made-up voice that pauses in the wrong places; words and names that are said in two ways; about ninety ways to name a source. | A pause at every mark, as long as it should be, and none anywhere else; the right sounds; no source is read, and no word that isn't one is left out | |
+| [`moving`](../crates/chuck-runtime/tests/moving.rs), [`packed`](../crates/chuck-ui/tests/packed.rs) | Chuck is packed on one computer and brought in on another that has things of its own, twice, with keys and without, with wrong passwords, damaged files, and one made to do harm. Then all of it by hand in the window. | What was packed is there, what was there still is, no key can be read in the file, and nothing gained access or runs by itself | |
+| [`goals`](../crates/chuck-ui/tests/goals.rs) | Goals of one word and of many lines, folded and unfolded, in a side as narrow as it goes. | Each is as high as its words, also where GTK reckons differently. *It began with* a picture of a tall empty box | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with
@@ -86,9 +91,16 @@ test:
 - A question in a long conversation threw the view to the very top.
 - Some long replies took minutes to read, and the window would have stood still. Found by the first version of `tongues`.
 - Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.
+- `ls;(…);ls` passed for a command that only looks, whatever stood in the brackets, and so did a program called `./ls`. The
+  first version of `tripwire` fell over the old reader after 76 tries, and over the new one after 20,000: to a shell a
+  no-break space is no space.
+- "On 24 december next year" was set for every year.
 - Stop didn't reach what ran as root.
 - `rm -rf build`, and `cp -r src .` in the next line: together that was "deletes everything here", and a job where nobody could say
   yes stopped. The first run of `chuck bench` found it.
+- What was tested here was an older GTK than the one on many desks: with the newest, a goal stood in a tall empty box. The window is tried with both now.
+- Ubuntu 24.04 forbids the sandbox Chuck uses, and commands failed there. The tests hadn't shown it, because on GitHub they began by switching that
+  off. Now a job runs with a sandbox that is refused, and the remedy Chuck names is tried on a real Ubuntu 24.04 at every push.
 - On a slow disk, with several Chucks at work, one could wait for its turn in vain, write all the same, and a reminder or a cost of
   another was gone. A slow day of GitHub's own computers found that one.
 

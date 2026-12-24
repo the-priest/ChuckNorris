@@ -19,6 +19,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/effort" | "/think" | "/thinking" => |sh| pop({ let st = sh.borrow(); st.ui.effort_btn.clone() }),
         "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
         "/clear" | "/new" => |sh| sh.borrow_mut().new_chat(sh),
+        "/rename" => side::ask_this_name,
         _ => return None,
     })
 }
@@ -122,7 +123,8 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
         }
         _ => {}
     }
-    if let Some(f) = opener(cmd) {
+    // (with a name behind it, it is one of those further down)
+    if let Some(f) = opener(cmd).filter(|_| cmd != "/rename" || arg.is_empty()) {
         return later(f);
     }
     match cmd {
@@ -216,18 +218,7 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
                 fmt_usd(spend.month(now)), lim(s.num("budget_month_usd", 0.0, 0.0, 1e6)))));
         }
         "/rename" => {
-            let name = chat::name_of(arg);
-            if name.is_empty() {
-                let sh = shared.clone();
-                crate::next(move || {
-                    let l = { let st = sh.borrow(); chat::list(400).into_iter().find(|l| l.path == st.file) };
-                    if let Some(l) = l {
-                        ask_name(&sh, &l);
-                    }
-                });
-                return true;
-            }
-            st.saved.name = name;
+            st.saved.name = chat::name_of(arg);
             st.save();
             refresh_chats(st, shared);
             let e = card("Renamed", "info-card", format!("This conversation is called “{}” now.", plain(&st.saved.name)));

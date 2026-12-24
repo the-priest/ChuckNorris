@@ -171,7 +171,8 @@ fn default_remote(at: &Path) -> String {
 
 /// What git says there (None: it failed); not more than a few megabytes of it.
 fn git(at: &Path, args: &[&str]) -> Option<String> {
-    let mut c = Command::new("git").arg("-C").arg(at).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").spawn().ok()?;
+    // (looked at by Chuck itself: no program that the folder's own settings name)
+    let mut c = Command::new("git").args(["-c", "core.fsmonitor=false", "-C"]).arg(at).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").spawn().ok()?;
     let mut b = vec![];
     let all = c.stdout.take()?.take(8 << 20).read_to_end(&mut b).ok()? < 8 << 20;
     if !all {

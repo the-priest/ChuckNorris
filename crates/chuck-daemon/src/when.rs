@@ -142,7 +142,9 @@ fn span(words: &[&str]) -> Option<u64> {
 /// half past nine → 9:30, quarter to 6 → 5:45, at six → at 6, twice a day → at 9 and 21
 fn clocks(t: &str) -> String {
     let t = re(r"\b(?:every|each)?\s*(once|twice|(?:three|3) times|(?:four|4) times) (?:a|per|every) day\b").replace_all(t, |c: &regex::Captures| match &c[1] {
-        "once" => "daily at 9", "twice" => "daily at 9:00 and 21:00", n if n.starts_with(['f', '4']) => "daily at 8:00 and 12:00 and 16:00 and 20:00", _ => "daily at 8:00 and 14:00 and 20:00" }.to_string());
+        // (at which times is said: those, and no others)
+        _ if re(r"\d|noon|midday|midnight").is_match(&t.replacen(&c[0], "", 1)) => " every day",
+        "once" => " daily at 9", "twice" => " daily at 9:00 and 21:00", n if n.starts_with(['f', '4']) => " daily at 8:00 and 12:00 and 16:00 and 20:00", _ => " daily at 8:00 and 14:00 and 20:00" }.to_string());
     let t = re(r"\b(?:a )?(half|quarter|\w+)(?: minutes?| mins?)? (past|to|before) (\w+)\b").replace_all(&t, |c: &regex::Captures| {
         let m = match &c[1] { "half" => Some(30), "quarter" => Some(15), "twenty" => Some(20), n => number(n) };
         match (m, number(&c[3])) {
@@ -238,6 +240,114 @@ fn regular(times: &[&str]) -> Option<String> {
     }
 }
 
+/// Ways to say a time that mean a plainer one: christmas eve, 24/12/2026, once
+/// a week, first thing on monday, in 1.5 hours.
+fn plainer(t: &str) -> Result<String, String> {
+    const DAYS_WITH_A_NAME: [(&str, &str); 8] = [("christmas eve", "24 december"), ("boxing day", "26 december"), ("christmas(?: day)?", "25 december"), ("new year'?s? eve", "31 december"),
+        ("(?:last day|end) of (?:the|this) year", "31 december"), ("new year'?s?(?: day)?", "1 january"), ("valentine'?s?(?: day)?", "14 february"), ("halloween", "31 october")];
+    if re(r"^(?:right |just )?now$|^immediately$|^right away$|^in (?:0|zero) \w+$").is_match(t) {
+        return Err("that is now: ask for it without a time, and it is done at once".into());
+    }
+    let mut t = t.replace('\u{2019}', "'");
+    for (name, day) in DAYS_WITH_A_NAME {
+        t = re(&format!(r"\b(?:(every|each) )?{name}\b")).replace_all(&t, |c: &regex::Captures| format!("{}{day}", if c.get(1).is_some() { "every year on " } else { "" })).into_owned();
+    }
+    for (said, means) in [(r"\b(?:once|one time) (?:an?|per|every|each) (hour|week|fortnight|month|year)\b", "every $1"), (r"^(?:once )?daily$", "every day"), (r"\bnightly\b", "every night"),
+        (r"\bfirst thing(?: in the morning)?\b", "morning"), (r"\blunch(?: ?time| ?break)?\b", "noon"), (r"\b(?:at )?(?:the )?end of (?:the )?(?:work(?:ing)? ?)?day\b", "at 17:00"),
+        (r"\b(every|each) half hour\b", "$1 half an hour"), (r"\b(?:a )?couple(?: of)? ", "2 "), (r"\b(?:a )?few (minutes|mins)\b", "5 $1"), (r"\bin (?:a )?few ", "in 3 "),
+        (r"\bfrom ((?:mon|tue|wed|thu|fri|sat|sun)[a-z]* (?:to|until|till|through|-) )", "$1")] {
+        t = re(said).replace_all(&t, means).into_owned();
+    }
+    // in 1.5 hours ("at 9.30 h" is a time of the day)
+    t = re(r"\b(in|every) (\d{1,4})[.,](\d{1,2}) ?(hours?|hrs?|h|days?|weeks?)\b").replace_all(&t, |c: &regex::Captures| {
+        let n = format!("{}.{}", &c[2], &c[3]).parse::<f64>().unwrap_or(0.0);
+        format!("{} {} minutes", &c[1], (n * unit(&c[4]).unwrap_or(0) as f64 / 60.0).round())
+    }).into_owned();
+    // 24/12/2026, 2026/12/24; and 5/1/2027, which is one day here and another there
+    let slashes = re(r"\b(\d{1,4})/(\d{1,2})(?:/(\d{1,4}))?\b");
+    if let Some(c) = slashes.captures(&t) {
+        let n = |k: usize| c.get(k).and_then(|m| m.as_str().parse::<i32>().ok());
+        let (a, b, y) = (n(1).unwrap_or(0), n(2).unwrap_or(0), n(3).map(|y| if y < 100 { 2000 + y } else { y }));
+        let day = |y: Option<i32>, m: i32, d: i32| match (y, MONTHS.get((m - 1) as usize)) { (_, None) => Err("that day doesn't exist".to_string()), (Some(y), _) => Ok(format!("{y}-{m:02}-{d:02}")), (None, Some(m)) => Ok(format!("{d} {m}")) };
+        let one = match (a, b) {
+            (a, b) if a > 31 => day(Some(a), b, y.map_or(0, |d| d - if d >= 2000 { 2000 } else { 0 })),
+            (d, m) if d > 12 || d == m => day(y, m, d),
+            (m, d) if d > 12 => day(y, m, d),
+            _ => Err(format!("{} can be read as two different days: write it as 2027-01-05, or as 5 january", &c[0])),
+        }?;
+        t = t.replacen(&c[0], &one, 1);
+    }
+    Ok(t)
+}
+
+/// 2027-01-05T09:30:00+01:00, as programs write it.
+fn exact(t: &str, now: f64) -> Option<Result<Value, String>> {
+    let c = re(r"^(?:on |at )?(\d{4})-(\d{1,2})-(\d{1,2})(?:t| )\s*(\d{1,2}):(\d\d)(?::\d\d(?:\.\d+)?)?\s?(z|utc|gmt|([+-])(\d\d):?(\d\d))?$").captures(t)?;
+    let n = |k: usize| c.get(k).and_then(|m| m.as_str().parse::<i32>().ok()).unwrap_or(0);
+    let (y, m, d, h, mi) = (n(1), n(2) - 1, n(3), n(4), n(5));
+    if !(1970..2400).contains(&y) || !(0..12).contains(&m) || !(1..=month_days(y, m)).contains(&d) {
+        return Some(Err("that day doesn't exist".into()));
+    } else if h > 23 || mi > 59 {
+        return Some(Err("that time doesn't exist".into()));
+    }
+    let at = if c.get(6).is_none() { local_at(y, m, d, h, mi) } else {
+        let mut tm = localtime(0.0);
+        (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_isdst) = (y - 1900, m, d, h, mi, 0, 0);
+        let ahead = (n(8) * 60 + n(9)) * if &c[6][..1] == "-" { -60 } else { 60 };
+        (unsafe { libc::timegm(&mut tm) }) as f64 - f64::from(ahead)
+    };
+    Some(to_come(at, now))
+}
+
+fn to_come(at: f64, now: f64) -> Result<Value, String> {
+    if at <= now {
+        return Err(format!("{} has passed: say a time that is still to come", said_at(&json!({"at": at}), now).trim_start_matches("at ")));
+    }
+    Ok(json!({"at": at}))
+}
+
+/// Counted from today or from another day: `in 2 weeks at 9`, `in a month`,
+/// `friday in two weeks`, `3 days after 24 december at 10`. None: it isn't said that way.
+fn from_now(t: &str, now: f64) -> Option<Result<Value, String>> {
+    let lt = localtime(now);
+    let on = |days: i32, months: i32| {
+        let (y, m) = (lt.tm_year + 1900 + (lt.tm_mon + months) / 12, (lt.tm_mon + months) % 12);
+        localtime(local_at(y, m, if months > 0 { lt.tm_mday.min(month_days(y, m)) } else { lt.tm_mday + days }, 12, 0))
+    };
+    let count = |w: &str| number(w).filter(|n| (1..=1200).contains(n)).map(|n| n as i32);
+    // (which day of the week it is to be, in the week that many weeks from this one)
+    let that_day = |weeks: i32, d: usize| 7 * weeks - (lt.tm_wday + 6) % 7 + (d as i32 + 6) % 7;
+    let (day, rest) = if let Some(c) = re(r"^(?:on )?([a-z]+) in (\S+) weeks?(?: (.+))?$").captures(t) {
+        (on(that_day(count(&c[2])?, weekday(&c[1])?.0), 0), c.get(3).map(|m| m.as_str().to_string()))
+    } else if let Some(c) = re(r"^(?:(in) )?(\S+) (day|week|month|year)s?( from (?:now|today))?(?: (.+))?$").captures(t).filter(|c| c.get(1).or(c.get(4)).is_some()) {
+        let n = count(&c[2])?;
+        let rest = c.get(5).map(|m| m.as_str().to_string());
+        let named = rest.as_deref().and_then(|r| re(r"^(?:on )?([a-z]+)(?: (.+))?$").captures(r).and_then(|c| Some((weekday(&c[1])?.0, c.get(2).map(|m| m.as_str().to_string())))));
+        match (&c[3], named) {
+            ("week", Some((d, rest))) => (on(that_day(n, d), 0), rest),
+            (_, Some(_)) => return Some(Err(SAY_WHEN.into())),
+            ("day", _) => (on(n, 0), rest),
+            ("week", _) => (on(7 * n, 0), rest),
+            ("month", _) => (on(0, n), rest),
+            _ => (on(0, 12 * n), rest),
+        }
+    } else {
+        // a week from friday
+        let c = re(r"^(?:in )?(\S+) (day|week)s? (?:from|after) (.+)$").captures(t)?;
+        let n = count(&c[1])? * if &c[2] == "week" { 7 } else { 1 };
+        return Some(read(&c[3], now, 1).and_then(|t| match t["at"].as_f64() {
+            Some(at) => { let l = localtime(at); Ok(json!({"at": local_at(l.tm_year + 1900, l.tm_mon, l.tm_mday + n, l.tm_hour, l.tm_min)})) }
+            None => Err(SAY_WHEN.into()),
+        }));
+    };
+    let (y, m, d) = (day.tm_year + 1900, day.tm_mon, day.tm_mday);
+    Some(match rest {
+        // (to the minute, as "in 2 hours" is)
+        None if weekday(t.trim_start_matches("on ").split(' ').next().unwrap_or("")).is_none() => Ok(json!({"at": local_at(y, m, d, lt.tm_hour, lt.tm_min)})),
+        rest => read(&format!("{y}-{:02}-{d:02} {}", m + 1, rest.unwrap_or_default()), now, 1),
+    })
+}
+
 /// A time and the days it is meant for, in the words people use.
 fn day_and_time(t: &str, now: f64) -> Result<Value, String> {
     read(t, now, 0)
@@ -274,6 +384,9 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
     // every so many days; the times after the first; next week, next month
     let (mut days, mut more, mut later) = (1u32, Vec::<(i32, i32, bool)>::new(), None::<&str>);
     let of_month = words.iter().any(|w| w.starts_with("month"));
+    let (mut bare, mut exactly) = (false, false);
+    let this_year = localtime(now).tm_year + 1900;
+    let mut in_year = None::<i32>;
     let mut i = 0;
     while i < words.len() {
         let (w, after, before) = (words[i], words.get(i + 1).copied().unwrap_or(""), if i > 0 { words[i - 1] } else { "" });
@@ -347,11 +460,16 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
             if h > 23 || mi > 59 {
                 return Err(none());
             }
+            // (nobody means five in the night by "at 5"; 05:00 is what it says)
+            bare |= ampm.is_none() && (1..=11).contains(&h) && !w.starts_with('0');
+            exactly |= c.get(2).is_some();
             match time { None => time = Some((h, mi, ampm.is_some())), Some(_) => more.push((h, mi, ampm.is_some())) }
         } else {
             match w {
                 "every" | "each" | "daily" | "weekly" | "monthly" => every = true,
-"year" | "yearly" | "annually" | "years" => every = true,
+                "next" | "this" if after == "year" => {}
+                "year" if matches!(before, "next" | "this") => in_year = Some(this_year + i32::from(before == "next")),
+                "year" | "yearly" | "annually" | "years" => every = true,
                 "fortnight" | "fortnightly" | "biweekly" => (weeks, every) = (2, true),
                 "quarter" | "quarterly" => (months, every) = (Some(3), true),
                 "weekday" | "weekdays" | "workday" | "workdays" => (every, on) = (true, (1..6).collect()),
@@ -373,12 +491,27 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
             }
         }
     }
+    if let Some(y) = in_year {
+        date = Some(date.map(|d| (d.0.or(Some(y)), d.1, d.2)).ok_or("say the day, too: '3 march next year'")?);
+    }
+    // monday, wednesday and friday at 18: each of them, every week
+    let two = on.iter().any(|d| *d != on[0]) && !words.contains(&"weekend");
+    if two && !every && date.is_none() && mday.is_none() && ahead.is_none() && later.is_none() {
+        if next || words.contains(&"this") {
+            return Err("that is more than one day: 'every monday and friday at 9', or one of them for each".into());
+        }
+        every = true;
+    }
     let known = time.is_some();
     let half = |h: i32, sure: bool| if !sure && matches!(part, Some("afternoon" | "evening" | "night")) && (1..=12).contains(&h) && !(part == Some("night") && h < 5) {
         h + if h == 12 && part == Some("afternoon") { 0 } else { 12 } // "at 8 tonight"; 12 at night is the end of the day
     } else { h };
     let (h, mi, sure) = time.unwrap_or(match part { None | Some("morning") => (9, 0, true), Some("afternoon") => (15, 0, true), Some("evening") => (19, 0, true), _ => (21, 0, true) });
     let h = half(h, sure);
+    // Once, and only an hour: "at 5" is the next five o'clock there is, "tomorrow at 5" the one in the afternoon.
+    let once = !every && !of_month && more.is_empty() && bare && part.is_none();
+    let any_day = date.is_none() && mday.is_none() && on.is_empty() && later.is_none();
+    let h = if once && any_day && ahead.is_none_or(|a| a == 0) && at_day(0, h, mi, now) <= now && at_day(0, h + 12, mi, now) > now || once && !exactly && h < 6 && !(any_day && ahead.is_none_or(|a| a == 0)) { h + 12 } else { h };
     let lt = localtime(now);
     if let Some(what) = later.filter(|_| !every && date.is_none() && ahead.is_none() && more.is_empty()) {
         // next week (on friday), next month (on the 5th)
@@ -404,7 +537,9 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
         let dated = |i: usize| words.get(i + 1).is_some_and(|m| month(m).is_some()) || i > 0 && month(words[i - 1]).is_some() && (i < 2 || !clock.is_match(words[i - 2])) || i > 0 && matches!(words[i - 1], "every" | "each");
         let again: Vec<&str> = words.iter().copied().enumerate().filter(|(i, w)| dated(*i) || !clock.is_match(w) && !matches!(*w, "am" | "pm" | "noon" | "midday" | "midnight" | "at" | "and" | "morning" | "evening" | "afternoon" | "night")).map(|w| w.1).collect();
         let mut t = read(&format!("{} at {first}", again.join(" ")), now, deep + 1)?;
-        t["also"] = json!(all);
+        if !all.is_empty() {
+            t["also"] = json!(all);
+        }
         return Ok(t);
     } else if !more.is_empty() {
         return Err("one time, or 'every day at 8 and 20'".into());
@@ -457,15 +592,16 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
         };
     }
     let at = if let Some((y, m, d)) = date {
-        let year = y.unwrap_or(lt.tm_year + 1900);
-        if !(0..12).contains(&m) || !(1..=month_days(if y.is_none() && m == 1 { 2028 } else { year }, m)).contains(&d) {
+        let there = |y: i32| (1..=month_days(y, m)).contains(&d);
+        if !(0..12).contains(&m) || !there(y.unwrap_or(2028)) {
             return Err("that day doesn't exist".into());
         }
-        let at = local_at(year, m, d, h, mi);
-        if at <= now && y.is_none() { local_at(year + 1, m, d, h, mi) } else { at }
+        // (without a year: the next one there is, and the 29th of February isn't in every year)
+        let at = y.map_or_else(|| (0..9).map(|k| this_year + k).filter(|y| there(*y)).map(|y| local_at(y, m, d, h, mi)).find(|at| *at > now).unwrap_or(now), |y| local_at(y, m, d, h, mi));
+        its_day(at, h, &on)?
     } else if let Some(d) = mday {
-        let on = |k: i32| local_at(lt.tm_year + 1900, lt.tm_mon + k, (d as i32).min(month_days(lt.tm_year + 1900, lt.tm_mon + k)), h, mi);
-        if on(0) > now { on(0) } else { on(1) }
+        let of = |k: i32| local_at(lt.tm_year + 1900, lt.tm_mon + k, (d as i32).min(month_days(lt.tm_year + 1900, lt.tm_mon + k)), h, mi);
+        its_day(if of(0) > now { of(0) } else { of(1) }, h, &on)?
     } else if !on.is_empty() {
         let to = |d: usize| (0..=7).map(|k| at_day(k, h, mi, now)).find(|t| *t > now && localtime(at_day(0, 12, 0, *t - f64::from((h / 24) * 3600))).tm_wday == d as i32
             && !(next && localtime(*t).tm_yday == lt.tm_yday)).unwrap_or(now);
@@ -477,10 +613,16 @@ fn read(t: &str, now: f64, deep: u8) -> Result<Value, String> {
     } else {
         return Err(SAY_WHEN.into());
     };
-    if at <= now {
-        return Err(format!("{} has passed: say a time that is still to come", describe(&json!({"at": at})).trim_start_matches("at ")));
+    to_come(at, now)
+}
+
+/// A date and a day of the week were said: do they go together?
+fn its_day(at: f64, h: i32, on: &[usize]) -> Result<f64, String> {
+    let day = at - f64::from((h / 24) * 3600);
+    if on.iter().any(|d| *d as i32 != localtime(day).tm_wday) {
+        return Err(format!("{}: which of the two is it?", chuck_store::ledger::stamp_at(day as i64, "%-d %B %Y is a %A")));
     }
-    Ok(json!({"at": at}))
+    Ok(at)
 }
 
 fn expand(p: &str) -> String {
@@ -500,6 +642,18 @@ pub(crate) fn a_day(w: &str) -> bool {
     DAYS.iter().any(|(s, l)| w == *s || w.trim_end_matches('s').eq_ignore_ascii_case(l))
 }
 
+/// Does a date begin here: `13 january`, `june 13`, `the 13th`, `2027-01-05T09:30`, `24/12`?
+pub(crate) fn a_date(w: &str, after: &str) -> bool {
+    let day = |w: &str| ["st", "nd", "rd", "th"].iter().find_map(|e| w.strip_suffix(e)).unwrap_or(w).trim_end_matches('.').parse::<u32>().is_ok_and(|d| (1..=31).contains(&d));
+    day(w) && a_month(after) || a_month(w) && day(after) || w == "the" && !after.ends_with(|c: char| c.is_ascii_digit()) && day(after)
+        || re(r"^(?:\d{4}-\d\d?-\d\d?|\d{1,2}\.\d{1,2}\.\d{4}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)").is_match(w)
+}
+
+/// A date that is one day here and another there, and what to write instead.
+pub(crate) fn two_ways(t: &str) -> Option<String> {
+    plainer(&t.to_lowercase()).err().filter(|e| e.contains("two different days"))
+}
+
 pub(crate) fn a_month(w: &str) -> bool {
     w.len() >= 3 && MONTHS.iter().any(|m| m.starts_with(w))
 }
@@ -509,8 +663,12 @@ pub fn parse_when(text: &str, now: f64) -> Result<Value, String> {
     let raw = text.trim().trim_end_matches([':', ',']).trim();
     let t = raw.to_lowercase();
     if !t.starts_with("when") {
-        let t = t.replace("a.m.", "am").replace("p.m.", "pm").replace(',', " ").replace('\u{2013}', "-");
+        let t = plainer(&t.split_whitespace().collect::<Vec<_>>().join(" "))?.replace("a.m.", "am").replace("p.m.", "pm").replace(',', " ").replace('\u{2013}', "-");
         let words: Vec<&str> = t.split_whitespace().collect();
+        let t = words.join(" ");
+        if let Some(r) = exact(&t, now).or_else(|| from_now(&t, now)) {
+            return r;
+        }
         let every = |n: u64| if n < 60 { Err("the shortest interval is a minute".to_string()) } else { Ok(json!({"every": n})) };
         return match words[..] {
             ["in", ref rest @ ..] if span(rest).is_some() => Ok(json!({"at": now + span(rest).unwrap_or(0) as f64})),
@@ -606,6 +764,10 @@ fn around(when: &Value, now: f64) -> (Option<f64>, Option<f64>) {
 }
 
 pub fn describe(trig: &Value) -> String {
+    said_at(trig, crate::now())
+}
+
+fn said_at(trig: &Value, now: f64) -> String {
     if let Some(n) = trig.get("every").and_then(Value::as_u64) {
         for (name, sec) in [("week", 604800), ("day", 86400), ("hour", 3600), ("minute", 60)] {
             if n % sec == 0 {
@@ -648,7 +810,9 @@ pub fn describe(trig: &Value) -> String {
         };
     }
     if let Some(at) = trig.get("at").and_then(Value::as_f64) {
-        return format!("at {}", chuck_store::ledger::stamp_at(at as i64, "%a %d %b %H:%M"));
+        // (which year, when it isn't plain)
+        let far = localtime(at).tm_year != localtime(now).tm_year && (at - now).abs() > 180.0 * 86400.0;
+        return format!("at {}", chuck_store::ledger::stamp_at(at as i64, if far { "%a %d %b %Y %H:%M" } else { "%a %d %b %H:%M" }));
     }
     if let Some(w) = trig.get("watch").and_then(Value::as_str) {
         return format!("when {w} changes");
@@ -823,6 +987,7 @@ mod tests {
     #[test]
     fn what_people_write() {
         let now = local_at(2026, 2, 10, 10, 0); // Tue 10 Mar 2026, 10:00
+        let describe = |t: &Value| said_at(t, now);
         assert_eq!(parse_when("every 30m", now).unwrap(), json!({"every": 1800}));
         assert_eq!(parse_when("every 2 hours", now).unwrap(), json!({"every": 7200}));
         assert_eq!(parse_when("every day", now).unwrap(), json!({"every": 86400}));
@@ -852,7 +1017,7 @@ mod tests {
             ("friday at 15:00", "at Fri 13 Mar 15:00"), ("on tuesday at 9", "at Tue 17 Mar 09:00"), ("next tuesday at 15:00", "at Tue 17 Mar 15:00"), ("tuesday at 3pm", "at Tue 10 Mar 15:00"),
             ("tonight at 8", "at Tue 10 Mar 20:00"), ("at 8 tonight", "at Tue 10 Mar 20:00"), ("tomorrow", "at Wed 11 Mar 09:00"), ("tomorrow evening", "at Wed 11 Mar 19:00"),
             ("the day after tomorrow at noon", "at Thu 12 Mar 12:00"), ("24 december at 9", "at Thu 24 Dec 09:00"), ("on december 24th at 9am", "at Thu 24 Dec 09:00"),
-            ("on 2026-12-24 at 09:00", "at Thu 24 Dec 09:00"), ("24.12.2026 at 9.30", "at Thu 24 Dec 09:30"), ("on the 1st at 10", "at Wed 01 Apr 10:00"), ("3 march at 9", "at Wed 03 Mar 09:00"),
+            ("on 2026-12-24 at 09:00", "at Thu 24 Dec 09:00"), ("24.12.2026 at 9.30", "at Thu 24 Dec 09:30"), ("on the 1st at 10", "at Wed 01 Apr 10:00"), ("3 march at 9", "at Wed 03 Mar 2027 09:00"),
             ("every second friday at 9", "every second Friday at 09:00"), ("every other friday", "every second Friday at 09:00"), ("every 2 weeks on friday at 9", "every second Friday at 09:00"),
             ("every three weeks on monday and thursday at 7", "every 3 weeks on Monday and Thursday at 07:00"), ("biweekly on tuesday at 10", "every second Tuesday at 10:00"),
             ("every first monday of the month", "on the first Monday of every month at 09:00"), ("on the last friday of every month at 16:00", "on the last Friday of every month at 16:00"),
@@ -867,7 +1032,7 @@ mod tests {
             ("every evening at 8 and 10", "daily at 20:00 and 22:00"), ("every second friday at 8 and 5pm", "every second Friday at 08:00 and 17:00"), ("every year", "every year on 10 March at 09:00"),
             ("next month", "at Wed 01 Apr 09:00"), ("next month on the 5th at 10", "at Sun 05 Apr 10:00"), ("next week", "at Mon 16 Mar 09:00"), ("friday next week at 14", "at Fri 20 Mar 14:00"),
             ("sunday next week", "at Sun 22 Mar 09:00"), ("at the end of the month", "at Tue 31 Mar 09:00"), ("every end of the month at 17", "on the last day of every month at 17:00"),
-            ("the first of january at 0:00", "at Fri 01 Jan 00:00"), ("on the 2nd of april", "at Thu 02 Apr 09:00"), ("tomorrow at half past nine", "at Wed 11 Mar 09:30"), ("at quarter to six", "at Wed 11 Mar 05:45"),
+            ("the first of january at 0:00", "at Fri 01 Jan 2027 00:00"), ("on the 2nd of april", "at Thu 02 Apr 09:00"), ("tomorrow at half past nine", "at Wed 11 Mar 09:30"), ("at quarter to six", "at Tue 10 Mar 17:45"),
             ("today at quarter past 11", "at Tue 10 Mar 11:15"), ("at ten to 6 pm", "at Tue 10 Mar 17:50"), ("ten minutes to 6 pm", "at Tue 10 Mar 17:50"), ("tomorrow at six pm", "at Wed 11 Mar 18:00"), ("at nine o'clock tonight", "at Tue 10 Mar 21:00"),
             ("this evening", "at Tue 10 Mar 19:00"), ("this afternoon at 3", "at Tue 10 Mar 15:00"),
             ("at startup", "every time the computer starts"), ("when i log in", "every time the computer starts"), ("every time I start my computer", "every time the computer starts"), ("when my laptop starts", "every time the computer starts"),
@@ -880,10 +1045,36 @@ mod tests {
             ("every 2 hours between 8am and 8 pm", "every 2 hours from 08:00 to 20:00"), ("every half hour during the day", "every 30 minutes from 08:00 to 20:00"), ("every 15 minutes during work hours on monday and friday", "every 15 minutes from 09:00 to 17:00, on Monday and Friday"),
             ("every other hour on weekends", "every 2 hours, on Sunday and Saturday"), ("every hour at night", "every hour from 22:00 to 06:00"), ("every hour between 22:00 and 6:00", "every hour from 22:00 to 06:00"), ("every hour, 9-17, mon-fri", "every hour from 09:00 to 17:00, on weekdays"),
             ("every 3 hours on sunday", "every 3 hours, on Sunday"), ("every 6 hours from 8 to 20", "daily at 08:00, 14:00 and 20:00"), ("every weekday, every hour from 9:30 to 12:30", "every weekday at 09:30, 10:30, 11:30 and 12:30"),
+            // an hour without its half of the day (it is ten in the morning)
+            ("at 5", "at Tue 10 Mar 17:00"), ("at 9", "at Tue 10 Mar 21:00"), ("at 11", "at Tue 10 Mar 11:00"), ("at 05:00", "at Wed 11 Mar 05:00"), ("at 5am", "at Wed 11 Mar 05:00"), ("today at 4", "at Tue 10 Mar 16:00"), ("today at 9", "at Tue 10 Mar 21:00"), ("at 4:30", "at Tue 10 Mar 16:30"),
+            ("tomorrow at 5", "at Wed 11 Mar 17:00"), ("tomorrow at 5:30", "at Wed 11 Mar 05:30"), ("tomorrow at 7", "at Wed 11 Mar 07:00"), ("friday at 3", "at Fri 13 Mar 15:00"), ("tomorrow morning at 5", "at Wed 11 Mar 05:00"), ("every day at 5", "daily at 05:00"),
+            // counted from today, and from another day
+            ("in 2 weeks at 9", "at Tue 24 Mar 09:00"), ("in 3 days at 18:00", "at Fri 13 Mar 18:00"), ("in a week at 9", "at Tue 17 Mar 09:00"), ("in two weeks", "at Tue 24 Mar 10:00"), ("in 2 months", "at Sun 10 May 10:00"),
+            ("in a month", "at Fri 10 Apr 10:00"), ("in a year", "at Wed 10 Mar 2027 10:00"), ("in 3 months at noon", "at Wed 10 Jun 12:00"), ("two days from now at 9", "at Thu 12 Mar 09:00"), ("a week from friday", "at Fri 20 Mar 09:00"),
+            ("2 weeks after 24 december at 10", "at Thu 07 Jan 2027 10:00"), ("friday in two weeks", "at Fri 27 Mar 09:00"), ("in two weeks on friday at 14:00", "at Fri 27 Mar 14:00"), ("in 1.5 hours", "at Tue 10 Mar 11:30"), ("in 2,5 hours", "at Tue 10 Mar 12:30"),
+            ("in a couple of hours", "at Tue 10 Mar 12:00"), ("in a few minutes", "at Tue 10 Mar 10:05"), ("in 0 minutes", "! that is now"), ("now", "! that is now"),
+            // one year, and not every one
+            ("on 24 december next year", "at Fri 24 Dec 2027 09:00"), ("next year on 3 march at 8", "at Wed 03 Mar 2027 08:00"), ("on 3 april this year", "at Fri 03 Apr 09:00"), ("3 march this year", "! Tue 03 Mar 09:00 has passed"), ("next year", "! say the day"),
+            // more than one day of the week
+            ("monday, wednesday and friday at 18", "every Monday, Wednesday and Friday at 18:00"), ("from monday to friday at 9", "every weekday at 09:00"), ("at the weekend", "at Sat 14 Mar 09:00"), ("next monday and tuesday at 9", "! that is more than one day"),
+            // as programs write it, and with slashes
+            ("2026-12-24T18:30", "at Thu 24 Dec 18:30"), ("2026-12-24 18:30:00", "at Thu 24 Dec 18:30"), ("2026-02-30T10:00", "! that day doesn't exist"), ("2026-12-24T25:00", "! that time doesn't exist"), ("2026-03-01T10:00", "! Sun 01 Mar 10:00 has passed"),
+            ("24/12/2026 18:30", "at Thu 24 Dec 18:30"), ("12/24/2026 at 9", "at Thu 24 Dec 09:00"), ("2026/12/24", "at Thu 24 Dec 09:00"), ("24/12 at 7pm", "at Thu 24 Dec 19:00"), ("5/6/2026", "! 5/6/2026 can be read as two"), ("40/40/2026", "! that day doesn't exist"),
+            // a date and the wrong day of the week; a day that isn't in every year
+            ("friday 13 march at 9", "at Fri 13 Mar 09:00"), ("friday the 13th", "at Fri 13 Mar 09:00"), ("monday 13 march at 9", "! 13 March 2026 is a Friday"), ("on 29 february", "at Tue 29 Feb 2028 09:00"),
+            // days that have a name, and other ways to say it
+            ("christmas eve at 18:00", "at Thu 24 Dec 18:00"), ("on Christmas", "at Fri 25 Dec 09:00"), ("every christmas", "every year on 25 December at 09:00"), ("New Year\u{2019}s Eve at 23:55", "at Thu 31 Dec 23:55"), ("new year", "at Fri 01 Jan 2027 09:00"), ("the end of the year", "at Thu 31 Dec 09:00"),
+            ("once a week", "every week"), ("once a week on sunday", "every Sunday at 09:00"), ("once a month on the 3rd", "on the 3rd of every month at 09:00"), ("once a day at 8", "daily at 08:00"), ("twice a day at 8 and 20", "daily at 08:00 and 20:00"), ("at 7am and 7pm twice a day", "daily at 07:00 and 19:00"), ("three times a day", "daily at 08:00, 14:00 and 20:00"), ("daily", "every day"), ("every half hour", "every 30 minutes"),
+            ("first thing tomorrow", "at Wed 11 Mar 09:00"), ("tomorrow at lunchtime", "at Wed 11 Mar 12:00"), ("friday at the end of the day", "at Fri 13 Mar 17:00"),
             ("every hour from noon to midnight", "every hour from 12:00 to 00:00"), ("every hour from 10pm to 2am", "every hour from 22:00 to 02:00"),
         ] {
             assert!(if d.starts_with("! ") { says(w).starts_with(d) } else { says(w) == d }, "{w}: {}, not {d}", says(w));
         }
+        // a time with its zone is that moment, wherever it is said
+        for (w, at) in [("2026-12-24T18:30:00Z", 1798137000.0), ("2026-12-24T18:30+01:00", 1798133400.0), ("2026-12-24T18:30:15.250-0500", 1798155000.0)] {
+            assert_eq!(parse_when(w, now), Ok(json!({"at": at})), "{w}");
+        }
+        assert_eq!(parse_when("once a day at 8", now), Ok(json!({"daily": "08:00"})));
         // when each comes round next, from Tuesday 10 March 2026
         let next = |w: &str, from: f64| chuck_store::ledger::stamp_at(around(&parse_when(w, now).unwrap(), from).1.unwrap() as i64, "%a %d %b %Y");
         for (w, first, then) in [("every second friday", "Fri 13 Mar 2026", "Fri 27 Mar 2026"), ("every first monday of the month", "Mon 06 Apr 2026", "Mon 04 May 2026"),
@@ -893,7 +1084,7 @@ mod tests {
             let one = around(&parse_when(w, now).unwrap(), now).1.unwrap();
             assert_eq!(next(w, one + 60.0), then, "{w}, the one after");
         }
-        for (w, e) in [("every 5 months", "every 2, 3, 4 or 6"), ("friday at 8 and 20", "one time"), ("every day from 9 to 17", "'from'"), ("every minute on weekdays", "5 minutes"), ("every hour from 25 to 30", "doesn't exist"), ("every hour on fish", "'hour'"), ("when https://example.org/news changes", "every 2h: look at"), ("this morning", "has passed"), ("today at 9", "has passed"), ("31 february at 9", "doesn't exist"), ("2025-01-01 at 9", "has passed"), ("every blue moon", "'blue'"), ("9", "say when"), ("every friday tomorrow", "say when")] {
+        for (w, e) in [("every 5 months", "every 2, 3, 4 or 6"), ("friday at 8 and 20", "one time"), ("every day from 9 to 17", "'from'"), ("every minute on weekdays", "5 minutes"), ("every hour from 25 to 30", "doesn't exist"), ("every hour on fish", "'hour'"), ("when https://example.org/news changes", "every 2h: look at"), ("this morning", "has passed"), ("today at 9am", "has passed"), ("31 february at 9", "doesn't exist"), ("2025-01-01 at 9", "has passed"), ("every blue moon", "'blue'"), ("9", "say when"), ("every friday tomorrow", "say when")] {
             assert!(says(w).starts_with("! ") && says(w).contains(e), "{w}: {}", says(w));
         }
         for bad in ["every 10s", "daily 25:00", "sometime", ""] {
@@ -910,7 +1101,7 @@ mod tests {
     fn any_words_are_understood_or_refused() {
         const W: &[&str] = &["every", "each", "at", "on", "in", "from", "to", "between", "and", "the", "of", "day", "days", "hour", "hours", "minutes", "week", "month", "year", "weekdays", "weekend", "monday", "fri", "sun", "first", "second", "last", "31st", "0", "1", "2", "5",
             "9", "17", "24", "31", "99", "2026", "2400", "99999999999", "4294967295", "9am", "12am", "12pm", "17:30", "9.30", "25:61", "31.02.2026", "2026-13-45", "february", "dec", "half", "quarter", "past", "noon", "midnight", "tomorrow", "today", "tonight", "next", "morning", "night",
-            "hourly", "daily", "when", "changes", "disk", "battery", "below", "%", "é", "-", "9-17", "mon-fri", "sun-sat", "1h30m", "0m", "other", "during", "until", ","];
+            "hourly", "daily", "from now", "after", "next year", "in 2", "months", "weeks", "24/12", "5/6/2026", "2026-12-24T18:30", "christmas", "once a", "tuesday", "1.5", "when", "changes", "disk", "battery", "below", "%", "é", "-", "9-17", "mon-fri", "sun-sat", "1h30m", "0m", "other", "during", "until", ","];
         let mut n = 7u64;
         let mut roll = |k: usize| { n ^= n << 13; n ^= n >> 7; n ^= n << 17; (n % k as u64) as usize };
         let now = local_at(2026, 2, 10, 10, 0);

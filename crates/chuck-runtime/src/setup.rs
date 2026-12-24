@@ -447,13 +447,13 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.memory = Some(Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())));
     cfg.sources = s.num("research_sources", 6.0, 1.0, 10.0) as usize;
     cfg.access = access_of(s, folder);
-    let bubblewrap = chuck_tools::packages::how("bubblewrap").replacen("install", "Install", 1);
-    if cfg.access == Access::Guarded && !cfg.bwrap {
-        notes.push(format!("bubblewrap is missing, so commands can't be kept inside this folder: they still ask before naming anything \
-            outside it, but one could reach further without saying so. {}", bubblewrap));
-    } else if !cfg.access.full() && !cfg.bwrap {
-        notes.push(format!("this folder is {}, and for that commands need bubblewrap, which is missing. {bubblewrap}; until then they are \
-            refused", cfg.access.label()));
+    let none = (!cfg.access.full()).then(|| chuck_sandbox::jail_here().err()).flatten();
+    if let Some((none, true)) = none.map(|n| (n, cfg.access == Access::Guarded)) {
+        notes.push(format!("{}, so commands can't be kept inside this folder: they still ask before naming anything \
+            outside it, but one could reach further without saying so. {}", none.why(), none.fix()));
+    } else if let Some(none) = none {
+        notes.push(format!("this folder is {}, and for that commands need a sandbox, but {}. {}; until then they are \
+            refused", cfg.access.label(), none.why(), none.fix()));
     }
     Ok(Setup { model, cfg, usd, notes })
 }

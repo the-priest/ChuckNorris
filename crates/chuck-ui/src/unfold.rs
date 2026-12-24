@@ -140,13 +140,14 @@ impl Unfold {
     /// `head` is what is always seen. The arrow stands before it, or `at_end`.
     pub fn with(head: &gtk::Widget, at_end: bool) -> Unfold {
         let u: Unfold = glib::Object::new();
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        // (a grid: a newer GTK makes a horizontal box with a goal's words in it as tall as they are with one letter to a line)
+        let line = gtk::Grid::builder().column_spacing(8).build();
         let arrow = crate::icons::image("right");
         arrow.add_css_class("unfold-arrow");
         arrow.set_valign(gtk::Align::Center);
         head.set_hexpand(true);
-        line.append(head);
-        if at_end { line.append(&arrow) } else { line.prepend(&arrow) }
+        line.attach(head, 1, 0, 1, 1);
+        line.attach(&arrow, if at_end { 2 } else { 0 }, 0, 1, 1);
         let b = gtk::Button::builder().child(&line).build();
         b.add_css_class("unfold-head");
         b.set_parent(&u);

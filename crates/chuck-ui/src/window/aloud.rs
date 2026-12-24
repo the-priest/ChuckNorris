@@ -30,13 +30,24 @@ enum Turn {
     Paused(String),
 }
 
+/// What it has yet to say.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Answer,
+    /// A word on the way: of two that wait, the newer one is true.
+    Word,
+    /// A question on a card: nobody asks it once it was answered.
+    Asks,
+}
+
 /// The talk that is going on.
 pub(super) struct Aloud {
     turn: Turn,
     /// What it said on the way, until it does something: then it is read out.
     remark: Option<String>,
-    /// What it has to say when you are done speaking.
-    later: Option<String>,
+    /// What it has to say when you are done speaking, or when it has said what it is saying: nothing is cut off, and
+    /// nothing left out.
+    later: VecDeque<(String, Kind)>,
     /// How many of the cards that wait were read out.
     asked: usize,
 }
@@ -160,18 +171,9 @@ fn goodbye(text: &str) -> bool {
         | "arrivederci" | "tchau" | "tot ziens")
 }
 
-/// The first sentence or two of something said on the way.
-fn in_short(text: &str) -> String {
-    let flat = chuck_voice::clean::clean(text);
-    let mut out = String::new();
-    for p in chuck_voice::clean::pieces(&flat, 0) {
-        if !out.is_empty() && out.chars().count() + p.text.chars().count() > 180 {
-            break;
-        }
-        out.push_str(if out.is_empty() { "" } else { " " });
-        out.push_str(&p.text);
-    }
-    out
+/// Something said on the way that is no more than that ("I'll look at the logs."), and no answer.
+fn a_word_on_the_way(text: &str) -> bool {
+    text.chars().count() < 220 && !text.trim().contains("\n\n")
 }
 
 impl State {
@@ -188,13 +190,23 @@ impl State {
         }
     }
 
-    /// You are speaking: it says this (`text`) after you.
-    pub(super) fn holds_its_tongue(&mut self, text: &str) -> bool {
-        let hears = self.aloud.as_ref().is_some_and(|a| a.turn == Turn::Heard);
-        if let Some(a) = self.aloud.as_mut().filter(|_| hears) {
-            a.later = Some(text.to_string());
+    /// You are speaking, or it is: this (`text`) is said after that.
+    pub(super) fn says_it_later(&mut self, text: &str) -> bool {
+        let Some(a) = self.aloud.as_mut().filter(|a| matches!(a.turn, Turn::Heard | Turn::Speaking(_))) else { return false };
+        a.later.push_back((text.to_string(), Kind::Answer));
+        true
+    }
+
+    /// What it says next, if it still is to be said.
+    fn says_next(&mut self) -> Option<String> {
+        let open = self.waiting.iter().any(Waits::open);
+        let a = self.aloud.as_mut()?;
+        while let Some((t, k)) = a.later.pop_front() {
+            if k != Kind::Asks || open {
+                return Some(t);
+            }
         }
-        hears
+        None
     }
 
     /// It reads this out in the talk. (It was given to the voice already: `n`.)
@@ -204,6 +216,14 @@ impl State {
                 self.ears.cancel();
             }
             self.turn(Turn::Speaking(n));
+        }
+    }
+
+    /// It stops speaking, and what it was going to say next isn't said either.
+    fn hush(&mut self) {
+        self.voice.stop();
+        if let Some(a) = &mut self.aloud {
+            a.later.clear();
         }
     }
 
@@ -276,7 +296,7 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: None, asked: 0 });
+    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0 });
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -316,7 +336,7 @@ pub(super) fn escape(shared: &Shared) -> bool {
     let mut st = shared.borrow_mut();
     let Some(a) = &st.aloud else { return false };
     if matches!(a.turn, Turn::Speaking(_)) {
-        st.voice.stop();
+        st.hush();
     } else if st.running.is_some() {
         let stop = st.ui.stop.clone();
         drop(st);
@@ -339,7 +359,10 @@ pub(super) fn next_turn(shared: &Shared) {
     match a.turn.clone() {
         Turn::Heard => st.ears.finish(),
         Turn::Yours | Turn::Opening | Turn::Between(_) => pause(&mut st, "Click, or press Space, when you want to go on."),
-        Turn::Working | Turn::Speaking(_) | Turn::Paused(_) => st.listen_aloud(),
+        Turn::Working | Turn::Speaking(_) | Turn::Paused(_) => {
+            st.hush();
+            st.listen_aloud();
+        }
         Turn::Click => {}
     }
 }
@@ -348,7 +371,7 @@ fn pause(st: &mut State, why: &str) {
     if st.heard.take().is_some() {
         st.ears.cancel();
     }
-    st.voice.stop();
+    st.hush();
     st.turn(Turn::Paused(why.into()));
 }
 
@@ -386,7 +409,8 @@ fn step(shared: &Shared) {
             let mut st = shared.borrow_mut();
             st.turn(Turn::Working);
             if let Some(a) = &mut st.aloud {
-                a.later = None;
+                // (an answer that came while you spoke is still told)
+                a.later.retain(|(_, k)| *k == Kind::Answer);
             }
         }
         start(shared, text);
@@ -395,7 +419,7 @@ fn step(shared: &Shared) {
     let Some(a) = &st.aloud else { return };
     let (running, cards) = (st.running.is_some(), st.waiting.iter().filter(|w| w.open()).count());
     let by_hand = st.waiting.iter().rev().find(|w| w.open()).is_some_and(|w| w.by_hand);
-    let asked = a.asked;
+    let (asked, more) = (a.asked, !a.later.is_empty());
     match a.turn.clone() {
         Turn::Speaking(n) if !st.voice.speaking(n) => {
             if let Some(why) = st.voice.trouble(n) {
@@ -404,7 +428,7 @@ fn step(shared: &Shared) {
             st.turn(Turn::Between(Instant::now()));
         }
         Turn::Between(since) if since.elapsed() >= BREATH => {
-            if let Some(t) = st.aloud.as_mut().and_then(|a| a.later.take()) {
+            if let Some(t) = st.says_next() {
                 speak(&mut st, &t);
             } else if by_hand {
                 st.turn(Turn::Click);
@@ -420,7 +444,7 @@ fn step(shared: &Shared) {
             }
         }
         // (a question whose words could not be read out is there to be answered all the same)
-        Turn::Working if !running || cards > asked => st.turn(Turn::Between(Instant::now())),
+        Turn::Working if !running || cards > asked || more => st.turn(Turn::Between(Instant::now())),
         Turn::Opening | Turn::Yours | Turn::Heard if st.heard.is_none() => st.turn(Turn::Between(Instant::now())),
         Turn::Click if !by_hand => st.turn(Turn::Between(Instant::now())),
         _ => {}
@@ -484,6 +508,15 @@ fn hear(shared: &Shared) -> Option<String> {
     None
 }
 
+/// Read out what a card asks.
+pub(super) fn asks(st: &mut State, text: &str) {
+    let before = st.aloud.as_ref().map_or(0, |a| a.later.len());
+    speak(st, text);
+    if let Some(l) = st.aloud.as_mut().filter(|a| a.later.len() > before).and_then(|a| a.later.back_mut()) {
+        l.1 = Kind::Asks;
+    }
+}
+
 /// It said something on the way (`text`), or it does something now (None):
 /// then what it said was no answer, and is read out while it works. `over`:
 /// the answer itself is there, and nothing before it needs to be read.
@@ -492,14 +525,18 @@ pub(super) fn on_the_way(st: &mut State, text: Option<&str>, over: bool) {
         return;
     }
     let Some(a) = &mut st.aloud else { return };
-    match text {
-        Some(t) => a.remark = Some(t.to_string()),
-        None => {
-            if let Some(t) = a.remark.take().filter(|_| a.turn == Turn::Working && !over) {
-                speak(st, &in_short(&t));
-            }
+    let Some(t) = text else {
+        let Some(t) = a.remark.take().filter(|_| !over) else { return };
+        let small = a_word_on_the_way(&t);
+        a.later.retain(|(_, k)| !small || *k != Kind::Word);
+        if matches!(a.turn, Turn::Speaking(_) | Turn::Heard) {
+            a.later.push_back((t, if small { Kind::Word } else { Kind::Answer }));
+        } else if a.turn == Turn::Working || !small {
+            speak(st, &t);
         }
-    }
+        return;
+    };
+    a.remark = Some(t.to_string());
 }
 
 #[cfg(test)]
@@ -513,9 +550,8 @@ mod tests {
     }
 
     #[test]
-    fn a_remark_is_short() {
-        let t = in_short("The disk is nearly full. I'll see what takes the space, starting with the largest folders in your home directory, then the package caches and \
-                          the old kernels. After that I will look at the logs, and at everything else that grew lately on this computer.");
-        assert!(t.starts_with("The disk is nearly full. I'll see") && t.ends_with("old kernels."), "{t}");
+    fn a_word_on_the_way_is_no_answer() {
+        assert!(a_word_on_the_way("The disk is nearly full. I'll see what takes the space, starting with the largest folders."));
+        assert!(!a_word_on_the_way("The disk is nearly full.\n\nThe largest folders are Games and Videos. I'll check once more."));
     }
 }

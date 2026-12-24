@@ -28,6 +28,7 @@ pub mod backup;
 pub mod bench;
 pub mod papers;
 pub mod plan;
+pub mod moving;
 mod proof;
 pub mod programs;
 pub mod prompts;
@@ -88,7 +89,7 @@ pub struct RuntimeConfig {
     /// The project folder's access (settings `folder_access`): the Lead's
     /// commands follow it.
     pub access: chuck_sandbox::Access,
-    /// Use bubblewrap (when installed).
+    /// Use bubblewrap (where it works).
     pub bwrap: bool,
     /// Where a job keeps its scratch files (the folder's starting snapshot).
     pub store: PathBuf,
@@ -258,9 +259,11 @@ pub struct Job {
 }
 
 /// What goes with words that were said out loud.
-const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so take what they most likely meant. Your answer is read out to them. \
-    Answer the way people talk: what came of it first, in one to four short sentences, without lists, headings, tables, links or code. If there is more that is \
-    worth reading, put it under a line of its own with only `---`: that part is shown, not read out.)";
+const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so take what they most likely meant. Your answer is read out to them, all of it, \
+    from the first word to the last, and they may not be looking at the screen. So answer the way a person talks on the phone: what came of it first, then the rest \
+    of what they need to know, in whole, plain sentences of different lengths; as short as the question allows, and as long as it needs. No headings, lists, \
+    tables, lines across, links, footnotes or sources, unless they ask for them. Only what has to be copied letter by letter, a command or some code, goes into a \
+    block of code: that is shown, not read out, so say what it does.)";
 
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {

@@ -11,6 +11,7 @@ mod edit;
 mod job;
 mod look;
 mod mcp;
+mod moving;
 mod md;
 #[cfg(feature = "window")]
 mod menus;
@@ -93,6 +94,8 @@ SETTINGS (the window has the same ones)
   chuck bench [--max-usd N]    try your AI out: twelve small jobs with one right end each (costs a few cents)
   chuck cost                   what was spent, day by day
     chuck cost day 2           stop at $2 a day (or job, or month); chuck cost day off takes that away
+  chuck export [FILE] [--keys]    settings, memory, conversations, how-tos in one file, for another computer or to be safe
+  chuck import FILE            take in what chuck export packed; what is here already stays
   chuck update                 get the newest version
   chuck version                which one this is
 
@@ -573,6 +576,8 @@ fn main() {
         Some("mcp") => mcp::cmd(&args[1..]),
         Some("bench") => job::bench(&args[1..]),
         Some("cost") if args.get(1).is_none_or(|a| args.len() < 4 && cost::limit(a).is_some()) => cost::cmd(&args[1..]).map_or_else(|e| fail(&e), |()| 0),
+        Some("export") if moving::export_args(&args[1..]).is_some() => moving::export_args(&args[1..]).map_or(1, |(f, keys)| moving::export(f.as_deref(), keys)),
+        Some("import") if moving::import_args(&args[1..]).is_some() => moving::import_args(&args[1..]).map_or(1, |(f, yes)| moving::import(f, yes)),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
             let mcp = chuck_mcp::Manager::new(chuck_mcp::config_path());
@@ -649,7 +654,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "export", "import", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

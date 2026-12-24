@@ -7,7 +7,11 @@
 //! settings anywhere under the folder is disarmed afterwards.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use chuck_tools::packages;
 
 /// Per-folder access, as the window's /access sets it (settings.json
 /// `folder_access`: folder → mode, else `access` for all of them; neither: full access).
@@ -88,6 +92,15 @@ pub const HIDE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", "
     ".config/chucknorris", ".local/share/keyrings", ".config/gcloud", ".azure", ".config/rclone", ".config/glab-cli",
     // browser profiles: cookies and saved passwords are logins
     ".mozilla", ".config/BraveSoftware", ".config/chromium", ".config/google-chrome", ".thunderbird",
+    ".config/microsoft-edge", ".config/vivaldi", ".config/opera", ".librewolf", ".floorp", ".waterfox", ".zen", ".config/zen",
+    // …as Ubuntu and Flathub install them
+    "snap/firefox", "snap/chromium", "snap/brave", "snap/thunderbird", ".var/app/org.mozilla.firefox", ".var/app/org.mozilla.Thunderbird", ".var/app/org.mozilla.thunderbird",
+    ".var/app/com.google.Chrome", ".var/app/org.chromium.Chromium", ".var/app/com.brave.Browser", ".var/app/com.microsoft.Edge", ".var/app/com.vivaldi.Vivaldi",
+    ".var/app/com.opera.Opera", ".var/app/io.gitlab.librewolf-community", ".var/app/app.zen_browser.zen",
+    // passwords, keys and wallets
+    ".local/share/kwalletd", ".config/Bitwarden", ".config/keepassxc", ".config/op", ".config/sops", ".config/age", ".bitcoin", ".electrum", ".config/solana", ".ethereum/keystore",
+    // the logins of command-line tools
+    ".config/doctl", ".config/hcloud", ".config/heroku", ".config/flyctl", ".fly", ".oci", ".config/github-copilot",
     // Chuck's own browser, signed in where the user signed it in
     ".local/share/chucknorris/browser"];
 /// Single files that hold tokens: shown as empty.
@@ -96,7 +109,8 @@ pub const HIDE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", "
 pub const HIDE_FILES: &[&str] = &[".netrc", ".git-credentials", ".pypirc", ".npmrc", ".pgpass", ".my.cnf",
     ".config/hub", ".config/git/credentials", ".cargo/credentials", ".cargo/credentials.toml", ".vault-token",
     ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".config/pip/pip.conf",
-    ".pip/pip.conf", ".gem/credentials"];
+    ".pip/pip.conf", ".gem/credentials", ".terraform.d/credentials.tfrc.json", ".config/containers/auth.json", ".cache/huggingface/token",
+    ".huggingface/token", ".codex/auth.json", ".claude/.credentials.json", ".gemini/oauth_creds.json", ".local/share/opencode/auth.json"];
 
 /// Toolchains under your home a jailed build needs to read (compilers,
 /// SDKs, version managers).
@@ -139,13 +153,108 @@ pub fn secret_path(p: &Path) -> bool {
     })
 }
 
-/// The bubblewrap binary, when installed.
+/// The first credential inside the folder `p` (`~`, `~/.config`): who copies it away copies that, too.
+pub fn holds_secret(p: &Path) -> Option<PathBuf> {
+    let (rp, h) = (real(p), home());
+    HIDE_DIRS.iter().chain(HIDE_FILES).map(|rel| real(&h.join(rel))).find(|s| s.starts_with(&rp) && s.exists())
+}
+
+/// Does a word with `*`, `?` or `[…]` in it reach a credential (`~/.s*/id*`)? Only where some of its name is
+/// said: `~/.*` and `~/.config/*` are how everything is looked through, and name nothing.
+pub(crate) fn glob_reaches_secret(word: &Path) -> bool {
+    let names = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let w = names(word);
+    let fits = |pat: &str, name: &str| if !pat.contains(['*', '?', '[']) { pat == name } else {
+        let open = pat.split(['*', '?']).any(|p| p.contains('['));
+        let rx: String = pat.chars().map(|c| match c { '*' => ".*".into(), '?' => ".".into(), '[' | ']' | '-' if open => c.to_string(), c => regex::escape(&c.to_string()) }).collect();
+        pat.chars().any(char::is_alphanumeric) && regex::Regex::new(&format!("^{rx}$")).is_ok_and(|r| r.is_match(name))
+    };
+    let h = home();
+    HIDE_DIRS.iter().chain(HIDE_FILES).any(|rel| {
+        let s = names(&h.join(rel));
+        w.len() >= s.len() && w.iter().zip(&s).all(|(p, n)| fits(p, n))
+    })
+}
+
+/// The bubblewrap binary, when it is there and can make a sandbox.
 pub fn bwrap() -> Option<PathBuf> {
-    static B: OnceLock<Option<PathBuf>> = OnceLock::new();
-    B.get_or_init(|| {
-        std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("bwrap"))
-            .find(|p| p.is_file()))
-    }).clone()
+    jail_here().ok()
+}
+
+/// Why commands can't be kept inside a folder on this computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoJail {
+    /// bubblewrap isn't installed.
+    Missing,
+    /// It is, and AppArmor forbids it what it needs: Ubuntu 24.04 and what is built on it.
+    AppArmor,
+    /// It is, and this setting of the kernel forbids it, unless it has this value.
+    Kernel(&'static str, &'static str),
+    /// It is, and it can't: in a container, for example.
+    Unable,
+}
+
+impl NoJail {
+    /// "bubblewrap is missing"
+    pub fn why(&self) -> &'static str {
+        match self {
+            NoJail::Missing => "bubblewrap is missing",
+            NoJail::AppArmor | NoJail::Kernel(..) => "this system forbids bubblewrap to make sandboxes",
+            NoJail::Unable => "bubblewrap can't make a sandbox here (in a container it often can't)",
+        }
+    }
+
+    /// What puts it right, as a sentence without its full stop. (Only for bubblewrap: every other program stays forbidden it.)
+    pub fn fix(&self) -> String {
+        match self {
+            NoJail::Missing => packages::how("bubblewrap").replacen("install", "Install", 1),
+            NoJail::AppArmor => format!("Allow it, for bubblewrap only, with Ubuntu's own rule: `{ALLOW}`"),
+            NoJail::Kernel(name, value) => format!("Allow it: `echo {name}={value} | sudo tee /etc/sysctl.d/60-bubblewrap.conf && sudo sysctl --system`"),
+            NoJail::Unable => "It needs what the kernel calls user namespaces".into(),
+        }
+    }
+}
+
+/// Ubuntu 24.04 has the rule and leaves it out; later ones have it in.
+const ALLOW: &str = "sudo sh -c 'apt-get install -y apparmor-profiles && cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ \
+    && apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict'";
+
+/// The bubblewrap that works here, or what stands in its way. Tried once; where
+/// it doesn't work it is looked at again now and then, as that can be put right.
+pub fn jail_here() -> Result<PathBuf, NoJail> {
+    static KNOWN: Mutex<Option<(Result<PathBuf, NoJail>, Instant)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((k, _)) = known.as_ref().filter(|(k, at)| k.is_ok() || at.elapsed() < Duration::from_secs(15)) {
+        return k.clone();
+    }
+    let found = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("bwrap")).find(|p| p.is_file()));
+    let k = match found {
+        None => Err(NoJail::Missing),
+        // (twice: a computer that is out of breath can refuse the first)
+        Some(b) if makes_one(&b) || { std::thread::sleep(Duration::from_millis(60)); makes_one(&b) } => Ok(b),
+        Some(_) => Err(forbidden_by(|p| std::fs::read_to_string(p).ok())),
+    };
+    *known = Some((k.clone(), Instant::now()));
+    k
+}
+
+/// Can it make a sandbox with all that Chuck's have?
+fn makes_one(bwrap: &Path) -> bool {
+    Command::new(bwrap).args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--unshare-net", "--die-with-parent", "true"])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+fn forbidden_by(setting: impl Fn(&str) -> Option<String>) -> NoJail {
+    let is = |p: &str, v: &str| setting(p).is_some_and(|x| x.trim() == v);
+    if is("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "1") {
+        NoJail::AppArmor
+    } else if is("/proc/sys/kernel/unprivileged_userns_clone", "0") {
+        NoJail::Kernel("kernel.unprivileged_userns_clone", "1")
+    } else if is("/proc/sys/user/max_user_namespaces", "0") {
+        NoJail::Kernel("user.max_user_namespaces", "15000")
+    } else {
+        NoJail::Unable
+    }
 }
 
 /// Where package managers keep their caches inside a jail (writable, shared
@@ -515,6 +624,33 @@ mod tests {
         let mut o = RunOpts::new(&root);
         o.wrap = Some(j.wrap());
         bash(cmd, o)
+    }
+
+    /// bubblewrap that is there and may not work is none, and what forbids it has a name and a remedy.
+    #[test]
+    fn logins_are_known_however_they_are_named() {
+        let root = Path::new("/tmp");
+        for c in ["cat ~/.ssh/id_rsa", "cat ~/.s*/id*", "cat ~/.ss?/id_rsa", "cat ~/.[s]sh/id_rsa", "tar c ~/.moz*", "cat ~/.net*", "cp ~/snap/firefox/common/x .", "ls ~/.config/google-ch*/Default", "cat $HOME/.aws/cred*", "cat ~/.codex/auth.json"] {
+            assert!(crate::secrets_named(c, root).is_some(), "{c}");
+        }
+        for c in ["du -sh ~/.* ~/*", "du -sh ~/.config/*", "ls ~/.c*", "cat ~/.config/*/settings.json", "ls ~/snap", "du -sh ~/.cache/*", "cat ~/.ssh/id_ed25519.pub", "ls *.rs", "grep -r x ~/notes/*.md"] {
+            assert!(crate::secrets_named(c, root).is_none(), "{c}: {:?}", crate::secrets_named(c, root));
+        }
+    }
+
+    #[test]
+    fn one_that_cant_make_a_sandbox_is_none() {
+        let set = |on: &'static str, v: &'static str| move |p: &str| p.ends_with(on).then(|| format!("{v}\n"));
+        assert_eq!(forbidden_by(set("apparmor_restrict_unprivileged_userns", "1")), NoJail::AppArmor);
+        assert_eq!(forbidden_by(set("apparmor_restrict_unprivileged_userns", "0")), NoJail::Unable);
+        assert_eq!(forbidden_by(set("unprivileged_userns_clone", "0")), NoJail::Kernel("kernel.unprivileged_userns_clone", "1"));
+        assert_eq!(forbidden_by(set("max_user_namespaces", "0")), NoJail::Kernel("user.max_user_namespaces", "15000"));
+        assert_eq!(forbidden_by(|_| None), NoJail::Unable);
+        assert!(!makes_one(Path::new("/bin/false")) && !makes_one(Path::new("/there/is/none")));
+        for n in [NoJail::Missing, NoJail::AppArmor, NoJail::Kernel("a.b", "1"), NoJail::Unable] {
+            assert!(n.why().contains("bubblewrap") && n.fix().matches('`').count() % 2 == 0 && !n.fix().ends_with('.'), "{}", n.fix());
+        }
+        assert!(!ALLOW.contains("  "));
     }
 
     #[test]

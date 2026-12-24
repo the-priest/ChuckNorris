@@ -276,7 +276,7 @@ impl Registry {
         Registry::change_at(&Registry::default_path(), f)
     }
 
-    fn change_at<T>(path: &Path, f: impl FnOnce(&mut Registry) -> T) -> std::io::Result<T> {
+    pub fn change_at<T>(path: &Path, f: impl FnOnce(&mut Registry) -> T) -> std::io::Result<T> {
         let _held = chuck_store::hold(path);
         let mut r = Registry::at(path);
         let was = r.all_there_is();

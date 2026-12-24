@@ -445,43 +445,6 @@ fn english(mut s: String) -> String {
     s
 }
 
-/// Who is meant by a name in brackets after a piece of news.
-const PAPERS: &str = r"(?:(?:The )?(?:BBC(?: News| World)?|Reuters|AP(?: News)?|Associated Press|AFP|CNN|CNBC|(?:CBS|NBC|ABC|Fox|Sky|Yahoo|Google) News|CBS|NBC|ABC|NPR|PBS|Guardian|New York Times|NYT|Washington Post|WSJ|Wall Street Journal|Bloomberg|Al Jazeera|DW|Deutsche Welle|Politico|Axios|Euronews|France ?24|Financial Times|FT|Economist|Independent|Telegraph|Times|Spiegel|Der Spiegel|Tagesschau|Le Monde|El País|Forbes|Verge|Ars Technica|TechCrunch|Wired|Engadget|Phoronix|Wikipedia|ArchWiki|Arch Wiki|Reddit|Hacker News|HRT|N1|Index|Jutarnji|Večernji|24sata|B92|RTS)|(?:www\.)?[a-z\d-]+(?:\.[a-z\d-]+)*\.(?:com|org|net|co\.uk|io|gov|edu|eu|de|fr|es|it|hr|rs|ba|si|pl|nl|info|news|tv))";
-
-/// Where something is from is for the eye: nobody reads "bracket, B B C,
-/// bracket" out. Takes away the marks that only say so (the links after a
-/// sentence, footnote numbers, a list of sources at the end); a name or a
-/// link that is part of the sentence stays.
-fn uncited(text: &str) -> String {
-    const LINK: &str = r"(?:\[[^\]\n]*\]\([^)\n]*\)|<?https?://[^\s<>()\[\]]+>?)";
-    const SOURCES: &str = r"(?i:sources?(?: used| and further reading)?|references?|citations?|further reading|read more|links|quellen?|fuentes?|fontes?|fonti|izvori?|bronn?en|źródła|zdroje|viri|källor|kilder|lähteet|források|surse|kaynaklar|джерела|источники|извори|出典|来源|參考)";
-    static R: OnceLock<[Regex; 7]> = OnceLock::new();
-    let r = R.get_or_init(|| [
-        // footnotes: [1], [1, 2], [^1], [1](https://…), ¹
-        re(r"(?:(?<=\S)[ \t]?|(?<=\s))\[\^?\d{1,2}(?:[ \t]*[,–-][ \t]*\^?\d{1,2})*\](?:\([^)\n]*\))?(?!:)|(?<=\p{L}\p{L}\p{L}|[.,;!?”)]|\d\d\d)[¹⁴-⁹⁰][⁰¹²³⁴-⁹]*|(?<=\p{L}\p{L}\p{L}|[.,;!?”)])[²³]"),
-        re(r"(?m)^[ \t]*\[\^?\d{1,2}\]:?[ \t].*$"),
-        // the list at the end, with its title
-        re(&format!(r"(?m)^[ \t]*(?:#{{1,6}}[ \t]*|[*_]{{1,3}})?{SOURCES}(?:[*_]{{0,3}}[ \t]*:?[*_]{{0,3}}[ \t]*#*[ \t]*$(?:\n[ \t]*(?:\n|(?:[-*+•]|\d{{1,2}}[.)])[ \t].*|\[.*|<?https?://.*|{PAPERS}.*))*|[*_]{{0,3}}:[*_]{{0,3}}[ \t].*$)")),
-        // (BBC), ([BBC](https://…), [Reuters](https://…)), [via BBC, 3 hours ago]
-        re(&format!(r"(?<!\])[ \t]*[(\[][ \t]*(?:(?:{SOURCES}|(?i:via|from|see|per))[: \t]+)?(?:[*_]{{0,2}}(?:{LINK}|{PAPERS})[*_]{{0,2}})(?:[ \t]*(?:,|;|/|&|·|\||\+|and|und|y|i|e|et)?[ \t]*[*_]{{0,2}}(?:{LINK}|{PAPERS})[*_]{{0,2}})*(?:[,;·]?[ \t]*(?:\d[^()\[\]\n]{{0,24}}|today|yesterday|(?:{m})[a-z]*\.?[ \t]+\d[^()\[\]\n]{{0,10}}))?[ \t]*[)\]](?!\()", m = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec")),
-        // a link or a paper's name after the last sentence of a line, or after a dash
-        re(&format!(r"(?m)(?:(?<=[.!?…])[ \t]+|[ \t]+[—–-]{{1,2}}[ \t]+|[ \t]*→[ \t]*)[*_]{{0,2}}(?:{SOURCES}:?[ \t]*)?(?:{LINK}|{PAPERS})(?:[ \t]*(?:,|;|/|&|·|\||and)?[ \t]*(?:{LINK}|{PAPERS}))*[*_]{{0,2}}\.?[ \t]*$")),
-        // "Read more: https://…" within a line
-        re(&format!(r"[ \t]*[(]?(?i:sources?|read more|more(?: here)?|details)[ \t]*:[ \t]*{LINK}(?:[ \t]*(?:,|;|·|and)?[ \t]*{LINK})*[)]?")),
-        re(r"[ \t]*\(\s*\)"),
-    ]);
-    let mut s = text.to_string();
-    for (i, r) in r.iter().enumerate() {
-        s = sub(r, &s, if i == 0 || i > 2 { "" } else { "\n" });
-    }
-    // "3 people were hurt [AP](https://…).": a paper's name that isn't part of the sentence
-    static NAMED: OnceLock<Regex> = OnceLock::new();
-    let named = NAMED.get_or_init(|| re(&format!(r"(?m)([\p{{L}}\d%'’”\x22]+)([,:]?)(?:[ \t]+\[{PAPERS}\]\([^)\n]*\),?)+(?=[.!?]?[ \t]*$)")));
-    const LEADS_ON: &[&str] = &["by", "from", "to", "on", "in", "at", "via", "the", "see", "and", "or", "with", "of", "per", "check", "read", "visit", "open", "is",
-        "are", "was", "a", "an", "try", "use", "like", "as", "for", "than", "told", "called", "said", "says", "according"];
-    sub_with(named, &s, |c| if !c[2].is_empty() || LEADS_ON.contains(&c[1].to_lowercase().as_str()) { c[0].to_string() } else { c[1].to_string() })
-}
-
 /// Money before other numbers: "$5", "€12.99", "£3 million" are said the other way round.
 fn money(s: String) -> String {
     let name = |sign: &str, one: bool| match (sign, one) {
@@ -547,7 +510,7 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     let text = text.replace('\r', "");
     // code blocks: a fence closes only with one as long (```` holds ```), and
     // one left open (a reply cut short) runs to the end
-    let mut s = formulas(&text, lang);
+    let mut s = formulas(&crate::tables::read_out(&text, lang), lang);
     if lang == "en" {
         // "run:" and then a block nobody reads out: it says where to look
         s = sub(rx!(r"(?i)\b(run|type|enter|use|try|paste|execute|with|do|add|is)( (?:this|these|it|the following))?[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}))"), &s, "$1 what is on the screen.");
@@ -556,7 +519,7 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &s, "\n");
     s = sub(rx!(r"(?s)```.*?```"), &s, " ");
     s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
-    s = uncited(&unwrapped(s));
+    s = unwrapped(crate::cited::uncited(&s));
     s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
     s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
     s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
@@ -614,7 +577,16 @@ pub struct Piece {
 /// Between two sentences, two items, two paragraphs.
 pub const SENTENCE: f64 = 0.42;
 const ITEM: f64 = 0.55;
-const PARAGRAPH: f64 = 0.75;
+const PARAGRAPH: f64 = 0.8;
+
+/// How long somebody pauses between these two sentences: longer after a long one, and before one. (rhythm.py does the
+/// same within a piece.)
+fn between(said: &str, next: &str) -> f64 {
+    let share = |s: &str| (char_len(s) as f64 / 75.0).min(1.0);
+    let last = sentences(said).last().copied().unwrap_or(said);
+    let first = sentences(next).first().copied().unwrap_or(next);
+    0.30 + 0.18 * share(last) + 0.12 * share(first) + if last.trim_end_matches(['"', '”', ')']).ends_with(['?', '…']) { 0.04 } else { 0.0 }
+}
 /// No sentence longer than this is said in one go (the model takes ~500 sounds).
 const LONGEST: usize = 330;
 /// Shorter than this, a line isn't said by itself.
@@ -723,6 +695,11 @@ pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
             p.pause = if p.text.ends_with(':') { ITEM } else { after };
         }
     }
+    for i in 1..out.len() {
+        if !out[i - 1].mid && out[i - 1].pause == SENTENCE {
+            out[i - 1].pause = between(&out[i - 1].text, &out[i].text);
+        }
+    }
     // a long first sentence: its first half is said while the rest is made
     if let Some(p) = out.first().filter(|p| char_len(&p.text) > FIRST).cloned() {
         if let Some((cut, pause)) = breath(&p.text, 30, FIRST).filter(|(c, pause)| *pause > 0.1 && char_len(&p.text[*c..]) > 25) {
@@ -826,7 +803,7 @@ mod tests {
             ("Sources of noise: the fan, the disk.", "Sources of noise: the fan, the disk."),
             ("The power source is fine.", "The power source is fine."),
             ("See [the guide](https://x.org) first.", "See the guide first."),
-            ("Pick one (1 or 2), see step [3].", "Pick one (1 or 2), see step."),
+            ("Pick one (1 or 2), see step [3].", "Pick one (1 or 2), see step 3."),
         ] {
             assert_eq!(said(written), want, "{written:?}");
         }
@@ -836,8 +813,11 @@ mod tests {
     fn every_line_ends_where_it_was_meant_to() {
         assert_eq!(said("## What I did\nThe disk was full because the package cache had never been\ncleaned since the install.\n\n**Freed**\n- Old packages\n- [x] Logs, 2 GB\n  and their copies\n1. First\n\n---\nAll good"),
             "What I did.\n\nThe disk was full because the package cache had never been cleaned since the install.\n\nFreed.\nOld packages.\nLogs, 2 gigabytes and their copies.\nFirst.\n\nAll good.");
-        assert_eq!(said("Look:\n```python\nimport os\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nThen stop."), "Look: it's on the screen.\n\nThen stop.");
-        assert_eq!(said("To undo it, run:\n\n```bash\nx\n```\nThe sizes:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"), "To undo it, run what is on the screen.\n\nThe sizes: it's on the screen.");
+        assert_eq!(said("Look:\n```python\nimport os\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nThen stop."), "Look: it's on the screen.\n\n1: b 2.\n\nThen stop.");
+        assert_eq!(said("To undo it, run:\n\n```bash\nx\n```\nThe sizes:\n\n| Folder | Size |\n|---|---|\n| Games | 40 GB |\n| Videos | — |\n"), "To undo it, run what is on the screen.\n\nThe sizes:\n\nGames: size 40 gigabytes.\nVideos.");
+        let big = format!("The sizes:\n\n| Folder | Size |\n|---|---|\n{}", "| Games | 40 GB |\n".repeat(30));
+        assert_eq!(said(&big), "The sizes: it's on the screen.");
+        assert_eq!(said(&big.replacen("The sizes:", "Done.", 1)), "Done.\n\nThe table is on the screen.");
         assert_eq!(said("````md\n```python\nx\n```\n````\nAfter."), "After.");
         assert_eq!(said("Look:\n```python\nimport os"), "Look: it's on the screen.");
         for nothing in ["", "   ", "\n\n", "```\nx\n```", "---", "🎉"] {
@@ -850,9 +830,9 @@ mod tests {
         let t = clean("Your disk was almost full because the package cache had never been cleaned since you installed the system. I removed the old packages. \
             That freed four gigabytes.\n\nEverything else looks healthy. The drive is fine.\n- One\n- Two");
         let p = pieces(&t, 200);
-        let all: Vec<(&str, f64)> = p.iter().map(|p| (p.text.as_str(), p.pause)).collect();
+        let all: Vec<(&str, f64)> = p.iter().map(|p| (p.text.as_str(), (p.pause * 100.0).round() / 100.0)).collect();
         assert_eq!(all, [
-            ("Your disk was almost full because the package cache had never been cleaned since you installed the system.", SENTENCE),
+            ("Your disk was almost full because the package cache had never been cleaned since you installed the system.", 0.52),
             ("I removed the old packages. That freed four gigabytes.", PARAGRAPH),
             ("Everything else looks healthy. The drive is fine.", ITEM), ("One. Two.", 0.0)]);
         let p = pieces("World.\n\nPrices fell again in May, for the third time.\nRents rose.", 200);

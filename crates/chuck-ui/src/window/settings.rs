@@ -891,6 +891,16 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     newest.add_suffix(&look_now);
     about.add(&newest);
     about_page.add(&about);
+    let along = adw::PreferencesGroup::builder().title("Another computer").build();
+    let out = adw::ActionRow::builder().title("Take Chuck with you").subtitle("Settings, memory, conversations and all else you made of it, in one file").build();
+    let pack = side_button("Pack it");
+    out.add_suffix(&pack);
+    along.add(&out);
+    let back_in = adw::ActionRow::builder().title("Bring in a packed Chuck").subtitle("What is here already stays as it is").build();
+    let bring = side_button("Bring in");
+    back_in.add_suffix(&bring);
+    along.add(&back_in);
+    about_page.add(&along);
 
     let dialog = paged(&[&ai, &jobs, &skills, &devices, &web, &talk, &tools, &look, &about_page], at);
     for (b, cmd) in [(&run, "/doctor"), (&try_it, "/bench"), (&look_now, "/update")] {
@@ -899,6 +909,15 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
             d2.close();
             let sh = sh2.clone();
             crate::next(move || start(&sh, cmd.into()));
+        });
+    }
+    for (b, f) in [(&pack, moving::pack as fn(&Shared)), (&bring, moving::bring)] {
+        let (d2, sh2) = (dialog.clone(), shared.clone());
+        b.connect_clicked(move |_| {
+            // (what was changed here is saved as this closes, before anything is packed or comes in)
+            d2.close();
+            let sh = sh2.clone();
+            crate::next(move || f(&sh));
         });
     }
     let sh = shared.clone();

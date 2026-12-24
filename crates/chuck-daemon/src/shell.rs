@@ -107,62 +107,125 @@ const GIT_RO: &[&str] = &["status", "log", "diff", "show", "rev-parse", "ls-file
 
 const PUNCT: &str = ";&|<>()";
 
-/// Shell words, as POSIX shlex reads them with `;&|<>()` as punctuation
-/// (a run of punctuation is one token: `&&`, `2>&1` is `2` `>&` `1`). A new
-/// line ends a command, as `;` does; a `#` that starts a word starts a comment.
-/// None: unbalanced quotes.
-pub fn tokens(cmd: &str) -> Option<Vec<String>> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut have = false; // a word is open (it may be empty: "")
-    let mut punct = String::new();
-    let mut it = cmd.chars().peekable();
-    let flush_word = |out: &mut Vec<String>, cur: &mut String, have: &mut bool| {
-        if *have {
-            out.push(std::mem::take(cur));
-            *have = false;
+/// A word as the shell reads it. `open`: what it begins with (or, for a variable,
+/// what comes out of it) is only known when it runs: `*`, `{-a,-b}`, `$X`. It may be an option.
+#[derive(Default)]
+struct Word {
+    text: String,
+    open: bool,
+    /// `;`, `&&`, `|`, `>`, `(`…
+    mark: bool,
+}
+
+/// Variables every session has, and what is in them can't be an option.
+const KNOWN: &[&str] = &["HOME", "PWD", "OLDPWD", "USER", "LOGNAME", "UID", "EUID", "HOSTNAME", "SHELL", "PATH", "LANG", "TERM", "DISPLAY", "WAYLAND_DISPLAY",
+    "DESKTOP_SESSION", "TMPDIR", "PREFIX", "ANDROID_ROOT", "ANDROID_DATA", "EXTERNAL_STORAGE", "?", "$", "#"];
+
+/// What follows a `$`: a variable's name ("" when it is only a dollar).
+fn var_name(rest: &mut dyn Iterator<Item = char>) -> String {
+    let mut n = String::new();
+    for c in rest {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            n.push(c);
+            if n.len() == 1 && c.is_ascii_digit() { break }
+        } else {
+            if n.is_empty() && "?$#!@*-".contains(c) { n.push(c) }
+            break;
         }
-    };
+    }
+    n
+}
+
+/// The words of a command, and whether two shells could read it in two ways.
+/// None: unbalanced quotes.
+fn words(cmd: &str) -> Option<(Vec<Word>, bool)> {
+    let mut out: Vec<Word> = Vec::new();
+    let (mut cur, mut have) = (Word::default(), false); // a word is open (it may be empty: "")
+    let (mut punct, mut odd, mut brace) = (String::new(), false, false);
+    let mut it = cmd.chars().peekable();
+    fn done(out: &mut Vec<Word>, cur: &mut Word, have: &mut bool, brace: &mut bool) {
+        if std::mem::take(have) {
+            cur.open |= *brace && (cur.text.contains(',') || cur.text.contains(".."));
+            if matches!(cur.text.as_str(), "[" | "[[") { cur.open = false }
+            out.push(std::mem::take(cur));
+        }
+        *brace = false;
+    }
+    let mark = |s: String| Word { text: s, open: false, mark: true };
+    // (it begins here, or it is an option so far)
+    let early = |w: &Word| w.text.is_empty() || w.text.starts_with('-');
     while let Some(c) = it.next() {
         if PUNCT.contains(c) {
-            flush_word(&mut out, &mut cur, &mut have);
+            done(&mut out, &mut cur, &mut have, &mut brace);
             punct.push(c);
             continue;
         }
         if !punct.is_empty() {
-            out.push(std::mem::take(&mut punct));
+            out.push(mark(std::mem::take(&mut punct)));
         }
         match c {
             '\n' => {
-                flush_word(&mut out, &mut cur, &mut have);
-                out.push(";".into());
+                done(&mut out, &mut cur, &mut have, &mut brace);
+                out.push(mark(";".into()));
             }
-            c if c.is_whitespace() => flush_word(&mut out, &mut cur, &mut have),
+            // (to a shell only these two are blanks: `1\u{a0}x` is one word, and a file's name)
+            ' ' | '\t' => done(&mut out, &mut cur, &mut have, &mut brace),
             '#' if !have => while it.next_if(|ch| *ch != '\n').is_some() {},
             '\'' => {
                 have = true;
+                let from = cur.text.len();
                 loop {
                     match it.next() {
                         Some('\'') => break,
-                        Some(ch) => cur.push(ch),
+                        Some(ch) => cur.text.push(ch),
                         None => return None,
                     }
                 }
+                // (fish takes `\'` for a quote inside; other shells end there)
+                odd |= cur.text[from..].chars().rev().take_while(|c| *c == '\\').count() % 2 == 1;
             }
+            // $'a\nb': with its escapes read. (sh doesn't know it: there the quote ends at `\'`)
+            '$' if it.peek() == Some(&'\'') => {
+                have = true;
+                it.next();
+                loop {
+                    match it.next()? {
+                        '\'' => break,
+                        '\\' => match it.next()? {
+                            'n' => cur.text.push('\n'),
+                            't' => cur.text.push('\t'),
+                            'r' => cur.text.push('\r'),
+                            e @ ('\\' | '\'' | '"' | '?') => { odd |= e == '\''; cur.text.push(e) }
+                            // (a sign by its number: nobody writes a command so to be read)
+                            e => { odd = true; cur.text.push(e) }
+                        },
+                        ch => cur.text.push(ch),
+                    }
+                }
+            }
+            '$' if it.peek() == Some(&'"') => {}
             '"' => {
                 have = true;
                 loop {
                     match it.next() {
                         Some('"') => break,
                         Some('\\') => match it.next() {
-                            Some(e @ ('"' | '\\')) => cur.push(e),
+                            Some(e @ ('"' | '\\' | '$' | '`')) => {
+                                if matches!(e, '$' | '`') { cur.text.push('\\') }
+                                cur.text.push(e);
+                            }
                             Some(e) => {
-                                cur.push('\\');
-                                cur.push(e);
+                                cur.text.push('\\');
+                                cur.text.push(e);
                             }
                             None => return None,
                         },
-                        Some(ch) => cur.push(ch),
+                        Some('$') => {
+                            let n = var_name(&mut it.clone());
+                            cur.open |= early(&cur) && !n.is_empty() && !known(&n);
+                            cur.text.push('$');
+                        }
+                        Some(ch) => cur.text.push(ch),
                         None => return None,
                     }
                 }
@@ -172,53 +235,73 @@ pub fn tokens(cmd: &str) -> Option<Vec<String>> {
             }
             '\\' => {
                 have = true;
-                cur.push(it.next()?);
+                cur.text.push(it.next()?);
             }
             c => {
                 have = true;
-                cur.push(c);
+                match c {
+                    '*' | '?' | '[' => cur.open |= early(&cur),
+                    '{' => brace |= early(&cur),
+                    // (unquoted, it may fall into several words)
+                    '$' => { let n = var_name(&mut it.clone()); cur.open |= !n.is_empty() && !known(&n) }
+                    _ => {}
+                }
+                cur.text.push(c);
             }
         }
     }
-    flush_word(&mut out, &mut cur, &mut have);
+    done(&mut out, &mut cur, &mut have, &mut brace);
     if !punct.is_empty() {
-        out.push(punct);
+        out.push(mark(punct));
     }
-    Some(out)
+    Some((out, odd))
 }
 
-/// Each simple command's argv, or why the command can't be read safely.
-fn split(cmd: &str) -> Result<Vec<Vec<String>>, String> {
-    let toks = tokens(cmd).ok_or("unbalanced quotes")?;
-    let mut segs: Vec<Vec<String>> = Vec::new();
-    let mut cur: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < toks.len() {
-        let t = &toks[i];
-        let all = |set: &str| !t.is_empty() && t.chars().all(|c| set.contains(c));
-        if all(";&|") {
-            segs.push(std::mem::take(&mut cur));
-        } else if all("()") {
-            return Err("no subshells".into());
+fn known(var: &str) -> bool {
+    KNOWN.contains(&var) || var.starts_with("XDG_")
+}
+
+/// Shell words, as POSIX shlex reads them with `;&|<>()` as punctuation
+/// (a run of punctuation is one token: `&&`, `2>&1` is `2` `>&` `1`). A new
+/// line ends a command, as `;` does; a `#` that starts a word starts a comment.
+/// None: unbalanced quotes.
+pub fn tokens(cmd: &str) -> Option<Vec<String>> {
+    words(cmd).map(|(w, _)| w.into_iter().map(|w| w.text).collect())
+}
+
+/// Each simple command's words, or why the command can't be read safely.
+fn split(cmd: &str) -> Result<Vec<Vec<Word>>, String> {
+    let (toks, odd) = words(cmd).ok_or("unbalanced quotes")?;
+    if odd {
+        return Err("shells read its quotes in different ways".into());
+    }
+    let mut segs: Vec<Vec<Word>> = vec![Vec::new()];
+    let mut it = toks.into_iter();
+    while let Some(w) = it.next() {
+        let all = |set: &str| w.mark && w.text.chars().all(|c| set.contains(c));
+        if !w.mark {
+            segs.last_mut().expect("there is one").push(w);
+        } else if all(";&|") {
+            segs.push(Vec::new());
         } else if all("<>&") {
-            if t.contains('>') {
-                let tgt = toks.get(i + 1).map(String::as_str).unwrap_or("");
-                if !["/dev/null", "1", "2"].contains(&tgt) || (!t.contains('&') && (tgt == "1" || tgt == "2")) {
+            let to = it.next().map(|w| w.text).unwrap_or_default();
+            if w.text.contains('>') {
+                if !["/dev/null", "1", "2"].contains(&to.as_str()) || (!w.text.contains('&') && (to == "1" || to == "2")) {
                     return Err("no writing to files".into());
                 }
-                if cur.last().is_some_and(|l| l == "1" || l == "2") {
+                let cur = segs.last_mut().expect("there is one");
+                if cur.last().is_some_and(|l| l.text == "1" || l.text == "2") {
                     cur.pop(); // the fd number of 2>/dev/null
                 }
             }
-            i += 2;
-            continue;
+        } else if w.text.contains(['(', ')']) {
+            return Err("no subshells".into());
         } else {
-            cur.push(t.clone());
+            return Err("no writing to files".into()); // >|
         }
-        i += 1;
     }
-    segs.push(cur);
-    Ok(segs.into_iter().filter(|s| !s.is_empty()).collect())
+    segs.retain(|s| !s.is_empty());
+    Ok(segs)
 }
 
 fn positional<'a>(args: &'a [String], takes_value: &[&str]) -> Vec<&'a str> {
@@ -248,9 +331,30 @@ fn looks(prog: &str, args: &[String], verbs: &[&str]) -> String {
     // options that change things, whatever else is said
     const CHANGES: &[&str] = &["--set", "--clear", "--rotate", "--off", "--output", "--mode", "--gamma", "--brightness", "--auto", "-w",
         "--write", "--load", "--sync", "--unmerge", "--depclean", "-p", "--system", "-s", "-o", "-t", "-S", "-X", "--purge", "--fix"];
-    let options_look = |except: &str| !args.iter().any(|a| a != except && (CHANGES.contains(&a.as_str())
-        || CHANGES.iter().any(|c| c.starts_with("--") && a.starts_with(&format!("{c}=")))));
+    // (`-s on` can be written `-son`)
+    let options_look = |except: &str| !args.iter().any(|a| a != except && CHANGES.iter().any(|c| if c.starts_with("--") { a == c || a.starts_with(&format!("{c}=")) } else { a.starts_with(c) }));
     let first = args.iter().find(|a| !a.starts_with('-')).map_or("", String::as_str);
+    // options that run something, or take what they do from a file somebody gave
+    let runs: &[&str] = match prog {
+        "rpm" => &["--pipe", "--eval", "-E", "--define", "-D", "--load", "--macros", "--rcfile", "--predefine", "--restore", "--setperms", "--setugids", "--setcaps"],
+        "pip" | "pip3" => &["--python"],
+        "dnf" | "yum" => &["--setopt", "-c", "--config", "--installroot"],
+        "apt" | "nala" => &["-o", "--option", "-c", "--config-file"],
+        "guix" => &["-L", "--load-path", "-f", "-e"],
+        "brightnessctl" => &["-r", "--restore"],
+        _ => &[],
+    };
+    if args.iter().any(|a| runs.iter().any(|r| a.split('=').next() == Some(r) || !r.starts_with("--") && a.starts_with(r) && !a.starts_with("--"))) {
+        return format!("{prog} may only be asked");
+    }
+    if match prog {
+        "xrandr" => args.iter().any(|a| !verbs.contains(&a.as_str())),
+        "mount" | "swapon" => args.iter().any(|a| !a.starts_with('-')),
+        "sysctl" => args.iter().any(|a| a.contains('=')),
+        _ => false,
+    } {
+        return format!("{prog} may only show");
+    }
     let ok = match prog {
         // `docker`, `podman`: the options of a listing (`--format`, `-a`) are harmless
         "docker" | "podman" | "dpkg" | "rpm" | "snap" | "flatpak" | "apt" | "dnf" | "yum" | "zypper" | "pip" | "pip3" | "npm" | "brew" =>
@@ -269,11 +373,56 @@ fn looks(prog: &str, args: &[String], verbs: &[&str]) -> String {
     if ok && !sets { String::new() } else { format!("{} changes things", format!("{prog} {first}").trim()) }
 }
 
-fn argv_problem(argv: &[String], strict: bool) -> String {
-    let assign = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap();
-    let argv: Vec<String> = argv.iter().skip_while(|a| assign.is_match(a)).cloned().collect(); // FOO=1 cmd
-    let Some(first) = argv.first() else { return String::new() };
+/// Programs that can't write a file or run another, whatever they are given.
+const CALM: &[&str] = &["ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "wc", "stat", "du", "df", "echo", "printf", "test", "[", "md5sum", "sha1sum", "sha256sum", "sha512sum",
+    "b2sum", "cut", "nl", "paste", "fold", "rev", "tac", "od", "hexdump", "strings", "cmp", "comm", "diff", "readlink", "realpath", "basename", "dirname", "jq", "column", "tr", "seq",
+    "expr", "id", "which", "type", "whereis", "ps", "pgrep", "pidof", "lsblk", "findmnt", "zcat", "numfmt", "cd", "sleep", "getent", "groups", "command"];
+
+/// Is one of these long options there? (As much of its name as tells it from others is enough: `--outp=x`.)
+fn long(args: &[&str], names: &[&str]) -> bool {
+    args.iter().filter_map(|a| a.split('=').next()).any(|a| a.len() > 2 && a.starts_with("--") && names.iter().any(|n| n.starts_with(a)))
+}
+
+/// Is one of these letters among the short options, alone or in a row (`-uo`)? `values`: the letters after which the rest is a value.
+fn short(args: &[&str], letters: &str, values: &str) -> bool {
+    args.iter().filter(|a| a.starts_with('-') && !a.starts_with("--")).any(|a| a[1..].chars().take_while(|c| !values.contains(*c)).any(|c| letters.contains(c)))
+}
+
+/// `X=1 cmd`, `X=1`: what may be set. A program's own ways are set like this, too: where it is
+/// looked for, what it loads, what it shows its pages with.
+fn setting_problem(name: &str, value: &str, alone: bool) -> String {
+    let ways = known(name) || matches!(name, "IFS" | "ENV" | "CDPATH" | "PROMPT_COMMAND") || ["LD_", "GIT_", "BASH", "RIPGREP", "PYTHON", "PERL"].iter().any(|p| name.starts_with(p)) || name.ends_with("PAGER");
+    let ok = match name {
+        "LANG" | "LANGUAGE" | "TZ" | "COLUMNS" | "LINES" | "NO_COLOR" | "TERM" | "SYSTEMD_COLORS" | "GIT_OPTIONAL_LOCKS" => true,
+        n if n.starts_with("LC_") => true,
+        n if n.ends_with("PAGER") => matches!(value, "" | "cat"),
+        _ => alone && !ways,
+    };
+    if ok { String::new() } else { format!("{name}=… changes what the command does") }
+}
+
+fn argv_problem(argv: &[Word], strict: bool) -> String {
+    let assign = regex::Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=((?s).*)$").unwrap();
+    let set = argv.iter().take_while(|a| assign.is_match(&a.text)).count(); // FOO=1 cmd
+    let (sets, argv) = argv.split_at(set);
+    if strict {
+        if let Some(why) = sets.iter().filter_map(|a| assign.captures(&a.text)).map(|c| setting_problem(&c[1], &c[2], argv.is_empty())).find(|w| !w.is_empty()) {
+            return why;
+        }
+    }
+    let Some(first) = argv.first().map(|w| w.text.as_str()) else { return String::new() };
     let prog = first.rsplit('/').next().unwrap_or(first).to_string();
+    // `./ls` is a file of that name, and not the ls everybody knows
+    const PLACES: &[&str] = &["/usr/", "/bin/", "/sbin/", "/system/bin/", "/system/xbin/", "/nix/store/", "/run/current-system/", "/snap/bin/", "/opt/homebrew/", "/data/data/com.termux/files/usr/bin/"];
+    if strict && first.contains('/') && (first.contains("..") || !PLACES.iter().any(|p| first.starts_with(p))) {
+        return format!("{first} is a program of its own");
+    }
+    if strict && !CALM.contains(&prog.as_str()) {
+        if let Some(w) = argv[1..].iter().find(|w| w.open) {
+            return format!("what {} becomes may be an option for {prog}: write it out, or ./ before it", w.text);
+        }
+    }
+    let argv: Vec<String> = argv.iter().map(|w| w.text.clone()).collect();
     let args = &argv[1..];
     let has = |opts: &[&str]| args.iter().any(|a| opts.contains(&a.as_str()));
     if ROOT.contains(&prog.as_str()) {
@@ -299,7 +448,10 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
     if NEVER.contains(&prog.as_str()) || prog.starts_with("mkfs") {
         return format!("{prog} isn't read-only");
     }
-    if args.iter().any(|a| a.starts_with("--output")) {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    // (of these it says how the answer is to look)
+    let shape = ["df", "lsblk", "findmnt", "journalctl", "systemctl", "lscpu", "lsmem", "lsns", "lslocks", "column", "ps"].contains(&prog.as_str());
+    if !shape && (long(&a, &["--output"]) || a.iter().any(|a| a.starts_with("--output"))) {
         return "no writing to files".into();
     }
     match prog.as_str() {
@@ -318,6 +470,8 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
         "rc-service" | "service" | "sv" => {
             let said: Vec<&str> = args.iter().map(String::as_str).filter(|a| !matches!(*a, "-q" | "--quiet" | "-v")).collect();
             let ok = match (prog.as_str(), said.as_slice()) {
+                // (a path in place of a name runs that file)
+                ("service" | "rc-service", said) if said.iter().any(|s| s.contains('/')) => false,
                 ("sv", [what, ..]) => matches!(*what, "status" | "s"),
                 (_, [_, "status"]) | ("rc-service", ["-l" | "--list"]) | ("service", ["--status-all"]) => true,
                 ("rc-service", ["-e" | "--exists" | "-r" | "--resolve", _]) => true,
@@ -328,8 +482,7 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
             }
         }
         "journalctl" => {
-            if args.iter().any(|a| ["--vacuum", "--rotate", "--flush", "--relinquish", "--sync", "--setup-keys",
-                                    "--update-catalog"].iter().any(|p| a.starts_with(p))) {
+            if args.iter().any(|a| a.starts_with("--vacuum")) || long(&a, &["--vacuum-size", "--rotate", "--flush", "--relinquish-var", "--sync", "--setup-keys", "--update-catalog", "--cursor-file"]) {
                 return "journalctl maintenance changes the journal".into();
             }
         }
@@ -352,44 +505,78 @@ fn argv_problem(argv: &[String], strict: bool) -> String {
             if !verb.is_empty() && !GIT_RO.contains(&verb) {
                 return format!("git {verb} changes the repository");
             }
-            if verb == "branch" && (pos.len() > 1 || has(&["-d", "-D", "-m", "-M", "-c", "-C", "-f"])) {
+            let after = args.iter().position(|x| x == verb).map_or(&a[..0], |i| &a[i + 1..]);
+            let lists = |o: &&&str| matches!(**o, "-a" | "-r" | "-v" | "-vv" | "-avv" | "-av" | "-rv" | "-l" | "-i" | "--all" | "--remotes" | "--verbose" | "--list" | "--show-current" | "--no-color" | "--no-column" | "--ignore-case")
+                || ["--sort=", "--format=", "--contains=", "--no-contains=", "--merged=", "--no-merged=", "--points-at=", "--color=", "--abbrev=", "--column="].iter().any(|p| o.starts_with(p));
+            if verb == "branch" && !(after.iter().all(|o| lists(&o)) || matches!(after, [o, _] if matches!(*o, "--contains" | "--no-contains" | "--merged" | "--no-merged" | "--points-at" | "--list" | "-l"))
+                || matches!(after, ["--merged" | "--no-merged"])) {
                 return "git branch may only list".into();
             }
-            if has(&["-c"]) {
+            let before = &a[..a.len() - after.len()];
+            if has(&["-c"]) || before.iter().any(|o| o.starts_with("--config-env") || o.starts_with("--exec-path=")) {
                 return "no git -c (it can run commands)".into();
+            }
+            if a.iter().any(|o| *o != "--text") && long(&a.iter().copied().filter(|o| *o != "--text").collect::<Vec<_>>(), &["--ext-diff", "--textconv", "--filters"]) {
+                return "git may run nothing else".into();
             }
         }
         "ip" => {
             let words = positional(args, &["-f", "-family", "-n", "-netns"]);
-            if words.iter().skip(1).any(|w| ["add", "del", "delete", "set", "change", "replace", "flush", "append", "exec", "up", "down"]
-                .contains(w)) {
+            let shows = match words.get(..2.min(words.len())) {
+                Some([] | [_]) => true,
+                Some([what, does]) => matches!(*does, "show" | "sh" | "sho" | "list" | "ls" | "lst" | "li" | "get" | "help") || *does == "s" && "address".starts_with(what),
+                _ => false,
+            };
+            // (short for something else, or a file full of them)
+            if !shows || a.iter().any(|o| o.starts_with("-b") && !matches!(*o, "-br" | "-brief" | "-bri")) || a.iter().any(|o| o.starts_with("-fo")) {
                 return "ip may only show".into();
             }
         }
         "hostname" if !positional(args, &[]).is_empty() => return "hostname may only read".into(),
-        "ss" if has(&["-K", "--kill"]) => return "ss may only list".into(),
-        "stty" if !args.is_empty() && !has(&["-a", "size"]) => return "stty may only read".into(),
-        "blkid" if has(&["-g"]) => return "blkid may only read".into(),
+        "ss" if short(&a, "KD", "fANF") || long(&a, &["--kill", "--diag"]) => return "ss may only list".into(),
+        "stty" if !a.iter().all(|o| matches!(*o, "-a" | "size" | "speed")) => return "stty may only read".into(),
+        "blkid" if short(&a, "g", "csLUot") => return "blkid may only read".into(),
         "ping" if !args.iter().any(|a| a.starts_with("-c") || a.starts_with("-w")) => return "give ping a count: ping -c 3".into(),
-        "paccache" if !args.iter().any(|a| a.starts_with("-d") || a == "--dryrun") => return "paccache may only count (-d)".into(),
-        "xxd" if args.iter().any(|a| a.starts_with("-r")) => return "xxd may only read".into(),
-        "exiftool" if args.iter().any(|a| a.starts_with('-') && a.contains('=')) => return "exiftool may only read".into(),
-        "sort" if args.iter().any(|a| a.starts_with("-o")) => return "no writing to files".into(),
-        "tree" if has(&["-o"]) => return "no writing to files".into(),
-        "uniq" if positional(args, &[]).len() > 1 => return "no writing to files".into(),
-        "dmesg" if has(&["-c", "-C", "-D", "-E", "-n", "--clear", "--read-clear", "--console-off", "--console-on",
-                         "--console-level"]) => return "dmesg may only read".into(),
-        "date" if args.iter().any(|a| a == "-s" || a == "--set" || a.starts_with("--set=")) => {
+        "paccache" if !args.iter().any(|a| a.starts_with("-d") || a == "--dryrun") || short(&a, "rm", "ick") || long(&a, &["--remove", "--move"]) => return "paccache may only count (-d)".into(),
+        // (the second file is written)
+        "xxd" if args.iter().any(|a| a.starts_with("-r")) || positional(args, &["-l", "-len", "-s", "-seek", "-skip", "-c", "-cols", "-g", "-groupsize", "-n", "-name", "-o", "-R"]).len() > 1 => return "xxd may only read".into(),
+        "uniq" if positional(args, &["-f", "-s", "-w"]).len() > 1 => return "no writing to files".into(),
+        "edid-decode" if positional(args, &[]).len() > 1 || short(&a, "o", "") => return "no writing to files".into(),
+        "pdftotext" if a.last() != Some(&"-") => return "give pdftotext - as the last word: it writes a file otherwise".into(),
+        "exiftool" if a.iter().any(|o| o.starts_with('-') && (o.contains(['=', '<', '>', ';']) || ["-if", "-p", "-printformat", "-w", "-w!", "-w+", "-textout", "-tagout", "-o", "-out", "-@", "-config", "-api",
+            "-userparam", "-tagsfromfile", "-execute", "-geotag", "-restore_original", "-delete_original", "-delete_original!", "-overwrite_original", "-stay_open"].contains(&o.to_lowercase().trim_end_matches(|c: char| c.is_ascii_digit())))) =>
+            return "exiftool may only read".into(),
+        "identify" if a.iter().any(|o| matches!(*o, "-write" | "-script") || o.split_once(':').is_some_and(|(p, _)| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !p.starts_with('-'))) => return "identify may only read".into(),
+        "sort" if short(&a, "o", "ktST") || long(&a, &["--output", "--compress-program"]) => return "no writing to files".into(),
+        "tree" if short(&a, "oR", "") => return "no writing to files".into(),
+        "file" if short(&a, "C", "emfFP") || long(&a, &["--compile"]) => return "no writing to files".into(),
+        "rg" if a.iter().any(|o| *o == "--pre" || o.starts_with("--pre=") || o.starts_with("--hostname-bin")) => return "rg may run nothing else".into(),
+        "dmesg" if short(&a, "cCDEn", "Fflrs") || long(&a, &["--clear", "--read-clear", "--console-off", "--console-on", "--console-level"]) => return "dmesg may only read".into(),
+        // (`-d '-3 minutes'` is a value, and no `-s`)
+        "date" if short(&a.iter().enumerate().filter(|(i, _)| *i == 0 || !matches!(a[i - 1], "-d" | "--date")).map(|(_, o)| *o).collect::<Vec<_>>(), "s", "dfrI") || long(&a, &["--set"]) || positional(args, &["-d", "-f", "-r", "--date", "--file", "--reference"]).iter().any(|w| !w.starts_with('+')) => {
             return "date may only read".into();
         }
-        "awk" if args.iter().any(|a| a.contains("system") || a.contains('|') || a.contains('>')) => {
-            return "awk may only read".into();
-        }
-        "top" if !has(&["-b"]) => return "run top as `top -b -n 1`".into(),
+        // (its program in a file isn't seen, and gawk has options that write)
+        "awk" if a.iter().any(|a| a.contains("system") || a.contains(['|', '>']) || ["@load", "@include", "@/"].iter().any(|w| a.contains(w)))
+            || a.iter().take_while(|o| o.starts_with('-')).any(|o| !o.starts_with("-F") && !o.starts_with("-v")) => return "awk may only read, and its program has to be written out".into(),
+        "printf" if strict && a.first().is_some_and(|o| o.starts_with("-v")) => return "printf may only show".into(),
+        "sensors" if short(&a, "s", "c") || long(&a, &["--set"]) => return "sensors may only read".into(),
+        "lshw" if a.iter().any(|o| o.starts_with("-dump")) => return "no writing to files".into(),
+        "hwinfo" if a.iter().any(|o| o.starts_with("--log") || o.starts_with("--save") || o.starts_with("--dump")) => return "no writing to files".into(),
+        "vulkaninfo" if !a.iter().all(|o| matches!(*o, "--summary" | "--show-formats" | "--text")) => return "vulkaninfo may only show: --summary".into(),
+        "ffprobe" if a.iter().any(|o| matches!(*o, "-report" | "-o") || o.starts_with("-dump")) => return "no writing to files".into(),
+        "mediainfo" if a.iter().any(|o| o.to_lowercase().starts_with("--logfile")) => return "no writing to files".into(),
+        "inxi" if a.iter().any(|o| ["-U", "--up", "--deb", "--ftp", "--export"].iter().any(|p| o.starts_with(p))) => return "inxi may only show".into(),
+        "apt-cache" if short(&a, "oc", "") || long(&a, &["--option", "--config-file"]) => return "apt-cache may only show".into(),
+        // (their options can name a command to run, and a file with more of them)
+        "fastfetch" | "neofetch" | "hyfetch" | "screenfetch" if !a.iter().all(|o| matches!(*o, "--stdout" | "--off" | "--pipe" | "--logo" | "-l" | "none" | "-N" | "-n")) => return format!("{prog} without options, please"),
+        "nvidia-smi" if a.iter().enumerate().any(|(i, o)| if o.starts_with('-') { !(matches!(*o, "-q" | "-L" | "-x" | "-a" | "-u" | "-B" | "-i" | "-d" | "-l" | "-lms") || matches!(*o, "-c" | "-s" | "-m" | "-o") && matches!(a[0], "dmon" | "pmon" | "topo")
+            || ["--id", "--query", "--format", "--display", "--list", "--help"].iter().any(|p| o.starts_with(p))) } else { i == 0 && !matches!(*o, "topo" | "pmon" | "dmon") }) => return "nvidia-smi may only show".into(),
+        "top" if !a.iter().any(|o| o.starts_with("-b")) => return "run top as `top -b -n 1`".into(),
         _ => {}
     }
     if strict && !RO_CMDS.contains(&prog.as_str()) {
-        return format!("{prog} isn't on the read-only list (install bubblewrap and a daemon may run more)");
+        return format!("{prog} isn't on the read-only list (where bubblewrap works, a daemon may run more)");
     }
     String::new()
 }
@@ -482,6 +669,43 @@ mod tests {
                   "pip install x", "coredumpctl debug", "brightnessctl set 50%", "powerprofilesctl set performance",
                   "xxd -r a b", "rm version", "bash version", ". version", "amixer set Master 50%", "wpctl set-volume 1 1", "adb shell id", "adb reboot"] {
             assert_ne!(read_only_problem(c, true), "", "{c}");
+        }
+    }
+
+    /// What gets past a reader that isn't one: marks run together, quotes two shells read in two ways,
+    /// words that only become options when it runs, and options that write or run something themselves.
+    #[test]
+    fn nothing_slips_through() {
+        for c in ["ls;(rm x);ls", "ls |(rm x);", "ls&&(rm x)&&ls", "ls 2>&1\u{a0}x", "ls 2>&1\rx", "echo x >| f", r"echo $'\''; rm x #'", r"echo '\' '; rm x #'", r"echo $'\x27'; rm x", "sort --compress-program=./x -S 1 big", "sort -uo out in",
+                  "sort --outp=out in", "sort --comp=./x in", "rg --pre ./x foo", "rg --pre=./x foo", "awk -f x.awk", "awk -i inplace 1 f", "awk -o 1 f", "awk '@load \"x\"'", "tree -R -H . -L 1", "tree -ao f", "date 010100002030",
+                  "date -us x", "ip -b f", "ip -batch f", "ip link se eth0 mtu 9000", "ip l s eth0 down", "ip netns ex foo sh", "ss -tK", "ss -D f", "dmesg -Tc", "dmesg --cl", "lshw -dump f", "journalctl --cursor-file=f",
+                  "journalctl --rot", "journalctl --vacuum-s=1", "git branch --unset-upstream", "git branch --set-upstream-to=x", "git branch new", "git branch --edit-description", "git --config-env=core.fsmonitor=X status",
+                  "git --exec-path=. status", "git diff --ext-diff", "git log --outp=x", "exiftool -if 'x' f", "exiftool -p '$filename;' f", "exiftool -w txt f", "exiftool -tagsFromFile a b", "identify ephemeral:x", "identify -write o i",
+                  "pdftotext a.pdf", "pdftotext a.pdf o.txt", "xxd a b", "uniq -f 1 a b", "file -C -m x", "fastfetch --command-text 'rm x'", "fastfetch -c ./x", "neofetch --config ./x", "screenfetch -o 'rm x'", "nvidia-smi -pl 100",
+                  "nvidia-smi --gpu-reset", "nvidia-smi drain", "sensors -s", "rpm -q --pipe 'rm x'", "rpm -qa --eval '%(rm x)'", "rpm -q -E'%(rm x)'", "pip list --python ./evil", "dnf list --setopt=pluginpath=./x", "apt list -oDir::Bin::x=./x",
+                  "ffprobe -report x", "edid-decode a b", "inxi -U", "hwinfo --log f", "vulkaninfo --html", "sysctl -n vm.swappiness=1", "mount -l /dev/sdb1 /mnt", "smartctl -a -son /dev/sda", "xrandr --query --newmode x",
+                  "service ../../tmp/x status", "stty -a raw", "paccache -d -r"] {
+            assert_ne!(read_only_problem(c, false), "", "{c}");
+            assert_ne!(read_only_problem(c, true), "", "strict: {c}");
+        }
+        // with nothing around it these count, too
+        for c in ["./ls", "/tmp/x/df", "~/x/cat a", "/usr/../tmp/ls", "./x --version", "PATH=. ls", "PATH=.; ls", "LD_PRELOAD=./x.so ls", "GIT_EXTERNAL_DIFF=./x git diff", "GIT_PAGER=./x git log", "RIPGREP_CONFIG_PATH=x rg y",
+                  "X=-delete; find . $X", "X=-delete; find . \"$X\"", "echo -delete; find . $_", "printf -v X -- -delete; find . $X", "find . {-delete,-print}", "find . -{delete,print}", "find . \"\"{-delete,-print}", "sort {-o,out} in",
+                  "HOME=-delete; find . $HOME", "rg foo *", "sort *", "find . -name a$X"] {
+            assert_ne!(read_only_problem(c, true), "", "strict: {c}");
+        }
+    }
+
+    #[test]
+    fn and_what_people_look_at_still_goes() {
+        for c in ["ls *", "du -sh * | sort -h", "wc -l *.rs", "rg foo ./*", "find . -name '*.rs'", "grep 'x$' f", "grep -c \"x$\" f", "ls ~/{a,b}", "ls $HOME/x", "du -sh \"$HOME/x y\"", "LC_ALL=C sort f", "D=~/x; ls $D; du -sh \"$D\"",
+                  "du -sh \"$XDG_CONFIG_HOME\"", "echo $?", "docker inspect x --format '{{.State}}'", "journalctl --since '1 hour ago' -o cat | grep -i error | awk '{print $1}' | sort | uniq -c", "top -bn1", "top -b -n 1 | head",
+                  "df --output=pcent /", "lsblk --output NAME,SIZE,FSTYPE", "lsblk -o NAME,SIZE", "journalctl --output=json -n 5", "date '+%F %T'", "date -d yesterday +%F", "date -Iseconds", "date -d '-3 minutes'", "date -u", "ip a s eth0",
+                  "ip -br a", "ip -s link", "ip route get 1.1.1.1", "ip r", "ip neigh", "ip addr show dev eth0", "ss -tulpn", "dmesg -T --level=err,warn", "git branch", "git branch -a", "git branch --show-current", "git branch --sort=-committerdate",
+                  "git branch --contains abc", "git -C ~/x status -sb", "git --no-pager log -3 --stat", "git diff --text", "xxd -l 16 a", "uniq -f 1 a", "pdftotext -layout a.pdf -", "exiftool -GPSLatitude a.jpg", "exiftool a.jpg",
+                  "identify a.png", "identify -format '%wx%h' a.png", "nvidia-smi --query-gpu=temperature.gpu --format=csv", "nvidia-smi -q -d TEMPERATURE", "nvidia-smi topo -m", "fastfetch", "neofetch --stdout", "tree -L 2 -a", "sort -t: -k2 -n f",
+                  "sort -rn f", "awk -F: '{print $1}' /etc/passwd", "grep ';' f", "grep '(x)' f", "echo \"a > b\"", "file a.bin", "/usr/bin/df -h", "sensors", "inxi -Fxz", r"tr '\\' / < f", r"echo $'a\tb'", "TZ=UTC date", "SYSTEMD_PAGER=cat systemctl status x"] {
+            assert_eq!(read_only_problem(c, true), "", "{c}");
         }
     }
 

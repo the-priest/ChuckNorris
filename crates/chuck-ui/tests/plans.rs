@@ -57,7 +57,7 @@ fn main() {
     }
     let home = std::env::temp_dir().join(format!("chuck-plans-{}", std::process::id()));
     std::fs::create_dir_all(home.join(".config/chucknorris")).unwrap();
-    std::fs::write(home.join(".config/chucknorris/settings.json"), r#"{"tts": false}"#).unwrap();
+    std::fs::write(home.join(".config/chucknorris/settings.json"), r#"{"tts": false, "side_panel": true}"#).unwrap();
     for (k, v) in [("HOME", home.clone()), ("XDG_CONFIG_HOME", home.join(".config")), ("XDG_DATA_HOME", home.join(".local/share")),
                    ("XDG_CACHE_HOME", home.join(".cache")), ("XDG_RUNTIME_DIR", home.clone())] {
         std::env::set_var(k, v);

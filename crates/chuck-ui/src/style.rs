@@ -302,6 +302,25 @@ button.suggested-action { background-color: @accent; color: @on_accent; backgrou
 button.suggested-action:hover { background-color: @accent_hi; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); }
 button.suggested-action:disabled { background-color: @surface3; background-image: none; box-shadow: none; color: @mute; opacity: 1; }
 button.destructive-action { background-color: @bad; color: @bg; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px @shade; }
+/* The small windows that ask something: buttons like everywhere else, also where the system still draws a bar of two halves.
+   (libadwaita calls the one that is meant .suggested up to 1.5, and .suggested-action after that) */
+dialog.alert sheet { border-radius: 18px; }
+dialog.alert .message-area { padding: 28px 24px 14px 24px; }
+dialog.alert .message-area > .heading-bin, dialog.alert .message-area > .body, dialog.alert .message-area > .child { padding-left: 0; padding-right: 0; }
+dialog.alert .message-area.has-heading.has-body { border-spacing: 12px; }
+dialog.alert entry { min-height: 40px; padding: 0 12px; border-radius: 11px; background-color: alpha(@ink, 0.045); border: none; box-shadow: none; }
+dialog.alert list.boxed-list { background-color: alpha(@ink, 0.045); box-shadow: none; }
+dialog.alert .response-area { padding: 6px 20px 20px 20px; border-spacing: 10px; }
+dialog.alert .response-area.compact > button { margin: 0; }
+dialog.alert box > separator, dialog.alert .response-area > separator { background: none; min-width: 10px; min-height: 10px; }
+dialog.alert box > separator { min-height: 0; margin: 0; }
+dialog.alert .response-area > button { margin: 0; padding: 9px 16px; min-height: 22px; border-radius: 11px; background-color: @surface2; color: @ink; font-weight: 600; }
+dialog.alert .response-area > button:hover { background-color: @surface3; }
+dialog.alert .response-area > button.suggested, dialog.alert .response-area > button.suggested-action { background-color: @accent; color: @on_accent; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px @shade; }
+dialog.alert .response-area > button.suggested:hover, dialog.alert .response-area > button.suggested-action:hover { background-color: @accent_hi; }
+dialog.alert .response-area > button.destructive, dialog.alert .response-area > button.destructive-action { background-color: @bad; color: @bg; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px @shade; }
+dialog.alert .response-area > button:disabled { background-color: @surface2; background-image: none; box-shadow: none; color: @mute; opacity: 0.75; }
+dialog.alert .response-area > button:active > * { transform: scale(0.95); transition-duration: 60ms; }
 /* the mark behind what is chosen (motion.rs draws it, in this colour) */
 marked { color: alpha(@ink, 0.085); }
 .has-mark > row:selected, .has-mark > row:selected:hover { background-color: transparent; }
@@ -795,6 +814,9 @@ flowboxchild { padding: 0; background: transparent; }
 .formula-alone { padding: 2px 0 2px 22px; }
 .about-name { font-size: 22px; font-weight: 700; color: @ink; }
 .about-line { font-size: 13.5px; color: @mute; }
+.packed { background-color: alpha(@ink, 0.05); border-radius: 12px; padding: 12px 14px; }
+.quiet-link { padding: 2px 8px; margin-left: -8px; min-height: 26px; font-size: 13px; font-weight: 500; color: @mute; }
+.quiet-link:hover { color: @ink; }
 .looks { padding: 18px 12px 14px 12px; }
 .look-pick, .look-pick:hover, .look-pick:checked { background: transparent; box-shadow: none; padding: 5px; border-radius: 13px; color: @mute; outline: 2px solid transparent; outline-offset: 0; }
 .look-pick:checked { outline-color: @accent; color: @ink; }

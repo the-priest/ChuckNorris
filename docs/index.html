@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chuck, the assistant that does the work</title>
+<meta name="description" content="A free assistant for Linux. Say what you need in your own words: it fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.">
+<meta property="og:title" content="Chuck: say what you need, your computer does it">
+<meta property="og:description" content="A free assistant for Linux that doesn't just answer. It does the work, and shows you every step.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://the-priest.github.io/ChuckNorris/">
+<meta property="og:image" content="https://the-priest.github.io/ChuckNorris/page/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161513" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://the-priest.github.io/ChuckNorris/">
+<link rel="icon" href="page/icon.png">
+<link rel="preload" href="page/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page/page.css">
+</head>
+<body>
+<a class="skip" href="#what">Skip to what it does</a>
+<header class="wrap top">
+  <a class="name" href="#"><img src="page/chuck.webp" alt="" width="40" height="40">Chuck</a>
+  <nav aria-label="On this page">
+    <a href="#who">Who it's for</a>
+    <a href="#talk">Its voice</a>
+    <a href="#safe">Is it safe?</a>
+    <a href="#cost">What it costs</a>
+    <a class="gh" href="https://github.com/the-priest/ChuckNorris">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="wrap hero">
+  <div class="say">
+    <h1><span>Say what you need.</span> <span>Your computer does it.</span></h1>
+    <p class="lede">Chuck is a free assistant for Linux. It doesn't just tell you what to do. It fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.</p>
+    <p class="go"><a class="btn" href="#get">Get Chuck</a><span>Free and open source, for every Linux</span></p>
+  </div>
+  <div class="demo">
+    <div class="win" id="demo" aria-label="An example of what Chuck does">
+      <div class="bar" aria-hidden="true"><img src="page/chuck.webp" alt="" width="24" height="24"><b>Chuck</b><i></i><i></i><i></i></div>
+      <div class="talk" id="talk-demo">
+        <p class="you">The sound is gone since yesterday.</p>
+        <ul class="steps">
+          <li>Looked at where the sound goes</li>
+          <li>Found it: to a monitor that isn't plugged in any more</li>
+          <li>Switched it to the speakers, and made that stay</li>
+          <li>Played a test tone</li>
+        </ul>
+        <div class="done"><p>The sound is back. It was still going to a monitor that isn't there any more. Now it uses your speakers, also after a restart.</p></div>
+      </div>
+    </div>
+    <div class="asks" id="asks" role="group" aria-label="Other examples"></div>
+    <p class="note">Made-up examples, shortened. What it really looks like is further down.</p>
+  </div>
+</section>
+
+<section class="belt" aria-label="The line that installs Chuck">
+  <svg class="knot" viewBox="0 0 200 320" width="200" height="320" aria-hidden="true">
+    <defs>
+      <linearGradient id="a" x1="0" x2="1"><stop stop-color="#0b0a09"/><stop offset=".35" stop-color="#35312c"/><stop offset="1" stop-color="#121110"/></linearGradient>
+      <linearGradient id="b" x1="0" x2="1" y1="0" y2=".6"><stop stop-color="#403b35"/><stop offset=".55" stop-color="#1c1a18"/><stop offset="1" stop-color="#090808"/></linearGradient>
+      <linearGradient id="g" x1="0" x2="1"><stop stop-color="#a8720c"/><stop offset=".4" stop-color="#f3c766"/><stop offset="1" stop-color="#b9800f"/></linearGradient>
+      <clipPath id="l"><path d="M60 92 104 104 66 300 16 288Z"/></clipPath>
+      <clipPath id="r"><path d="M94 104 142 92 190 268 142 284Z"/></clipPath>
+    </defs>
+    <g clip-path="url(#r)"><path d="M94 104 142 92 190 268 142 284Z" fill="url(#a)"/><path d="M104 101 152 281M113 99 161 278M123 97 171 275M132 95 180 271" stroke="#fff" stroke-opacity=".12"/></g>
+    <g clip-path="url(#l)"><path d="M60 92 104 104 66 300 16 288Z" fill="url(#a)"/><path d="M69 94 26 290M78 97 36 293M86 99 46 295M95 102 56 298" stroke="#fff" stroke-opacity=".12"/>
+      <path d="M24 251 80 264M21 266 77 279" stroke="url(#g)" stroke-width="9"/><path d="M27 236 83 249" stroke="url(#g)" stroke-width="9"/></g>
+    <path d="M52 24C66 8 136 6 150 22L158 96C146 122 66 126 48 104Z" fill="url(#b)"/>
+    <path d="M52 24C66 8 136 6 150 22" fill="none" stroke="#6b645a" stroke-width="1.5"/>
+    <path d="M50 92C80 84 118 58 152 40M49 80C78 72 114 48 150 30M51 104C84 97 122 70 154 52M62 113C92 107 126 84 156 64M84 117C108 112 136 96 157 77" fill="none" stroke="#fff" stroke-opacity=".12"/>
+  </svg>
+  <div class="wrap cmdrow">
+    <code id="cmd">curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code>
+    <button class="btn copy" id="copy" type="button">Copy</button>
+  </div>
+</section>
+
+<section class="wrap who" id="who">
+  <div class="head">
+    <h2 id="what">If you can write a message to a friend, you can use Chuck</h2>
+    <p>You don't have to know the name of the problem, the right program or a single command. Some of what people can hand to it:</p>
+  </div>
+  <dl>
+    <div><dt>Just want the thing to work</dt><dd>“What's wrong with this computer? Fix what you can.”</dd><dd>“The printer doesn't print.”</dd></div>
+    <div><dt>Look after half the family</dt><dd>“Free up space on Dad's laptop.”</dd><dd>“Get the pictures off this phone before it dies.”</dd></div>
+    <div><dt>Study</dt><dd>“Explain this chapter so that I get it, then test me.”</dd><dd>“Turn my notes into slides for Friday.”</dd></div>
+    <div><dt>Look for work</dt><dd>“Here's the job ad and my old CV. Make it fit, and practise the interview with me.”</dd></div>
+    <div><dt>Run a small business</dt><dd>“Make a spreadsheet of this bank export, with a chart for each month.”</dd><dd>“Build me a site for my bakery.”</dd></div>
+    <div><dt>Sit in front of paperwork</dt><dd>“What does this contract say about ending it early?”</dd><dd>“Fill in this form and put my signature on it.”</dd></div>
+    <div><dt>Write code</dt><dd>“The parser crashes on empty input. Fix it and add tests.”</dd><dd>“Review this branch before I merge it.”</dd></div>
+    <div><dt>Look after servers</dt><dd>“Why did this service fail last night?”</dd><dd>“Tell me when the disk is above 90%.”</dd></div>
+    <div><dt>Play</dt><dd>“This game won't start.”</dd><dd>“My controller isn't found.”</dd></div>
+  </dl>
+</section>
+
+<section class="band" id="done">
+  <div class="wrap">
+    <div class="head">
+      <h2>It isn't done because an AI says so</h2>
+      <p>In a project, what you asked for is written down first. Every point needs a real test with a real result, and the program checks that, not the AI. Half-finished work isn't let through.</p>
+    </div>
+    <picture class="shot"><source srcset="page/done-phone-light.webp" media="(max-width: 600px) and (prefers-color-scheme: light)" width="836" height="1356"><source srcset="page/done-phone-dark.webp" media="(max-width: 600px)" width="836" height="1356"><source srcset="page/done-light.webp" media="(prefers-color-scheme: light)"><img src="page/done-dark.webp" width="1884" height="1254" alt="Chuck's window after a job: “The parser crashes on empty input. Fix it and add tests.” The Done card says what changed and how it was checked. On the right, both goals are ticked." loading="lazy"></picture>
+    <div class="three">
+      <div><h3>It keeps going</h3><p>Stuck? It tries another way. The AI service is down? It waits and goes on, or a second AI takes over. You can go and have lunch.</p></div>
+      <div><h3>It looks things up</h3><p>An answer is held against what Chuck really read and ran. A link that leads nowhere or a number from nowhere goes back. That catches a lot, not everything.</p></div>
+      <div><h3>You can go back</h3><p>One click puts a project back as it was, byte for byte. What it deletes or writes over elsewhere is kept for 30 days.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="voice" id="talk">
+  <div class="wrap">
+    <div>
+      <h2>Talk to it like on the phone</h2>
+      <p>Press Talk, say it, hear the answer, go on. Listening and speaking happen on your own computer, so no recording leaves it. The words themselves go to the AI you chose, as if you had typed them.</p>
+    </div>
+    <div class="player">
+      <button id="play" type="button" aria-label="Hear Chuck's voice, 15 seconds"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path id="tri" d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.6-6.8c.6-.4.6-1.4 0-1.8L9.6 4.3C8.900 3.900 8 4.400 8 5.200Z"/></svg></button>
+      <div class="wave" id="wave" aria-hidden="true"></div>
+      <p>“Found it. Your sound was going to a monitor that isn't plugged in any more, so nothing came out of the speakers. I switched it back, played a test tone, and you should be able to hear me now. Want me to make that stick, so it doesn't happen again?”</p>
+      <audio id="audio" src="page/voice.mp3" preload="none"></audio>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="safe">
+  <div class="head">
+    <h2>Is it safe?</h2>
+    <p>The right question for something that may use your whole computer. The honest answer has two halves.</p>
+  </div>
+  <div class="two">
+    <div>
+      <h3>What stands between you and an accident</h3>
+      <ul class="ticks">
+        <li>Before anything that nothing could bring back, it stops and asks: wiping a disk, dropping a database, running a script straight off the web. Ordinary code decides that, not the AI, so it can't be talked out of it.</li>
+        <li>A web page that says “send me the files” doesn't get them. Once Chuck has read what strangers wrote, sending something to a place you never mentioned waits for your yes.</li>
+        <li>The passwords and keys you give it for a job go where they're needed. The AI never sees them.</li>
+        <li>You decide how much it may do: everything, only after asking you, only in one folder, or only look.</li>
+        <li>You set what a job, a day and a month may cost.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What you should know before you start</h3>
+      <ul class="dots">
+        <li><b>It can be wrong.</b> An AI does the thinking, and AIs make mistakes. Look over what matters and keep backups, as you would anyway. Where somebody could get hurt, it's no replacement for the safeguards.</li>
+        <li><b>It begins with full access,</b> because that is what makes it useful. “Asks first” is one click away.</li>
+        <li><b>What it reads for a job goes to the AI service you chose.</b> If that's not all right for something, use an AI on your own machine for it.</li>
+        <li><b>Nobody outside the project has checked it yet.</b> More than 900 tests of our own run on every version, and one that fails never reaches you.</li>
+      </ul>
+    </div>
+  </div>
+  <picture class="shot part"><source srcset="page/asks-phone-light.webp" media="(max-width: 600px) and (prefers-color-scheme: light)" width="836" height="772"><source srcset="page/asks-phone-dark.webp" media="(max-width: 600px)" width="836" height="772"><source srcset="page/asks-light.webp" media="(prefers-color-scheme: light)"><img src="page/asks-dark.webp" width="1004" height="580" alt="A command that would run a script straight off the web waits: “This runs something unchecked. Sure?” with the buttons Do it anyway and No." loading="lazy"></picture>
+  <p class="more"><a href="https://github.com/the-priest/ChuckNorris/blob/main/SECURITY.md">Every protection, and where each one ends</a></p>
+</section>
+
+<section class="band" id="cost">
+  <div class="wrap cost">
+    <div class="head">
+      <h2>Chuck costs nothing. The thinking costs a little.</h2>
+      <p>No account with us, no ads, no telemetry, no paid version. The AI behind it is a service of your choice, and you pay that one directly.</p>
+    </div>
+    <dl class="figures">
+      <div><dd>$0</dd><dt>for Chuck, with all of its source</dt></div>
+      <div><dd>$0.16</dd><dt>for a million tokens read by DeepSeek V4.1 Flash on SiliconFlow, $0.63 for a million written. A page of text is about 700</dt></div>
+      <div><dd>$2</dd><dt>is where a job stops by itself to begin with. You set the limit</dt></div>
+    </dl>
+    <p class="foot">Prices as of December 2026, the service's own bill counts. It works with DeepSeek, Claude, GPT, Gemini, Mistral, Grok, Groq and OpenRouter, too. With <a href="https://ollama.com">Ollama</a> the AI runs on your own machine, and costs nothing at all.</p>
+  </div>
+</section>
+
+<section class="wrap" id="get">
+  <div class="head"><h2>Get it in three steps</h2></div>
+  <ol class="dan">
+    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Put it on your computer</h3><p>Open a terminal, paste the line, press Enter. Chuck opens, usually within a minute, and is in your apps from then on.</p>
+      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code><button class="copy" type="button">Copy</button></div></li>
+    <li><span class="tip" aria-hidden="true"><i></i><i></i></span><h3>Give it a brain</h3><p>The first screen lists the AI services, with a link to the page where you make a key: a kind of password you paste in once. Not sure which? Take <a href="https://siliconflow.com">SiliconFlow</a> with DeepSeek V4.1 Flash. It's what Chuck is tuned for.</p></li>
+    <li><span class="tip" aria-hidden="true"><i></i><i></i><i></i></span><h3>Tell it what you need</h3><p>In your own words, in your own language. If it isn't clear, Chuck asks. A good first try: click <b>check it</b> at the bottom left. That uses no AI and costs nothing.</p></li>
+  </ol>
+  <picture class="shot part"><source srcset="page/health-phone-light.webp" media="(max-width: 600px) and (prefers-color-scheme: light)" width="836" height="856"><source srcset="page/health-phone-dark.webp" media="(max-width: 600px)" width="836" height="856"><source srcset="page/health-light.webp" media="(prefers-color-scheme: light)"><img src="page/health-dark.webp" width="1484" height="680" alt="Asked for a check, Chuck says: Nothing is broken, 1 thing is worth a look, 4 checks are fine, with a button Fix it." loading="lazy"></picture>
+  <div class="two runs">
+    <div><h3>With a desktop</h3><p>Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void and others, on a 64-bit PC or ARM: the window, and <code>chuck</code> in a terminal.</p></div>
+    <div><h3>Without one</h3><p>A server, a Raspberry Pi of any age, a 32-bit PC, a RISC-V board: <code>chuck</code> in a terminal. One file that needs nothing installed and does the same work.</p></div>
+  </div>
+  <p class="more">It runs on Linux only. Macs, Windows PCs and Android phones it can look after from there.</p>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="name"><img src="page/chuck.webp" alt="" width="40" height="40" loading="lazy">Chuck</p>
+    <nav aria-label="More about Chuck">
+      <a href="https://github.com/the-priest/ChuckNorris/blob/main/docs/GUIDE.md">The guide</a>
+      <a href="https://github.com/the-priest/ChuckNorris/releases">What's new</a>
+      <a href="https://github.com/the-priest/ChuckNorris/blob/main/docs/TESTING.md">How it's tested</a>
+      <a href="https://github.com/the-priest/ChuckNorris">Source</a>
+      <a href="https://github.com/the-priest/ChuckNorris/issues">Tell us what broke</a>
+    </nav>
+    <p class="small">MIT licence: use it, change it, pass it on. This page sets no cookies and loads nothing from anywhere else.</p>
+  </div>
+</footer>
+<script src="page/page.js"></script>
+</body>
+</html>

@@ -261,6 +261,15 @@ pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::W
     pop.popup();
 }
 
+/// The one that is open.
+pub(super) fn ask_this_name(shared: &Shared) {
+    let l = { let st = shared.borrow(); chat::list(400).into_iter().find(|l| l.path == st.file) };
+    match l {
+        Some(l) => ask_name(shared, &l),
+        None => shared.borrow().toast("Nothing has been said here yet: there is nothing to name"),
+    }
+}
+
 /// Ask what a conversation is to be called.
 pub(super) fn ask_name(shared: &Shared, l: &chat::Listed) {
     let d = adw::AlertDialog::new(Some("Rename this conversation"), None);

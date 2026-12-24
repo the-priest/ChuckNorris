@@ -12,11 +12,9 @@ pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
 pub(super) fn speak(st: &mut State, text: &str) {
     let s = Settings::load();
     let on = st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true);
-    if st.behind || !(on || st.aloud()) || st.holds_its_tongue(text) {
+    if st.behind || !(on || st.aloud()) || st.says_it_later(text) {
         return;
     }
-    // (in a talk, what is under a line across is there to be read)
-    let text = if st.aloud() { text.split("\n---").next().unwrap_or(text) } else { text };
     let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
     follow(&st.voice, &st.ui.status, n);
     st.speaks(n);

@@ -88,6 +88,11 @@ fn regex_lite_trailing_commas(raw: &str) -> String {
 }
 
 impl Settings {
+    /// Settings that belong to no file here.
+    pub fn of(map: Map<String, Value>) -> Settings {
+        Settings { map, ..Settings::default() }
+    }
+
     pub fn load() -> Settings {
         Settings::load_from(&config_dir().join("settings.json"),
                             &home().join(".config").join("basilisk").join("settings.json"))

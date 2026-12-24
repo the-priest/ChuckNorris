@@ -40,8 +40,14 @@ elif script == "stt_server.py":
         evs = [final] if cmd["cmd"] == "finish" else [{"event": "listening"}, {"event": "speech"}, {"event": "level", "rms": 0.25},
                                                       {"event": "partial", "text": "hello "}]
         if cmd["cmd"] == "listen":
-            assert cmd["recorders"] and cmd["max_wait"] == 8, cmd
-            if not os.environ.get("FAKE_WAITS"):
+            assert cmd["recorders"] and cmd["max_wait"] == float(os.environ.get("FAKE_WAIT", 8)), cmd
+            # (FAKE_ONCE: somebody who says one thing, and then only listens)
+            once = os.environ.get("FAKE_ONCE") and os.path.join(os.environ["HOME"], "stt.once")
+            if once and os.path.exists(once):
+                evs = [{"event": "listening"}]
+            elif not os.environ.get("FAKE_WAITS"):
                 evs.append(final)
+            if once:
+                open(once, "a").close()
         for ev in evs:
             print(json.dumps(ev), flush=True)

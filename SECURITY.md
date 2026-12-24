@@ -21,6 +21,8 @@ files, and where that ends.
 | A command that should stay in the project | Commands run in [bubblewrap](https://github.com/containers/bubblewrap): the system read-only, your keys and browser profiles hidden, with or without internet. | Only if you choose that kind of access. Chuck starts with full access. |
 | Somebody changes the record of what was done | Each entry of the log carries the hash of the one before (`chuck ledger`). | It shows tampering, it can't prevent it: who can write the file can write all of it anew. |
 | A bad download | The installer and the updates come over HTTPS and must match their checksum. | Checksum and program come from the same place, GitHub, and there's no separate signature. |
+| A packed Chuck (`chuck export`) that somebody made to harm you | It can't give Chuck more access or replace what is there. Tool servers come switched off, scheduled jobs paused, skills with a warning switched off, and you see what is in it first. | What it says about how to work is followed, as your own rules are. Only bring in a file you packed yourself. |
+| A packed Chuck that gets lost | API keys are in it only if you want, and then all of it is encrypted (Argon2id, AES-256, HMAC-SHA256) with your password, which is asked for and never stored. Only you can read the file. | Without `--keys` it isn't encrypted, and your conversations are in it. A weak password can be guessed. |
 | Costs that run away | A limit per job, per day and per month. | The prices are those known when that version came out. A model without one is counted as $1 per million tokens read and $5 written, and Chuck says so. |
 
 ## What to do with it

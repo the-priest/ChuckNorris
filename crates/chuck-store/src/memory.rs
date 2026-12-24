@@ -327,6 +327,38 @@ impl Memory {
         (true, if old.is_empty() { "noted".into() } else { "updated".into() })
     }
 
+    /// What was remembered on another computer, as it was there. -> how much of it wasn't known here
+    pub fn take_in(&self, more: Vec<Map<String, Value>>) -> usize {
+        let _held = crate::hold(&self.path);
+        let mut c = self.cache();
+        let mut facts = self.load(&mut c);
+        let key = |f: &Fact| (f.text().to_lowercase(), f.scope().to_string());
+        let mut known: HashSet<(String, String)> = facts.iter().map(key).collect();
+        let mut used: HashSet<String> = facts.iter().map(|f| f.id().to_string()).collect();
+        let was = facts.len();
+        for m in more {
+            let text = norm(m.get("text").and_then(Value::as_str).unwrap_or("")).chars().take(400).collect::<String>();
+            let mut f = Fact(m);
+            f.0.insert("text".into(), json!(text));
+            if text.chars().count() < 3 || facts.len() >= MAX_FACTS || !known.insert(key(&f)) {
+                continue;
+            }
+            let mut id = f.id().as_u64().unwrap_or(1);
+            while !used.insert(id.to_string()) {
+                id = (id + 1) % 1_000_000_000;
+            }
+            f.0.insert("id".into(), json!(id));
+            f.0.insert("ts".into(), json!(f.ts().clamp(0.0, now())));
+            f.0.insert("kind".into(), json!(if f.kind() == "core" { "core" } else { "fact" }));
+            facts.push(f);
+        }
+        let n = facts.len() - was;
+        if n > 0 {
+            self.save_all(&mut c, facts);
+        }
+        n
+    }
+
     /// Remove facts matching `query` (a substring, or most of its words).
     pub fn forget(&self, query: &str) -> (bool, String) {
         let _held = crate::hold(&self.path);

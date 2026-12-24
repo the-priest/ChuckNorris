@@ -192,6 +192,8 @@ class English:
         if name:
             return {"": name}
         d = self.words.get(word)
+        if d and word in ("resume", "resumes"):
+            return {**d, "NOUN": "ɹˈɛzəmˌA" + "z" * word.endswith("s")}          # (send it yours)
         if d is None and len(word) > 1:
             other = word.capitalize() if word == word.lower() else word.lower() if word == word.capitalize() else None
             d = self.words.get(other) if other else None
@@ -213,12 +215,14 @@ class English:
 
     def ended(self, word, kind):
         """A known word with -s, -ed or -ing."""
-        for end, cuts in (("s", ((1, ""), (2, ""), (3, "y"))), ("ed", ((1, ""), (2, ""), (3, ""))), ("ing", ((3, ""), (3, "e"), (4, "")))):
+        for end, cuts in (("s", ((1, ""), (3, "y"), (2, ""))), ("ed", ((1, ""), (3, "y"), (2, ""), (3, ""))), ("ing", ((3, ""), (3, "e"), (4, "")))):
             if not word.endswith(end) or word.endswith(("ss", "eed")) or len(word) < 4:
                 continue
+            if end == "ed" and re.search("[aeiou]{2}[^aeiou]ed$", word):
+                cuts = cuts[::-1]                       # (bailed out: of bail, not of baile)
             for n, more in cuts:
-                if end == "s" and (n == 2 and not word.endswith(("es", "'s")) or n == 3 and not word.endswith("ies")):
-                    continue
+                if end == "s" and n == 2 and not word.endswith(("es", "'s")) or more == "y" and not word.endswith(("ies", "ied")):
+                    continue                            # (skies are of the sky, not of a ski)
                 if (end, n, more) in (("ed", 3, ""), ("ing", 4, "")) and word[-n - 1:-n] != word[-n:-n + 1]:
                     continue
                 ps = self.known(word[:-n] + more, kind)
@@ -403,6 +407,8 @@ class English:
         if w == "content":
             return "" if n1 in ("with", "to", None) and b1 not in THE | OF else "NOUN"
         kind = verb_or_noun(b2, b1, w, n1, n2)
+        if w == "resume":
+            return "NOUN" if kind == "NOUN" and (n1 is None or n1 in OF | BE | HAVE | CAN | {"and", "or"}) else ""       # (the resume button)
         if kind is None:
             return "VERB" if n1 in AFTER_VERB else "ADJ" if "ADJ" in d else "NOUN"
         if kind == "NOUN" and "ADJ" in d and "NOUN" not in d or kind == "NOUN" and "ADJ" in d and n1 is not None and n1 not in OF | BE | HAVE | CAN | {"and", "or", "to", "that"}:

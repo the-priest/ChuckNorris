@@ -1143,7 +1143,7 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     st.waits(Waits { foot, by_hand: critical, hint: "Yes or no, or say what to do instead", say: Some(say) }, None);
     st.lane = None;
     if st.aloud() {
-        speak(st, &if critical { format!("{kind} {why_line}. Have a look at it, and click.") } else { format!("{kind} {why_line}. What it is, is on the screen. Say yes or no.") });
+        aloud::asks(st, &if critical { format!("{kind} {why_line}. Have a look at it, and click.") } else { format!("{kind} {why_line}. What it is, is on the screen. Say yes or no.") });
     }
 }
 
@@ -1253,7 +1253,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     st.waits(Waits { foot, by_hand: true, hint, say: None }, Some(entry.upcast()));
     st.lane = None;
     if st.aloud() {
-        speak(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
+        aloud::asks(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
     }
 }
 
@@ -1264,7 +1264,7 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
         [rest @ .., last] if !rest.is_empty() && st.aloud() => format!("{question}\n\nYou can say: {}, or {last}.", rest.join(", ")),
         _ => question.clone(),
     };
-    speak(st, &heard);
+    aloud::asks(st, &heard);
     attention(st, "Chuck has a question", &question);
     let (c, body, foot) = card("A question for you", "ask-card");
     body.append(&render(&question));

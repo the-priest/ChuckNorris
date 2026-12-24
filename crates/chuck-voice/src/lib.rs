@@ -4,12 +4,14 @@
 //! install` sets up (those for recordings come when first needed); nothing
 //! leaves the machine.
 
+mod cited;
 pub mod clean;
 pub mod hear;
 pub mod install;
 pub mod listen;
 mod other;
 pub mod speak;
+mod tables;
 pub mod tongue;
 pub mod voices;
 

@@ -39,7 +39,13 @@ pub struct Held {
 
 /// "ctrl-c", "enter", "down": what a terminal is sent for it.
 fn key_bytes(k: &str) -> Option<Vec<u8>> {
+    if k.chars().count() == 1 {
+        return Some(k.as_bytes().to_vec()); // (G isn't g)
+    }
     let k = k.to_ascii_lowercase();
+    if let Some(c) = k.strip_prefix("alt-").or(k.strip_prefix("alt+")).filter(|c| c.chars().count() == 1) {
+        return Some(format!("\x1b{c}").into_bytes());
+    }
     if let Some(c) = k.strip_prefix("ctrl-").or(k.strip_prefix("ctrl+")).or(k.strip_prefix("^")) {
         let c = c.bytes().next().filter(|_| c.len() == 1)?;
         return c.is_ascii_alphabetic().then(|| vec![c - b'a' + 1]);
@@ -56,9 +62,34 @@ fn key_bytes(k: &str) -> Option<Vec<u8>> {
         "left" => b"\x1b[D".to_vec(),
         "pageup" => b"\x1b[5~".to_vec(),
         "pagedown" => b"\x1b[6~".to_vec(),
-        _ if k.chars().count() == 1 => k.into_bytes(),
+        "home" => b"\x1b[H".to_vec(),
+        "end" => b"\x1b[F".to_vec(),
+        "insert" => b"\x1b[2~".to_vec(),
+        "delete" | "del" => b"\x1b[3~".to_vec(),
+        "shift-tab" | "shift+tab" | "backtab" => b"\x1b[Z".to_vec(),
+        "f1" => b"\x1bOP".to_vec(),
+        "f2" => b"\x1bOQ".to_vec(),
+        "f3" => b"\x1bOR".to_vec(),
+        "f4" => b"\x1bOS".to_vec(),
+        "f5" => b"\x1b[15~".to_vec(),
+        "f6" => b"\x1b[17~".to_vec(),
+        "f7" => b"\x1b[18~".to_vec(),
+        "f8" => b"\x1b[19~".to_vec(),
+        "f9" => b"\x1b[20~".to_vec(),
+        "f10" => b"\x1b[21~".to_vec(),
         _ => return None,
     })
+}
+
+/// A step as it was written, without its bullet or its number ("3D model" keeps its 3).
+fn step_of(l: &str) -> &str {
+    let l = l.trim();
+    let l = ["- ", "* ", "• ", "+ "].iter().find_map(|b| l.strip_prefix(b)).or_else(|| l.strip_prefix('•')).unwrap_or(l).trim_start();
+    let n = l.chars().take_while(char::is_ascii_digit).count();
+    match l[n..].strip_prefix(['.', ')']) {
+        Some(rest) if (1..=2).contains(&n) && rest.starts_with(' ') => rest.trim(),
+        _ => l,
+    }
 }
 
 /// Words of a line, quotes kept together.
@@ -455,8 +486,9 @@ impl LeadRun<'_> {
         let (here, there) = if push { (from, to) } else { (to, from) };
         let abs = chuck_sandbox::resolve(here, &self.root).unwrap_or_else(|| self.root.join(here));
         let real = abs.canonicalize().unwrap_or_else(|_| abs.clone());
-        if secret_path(&abs) || secret_path(&real) {
-            let what = format!("{tag} {}", abs.display());
+        let inside = if push { chuck_sandbox::holds_secret(&real) } else { None };
+        if secret_path(&abs) || secret_path(&real) || inside.is_some() {
+            let what = format!("{tag} {}{}", abs.display(), inside.map(|p| format!(" (with {} in it)", p.display())).unwrap_or_default());
             if let Err(e) = self.allow(&what, crate::exec::LOGINS, Asks::Logins, "logins", "your saved logins, for this job") {
                 return bad(e);
             }
@@ -625,7 +657,7 @@ impl LeadRun<'_> {
                 // (a window is the user's: it is opened, and doesn't end with the job)
                 let app = !terminal && script.text.contains("__open '");
                 let (keys, typed) = std::sync::mpsc::channel();
-                let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), terminal, since: Default::default() };
+                let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal, since: Default::default() };
                 let clock = std::time::SystemTime::now();
                 let (stop, log, ended, root, mut env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
                 env.extend(keeper.as_ref().map(|k| k.env(self.ctx.cfg.access.no_limits())).unwrap_or_default());
@@ -692,12 +724,35 @@ impl LeadRun<'_> {
                 let (bytes, shown) = if verb == "key" {
                     let keys: Option<Vec<Vec<u8>>> = what.split_whitespace().map(key_bytes).collect();
                     match keys.filter(|k| !k.is_empty()) {
-                        Some(k) => (k.concat(), what.to_string()),
+                        Some(k) => {
+                            // what they make together, key by key, is read as the line it is before Enter sends it
+                            let mut line = r.line.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                            for b in &k {
+                                match (b.as_slice(), std::str::from_utf8(b)) {
+                                    (b"\r", _) => {
+                                        if let Err(e) = self.may_type(&line, &r.cmd) {
+                                            line.clear();
+                                            let _ = r.keys.lock().unwrap().send(vec![0x15]); // (what stands there is taken away)
+                                            *r.line.lock().unwrap_or_else(|e| e.into_inner()) = line;
+                                            return bad(e);
+                                        }
+                                        line.clear();
+                                    }
+                                    (b"\x7f", _) => { line.pop(); }
+                                    ([0..=8 | 10..=31], _) => line.clear(),
+                                    (_, Ok(t)) if !t.starts_with('\x1b') => line.push_str(t),
+                                    _ => {}
+                                }
+                            }
+                            *r.line.lock().unwrap_or_else(|e| e.into_inner()) = line;
+                            (k.concat(), what.to_string())
+                        }
                         None => return bad("[bg key: enter, tab, esc, space, backspace, up, down, left, right, pageup, pagedown, ctrl-c, or one character]".into()),
                     }
                 } else {
                     // typed into a shell this is a command like any other
-                    if let Err(e) = self.may_type(what, &r.cmd) {
+                    let begun = std::mem::take(&mut *r.line.lock().unwrap_or_else(|e| e.into_inner()));
+                    if let Err(e) = self.may_type(&format!("{begun}{what}"), &r.cmd) {
                         return bad(e);
                     }
                     let key = what.strip_prefix('$').and_then(|n| self.keys.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()));
@@ -802,7 +857,7 @@ impl LeadRun<'_> {
             }
         } else {
             let steps: Vec<(String, bool)> = body.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| {
-                let l = l.trim_start_matches(['-', '*', '•']).trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(['.', ')']).trim();
+                let l = step_of(l);
                 let done = l.starts_with("[x]") || l.starts_with("[X]");
                 (clip(l.trim_start_matches("[x]").trim_start_matches("[X]").trim_start_matches("[ ]").trim(), 200), done)
             }).filter(|(l, _)| !l.is_empty()).take(30).collect();
@@ -838,5 +893,21 @@ mod tests {
         assert_eq!(words("laptop '/tmp/a b' \"~/x y\""), ["laptop", "/tmp/a b", "~/x y"]);
         assert_eq!(words("  a  '' b"), ["a", "", "b"]);
         assert!(words("").is_empty());
+    }
+
+    #[test]
+    fn a_step_keeps_what_belongs_to_it() {
+        for (l, is) in [("- write it", "write it"), ("1. write it", "write it"), ("- 2) write it", "write it"), ("  • write it", "write it"), ("3D model of the house", "3D model of the house"), ("- 2FA for the login", "2FA for the login"),
+                        ("404 page", "404 page"), ("**Tests** first", "**Tests** first"), ("- [x] 1.5 litres of paint", "[x] 1.5 litres of paint"), ("1.5 litres of paint", "1.5 litres of paint"), ("--dry-run first", "--dry-run first")] {
+            assert_eq!(step_of(l), is, "{l}");
+        }
+    }
+
+    #[test]
+    fn keys_are_the_ones_meant() {
+        for (k, b) in [("G", "G"), ("g", "g"), ("Enter", "\r"), ("ctrl-c", "\x03"), ("Alt-x", "\x1bx"), ("shift-tab", "\x1b[Z"), ("End", "\x1b[F"), ("ž", "ž")] {
+            assert_eq!(key_bytes(k).as_deref(), Some(b.as_bytes()), "{k}");
+        }
+        assert!(key_bytes("rm").is_none() && key_bytes("").is_none());
     }
 }

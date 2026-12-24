@@ -156,6 +156,11 @@ fn jailed_out(out: &str) -> bool {
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \
     password, also where the computer has only `doas` or `su`. Those, `pkexec` and `run0` can't be answered here]";
 
+/// Why there is no sandbox here, and what would put it right.
+fn no_jail() -> String {
+    chuck_sandbox::jail_here().err().map_or("it is switched off".into(), |n| format!("{}. {}", n.why(), n.fix()))
+}
+
 /// Looks at something or checks it, with a program that could do more: a page
 /// that is fetched, the tests, a table that is read. (Not a wall: it ran.)
 fn shows(cmd: &str) -> bool {
@@ -546,7 +551,8 @@ impl Exec<'_> {
                 let jail = Jail::look(self.root);
                 let jail = if access == Access::Sandbox { jail.offline() } else { jail };
                 // (a few that look need what no jail gives: ping's raw socket, crontab's own group)
-                let bare = cmd.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "ping" | "traceroute" | "tracepath" | "crontab"));
+                static BARE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+                let bare = BARE.get_or_init(|| regex::Regex::new(r"(?:^|[;&|\n]\s*)(?:ping|traceroute|tracepath|crontab)\s").expect("valid regex")).is_match(cmd);
                 Ok((bwrap().filter(|_| self.sandbox.bwrap && !bare).map(|_| jail.wrap()), true))
             }
             Place::Computer(why) => {
@@ -748,8 +754,8 @@ impl Exec<'_> {
                 Ok((Some(j.wrap()), false))
             }
             Access::Full | Access::NoLimits => Ok((None, false)),
-            Access::SandboxNet | Access::Sandbox if !s.bwrap => Err("[not run: this folder is sandboxed but \
-                bubblewrap isn't installed — install bubblewrap, or change the folder's access]".into()),
+            Access::SandboxNet | Access::Sandbox if !s.bwrap => Err(format!("[not run: this folder is sandboxed, but \
+                {}. The user can change the folder's access]", no_jail())),
             Access::SandboxNet | Access::Sandbox => {
                 let mut j = Jail::new(self.root).keep_background();
                 if s.access == Access::Sandbox {
@@ -757,8 +763,8 @@ impl Exec<'_> {
                 }
                 Ok((Some(j.wrap()), false))
             }
-            Access::ReadOnly if !s.bwrap => Err("[not run: this is set to look only, and commands can only be \
-                kept from changing things inside bubblewrap, which isn't installed]".into()),
+            Access::ReadOnly if !s.bwrap => Err(format!("[not run: this is set to look only, and commands can only be \
+                kept from changing things in a sandbox, but {}]", no_jail())),
             Access::ReadOnly => Ok(look(Jail::new(self.root).keep_background().offline())),
         }
     }

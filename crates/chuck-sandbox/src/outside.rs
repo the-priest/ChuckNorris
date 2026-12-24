@@ -226,6 +226,9 @@ pub fn secrets_named(cmd: &str, root: &Path) -> Option<PathBuf> {
             return None;
         }
         let p = resolve(w, root).unwrap_or_else(|| tidy(&root.join(w)));
+        if w.contains(['*', '?', '[']) && crate::jail::glob_reaches_secret(&p) {
+            return Some(p);
+        }
         // a glob's fixed part, and never the whole home for a word that only starts there
         let p = PathBuf::from(p.to_string_lossy().split(['*', '?', '[']).next().unwrap_or(""));
         (p != h && crate::jail::secret_path(&p)).then_some(p)

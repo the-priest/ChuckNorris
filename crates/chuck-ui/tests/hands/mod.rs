@@ -183,9 +183,37 @@ pub fn press(w: &gtk::Widget, key: gdk::Key, mods: gdk::ModifierType) {
     }
 }
 
+/// Rows that a newer GTK makes hundreds of pixels too tall: there a horizontal box is at least as tall as the tallest of
+/// its children would be when nobody says how wide it is, and a grid with words in it takes that for "as narrow as you
+/// can be". (GTK 4.14, which this may run on, doesn't yet.)
+pub fn too_tall(on: &[gtk::Widget]) -> Vec<String> {
+    on.iter().filter_map(|w| w.downcast_ref::<gtk::Box>()).filter(|b| b.is_mapped() && b.width() > 0 && b.orientation() == gtk::Orientation::Horizontal && !b.is_homogeneous()).filter_map(|b| {
+        let way = gtk::Orientation::Vertical;
+        let tall = b.measure(way, b.width().max(b.measure(gtk::Orientation::Horizontal, -1).0)).1;
+        let child = std::iter::successors(b.first_child(), |c| c.next_sibling()).filter(|c| c.should_layout()).max_by_key(|c| c.measure(way, -1).0)?;
+        let least = child.measure(way, -1).0;
+        (least > tall + 6).then(|| {
+            let within: Vec<String> = std::iter::successors(Some(b.clone().upcast::<gtk::Widget>()), |w| w.parent()).take(5).map(|w| format!("{}.{}", w.type_().name(), w.css_classes().join("."))).collect();
+            format!("a row of {tall} px would be {least} px with a newer GTK: {} in {} «{}»", child.type_().name(), within.join(" < "), words(b.upcast_ref()))
+        })
+    }).collect()
+}
+
 /// What the toolkit complains about, each with what was done last (`now`).
 pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
     let wrong: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (n1, w1, mut told) = (now.clone(), wrong.clone(), std::collections::HashSet::new());
+    glib::timeout_add_local(std::time::Duration::from_millis(700), move || {
+        for t in on_screen().map(|(_, on)| too_tall(&on)).unwrap_or_default() {
+            let kind = t.split(": ").nth(1).and_then(|t| t.split(" «").next()).unwrap_or("").to_string();
+            if told.insert(kind) {
+                let at = n1.lock().unwrap().clone();
+                eprintln!("after {at}: {t}");
+                w1.lock().unwrap().push(format!("after {at}: {t}"));
+            }
+        }
+        glib::ControlFlow::Continue
+    });
     let (n2, w2) = (now.clone(), wrong.clone());
     glib::log_set_writer_func(move |level, fields| {
         if matches!(level, glib::LogLevel::Critical | glib::LogLevel::Warning | glib::LogLevel::Error) {
@@ -212,7 +240,7 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
             // that is dragged with nobody to manage it (GTK does that itself then, and loses count of what is pressed). And a tooltip
             // that asks one of GTK's own menus, as text fields have, for its place when it's closed (`mouse` looks after Chuck's).
             // And its file chooser: a home without bookmarks, and a drive that doesn't say how much room it has
-            let gtks = ["gdk_monitor_get_geometry", "GDK_IS_SURFACE (surface)' failed", "without a current allocation", "unexpected blinking", "Broken accounting of active state", "gtk-3.0/bookmarks", "Failed to measure available space"].iter().any(|m| said.contains(m));
+            let gtks = ["gdk_monitor_get_geometry", "GDK_IS_SURFACE (surface)' failed", "without a current allocation", "unexpected blinking", "Broken accounting of active state", "gdk_frame_timings_submitted", "gtk-3.0/bookmarks", "Failed to measure available space"].iter().any(|m| said.contains(m));
             if !gtks && !machine.iter().any(|m| said.contains(m)) {
                 let at = n2.lock().unwrap().clone();
                 eprintln!("{level:?} after {at}: {said}");

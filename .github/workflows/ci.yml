@@ -30,8 +30,16 @@ jobs:
       - name: What the tests use
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb xdotool bubblewrap poppler-utils tesseract-ocr ripgrep busybox-static zsh openssh-server tmux >/dev/null
-          # (Ubuntu keeps sandboxes from starting unless it knows the program)
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb xdotool bubblewrap poppler-utils tesseract-ocr ripgrep busybox-static zsh openssh-server tmux python3-numpy >/dev/null
+          # Ubuntu 24.04 forbids bubblewrap to make sandboxes. What Chuck tells people to do about it has to work:
+          # (chuck-sandbox/src/jail.rs, ALLOW)
+          box() { bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --unshare-net --die-with-parent true; }
+          rule=/etc/apparmor.d/bwrap-userns-restrict
+          if box; then echo "::warning::bubblewrap works here without the rule"; fi
+          sudo sh -c 'apt-get install -y apparmor-profiles && cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict' >/dev/null
+          if box; then echo "with the rule bubblewrap works"; else echo "::warning::the rule Chuck names for bubblewrap doesn't help"; fi
+          # (the tests make sandboxes inside of sandboxes: without the rule, and without what it is for)
+          sudo apparmor_parser -R $rule; sudo rm $rule
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       # (a new version of Chuck alone changes nothing that has to be built again)

@@ -353,7 +353,7 @@ impl Reading {
             }
             _ => return,
         };
-        let git = |args: &[String]| std::process::Command::new("git").arg("-C").arg(&at).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null())
+        let git = |args: &[String]| std::process::Command::new("git").args(["-c", "core.fsmonitor=false", "-C"]).arg(&at).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
         use std::os::unix::ffi::OsStrExt;
         let named_from = if verb == "clean" { at.clone() } else {

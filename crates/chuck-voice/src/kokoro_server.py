@@ -14,14 +14,15 @@ stays up. One JSON request per line on stdin:
 and one JSON reply per line on stdout: {"id": "7", "ok": true, "samples": N}
 or {"id": "7", "ok": false, "error": "..."}. The audio is written to "out" as
 raw 16-bit mono PCM at 24 kHz with no silence at its end: how long to pause
-after it is for whoever plays it to say. Between two sentences of one text it
-pauses as asked ("sentence", "comma", in seconds) where the engine can; "ready"
-says whether it does ("pauses").
+after it is for whoever plays it to say. Within one text rhythm.py places the
+pauses, as the model tells when each sound is said; one that doesn't is
+asked to pause between sentences ("sentence", "comma", in seconds) if the
+engine can; "ready" says whether it does either ("pauses").
 
 A language Kokoro doesn't speak has a voice of its own: with "model" (the
 .onnx of a Piper voice, its .onnx.json beside it) that one says the text.
 
-english.py (and its dictionaries) lie beside this script: how English is said.
+english.py (and its dictionaries) lie beside this script: how English is said. So does rhythm.py.
 """
 import inspect
 import json
@@ -29,8 +30,41 @@ import os
 import sys
 import unicodedata
 
+CALM = 22      # the way Kokoro says so many sounds is good for fewer, too
+
 _TYPES = {"tensor(float)": "float32", "tensor(double)": "float64", "tensor(int32)": "int32",
           "tensor(int64)": "int64"}
+
+
+def session(engine):
+    """What runs the model, whatever this version of kokoro-onnx calls it."""
+    return next((v for v in vars(engine).values() if hasattr(v, "get_inputs") and hasattr(v, "run")), None)
+
+
+class Timed:
+    """Kokoro, asked directly. The model tells when it says each sound; kokoro-onnx hands that on from 0.6 on only, and on a
+    Python newer than it knows pip installs a 0.4 without a word. So it is the same with every version."""
+
+    def __init__(self, np, engine):
+        self.np, self.sess, self.vocab = np, session(engine), engine.tokenizer.vocab
+        ins = {i.name for i in self.sess.get_inputs()}
+        self.ids = "input_ids" if "input_ids" in ins else "tokens"
+        outs = [o.name for o in self.sess.get_outputs()]
+        self.when = outs.index("duration")          # (ValueError: a model that doesn't)
+
+    def __call__(self, said, style, speed):
+        """-> the audio, and (from, to) of each sound of `said`, in seconds."""
+        np = self.np
+        if not 0 < len(said) <= 500:
+            raise LookupError(f"{len(said)} sounds")
+        ids = [self.vocab[c] for c in said]
+        row = np.asarray(style[min(len(ids), len(style)) - 1], dtype="float32").reshape(1, -1)
+        out = self.sess.run(None, {self.ids: np.array([[0, *ids, 0]], dtype="int64"), "style": row, "speed": np.array([speed], dtype="float32")})
+        audio, long = np.asarray(out[0], dtype="float32").ravel(), np.asarray(out[self.when]).ravel()
+        if len(long) != len(ids) + 2 or not long.sum():
+            raise LookupError("no times")
+        at = np.concatenate([[0], np.cumsum(long)]) * (len(audio) / float(long.sum()) / 24000)
+        return audio, [(float(at[i + 1]), float(at[i + 2])) for i in range(len(ids))]
 
 
 def fit_inputs(engine, np, want_speed):
@@ -39,8 +73,7 @@ def fit_inputs(engine, np, want_speed):
     (INVALID_ARGUMENT: Unexpected input data type), and truncate 0.97 to 0
     on the way; 0.6 reads the types itself. Wrapping the session's run makes
     every version work with the same model file."""
-    sess = next((v for v in vars(engine).values() if hasattr(v, "get_inputs") and hasattr(v, "run")),
-                None)
+    sess = session(engine)
     if sess is None:
         return False
     want = {i.name: _TYPES.get(i.type) for i in sess.get_inputs()}
@@ -199,17 +232,32 @@ def main():
             name, _, w = item.strip().partition(":")
             parts.append((name.strip(), float(w) if w else 1.0))
         total = sum(w for _n, w in parts) or 1.0
-        st = sum(engine.get_voice_style(n) * (w / total) for n, w in parts)
+        st = np.array(sum(engine.get_voice_style(n) * (w / total) for n, w in parts))
+        # (it has a way of its own for each length, and hurries through a word or two)
+        if len(st) > 60:
+            st[:CALM] = st[CALM]
         styles[spec] = st
         return st
 
     pauses = "sentence_pause" in inspect.signature(engine.create).parameters
+    try:
+        import rhythm
+        timed = Timed(np, engine)
+    except Exception:
+        timed = None
+
+    def paced(said, voice, speed):
+        """The sounds `said`, with the pauses that belong into them. (None: this model doesn't tell when it says what.)"""
+        try:
+            return rhythm.speak(np, lambda now: timed(now, voice, speed), said, 24000, speed, lambda a: trimmed(np, a))
+        except LookupError:
+            return None
     try:                                   # the first inference is the slow one: pay it now
         read("Ready.", "en-us", False)
         engine.create("Ready.", voice=style("am_michael"))
     except Exception:
         pass
-    print(json.dumps({"ready": True, "voices": sorted(engine.get_voices()), "pauses": pauses}), flush=True)
+    print(json.dumps({"ready": True, "voices": sorted(engine.get_voices()), "pauses": pauses or bool(timed)}), flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -235,9 +283,11 @@ def main():
                         raise
                     said, last[0] = "", f"{ex.__class__.__name__}: {ex}"
                 said = "".join(c for c in said if c in engine.tokenizer.vocab or c.isspace())
-                if said.strip():
-                    text, how["is_phonemes"] = said, True
-                audio, _sr = engine.create(text, voice=style(voice), speed=speed_now[0], lang=lang, **how)
+                audio = paced(said, style(voice), speed_now[0]) if timed and said.strip() else None
+                if audio is None:
+                    if said.strip():
+                        text, how["is_phonemes"] = said, True
+                    audio, _sr = engine.create(text, voice=style(voice), speed=speed_now[0], lang=lang, **how)
             audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:

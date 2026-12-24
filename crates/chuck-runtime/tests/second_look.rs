@@ -46,6 +46,22 @@ fn a_program_that_asks_is_answered_in_its_terminal() {
     let _ = std::fs::remove_dir_all(dir.with_extension("data"));
 }
 
+/// Typed key by key it is the line it makes, and is asked about before Enter sends it. (`cat` only says it back.)
+#[test]
+fn what_is_typed_key_by_key_is_read_as_the_line_it_makes() {
+    let dir = tmp("keys");
+    let (t, _, _) = run(&dir, RuntimeConfig::default(), &[
+        "```bg start box terminal\ncat\n```", "```bg key box G o o d enter```", "```bg key box g n o m e - s e s s i o n - q u i```\n```bg key box t space x enter```", "```bg key box o k a y enter```\n```bg log box```",
+        "```bg key box g n o m e - s e s s i o n -```\n```bg send box quit```", "Done."], "try the box");
+    assert!(t[2].contains("Good"), "{}", t[2]);
+    assert!(t[3].contains("needs the user's yes") || t[3].contains("didn't approve"), "{}", t[3]);
+    assert!(t[4].contains("okay") && !t[4].contains("quit x\r\ngnome") && t[4].matches("gnome-session-quit").count() <= 1, "it was never sent: {}", t[4]);
+    assert!(t[5].contains("needs the user's yes") || t[5].contains("didn't approve"), "{}", t[5]);
+    for e in ["", "store", "data"] {
+        let _ = std::fs::remove_dir_all(if e.is_empty() { dir.clone() } else { dir.with_extension(e) });
+    }
+}
+
 /// The same tool with something else in it is another step; the same step
 /// again and again is a circle.
 #[test]

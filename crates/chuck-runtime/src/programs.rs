@@ -56,6 +56,8 @@ pub struct Program {
     pub(crate) ended: Arc<Mutex<Option<i32>>>,
     /// What it's typed (an error once it no longer reads).
     pub(crate) keys: Mutex<std::sync::mpsc::Sender<Vec<u8>>>,
+    /// What was typed since the last Enter, key by key.
+    pub(crate) line: Mutex<String>,
     /// Is it in a terminal (Enter is a return there)?
     pub(crate) terminal: bool,
     /// Where its output was when it was last typed to: what a wait looks from.
@@ -189,7 +191,7 @@ mod tests {
     use super::*;
 
     fn one(says: &str) -> Program {
-        let p = Program { cmd: "serve".into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(std::sync::mpsc::channel().0),
+        let p = Program { cmd: "serve".into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(std::sync::mpsc::channel().0), line: Mutex::default(),
                           terminal: false, since: AtomicUsize::new(0) };
         p.log.lock().unwrap().push(says);
         p

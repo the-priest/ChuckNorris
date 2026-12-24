@@ -149,7 +149,7 @@ well, is [in the guide](docs/GUIDE.md#what-it-can-use), too.
 
 ## We try to break it, so that you don't
 
-A program that may do anything on your computer has to stand more than normal use. So more than 800 tests run on every single
+A program that may do anything on your computer has to stand more than normal use. So more than 900 tests run on every single
 version, and the hard ones are mean on purpose:
 
 - One **destroys a whole home folder** with every command that can, several at a time, then has Chuck bring it all back, and

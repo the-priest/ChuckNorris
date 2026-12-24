@@ -98,17 +98,10 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
                format!("today {} ({}) · this month {} ({})", chuck_model::fmt_usd(spend.today(now)), lim(dl),
                        chuck_model::fmt_usd(spend.month(now)), lim(ml))));
     // the sandbox, for real
-    match chuck_sandbox::bwrap() {
-        None => out.push(c("Sandbox", State::Warn, format!("bubblewrap is missing, so a project's commands can't be kept inside its folder: {}",
-            chuck_tools::packages::how("bubblewrap")))),
-        Some(b) => {
-            let ok = std::process::Command::new(&b).args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"])
-                .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
-            out.push(if ok { c("Sandbox", State::Ok, "bubblewrap works") } else {
-                c("Sandbox", State::Fail, "bubblewrap is installed but can't start a sandbox here (user namespaces off?)")
-            });
-        }
-    }
+    out.push(match chuck_sandbox::jail_here() {
+        Ok(_) => c("Sandbox", State::Ok, "bubblewrap works"),
+        Err(n) => c("Sandbox", State::Warn, format!("{}, so a project's commands can't be kept inside its folder. {}", n.why(), n.fix())),
+    });
     if let Some(f) = folder {
         out.push(c("This folder", State::Ok, format!("{} · {}", f.display(), setup::access_of(&s, f).label())));
     }

@@ -51,6 +51,7 @@ Three ideas hold it together:
 | `mail` | the user's mail and calendar: asked for once, found and read through `chuck-mail`, answered with a draft in their own program |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
 | `backup` | the user's second AI: takes over while the first can't answer, gives the work back, and is asked when the first is stuck (`second::opinion`) |
+| `moving` | Chuck in one file, packed and brought in again (`chuck export`, `chuck import`, `window/moving` in the window); `moving/lock` closes it with a password |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
 | `make` | pictures (`draw`), keys it uses and never sees (`secret`), time to think (`think`) |
 | `extras`, `daemon` | pictures and videos shown, reminders, scheduled jobs |
@@ -188,7 +189,7 @@ A file with a password is opened into a place only the job reads, worked on ther
 | `chuck-code` | language servers, the map of a project, search by what code does |
 | `chuck-store` | settings, conversations, the ledger, checkpoints, memory, spending, logs |
 | `chuck-mcp` | tool servers (MCP), of all three generations of the protocol: `pipe` (one that is a program here), `web` (one on the web: answers as they come, sessions, streams taken up again), `signin` (OAuth 2.1 with PKCE in the user's browser; passes kept in `mcp-logins.json`), `config` (mcp.json, other programs' lists, well-known services). `Manager` keeps what runs in line with the file |
-| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends, so the voice pauses there and nowhere else. `tongue`: which language a text is in; `voices`: who reads it; `english.py`: the sounds of an English text in the alphabet Kokoro was trained on (Misaki's dictionaries, packed in `src/words`, a few rules for words said in two ways, espeak-ng for the rest); `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `listen`: the microphone, cut into sentences and written down as you speak (`stt_server.py`); `hear`: recordings written down, by a model that knows their language |
+| `chuck-voice` | speaking and listening. A reply is cut where a sentence ends; `rhythm.py` sets every pause in it by the kind of mark and what stands around it, in the times the voice's model gives for each sound (`kokoro_server.py` asks the model itself, whatever version of kokoro-onnx is there). `cited`: sources, which are for reading and not for hearing; `tables`: what is said of a table. `tongue`: which language a text is in; `voices`: who reads it; `english.py`: the sounds of an English text in the alphabet Kokoro was trained on (Misaki's dictionaries, packed in `src/words`, a few rules for words said in two ways, espeak-ng for the rest); `clean` and `other`: what is said for signs, dates and numbers, in English and elsewhere. `listen`: the microphone, cut into sentences and written down as you speak (`stt_server.py`); `hear`: recordings written down, by a model that knows their language |
 
 Each job has its own OS thread and talks to the window over channels. There is no async runtime: a
 blocking read of a stream is simple and costs nothing while it waits.

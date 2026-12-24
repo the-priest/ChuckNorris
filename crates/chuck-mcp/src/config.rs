@@ -251,6 +251,26 @@ pub fn put(path: &Path, name: &str, s: &Spec) -> Result<(), String> {
     })
 }
 
+/// The same, switched off, if there is none of that name.
+pub fn put_off(path: &Path, name: &str, s: &Spec) -> Result<(), String> {
+    if !name_ok(name) {
+        return Err(format!("{name:?} can't be a server's name"));
+    }
+    edit(path, |m| {
+        let mut v = s.as_json();
+        v["disabled"] = json!(true);
+        m.entry(name).or_insert(v);
+        Ok(())
+    })
+}
+
+/// The servers in what such a file holds, to be looked at or changed.
+pub fn each_mut(v: &mut Value) -> Vec<(String, &mut Value)> {
+    let under = UNDER.iter().copied().find(|k| v.get(k).is_some());
+    let list = match under { Some(k) => v.get_mut(k), None => Some(v) };
+    list.and_then(Value::as_object_mut).into_iter().flatten().map(|(k, v)| (k.clone(), v)).collect()
+}
+
 pub fn remove(path: &Path, name: &str) -> Result<(), String> {
     edit(path, |m| m.remove(name).map(|_| ()).ok_or_else(|| format!("there is no server {name}")))
 }

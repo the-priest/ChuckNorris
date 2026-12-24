@@ -52,7 +52,8 @@ back where it was. Keeping it takes no time, and no room until it is really gone
 keep (too big a file on another disk, a database, a container's data), it asks. Caches, `node_modules`, the Trash and what
 the job made itself aren't kept, and neither is what a program deletes by itself, without `rm` or a command Chuck can read.
 
-Neither is a backup: it all lies on the same disk. Snapshots nobody used for 90 days are deleted.
+Neither is a backup: it all lies on the same disk. Snapshots nobody used for 90 days are deleted. For Chuck itself there is
+[one file to take along](#take-chuck-with-you).
 
 ## What it may do without asking
 
@@ -90,7 +91,8 @@ Set it from the button in the box you type in, for everything or for one project
 
 In a project that asks first or stays inside its folder, commands run in
 [bubblewrap](https://github.com/containers/bubblewrap): the rest of the system is read-only, and your keys, keyrings
-and browser profiles are hidden.
+and browser profiles are hidden. Ubuntu 24.04 and what is built on it (Mint 22, Pop!_OS) forbid bubblewrap that, until you allow it: `chuck
+doctor` names the one line for it. Until then "asks first" goes on without those walls, and the stricter kinds of access refuse commands.
 
 **Who Chuck talks to.** There is no account and no telemetry. It connects to:
 
@@ -116,8 +118,8 @@ and browser profiles are hidden.
 | **Several at once** | helpers look into different questions at the same time and report back |
 | **Skills** | 169 how-tos built in, used by themselves, and as many more as you like: see below |
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
-| **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month |
-| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. All on your machine |
+| **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month. Say the time as you would to a person: "in 2 weeks at 9", "friday at 3pm", "christmas eve at 18:00" |
+| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. Sources, addresses and code stay on the screen. All on your machine |
 | **Your services** | Notion, Todoist, Canva, GitLab, Stripe and whatever else has a tool server (MCP): see [below](#tool-servers) |
 
 <img src="../assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
@@ -424,6 +426,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck remind 'friday at 9: call the bank'` · `chuck job 'every sunday at 19: tidy my Downloads'` | a reminder · a job done by itself then |
 | `chuck watch on` · `daemons` · `inbox` | background jobs, and what they reported |
 | `chuck doctor` · `bench` | is everything all right · is the AI good enough |
+| `chuck export [FILE]` · `chuck import FILE` | Chuck as you made it, in one file (`--keys`: with your API keys, behind a password) · bring one in |
 | `chuck ledger` · `update` | what was run · the newest Chuck |
 
 `chuck help` lists it all. Exit status: 0 done, 2 not finished (with what is missing), 1 failed.
@@ -484,6 +487,26 @@ sh install.sh
 **Updating.** When there is a newer version, a row on the left of the window says so, and a click puts it in. `/update`
 and `chuck update` do the same. Settings, keys, conversations and memory stay. A version that was just pushed is tested
 first, so it takes about 10 minutes to arrive.
+
+### Take Chuck with you
+
+Chuck as you made it fits in one file: settings, conversations and the pictures in them, memory, how-tos, your rules, devices, tool
+servers and what is scheduled. Settings › About › Another computer › **Pack it**, or:
+
+```bash
+chuck export
+```
+
+On the other computer, choose **I have a packed Chuck** on the first screen, **Bring in** in Settings › About, or `chuck import FILE`. You see
+what is in it before anything happens.
+
+- It is a backup, too: keep one somewhere else than on this disk.
+- Your conversations are in it, so keep it to yourself. API keys are left out. If you want them along (`--keys`), the file is closed with a
+  password, and without that nobody opens it, not even you.
+- What is on the other computer already stays. Chuck looks, sounds and works as it did on the first, but gets no more access than it
+  has there.
+- Tool servers and scheduled jobs come switched off, so that nothing runs before you have looked. Sign-ins to websites and to tool servers
+  never go along. Neither do your projects and files, nor the voice itself (`chuck voice install` gets it).
 
 ### Uninstalling
 

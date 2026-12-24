@@ -12,6 +12,7 @@ mod fold;
 mod fresh;
 mod help;
 mod menus;
+mod moving;
 mod plan;
 mod settings;
 mod side;
@@ -1064,7 +1065,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
         speak(st, &reply);
     } else {
         if st.aloud() {
-            speak(st, &format!("{kind}. {}", reply.split("\n\n").next().unwrap_or("")));
+            speak(st, &format!("{kind}. {reply}"));
         }
         if matches!(report.outcome, Outcome::Paused { .. }) {
             attention(st, "Chuck had to stop", &reply.replace("**", ""));
@@ -1675,6 +1676,8 @@ fn open_palette(shared: &Shared, query: &str) {
         it("What was spent", "Settings", "cost money budget tokens", "", run("/cost")),
         it("Does everything Chuck needs work?", "Settings", "doctor diagnose", "", run("/doctor")),
         it("Try the AI out: twelve small jobs", "Settings", "bench benchmark test score model", "", run("/bench")),
+        it("Take Chuck to another computer", "Settings", "export backup pack move copy save everything", "", with(moving::pack)),
+        it("Bring in a packed Chuck", "Settings", "import restore move from another computer", "", with(moving::bring)),
         it("Update Chuck", "Settings", "upgrade version newest", "", run("/update")),
         it("Every command and key", "Settings", "help keys slash shortcuts", "F1", run("/help")),
     ];
@@ -2216,13 +2219,24 @@ pub fn build(app: &adw::Application, opts: Options) {
     outer.bind_property("show-sidebar", &chats_btn, "visible").invert_boolean().sync_create().build();
     // (a side that is put away stays where nobody sees it, the keyboard with it: that goes back to where one writes)
     for split in [&outer, &split] {
-        let input = input.clone();
-        split.connect_show_sidebar_notify(move |s| {
+        // (the side on the right is another one in every conversation)
+        fn in_side(s: &adw::OverlaySplitView) -> bool {
             let at = s.root().and_downcast::<gtk::Window>().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
-            // (the one on the right is another one in every conversation)
-            if !s.shows_sidebar() && s.sidebar().zip(at).is_some_and(|(side, a)| a.is_ancestor(&side)) {
-                input.grab_focus();
-            }
+            s.sidebar().zip(at).is_some_and(|(side, a)| a.is_ancestor(&side))
+        }
+        // (a newer libadwaita has put it on some button already when it says that the side is gone: what counts is where it was before)
+        let was = Rc::new(Cell::new(false));
+        let w2 = was.clone();
+        split.connect_root_notify(move |s| {
+            let (Some(win), s, was) = (s.root().and_downcast::<gtk::Window>(), s.downgrade(), w2.clone()) else { return };
+            win.connect_focus_widget_notify(move |_| {
+                let (s, was) = (s.clone(), was.clone());
+                crate::next(move || if let Some(s) = s.upgrade() { was.set(in_side(&s)) });
+            });
+        });
+        let input = input.clone();
+        split.connect_show_sidebar_notify(move |s| if !s.shows_sidebar() && (in_side(s) || was.take()) {
+            input.grab_focus();
         });
     }
     let keep = |on: bool| {

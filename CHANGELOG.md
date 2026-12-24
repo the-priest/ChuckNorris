@@ -1,5 +1,43 @@
 # Changelog
 
+## 19.22.0
+
+- **The voice reads like a person now.**
+  - It no longer reads sources. "According to Reuters" stays, as you'd say it; `(Reuters, BBC)`, `[1]`, "Source: …", web addresses and lists of links at the end aren't read, in
+    about ninety ways of writing them.
+  - It pauses where a person does, and as long: a little at a comma, longer at a full stop, longest between two paragraphs, a bit more after a long sentence than after a short one.
+    Stops in the middle of a thought are taken out, and "Is it done? Yes." is no longer said in one go. The times are measured in the voice's own sound.
+  - On computers with Python 3.14 (Arch, the newest Fedora and Ubuntu) pip quietly installed an older voice engine that knew nothing of all that, so what was better about the
+    pauses before never got there. It works the same with every version now.
+  - Words it said wrong: "skies" was "skeez" and "babies" were "bobbies", and so were hundreds that end like them; Maria, Karen, Pierre, Los Angeles; "résumé".
+  - Small tables are read, row by row. Of a big one it says what it is about, and that it is on the screen.
+- **A call reads the whole answer.** Only what stood above the first line across was read, notes on the way were cut to two sentences, and a new answer cut off the one before. Now all
+  of it is read, one after the other. Say something, and it stops to listen.
+- **Take Chuck with you.** Settings › About › Another computer, Ctrl+K, or `chuck export` in a terminal: your settings, conversations with their pictures, memory, how-tos, rules, devices, tool
+  servers and schedules go into one file. On the other computer the first screen takes it, or `chuck import FILE`. It is a backup, too. API keys go along only if you want, and then the
+  file is closed with a password. What is there already stays, nothing gets more access than it has, and tool servers and scheduled jobs come switched off until you have looked.
+- **The big empty box under Goals.** With the newest GTK (Arch has it) a goal of a few lines stood in a box as tall as its words would be with one letter to a line. Chuck was built and
+  tested with an older one, where that doesn't happen. Every test of the window looks for it now, and the window is tried with the newest GTK, too.
+- **Ubuntu 24.04, and what is built on it (Mint 22, Pop!_OS, Zorin OS 18):** the system forbids bubblewrap to make sandboxes, and Chuck only looked whether it is installed. With
+  "Ask outside the folder" and stricter access every command failed, and so did what helpers and watchers look up. (With full access, which is the default, commands ran.) Chuck tries
+  it now, goes on without where it may, and says what puts it right: Ubuntu's own rule for bubblewrap, in one line. `chuck doctor` shows it.
+- **Times are understood as you mean them.** "On 24 december next year" was set for every year, "in a month" for every month, "in a week at 9" for tomorrow, "monday, wednesday and friday at 18"
+  only once, and "once a day at 8" twice a day. They are right now, and a lot more is understood: "in 2 weeks at 9", "friday in two weeks", "a week from friday", "in 1.5 hours", "first thing
+  tomorrow", "christmas eve at 18:00", "24/12/2026 18:30", `2026-12-24T18:30`. "At 5" is the next five o'clock there is, not the one in the night. What can be read in two ways (5/6/2026, or "monday 25
+  december" when that is a friday) is asked about, and a date in another year says which.
+- **What only looks is told apart better.** Before Chuck runs a command without asking, plain code reads whether it only looks at things. Written in odd ways, some that change things got through: `ls;(…);ls`,
+  `>|`, `$'\\''`, `{-delete,-print}`, a program called `./ls`, `sort --compress-program=…`, `rg --pre`, and about sixty options like them. Where the sandbox works they could do no harm even so, but on a
+  phone or a server there is none. Now a test throws tens of thousands of random commands at that reader and really runs what it lets through, in five shells, with a tripwire beside it.
+- More places are known to hold logins, and are asked about before a command or a copy to a phone takes them: Firefox, Chrome and others as Ubuntu and Flathub install them, Edge, Vivaldi, LibreWolf,
+  Zen, password managers, wallets, and the sign-ins of a dozen command-line tools. `~/.s*/id*` counts as well, and so does a folder with one of them in it.
+- What the AI types into a running program key by key is read as the line it makes before Enter goes out. A capital letter arrives as one, and Home, End, Delete, F1 to F10 and Alt work, too.
+- A step like "3D model" or "404 page" lost its number in the plan.
+- `df --output=…`, `lsblk --output …`, `journalctl --output=json` and `top -bn1` are taken for what they are: looking.
+- With the newest GTK, F9 left the keyboard on some button when it closed the side it was in. It goes back to the message box, as before.
+- The small windows that ask something have proper buttons now, as everywhere else in Chuck, and look the same on every system.
+- "Give this conversation a name" no longer leaves `/rename` behind in the conversation, and says so when there is nothing to name yet.
+- A damaged conversation that came from a terminal lost its name when Chuck put it back together, or got the name of something in it.
+
 ## 19.21.0
 
 - **A second AI**, if you like: Settings › AI › A second AI, or `chuck second openrouter` in a terminal. Another service, another model of the same one, or one on this computer.

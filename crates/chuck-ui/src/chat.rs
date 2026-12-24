@@ -411,9 +411,30 @@ fn salvage(text: &str) -> Option<Saved> {
         serde_json::Deserializer::from_str(&text[i..]).into_iter::<String>().next()?.ok()
     };
     let one = |key: &str| one_in(text, key);
-    // (its own name is before all that was said, where others have one, too)
+    // Its own name, and not one of something in it: what stands on the outermost level, as far as the file is in one piece.
+    let own = {
+        let (mut level, mut at, b) = (0usize, 0, text.as_bytes());
+        loop {
+            match b.get(at) {
+                None => break None,
+                Some(b'"') if level == 1 && text[at..].starts_with("\"name\":\"") => break one_in(&text[at..], "name"),
+                Some(b'"') => {
+                    at += 1;
+                    while b.get(at).is_some_and(|c| *c != b'"') {
+                        at += 1 + usize::from(b[at] == b'\\');
+                    }
+                }
+                Some(b'{' | b'[') => level += 1,
+                Some(b'}' | b']') => level = level.saturating_sub(1),
+                _ => {}
+            }
+            at += 1;
+        }
+    };
+    // (where it isn't: before all that was said, or after it, as a terminal and an import write it)
     let head = &text[..text.find("\"history\":[").unwrap_or(0)];
-    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), name: one_in(head, "name").unwrap_or_default(), plan_first: head.contains("\"plan_first\":true"), planned: one_in(head, "planned").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), at_work: one("at_work"), ..Saved::default() };
+    let tail = &text[text.rfind("],\"id\":\"").or_else(|| text.rfind("],\"name\":\"")).unwrap_or(text.len())..];
+    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), name: own.or_else(|| one_in(head, "name")).or_else(|| one_in(tail, "name")).unwrap_or_default(), plan_first: head.contains("\"plan_first\":true"), planned: one_in(head, "planned").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), at_work: one("at_work"), ..Saved::default() };
     remembered(&mut s);
     (!s.entries.is_empty()).then_some(s)
 }
@@ -954,6 +975,19 @@ pub fn ago(t: std::time::SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_one_keeps_its_name_wherever_it_stands() {
+        for whole in [r#"{"folder":"/x","id":"18f4","name":"The boat","history":[["user","it leaks"]],"entries":[{"k":"user","text":"it leaks"}],"no":1x}"#,
+                      r#"{"entries":[{"k":"user","text":"my \"name\":\"Bob\""},{"k":"of tomorrow","name":"no"}],"folder":"/x","history":[["user","it leaks"]],"id":"18f4","name":"The boat"}"#,
+                      // (broken in the middle of what was said, the name behind it)
+                      r#"{"entries":[{"k":"user","text":"it leaks"},{"k":"lead","te],"folder":"/x","history":[["user","it leaks"]],"id":"18f4","name":"The boat"}"#,
+                      r#"{"entries":[{"k":"user","text":"it leaks"},{"k":"of tomorrow"}],"folder":"/x","history":[["user","it leaks"]],"name":"The boat"}"#] {
+            let (s, good) = read(whole.as_bytes());
+            let s = s.unwrap();
+            assert_eq!((s.name.as_str(), s.folder.as_str(), good, s.entries.is_empty()), ("The boat", "/x", false, false), "{whole}");
+        }
+    }
 
     #[test]
     fn a_title_is_a_line_and_not_a_page() {

@@ -157,13 +157,17 @@ fn a_public_key_is_for_everybody() {
     std::fs::write(h.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA-PUBLIC me@box\n").unwrap();
     std::os::unix::fs::symlink(h.join(".ssh/id_ed25519"), h.join(".ssh/looks_like.pub")).unwrap();
     // (hidden, it would look as if there were none, and a new one would be made in its place)
-    let ask = "```bash\ncat ~/.ssh/id_ed25519.pub\n```\n```read ~/.ssh/id_ed25519.pub```\n```bash\ntest -s ~/.ssh/id_ed25519.pub && echo ONE IS THERE\ngrep -rh PRIVATE ~/.s*\n```";
+    let ask = "```bash\ncat ~/.ssh/id_ed25519.pub\n```\n```read ~/.ssh/id_ed25519.pub```\n```bash\ntest -s ~/.ssh/id_ed25519.pub && echo ONE IS THERE\ngrep -rhs PRIVATE ~/.??*\n```";
     for access in [Access::Full, Access::Guarded, Access::Sandbox] {
         let model = Arc::new(Scripted::new().replies([ask, "Read."]));
         let (_, asked, _) = run(RuntimeConfig { access, ..cfg("public") }, &model, "what is my public key?", Some(vec![]));
         let fb = said(&model.seen.lock().unwrap()[1]);
         assert!(asked.is_empty() && fb.matches("AAAA-PUBLIC").count() == 2 && fb.contains("ONE IS THERE\n") && !fb.contains("PRIVATE KEY MATERIAL"), "{access:?}: {asked:?} {fb}");
     }
+    // (named with a star it is named all the same)
+    let model = Arc::new(Scripted::new().replies(["```bash\ngrep -rh PRIVATE ~/.s*/id*\n```", "Not read."]));
+    let (_, asked, _) = run(RuntimeConfig { access: Access::Full, ..cfg("public") }, &model, "what is in there?", Some(vec!["no"]));
+    assert!(asked.len() == 1 && !said(&model.seen.lock().unwrap()[1]).contains("KEY MATERIAL"), "{asked:?}");
     if std::process::Command::new("ssh-keygen").arg("-?").output().is_ok() {
         let model = Arc::new(Scripted::new().replies(["```bash\nssh-keygen -q -t ed25519 -N '' -f ~/.ssh/for_github && cat ~/.ssh/for_github.pub\n```", "Made."]));
         let (_, asked, _) = run(RuntimeConfig { access: Access::Full, ..cfg("public") }, &model, "make me a key for GitHub", Some(vec![]));

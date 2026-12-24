@@ -265,12 +265,17 @@ impl Registry {
 /// "me in 20 minutes to look at the oven", "call mum tomorrow at 9": the time
 /// and the thing, as people say it, without a colon. None: no time in it.
 fn said_plainly(arg: &str, now: f64) -> Option<(String, String)> {
-    const BEGINS: &[&str] = &["in", "at", "on", "every", "each", "tomorrow", "today", "tonight", "next", "daily", "hourly", "weekly", "monthly", "when", "weekdays"];
+    const BEGINS: &[&str] = &["in", "at", "on", "every", "each", "tomorrow", "today", "tonight", "next", "this", "daily", "nightly", "hourly", "weekly", "monthly", "yearly", "when", "weekdays", "weekends", "once", "twice", "from", "mon-fri"];
     let words: Vec<&str> = arg.split(' ').filter(|w| !w.is_empty()).collect();
     let words = if words.first().is_some_and(|w| w.eq_ignore_ascii_case("me")) { &words[1..] } else { &words[..] };
     let n = words.len();
-    let begins = |w: &str| BEGINS.contains(&w.to_lowercase().as_str()) || when::a_day(&w.to_lowercase());
-    let time = |w: &[&str]| w.first().is_some_and(|w| begins(w)) && !w.join(" ").contains('\n') && parse_when(&w.join(" "), now).is_ok();
+    let low = |w: Option<&&str>| w.map(|w| w.to_lowercase().trim_end_matches(',').to_string()).unwrap_or_default();
+    // (monday, · first thing tomorrow · the day after tomorrow · 13 january · a week from friday · 2027-01-05T09:30)
+    let begins = |w: &[&str]| {
+        let (a, b, c) = (low(w.first()), low(w.get(1)), low(w.get(2)));
+        BEGINS.contains(&a.as_str()) || when::a_day(&a) || a == "first" && b == "thing" || a == "the" && b == "day" || when::a_date(&a, &b) || matches!(c.as_str(), "from" | "after") && matches!(b.trim_end_matches('s'), "day" | "week")
+    };
+    let time = |w: &[&str]| begins(w) && !w.join(" ").contains('\n') && parse_when(&w.join(" "), now).is_ok();
     // (a number after the time may belong to what is to be done: "on monday 5 people come")
     let its_own = |i: usize| words[i - 1].parse::<u32>().is_err() || i < 2 || matches!(words[i - 2].to_lowercase().as_str(), "at" | "in") || when::a_month(&words[i - 2].to_lowercase());
     if time(words) {
@@ -282,11 +287,18 @@ fn said_plainly(arg: &str, now: f64) -> Option<(String, String)> {
     };
     let when_first = n > 1 && words[0].eq_ignore_ascii_case("when");
     let first = (1..n).filter(|i| its_own(*i) && time(&words[..*i]));
-    if let Some(i) = if when_first { first.min() } else { first.max() } {
+    if let Some(mut i) = if when_first { first.min() } else { first.max() } {
+        // ("once a week to": the last word is no part of the time)
+        while i > 1 && matches!(low(words.get(i - 1)).as_str(), "to" | "that" | "about" | "and") {
+            i -= 1;
+        }
         return Some((words[..i].join(" "), what(&words[i..])));
     }
-    let i = (1..n).find(|i| time(&words[*i..]))?;
-    Some((words[i..].join(" "), what(&words[..i])))
+    // (food for friday, the letter before monday: that day is no time to be told at)
+    let i = (1..n).filter(|i| !matches!(low(words.get(i - 1)).as_str(), "for" | "before" | "until" | "till" | "since" | "than" | "after")).find(|i| time(&words[*i..]))?;
+    // (to be done by friday: said on that day, and whole)
+    let whole = matches!(low(words.get(i - 1)).as_str(), "by" | "of" | "from");
+    Some((words[i..].join(" "), what(if whole { words } else { &words[..i] })))
 }
 
 /// "<when>: <what>" -> (trigger, what). Err: how to write it.
@@ -307,7 +319,7 @@ pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
         _ if { plain = said_plainly(arg.trim(), now); plain.is_some() } => plain.as_ref().map(|(a, b)| (a.as_str(), b.as_str())).expect("it is"),
         Some(i) => (&arg[..i], &arg[i + 1..]),
         None if parse_when(arg, now).is_ok() => return Err("say what, too, e.g. `every day at 9: check the disk`".into()),
-        None => return Err("write it as <when>: <what>, e.g. `every day at 9: check the disk`".into()),
+        None => return Err(when::two_ways(arg).unwrap_or_else(|| "write it as <when>: <what>, e.g. `every day at 9: check the disk`".into())),
     };
     let what = what.trim();
     if what.is_empty() {
@@ -321,6 +333,11 @@ pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
         }
     }
     Ok((trig, what.to_string()))
+}
+
+/// Does what it waits for only look? (Its command runs again and again, with nobody there.)
+pub fn only_looks(when: &Value) -> bool {
+    when::command(when).is_none_or(|c| read_only_problem(c, chuck_sandbox::bwrap().is_none()).is_empty())
 }
 
 /// A report, filed. Newest last; the oldest go past `keep`.
@@ -455,12 +472,18 @@ mod tests {
                                    ("me to call mum tomorrow at 9", "tomorrow at 9", "call mum"), ("every day at 9 check the disk", "every day at 9", "check the disk"),
                                    ("tomorrow at 9:30 call the bank: it is open then", "tomorrow at 9:30", "call the bank: it is open then"), ("at 5 pm that the shop closes", "at 5 pm", "the shop closes"),
                                    ("on monday 5 people come", "on monday", "5 people come"), ("when /etc/hosts changes say what changes in it", "when /etc/hosts changes", "say what changes in it"),
+                                   ("me to go running monday, wednesday and friday at 18", "monday, wednesday and friday at 18", "go running"), ("me monday, wednesday and friday at 18 to go running", "monday, wednesday and friday at 18", "go running"),
+                                   ("send the invoice first thing tomorrow", "tomorrow at 9", "send the invoice"), ("me first thing tomorrow to send the invoice", "tomorrow at 9", "send the invoice"), ("me the day after tomorrow to call the bank", "the day after tomorrow", "call the bank"),
+                                   ("me once a week to back up my photos", "every week", "back up my photos"), ("me in 2 weeks at 9 to call Mum", "in 2 weeks at 9", "call Mum"), ("dentist 13 june at 10:15", "13 june at 10:15", "dentist"), ("the dentist june 13 at 10:15", "13 june at 10:15", "the dentist"),
+                                   ("me a week from friday to return the books", "a week from friday", "return the books"), ("return the books 3 days after 24 december", "27 december", "return the books"), ("2026-12-31T23:55:00 happy new year", "2026-12-31T23:55", "happy new year"),
+                                   ("me to finish the report by friday", "friday", "finish the report by friday"), ("buy food for friday tomorrow", "tomorrow", "buy food for friday"), ("buy a christmas tree on 20 december", "20 december", "buy a christmas tree"), ("water the plants every day from monday to friday at 9", "mon-fri at 9", "water the plants"),
                                    ("water the plants in 3 hours", "in 3 hours", "water the plants"), ("on 5 march call mum", "on 5 march", "call mum")] {
             assert_eq!(split_spec(said, now), parse_when(when, now).map(|t| (t, what.to_string())), "{said}");
         }
-        for no in ["read chapter 5", "water the plants", "look at the oven", "", "me", "tomorrow at 9"] {
+        for no in ["read chapter 5", "water the plants", "look at the oven", "", "me", "tomorrow at 9", "buy food for friday", "buy a present for christmas", "meet May", "finish it before monday", "read the first thing on the list"] {
             assert!(split_spec(no, now).is_err(), "{no}: {:?}", split_spec(no, now));
         }
+        assert!(split_spec("me on 5/6/2026 to see the dentist", now).unwrap_err().contains("two different days"));
         assert!(split_spec("whenever: x", now).unwrap_err().contains("say when"));
         assert!(split_spec("when `rm -rf ~/x` changes: y", now).unwrap_err().contains("must only look"));
         assert!(split_spec("every 1h", now).is_err());
