@@ -208,6 +208,78 @@ fn set_to_look_only_a_command_can_look_but_not_change() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// "Plan it first": it may look at everything and is held back from changing anything, whatever it tries; what it says at
+/// the end is the plan, however it says it; and once the user says yes, that plan is what the job is.
+#[test]
+fn a_plan_changes_nothing_and_a_yes_carries_it_out() {
+    let dir = tmp("plan");
+    std::fs::write(dir.join("a.py"), "def f():\n    return 1\n").unwrap();
+    let plan = "f returns 1 and should return 2.\n\n1. `a.py`: return 2\n2. `test_a.py`: a test for it\n\nChecked with python3. I'll start with a.py.";
+    for (n, end) in [plan.to_string(), format!("```done\n{plan}\n```")].into_iter().enumerate() {
+        let model = Arc::new(Scripted::new().replies([
+            // it can't wait (and nobody is asked about what isn't done yet)
+            "```write a.py\ndef f():\n    return 2\n```\n```bash\necho gone > a.py; echo made > b.py\n```\n```pc\nsystemctl stop chuck-has-no-such-unit\n```\n```calendar add\nTitle: it\nWhen: 2027-01-15\n```\n```bash\ncat a.py\n```",
+            // says it would, and doesn't
+            "Let me look at the tests first.",
+            end.as_str(),
+        ]));
+        let mut job = Job::new("make f return 2", &dir);
+        job.planning = true;
+        let (etx, erx) = channel();
+        let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), check_facts: true, access: chuck_sandbox::Access::Guarded, ..RuntimeConfig::default() }, Events(Some(etx)));
+        let (report, _) = run_within(20, rt, job);
+        let events: Vec<Event> = erx.try_iter().collect();
+        assert_eq!(report.outcome, Outcome::Answered { text: plan.into() }, "{n}");
+        assert!(!events.iter().any(|e| matches!(e, Event::Confirm { .. })), "{events:?}");
+        let waits: Vec<_> = events.iter().filter_map(|e| if let Event::Action { tool, arg, ok, summary, .. } = e { Some(chuck_runtime::words::did(tool, arg, *ok, summary)) } else { None }).filter(|d| d.held()).map(|d| d.what).collect();
+        assert_eq!(waits, ["a.py", "systemctl stop chuck-has-no-such-unit", "an appointment"]);
+        assert!(report.checkpoint.is_none() && chuck_runtime::plan::is_one(plan));
+        assert_eq!(std::fs::read_to_string(dir.join("a.py")).unwrap(), "def f():\n    return 1\n");
+        assert!(!dir.join("b.py").exists());
+        let seen = model.seen.lock().unwrap();
+        assert!(last_user(&seen[0]).contains("Only the plan for now") && text(&seen[0].messages[0]).contains("LOOK ONLY"));
+        let fb = last_user(&seen[1]);
+        assert!(fb.contains("look only") && fb.contains("return 1"), "{fb}");
+        assert_eq!(seen.len(), 3);
+    }
+    // yes: the job is the plan, and is held to what every job is held to
+    let model = Arc::new(Scripted::new().respond(|r| {
+        let l = last_user(r);
+        if r.messages.len() == 2 {
+            assert!(l.starts_with("make f return 2") && l.contains("2. `test_a.py`: a test for it") && !l.contains("Only the plan"), "{l}");
+            return "```criteria\n- f returns 2 :: verify: python3 -c 'import a; assert a.f() == 2'\n```\n```write a.py\ndef f():\n    return 2\n```".into();
+        }
+        "```done\nf returns 2.\n```".into()
+    }));
+    let rt = Runtime::new(model.clone(), RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events::none());
+    let (report, _) = run_within(20, rt, Job::new(chuck_runtime::plan::go("make f return 2", plan, "do it"), &dir));
+    assert!(matches!(report.outcome, Outcome::Done { .. }), "{:?}", report.outcome);
+    assert_eq!(std::fs::read_to_string(dir.join("a.py")).unwrap(), "def f():\n    return 2\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plan that was cut off is still only a plan when it goes on.
+#[test]
+fn a_plan_that_goes_on_later_still_changes_nothing() {
+    let dir = tmp("plan-later");
+    std::fs::write(dir.join("a.txt"), "old\n").unwrap();
+    let cfg = || RuntimeConfig { store: dir.join("store"), resume_dir: Some(dir.join("resume")), lead_steps: 1, ..RuntimeConfig::default() };
+    let model = Arc::new(Scripted::new().respond(|_| "```bash\ncat a.txt\n```".into()));
+    let mut job = Job::new("change it", &dir);
+    job.planning = true;
+    let (report, _) = run_within(20, Runtime::new(model, cfg(), Events::none()), job);
+    let kept = report.resume.expect("it paused");
+    assert!(kept.planning);
+    let kept: chuck_runtime::resume::Resume = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+    let model = Arc::new(Scripted::new().replies(["```write a.txt\nnew\n```", "1. a.txt: new\n2. look at it"]));
+    let mut job = Job::new("", &dir);
+    job.resume = Some(kept);
+    let (report, _) = run_within(20, Runtime::new(model, RuntimeConfig { lead_steps: 9, ..cfg() }, Events::none()), job);
+    assert!(matches!(&report.outcome, Outcome::Answered { text } if text.starts_with("1. a.txt")), "{:?}", report.outcome);
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "old\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_critical_command_runs_only_on_the_users_yes() {
     let dir = tmp("critical");

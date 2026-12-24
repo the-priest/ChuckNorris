@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.16.0
+
+- **Plan it first.** Press the map below the message box (or Alt+P, or say `/plan add a login`), and Chuck looks at everything the job touches and
+  says how it would do it: the steps, the files, how it is checked, what can go wrong. Nothing is changed meanwhile, and that isn't left to the AI:
+  it runs locked, as in "Look only". **Do it** carries the plan out, "do it" and "go ahead" do as well, and anything else you say changes the plan.
+  In the terminal it is `chuck --plan "…"`, and `/plan` in `chuck chat`.
+- **Go on from an earlier answer in a second conversation.** Right-click it, "Go on from here in a new conversation" (or `/branch` at the end): the
+  second one knows everything up to there, the first stays as it is.
+- **What a watcher or a scheduled job reports can be answered.** In the Inbox a report is drawn like an answer now, with its headings, lists and
+  code, and **Reply** takes it up in a fresh conversation. `chuck inbox` draws it, too.
+- What Chuck holds back stands there calmly ("Waits for your yes: src/parse.py"), and a refusal is told by its reason, without the brackets that
+  were meant for the AI.
+- In the terminal, a message typed quickly on a busy computer is sent. Its Enter could be taken for part of a paste, and the message stayed there
+  with a line break in it. And under tmux nothing of the line is left behind any more when the window changes just as a job ends.
+- With look-only access a command that only looks runs without bubblewrap, too.
+- A conversation whose file was damaged keeps the name you gave it.
+- New tests: `plans`, `branches` and `inbox` in the window, plans in a real terminal, and typing faster than the computer reads.
+
 ## 19.15.4
 
 - **Make the terminal's window wider or narrower while Chuck works, and nothing is left behind.** Pieces of the line that moves stayed on

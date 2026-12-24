@@ -94,7 +94,7 @@ pub struct Editor {
     /// Inside a paste.
     pasting: bool,
     /// This terminal says where a paste begins and ends.
-    says_paste: bool,
+    pub says_paste: bool,
     /// The last thing typed is last.
     pub before: Vec<String>,
     /// Where in `before` it is, and what was being typed.

@@ -236,6 +236,8 @@ pub struct Panel {
     running_box: gtk::Box,
     /// What is in there: whose command, since when, its row, how long it runs, what it printed.
     running_rows: RefCell<Vec<(AgentId, Instant, Unfold, gtk::Label, gtk::Label)>>,
+    /// The inbox as it is on the screen: when each came, and what it is.
+    inbox_shown: RefCell<Option<Vec<(String, serde_json::Map<String, serde_json::Value>)>>>,
     read_on: RefCell<Vec<glib::GString>>,
     recent_box: gtk::Box,
     research: Section,
@@ -307,7 +309,7 @@ impl Panel {
         let root = crate::wrap::AsWide::new(&root);
         root.add_css_class("a-talk");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), read_on: Default::default(),
+                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), inbox_shown: Default::default(), read_on: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -703,9 +705,20 @@ impl Panel {
 
     // ── inbox, reminders, memory, checkpoints ──
 
-    /// Daemon reports, newest first; unread ones marked. `on_read` marks
+    /// Daemon reports, newest first; unread ones marked. `draw` makes a report
+    /// what an answer looks like, `on_reply` takes one up in the message box, and `on_read` marks
     /// them all read.
-    pub fn set_inbox(&self, items: &[serde_json::Map<String, serde_json::Value>], on_read: Rc<dyn Fn()>) {
+    pub fn set_inbox(&self, items: &[serde_json::Map<String, serde_json::Value>], draw: &dyn Fn(&str) -> gtk::Box, on_reply: Rc<dyn Fn(&str, &str)>, on_read: Rc<dyn Fn()>) {
+        let now = chuck_daemon::now();
+        let came = |it: &serde_json::Map<String, serde_json::Value>| {
+            let ago = (now - it.get("time").and_then(|v| v.as_f64()).unwrap_or(now)).max(0.0) as u64;
+            if ago < 60 { "just now".into() } else if ago < 3600 { format!("{} min ago", ago / 60) } else if ago < 86400 { format!("{} h ago", ago / 3600) } else { format!("{} d ago", ago / 86400) }
+        };
+        // (nothing new: what is there stays, and what is marked in it to be copied)
+        let shown = items.iter().map(|it| (came(it), it.clone())).collect();
+        if self.inbox_shown.replace(Some(shown)) == *self.inbox_shown.borrow() {
+            return;
+        }
         self.inbox.root.set_visible(!items.is_empty());
         let unread = items.iter().filter(|i| i.get("unread").and_then(|v| v.as_bool()) == Some(true)).count();
         self.inbox.summary.set_label(&match (items.len(), unread) {
@@ -723,15 +736,11 @@ impl Panel {
             self.inbox.body.append(&label("What watchers and scheduled jobs report, and your reminders, land here.", &["panel-dim"]));
             return;
         }
-        let now = chuck_daemon::now();
         anew(&self.inbox.body, || for it in items.iter().rev().take(40) {
             let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let report = s("report");
-            let head_line = report.trim().lines().next().unwrap_or("(no report)").to_string();
+            let head_line = Some(crate::md::headline(&report)).filter(|h| !h.is_empty()).unwrap_or_else(|| "(no report)".into());
             let new = it.get("unread").and_then(|v| v.as_bool()) == Some(true);
-            let ago = (now - it.get("time").and_then(|v| v.as_f64()).unwrap_or(now)).max(0.0) as u64;
-            let when = if ago < 60 { "just now".into() } else if ago < 3600 { format!("{} min ago", ago / 60) }
-                else if ago < 86400 { format!("{} h ago", ago / 3600) } else { format!("{} d ago", ago / 86400) };
             let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
             let h = label(&head_line, &[if new { "inbox-new" } else { "panel-text" }]);
             h.set_ellipsize(pango::EllipsizeMode::End);
@@ -739,7 +748,7 @@ impl Panel {
             h.set_hexpand(true);
             let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             top.append(&h);
-            let at = label(&when, &["panel-meta"]);
+            let at = label(&came(it), &["panel-meta"]);
             at.set_wrap(false);
             at.set_valign(gtk::Align::Center);
             top.append(&at);
@@ -751,9 +760,20 @@ impl Panel {
             from.set_ellipsize(pango::EllipsizeMode::End);
             from.set_tooltip_text(Some(&from.text()));
             head.append(&from);
-            let body = label(&report, &["panel-text"]);
-            body.set_selectable(true);
-            body.set_margin_start(6);
+            let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            body.add_css_class("report");
+            // (a heading at its beginning is the line above already, and needn't shout)
+            body.append(&draw(report.trim().trim_start_matches(['#', ' '])));
+            // (there is nothing to answer to one's own reminder)
+            if s("daemon") != "reminder" {
+                let reply = gtk::Button::with_label("Reply");
+                reply.add_css_class("pill-sm");
+                reply.set_halign(gtk::Align::Start);
+                reply.set_tooltip_text(Some("Take it up in the message box: ask about it, or have it done"));
+                let (cb, name) = (on_reply.clone(), s("daemon"));
+                reply.connect_clicked(move |_| cb(&name, &report));
+                body.append(&reply);
+            }
             self.inbox.body.append(&expander(&format!("{} {}", s("daemon"), it.get("time").map(|t| t.to_string()).unwrap_or_default()), head.upcast_ref(), body.upcast_ref()));
         });
         if unread > 0 {

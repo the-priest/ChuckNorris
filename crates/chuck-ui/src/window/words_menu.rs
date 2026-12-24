@@ -92,11 +92,16 @@ fn link_at(markup: &str, at: usize) -> Option<String> {
     None
 }
 
+/// The card at the end of a job, with what came of it.
+fn is_result(e: &Entry) -> bool {
+    matches!(e, Entry::Card { class, .. } if class == "done-card" || class == plan::CARD)
+}
+
 impl State {
     /// Something you or Chuck said, that `w` is in: which entry.
     fn entry_of(&self, w: &gtk::Widget) -> Option<usize> {
         self.drawn.iter().find(|d| d.0 == *w || w.is_ancestor(&d.0)).map(|d| d.1)
-            .filter(|&at| matches!(self.saved.entries.get(at), Some(Entry::Lead { .. } | Entry::User { .. })))
+            .filter(|&at| matches!(self.saved.entries.get(at), Some(Entry::Lead { .. } | Entry::User { .. })) || self.saved.entries.get(at).is_some_and(is_result))
     }
 }
 
@@ -119,7 +124,7 @@ fn show(shared: &Shared, w: &gtk::Widget, link: Option<String>, on: &gtk::Overla
     // (the whole of it, if it's more than these words)
     let (mut read, mut again) = (None, None);
     let whole = st.entry_of(w).and_then(|at| match &st.saved.entries[at] {
-        Entry::Lead { text, .. } => {
+        Entry::Lead { text, .. } | Entry::Card { text, .. } => {
             // (as the button under it does, which says so when there's no voice)
             read = Some(super::cards::read_aloud(&st.voice, &st.ui.status, text));
             Some((text.clone(), "Copy the whole answer"))
@@ -163,6 +168,20 @@ fn show(shared: &Shared, w: &gtk::Widget, link: Option<String>, on: &gtk::Overla
     }
     if let Some(read) = read {
         col.append(&line(&pop, "speaker", "Read it aloud", None, move || read.emit_clicked()));
+        if let Some(at) = st.entry_of(w) {
+            let (sh, id) = (shared.clone(), st.saved.id.clone());
+            col.append(&line(&pop, "branch", "Go on from here in a new conversation", None, move || {
+                let sh = sh.clone();
+                let id = id.clone();
+                crate::next(move || {
+                    let mut st = sh.borrow_mut();
+                    // (another one may have come meanwhile)
+                    if st.saved.id == id {
+                        st.branch(at, &sh);
+                    }
+                });
+            }));
+        }
     }
     pop.popup();
 }

@@ -106,7 +106,8 @@ on the web.
 <img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was checked, and on the right its goals, each one ticked" width="100%">
 
 *While one job runs, press Ctrl+N and start the next. They don't wait for each other. For something really hard, tell it to
-think harder: the button beside the model's name goes from Off to Max.*
+think harder: the button beside the model's name goes from Off to Max. Rather see it before it happens? The map beside that has it
+planned first, and nothing is changed until you say* **Do it.**
 
 ## Is it safe?
 

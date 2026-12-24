@@ -156,18 +156,42 @@ fn round(seed: u64) {
             resized(&t, &mut d);
         }
     }
-    // the same with nothing running (tmux says a new size a quarter of a second late: nobody types that soon after)
-    std::thread::sleep(Duration::from_millis(1200));
+    // the same with nothing running (tmux says a new size a quarter of a second late, and later when much goes on: nobody
+    // types that soon after)
+    let told = || {
+        let since = Instant::now();
+        loop {
+            let at = t.run(&["display-message", "-p", "#{pane_tty} #{pane_height} #{pane_width}"]);
+            let (tty, size) = at.trim().split_once(' ').unwrap();
+            let has = Command::new("stty").args(["-F", tty, "size"]).output().unwrap();
+            if String::from_utf8_lossy(&has.stdout).trim() == size {
+                break;
+            }
+            assert!(since.elapsed() < Duration::from_secs(20), "seed {seed}: tmux never told the size");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    told();
+    let none = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    // (nor changes the window before what was typed is on the screen, however busy the computer is)
+    let stands = |hand: &Hand| {
+        let (typed, since) = (none(&hand.held.iter().collect::<String>()), Instant::now());
+        while !none(&t.all()).ends_with(&format!("›{typed}")) && since.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
     for _ in 0..5 {
         for _ in 0..4 {
             hand.types(&t, &mut d);
         }
+        stands(&hand);
         std::thread::sleep(Duration::from_millis(100));
         resized(&t, &mut d);
-        std::thread::sleep(Duration::from_millis(700));
+        told();
+        stands(&hand);
     }
     let all = t.all();
-    let none = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     assert!(!all.contains(|c| "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(c)), "seed {seed}: something of what moved was left behind:\n{all}");
     let words: Vec<&str> = all.split(|c: char| !c.is_ascii_alphanumeric()).collect();
     for w in said.iter().flatten() {

@@ -222,6 +222,24 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 | F9 · Shift+F9 | hide or show the left side · the right side |
 | Ctrl+Q | close Chuck |
 
+### Plan it first
+
+For something big, or something you'd rather see before it happens: press the map below the message box (Alt+P), or say
+`/plan move the shop to PostgreSQL`. Chuck looks at everything the job touches and answers with the plan: what it found, the
+steps with the files and programs each one changes, how it will be checked, and what can go wrong.
+
+Nothing is changed until you say yes. That isn't left to the AI's good will: while it plans it is locked as in "Look only".
+**Do it** carries the plan out, and so does "do it", "yes" or "go ahead". Anything else you say changes the plan, as often as you like.
+Once you have said yes, the next job is done at once again, until you press the map once more.
+
+<img src="../assets/screenshots/plan.png" alt="A plan: what is wrong, three steps with the file each one changes, how it is checked and what can go wrong, and a button Do it" width="100%">
+
+### Another way from the same place
+
+Right-click an answer and take "Go on from here in a new conversation" (or say `/branch` to go on from the end). The new
+one knows all that was said up to there and nothing after it, and the first one stays as it is. The files are the same for
+both: what one of them changes, the other finds changed.
+
 ### Pictures
 
 Copy a screenshot, and Ctrl+V puts it with your next message: from any screenshot tool, browser or file manager, up to eight.
@@ -254,11 +272,13 @@ Medium is sent as high. What a service doesn't know, Chuck notices and leaves ou
 | `/access [full, ask or look]` · `/model [name]` · `/connect` | what it may do · which AI thinks · your key |
 | `/effort [auto, off, low, medium, high or max]` | how hard it thinks |
 | `/folder [path]` | the folder it works in |
+| `/plan [the job]` | say how it would be done first, and wait for your yes |
 | `/continue [what to add]` | carry on a job that stopped early |
+| `/branch` | go on in a second conversation, and leave this one as it is |
 | `/diff` · `/undo` | every change of the last job · put it all back |
 | `/remind <when>: <what>` | a reminder; `/remind me to call Mum tomorrow at 9` does it too |
 | `/job <when>: <what>` | a job that is done by itself then |
-| `/daemon <when>: <what>` | something to look at then; it reports to the Inbox |
+| `/daemon <when>: <what>` | something to look at then; it reports to the Inbox, and **Reply** takes the report up |
 | `/doctor` | does everything Chuck needs work? |
 | `/export` · `/cost` · `/clear` | save the conversation · what was spent · start a new one |
 | `/help` | every command and key; a click uses one |
@@ -271,7 +291,7 @@ from login on, switch on Settings › Jobs › Keep working in the background, o
 chuck watch on
 ```
 
-<img src="../assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report and what is scheduled" width="100%">
+<img src="../assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report, opened, with a Reply button, and what is scheduled" width="100%">
 
 ## The terminal
 
@@ -286,6 +306,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck chat` | a conversation, one thing after another |
 | `chuck ask "what changed in GTK 4.16?"` | an answer; nothing is changed |
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
+| `chuck --plan "move the shop to PostgreSQL"` | how it would do it, and only on your yes it does (`/plan` in a conversation) |
 | `chuck effort [LEVEL]` | how hard it thinks, from now on |
 | `chuck continue` | carry on a job |
 | `chuck diff` · `chuck rewind` | what the last job changed in a folder · put it back |

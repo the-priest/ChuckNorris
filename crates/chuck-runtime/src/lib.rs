@@ -24,6 +24,7 @@ pub mod mail;
 mod make;
 pub mod apps;
 pub mod papers;
+pub mod plan;
 pub mod programs;
 pub mod prompts;
 pub mod resume;
@@ -240,6 +241,8 @@ pub struct Job {
     pub images: Vec<PathBuf>,
     /// It was said out loud, and the answer is read out loud: a talk.
     pub spoken: bool,
+    /// Only say how it would be done, and change nothing ([`plan`]).
+    pub planning: bool,
     /// Where the programs it leaves running are kept ([`programs::Programs::kept`]:
     /// past this job).
     pub programs: programs::Programs,
@@ -253,7 +256,7 @@ const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so t
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {
         Job { ask: ask.into(), folder: folder.as_ref().to_path_buf(), thread: String::new(), history: Vec::new(), answers: None, steer: None,
-              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new(), spoken: false, programs: Default::default() }
+              stop: Arc::new(AtomicBool::new(false)), resume: None, images: Vec::new(), spoken: false, planning: false, programs: Default::default() }
     }
 }
 
@@ -374,10 +377,13 @@ impl Runtime {
             }
         };
         sweep_stale(&self.cfg.store);
+        // (a plan that was cut off is still only a plan when it goes on)
+        let planning = job.planning || job.resume.as_ref().is_some_and(|r| r.planning);
+        let cfg = if planning { RuntimeConfig { access: chuck_sandbox::Access::ReadOnly, ..self.cfg.clone() } } else { self.cfg.clone() };
         if !chuck_sandbox::whole_computer(&folder) {
-            wrap_lsp(&self.cfg, &folder);
+            wrap_lsp(&cfg, &folder);
         }
-        let ctx = Ctx { kernel: self.kernel.clone(), model: self.model.clone(), cfg: self.cfg.clone(),
+        let ctx = Ctx { kernel: self.kernel.clone(), model: self.model.clone(), cfg,
                         events: self.events.clone(), stop: job.stop.clone() };
         let lead = self.kernel.spawn(SpawnSpec::new("lead", Role::Lead).quota(self.cfg.job_quota)
             .brief(chuck_core::evidence::clip(&job.ask, 160)));
@@ -402,10 +408,13 @@ impl Runtime {
             format!("{}\n\n{}", job.ask, browse::pasted(&ctx, lead, &job.images))
         };
         let first = if job.spoken { format!("{first}\n\n{SPOKEN}") } else { first };
+        let first = if job.planning { format!("{first}\n\n{}", plan::NOTE) } else { first };
         let history = if resumed.is_some() { Vec::new() } else { turns(&job.history) };
-        let ask = resumed.as_ref().map_or(job.ask.clone(), |r| r.ask.clone());
+        // (what it hears when it starts over is that it is only a plan, too)
+        let ask = resumed.as_ref().map_or_else(|| if planning { format!("{}\n\n{}", job.ask, plan::NOTE) } else { job.ask.clone() }, |r| r.ask.clone());
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);
         run.steer = job.steer;
+        run.planning = planning;
         run.thread = job.thread;
         run.programs = job.programs;
         run.resume = job.resume;

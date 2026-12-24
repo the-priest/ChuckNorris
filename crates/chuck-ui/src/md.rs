@@ -44,6 +44,20 @@ pub fn unescape(s: &str) -> String {
     [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")].iter().fold(s.to_string(), |t, (a, b)| t.replace(a, b))
 }
 
+/// What a piece of Pango markup says, without its marks.
+pub fn plain(m: &str) -> String {
+    let mut inside = false;
+    let t: String = m.chars().filter(|c| match c { '<' => { inside = true; false } '>' => { let was = inside; inside = false; !was } _ => !inside }).collect();
+    unescape(&t)
+}
+
+/// What a text begins with, as a line of plain words: no marks, and no `#` of a heading.
+pub fn headline(text: &str) -> String {
+    let line = text.lines().map(|l| l.trim().trim_start_matches(['#', '>', ' '])).find(|l| l.contains(char::is_alphanumeric)).unwrap_or_default();
+    let line = ["- ", "* ", "+ "].iter().find_map(|m| line.strip_prefix(m)).unwrap_or(line);
+    plain(&inline(&escape(line))).trim().to_string()
+}
+
 /// Inline marks on one escaped line: `code` (nothing inside it is styled),
 /// **bold** and *italic* — across code too (`**run `x` now**`) — and links.
 pub fn inline(line: &str) -> String {
@@ -694,6 +708,14 @@ mod tests {
         let words = beginning(&"word ".repeat(500)).unwrap();
         assert!(words.ends_with("word …") && words.len() < 1010, "{words}");
         assert!(beginning(&"x".repeat(5000)).unwrap().chars().count() < 1010);
+    }
+
+    #[test]
+    fn a_text_has_a_line_for_its_name() {
+        for (text, line) in [("## Disk / is **41%** full; `bluetooth.service` failed\n\nmore", "Disk / is 41% full; bluetooth.service failed"), ("\n- *one* <b>\n- two", "one <b>"), ("> said & done", "said & done"),
+                             ("[the log](https://a.b/c) says", "the log says"), ("---\n\nplain", "plain"), ("2 * 3 * 4", "2 * 3 * 4"), ("", ""), ("```\ncode", "code")] {
+            assert_eq!(headline(text), line, "{text}");
+        }
     }
 
     #[test]

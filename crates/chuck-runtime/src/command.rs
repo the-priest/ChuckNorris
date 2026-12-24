@@ -363,6 +363,11 @@ impl Exec<'_> {
             res.waiting += 1;
             return self.refuse(tag, &cmd, "first the cause", h.why.clone(), res);
         }
+        // (nobody is asked about what isn't done yet anyway)
+        if self.plans && (matches!(place, Place::Computer(_)) || place == Place::Project && classify_command(&cmd) == Level::Critical) {
+            let (short, told) = self.looks_only("");
+            return self.refuse(tag, &cmd, &short, told, res);
+        }
         if let Err((short, told)) = self.first(&cmd, &place, res) {
             return self.refuse(tag, &cmd, short, told, res);
         }
@@ -441,7 +446,7 @@ impl Exec<'_> {
             }
         }
         if looking && place == Place::Project {
-            res.feedback.push("[ran read-only: the access setting lets commands look, never change]".into());
+            res.feedback.push(if self.plans { "[ran so that it could change nothing: the job is only planned]" } else { "[ran read-only: the access setting lets commands look, never change]" }.into());
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
@@ -557,6 +562,10 @@ impl Exec<'_> {
                 }
                 let reach = self.reach(cmd, outside(), res).map_err(|e| ("outside the folder: not allowed".to_string(), e))?;
                 let _ = tag;
+                // (one that can only look needs nothing to keep it from changing things)
+                if access == Access::ReadOnly && !self.sandbox.bwrap && self.looks(cmd) {
+                    return Ok((None, true));
+                }
                 self.jail(&reach).map_err(|e| (e.clone(), e))
             }
         }

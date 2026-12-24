@@ -14,6 +14,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The last line for any answer.
+const GO_ON: &str = "Go on from here in a new conversation";
 const ANSWER: &str = "The [city council](https://example.org/a?b=1&c=2) voted, *61 to 48*.\n\n- Under 18: free <b>\n\n```python\nprint(\"free\")\n```\n\n| Line | Every |\n|---|---|\n| **6** | 10 min |\n| 11 |  |\n\nThat is all of it.";
 
 fn on(what: &str) -> Vec<gtk::Widget> {
@@ -122,7 +124,7 @@ fn main() {
                 true
             },
             1 => !offered().is_empty() && {
-                assert_eq!(names(), ["Open the link", "Copy the link", "Copy this part", "Copy the whole answer", "Read it aloud"]);
+                assert_eq!(names(), ["Open the link", "Copy the link", "Copy this part", "Copy the whole answer", "Read it aloud", GO_ON]);
                 pick("Copy the link");
                 true
             },
@@ -130,7 +132,7 @@ fn main() {
             // beside it there is no link
             3 => { press(said("city council").upcast_ref(), 2.0, 4.0); true }
             4 => !offered().is_empty() && {
-                assert_eq!(names(), ["Copy this part", "Copy the whole answer", "Read it aloud"]);
+                assert_eq!(names(), ["Copy this part", "Copy the whole answer", "Read it aloud", GO_ON]);
                 pick("Copy the whole answer");
                 true
             },
@@ -159,7 +161,7 @@ fn main() {
             // a table: a cell of it, or all of it, for a spreadsheet
             12 => { press(said("10 min").upcast_ref(), 5.0, 5.0); true }
             13 => !offered().is_empty() && {
-                assert_eq!(names(), ["Copy this cell", "Copy the table", "Copy the whole answer", "Read it aloud"]);
+                assert_eq!(names(), ["Copy this cell", "Copy the table", "Copy the whole answer", "Read it aloud", GO_ON]);
                 pick("Copy the table");
                 true
             },
@@ -167,7 +169,7 @@ fn main() {
             // between two of its cells, and between two paragraphs, it is still that answer
             15 => { press(on("10 min").iter().find(|w| w.has_css_class("md-table-frame")).unwrap(), -6.0, 3.0); true }
             16 => !offered().is_empty() && {
-                assert_eq!(names(), ["Copy the table", "Copy the whole answer", "Read it aloud"]);
+                assert_eq!(names(), ["Copy the table", "Copy the whole answer", "Read it aloud", GO_ON]);
                 pick("Copy the whole answer");
                 true
             },
@@ -178,7 +180,7 @@ fn main() {
                 true
             },
             18 => !offered().is_empty() && {
-                assert_eq!(names(), ["Copy the whole answer", "Read it aloud"]);
+                assert_eq!(names(), ["Copy the whole answer", "Read it aloud", GO_ON]);
                 pick("Copy the whole answer");
                 true
             },

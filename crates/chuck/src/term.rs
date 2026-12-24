@@ -214,11 +214,12 @@ impl View {
             Event::Action { tool, ok: true, .. } if matches!(tool.as_str(), "remind" | "daemon" | "routine") => return,
             Event::Action { id, tool, arg, ok, summary } => {
                 let _ = id;
-                let mark = if *ok { st.good("✓") } else { st.bad("✗") };
                 let d = chuck_runtime::words::did(tool, arg, *ok, summary);
+                let mark = if *ok { st.good("✓") } else if d.held() { st.dim("·") } else { st.bad("✗") };
                 format!("  {mark} {} {}{}", d.verb, st.dim(&one_line(&d.what, 90)), match (ok, d.result.as_str()) {
                     (true, "") => String::new(),
                     (true, r) => format!(" {}", st.dim(&if r.starts_with(['+', '−', '-']) { r.to_string() } else { format!("· {r}") })),
+                    (false, "") if d.held() => String::new(),
                     (false, r) => format!(" {}", st.bad(if r.is_empty() { "didn't work" } else { r })),
                 })
             }

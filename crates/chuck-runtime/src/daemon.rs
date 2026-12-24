@@ -47,7 +47,7 @@ impl DaemonRun {
 pub fn filed(inbox: &mut Inbox, d: &Daemon, why: &str, r: &DaemonReport) -> Option<String> {
     let quiet = r.status == 0 && chuck_daemon::quiet(&r.report);
     inbox.file(d, why, &r.report, serde_json::json!({"status": r.status, "tokens": r.tokens, "usd": r.usd}), quiet);
-    (!quiet).then(|| r.report.trim().lines().next().unwrap_or("(no report)").chars().take(160).collect())
+    (!quiet).then(|| crate::words::plain(r.report.trim().lines().next().unwrap_or("(no report)").trim_start_matches(['#', ' '])).chars().take(160).collect())
 }
 
 /// How a daemon's run ended: 0 a report, 1 stopped or failed.

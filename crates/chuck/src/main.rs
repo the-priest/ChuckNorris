@@ -44,6 +44,7 @@ JOBS
   chuck run [options] \"what to do\"
     -C, --dir DIR              the folder to work in (else where you are; your home is the whole computer)
     --full, --ask, --look, --no-limits    this time, whatever chuck access says
+    --plan                     say how it would do it first, and change nothing until you say yes
     -i, --image FILE           show it a picture (again for more)
     --effort LEVEL             how hard it thinks this time: auto, off, low, medium, high, max
     --max-usd N                the most this job may spend
@@ -343,8 +344,8 @@ fn cmd_inbox(arg: Option<&str>) -> i32 {
         let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let t = it.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
         let new = if it.get("unread").and_then(|v| v.as_bool()) == Some(true) { st.accent("●") } else { " ".into() };
-        look::say(&format!("{new} {}  {}\n{}\n", st.bold(&s("daemon")), st.dim(&format!("{} · {}", chuck_store::ledger::stamp_at(t, "%a %-d %b, %H:%M"), s("why"))),
-                           s("report").trim().lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")));
+        look::say(&format!("{new} {}  {}\n{}\n", st.bold(&s("daemon")), st.dim(&[chuck_store::ledger::stamp_at(t, "%a %-d %b, %H:%M"), s("why")].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ")),
+                           (if st.color { md::whole(s("report").trim(), look::wide().saturating_sub(2).max(22)) } else { s("report").trim().to_string() }).trim_end().lines().map(|l| format!("  {l}").trim_end().to_string()).collect::<Vec<_>>().join("\n")));
     }
     println!("{}", st.dim(&if ib.unread() > 0 { format!("{} unread · `chuck inbox read` marks them read", ib.unread()) } else { "All read.".into() }));
     0

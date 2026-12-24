@@ -122,11 +122,16 @@ extern "C" fn on_continue(_: libc::c_int) {
 static RESIZED: OnceLock<[libc::c_int; 2]> = OnceLock::new();
 
 extern "C" fn on_resize(_: libc::c_int) {
+    look_up(b"r");
+}
+
+/// The one that waits for keys looks again.
+fn look_up(why: &[u8; 1]) {
     if let Some(p) = RESIZED.get() {
         // SAFETY: one byte into a pipe of our own, which never waits
         unsafe {
             let was = *libc::__errno_location();
-            libc::write(p[1], b"r".as_ptr().cast(), 1);
+            libc::write(p[1], why.as_ptr().cast(), 1);
             *libc::__errno_location() = was;
         }
     }
@@ -182,7 +187,7 @@ enum To {
     Answer,
 }
 
-const COMMANDS: [&str; 15] = ["/access", "/cd", "/check", "/continue", "/devices", "/diff", "/effort", "/fix", "/help", "/model", "/new", "/quit", "/skills", "/stop", "/undo"];
+const COMMANDS: [&str; 16] = ["/access", "/cd", "/check", "/continue", "/devices", "/diff", "/effort", "/fix", "/help", "/model", "/new", "/plan", "/quit", "/skills", "/stop", "/undo"];
 
 /// What goes on while Chuck works, above the line being typed.
 struct Live {
@@ -245,6 +250,18 @@ fn rewraps() -> bool {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let (term, tmux) = (var("TERM"), !var("TMUX").is_empty());
     tmux || var("XTERM_VERSION").is_empty() && var("STY").is_empty() && !["linux", "rxvt", "st-", "vt"].iter().any(|t| term.starts_with(t)) && term != "st"
+}
+
+/// Does this terminal say where a paste begins and ends, as nearly all do now? (If not, more than one line at once is
+/// taken for a paste. That must not be guessed without need: on a busy computer what somebody types comes at once, too.)
+fn says_pastes(term: &str, tmux: bool) -> bool {
+    tmux || ["xterm", "tmux", "vte", "gnome", "konsole", "alacritty", "foot", "kitty", "wezterm", "ghostty", "contour", "rxvt", "st-", "mintty", "iterm"].iter().any(|t| term.starts_with(t))
+}
+
+/// How long this terminal takes to say that its window has another size. (tmux waits a quarter of a second. What is drawn
+/// meanwhile is drawn for the old one, and would be counted wrong: it is held.)
+fn late() -> std::time::Duration {
+    std::time::Duration::from_millis(if std::env::var_os("TMUX").is_some() { 600 } else { 0 })
 }
 
 /// How many rows are above the cursor, once a window of `cols` columns has broken these into more.
@@ -334,6 +351,8 @@ struct Line {
     /// Half typed when a question came: it goes on after the answer.
     aside: Vec<Bit>,
     drawn: Option<Shown>,
+    /// Until then a new size may still be on its way (see `late`).
+    unsure: std::time::Instant,
     /// Ctrl-C was pressed with nothing to stop.
     leaving: bool,
     folder: PathBuf,
@@ -383,7 +402,7 @@ impl Line {
         let mut d = if self.hidden { Drawn { col: width(&prompt), rows: vec![prompt], row: 0 } } else { self.ed.draw(&prompt, (cols, rows.saturating_sub(live.len()).max(2)), self.color) };
         d.row += live.len();
         d.rows.splice(0..0, live);
-        let held = self.to == To::Steer;
+        let held = self.to == To::Steer || self.unsure > std::time::Instant::now();
         self.drawn = Some(Shown { rows: d.rows.iter().map(|r| bare(r)).collect(), at: (d.row, d.col), held, size: (cols, rows) });
         let up = |n: usize| if n > 0 { format!("\x1b[{n}A") } else { String::new() };
         if held {
@@ -392,6 +411,14 @@ impl Line {
             return format!("\x1b[?25l\x1b[?7l{}\r{}\x1b[?7h", d.rows.join("\r\n"), up(d.rows.len() - 1));
         }
         format!("{}\r{}{}", d.rows.join("\r\n"), up(d.rows.len() - 1 - d.row), if d.col > 0 { format!("\x1b[{}C", d.col) } else { String::new() })
+    }
+
+    /// Something that was moving stands now: a new size may be on its way still.
+    fn careful(&mut self) {
+        self.unsure = std::time::Instant::now() + late();
+        if self.keys && !late().is_zero() {
+            look_up(b"l");
+        }
     }
 
     /// A moment later: only what moves is drawn again.
@@ -573,11 +600,12 @@ impl Keys {
         let (tx, rx) = std::sync::mpsc::channel();
         let keys = take_terminal();
         let mut ed = Editor::default();
+        ed.says_paste = says_pastes(&std::env::var("TERM").unwrap_or_default(), std::env::var_os("TMUX").is_some());
         if keys {
             ed.before = remembered();
         }
         let line = Arc::new(Mutex::new(Line {
-            live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
+            live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, unsure: std::time::Instant::now(), leaving: false,
             folder: folder.to_path_buf(), chat, answers: None, steer: None, question: None, told: vec![], keys, color: crate::look::colours(),
         }));
         let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
@@ -606,17 +634,24 @@ impl Keys {
     fn read_keys(&self, tx: &Sender<Option<String>>) {
         let mut buf = [0u8; 4096];
         loop {
-            let waits = self.lock().ed.waits();
+            let (waits, held) = { let l = self.lock(); (l.ed.waits(), l.to != To::Steer && l.drawn.as_ref().is_some_and(|d| d.held)) };
             // (a descriptor below 0 is left out)
             let mut p = [0, RESIZED.get().map_or(-1, |p| p[0])].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
             // SAFETY: two descriptors, and a buffer of our own with its length
-            let ready = unsafe { libc::poll(p.as_mut_ptr(), 2, if waits { 400 } else { -1 }) };
+            let ready = unsafe { libc::poll(p.as_mut_ptr(), 2, if waits { 400 } else if held { 200 } else { -1 }) };
             if ready > 0 && p[1].revents != 0 {
                 // (once the hand that drags its edge rests a moment)
+                let mut moved = false;
                 loop {
-                    unsafe { while libc::read(p[1].fd, buf.as_mut_ptr().cast(), buf.len()) > 0 {} }
+                    loop {
+                        let n = unsafe { libc::read(p[1].fd, buf.as_mut_ptr().cast(), buf.len()) };
+                        if n <= 0 {
+                            break;
+                        }
+                        moved |= buf[..n as usize].contains(&b'r');
+                    }
                     p[1].revents = 0;
-                    if unsafe { libc::poll(&mut p[1], 1, 120) } <= 0 {
+                    if !moved || unsafe { libc::poll(&mut p[1], 1, 120) } <= 0 {
                         break;
                     }
                 }
@@ -628,7 +663,12 @@ impl Keys {
             }
             let mut l = if ready == 0 {
                 let mut l = self.lock();
-                l.ed.settle();
+                if waits {
+                    l.ed.settle();
+                }
+                if held && l.unsure <= std::time::Instant::now() {
+                    l.draw();
+                }
                 l
             } else {
                 let n = if ready < 0 { -1 } else { unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) } };
@@ -799,6 +839,7 @@ impl Keys {
             put!("{prompt}{}", if long { "\n" } else { " " });
         }
         l.prompt = if long { "> ".into() } else { format!("{prompt} ") };
+        l.careful();
         if secret && !l.keys {
             echo(false);
         }
@@ -840,6 +881,7 @@ impl Keys {
             let mut l = self.lock();
             (l.prompt, l.open) = (prompt.to_string(), true);
             l.mode();
+            l.careful();
             if !l.keys {
                 put!("{prompt}");
             }

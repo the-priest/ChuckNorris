@@ -107,6 +107,12 @@ pub struct Saved {
     /// The name you gave it ("": its first words are its name).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// What you ask is planned first, and nothing is changed until you say yes to the plan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan_first: bool,
+    /// What was asked for, while there is only a plan for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub planned: String,
     /// What the Lead is told of earlier turns: (role, text).
     pub history: Vec<(String, String)>,
     pub entries: Vec<Entry>,
@@ -231,6 +237,33 @@ impl Saved {
     /// A new conversation.
     pub fn fresh() -> Saved {
         Saved::default().known()
+    }
+
+    /// As far as entry `at`: what was said and done up to there, for a conversation of its own.
+    pub fn until(&self, at: usize) -> Saved {
+        let entries = &self.entries[..(at + 1).min(self.entries.len())];
+        let turn = |before: usize, text: &str| self.history[..before].iter().rposition(|(who, t)| who == "user" && !text.trim().is_empty() && t.trim_start().starts_with(text.trim()));
+        let said = |e: &Entry| if let Entry::User { text } = e { Some(text.clone()) } else { None };
+        // what the AI is told of: less what was asked after it (the last time those words were said is the last time they are there)
+        let mut end = self.history.len();
+        for text in self.entries[entries.len()..].iter().rev().filter_map(said) {
+            end = turn(end, &text).unwrap_or(end);
+        }
+        if let Some(last) = entries.iter().rev().find_map(said).and_then(|t| turn(end, &t)) {
+            end = self.history[..end].iter().enumerate().skip(last + 1).find(|(_, h)| h.0 == "user").map_or(end, |(i, _)| i);
+        }
+        let mut history = self.history[..end].to_vec();
+        if history.last().is_some_and(|h| h.0 == "user") {
+            history.push(("lead".into(), "[This is being done in another conversation, which this one is a copy of.]".into()));
+        }
+        // (a plan that waits for a yes waits for it there, too)
+        let planned = if entries.len() == self.entries.len() { self.planned.clone() } else { String::new() };
+        Saved { folder: self.folder.clone(), plan_first: self.plan_first, planned, history, entries: entries.to_vec(), ..Saved::fresh() }
+    }
+
+    /// What it is called in the list.
+    pub fn title(&self) -> String {
+        summary(self).0
     }
 
     /// With a name of its own (one an older Chuck kept has none).
@@ -369,11 +402,14 @@ fn salvage(text: &str) -> Option<Saved> {
             rest = more;
         }
     }
-    let one = |key: &str| {
+    let one_in = |text: &str, key: &str| {
         let i = text.find(&format!("\"{key}\":\""))? + key.len() + 3;
         serde_json::Deserializer::from_str(&text[i..]).into_iter::<String>().next()?.ok()
     };
-    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), at_work: one("at_work"), ..Saved::default() };
+    let one = |key: &str| one_in(text, key);
+    // (its own name is before all that was said, where others have one, too)
+    let head = &text[..text.find("\"history\":[").unwrap_or(0)];
+    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), name: one_in(head, "name").unwrap_or_default(), plan_first: head.contains("\"plan_first\":true"), planned: one_in(head, "planned").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), at_work: one("at_work"), ..Saved::default() };
     remembered(&mut s);
     (!s.entries.is_empty()).then_some(s)
 }
@@ -873,6 +909,13 @@ pub fn name_of(typed: &str) -> String {
     typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(NAME).collect()
 }
 
+/// The next name after `name` that isn't taken: "Shop (2)".
+pub fn another(name: &str, taken: &[String]) -> String {
+    let bare = name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map_or(name, |(b, _)| b);
+    let bare: String = bare.chars().take(NAME - 6).collect();
+    (2..).map(|n| format!("{} ({n})", bare.trim_end())).find(|n| !taken.contains(n)).expect("numbers don't end")
+}
+
 /// A kept conversation as Markdown.
 pub fn markdown_of(l: &Listed) -> Option<String> {
     let raw = std::fs::read(&l.path).ok()?;
@@ -917,12 +960,40 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_up_to_somewhere() {
+        let user = |t: &str| Entry::User { text: t.into() };
+        let lead = |t: &str| Entry::Lead { text: t.into(), model: String::new() };
+        let of = |all: &[(&str, &str)]| all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        // (the same words twice, a command that is told in others, and what was said while it worked)
+        let s = Saved { folder: "/a".into(), id: "one".into(), name: "Shop".into(),
+                        entries: vec![user("go"), lead("1"), user("/fix"), lead("2"), user("go"), lead("3a"), Entry::Steer { text: "red".into() }, lead("3b"), user("bye"), lead("4")],
+                        history: of(&[("user", "go"), ("lead", "1"), ("user", "Check its health, then fix it."), ("lead", "2"), ("user", "go\n\n(while you worked I said:) red"), ("lead", "3"), ("user", "bye"), ("lead", "4")]),
+                        drafts: vec![("w".into(), "half".into())], at_work: Some("w".into()), ..Saved::default() };
+        for (at, turns) in [(1, 2), (5, 6), (7, 6), (9, 8), (99, 8)] {
+            let c = s.until(at);
+            assert_eq!((c.entries.len(), &c.history[..]), ((at + 1).min(10), &s.history[..turns]), "up to {at}");
+            assert!(c.id != s.id && c.drafts.is_empty() && c.at_work.is_none() && c.folder == s.folder);
+        }
+        // (at a command: nothing of what came after)
+        assert_eq!(s.until(3).history, s.history[..4]);
+        // one that is being done now is somebody else's
+        let mut now = s.clone();
+        now.entries.pop();
+        now.history.pop();
+        assert!(now.until(99).history.last().is_some_and(|h| h.0 == "lead" && h.1.contains("another conversation")));
+        assert!(Saved::default().until(0).empty());
+        let taken = ["Shop (2)".to_string(), "Shop (3)".into()];
+        assert_eq!((another("Shop", &taken), another("Shop (2)", &taken), another("Shop", &[]), another("f(x)", &[])), ("Shop (4)".into(), "Shop (4)".into(), "Shop (2)".into(), "f(x) (2)".into()));
+        assert!(another(&"x".repeat(500), &[]).ends_with(" (2)"));
+    }
+
+    #[test]
     fn a_conversation_comes_back_as_it_was() {
         let home = std::env::temp_dir().join(format!("chuck-chat-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
         let folder = home.join("proj");
-        let s = Saved { folder: folder.display().to_string(), id: "one".into(), name: String::new(), history: vec![("user".into(), "hi".into())],
+        let s = Saved { folder: folder.display().to_string(), id: "one".into(), name: String::new(), plan_first: true, planned: "hi".into(), history: vec![("user".into(), "hi".into())],
                         entries: vec![Entry::User { text: "hi".into() },
                                       Entry::Lead { text: "**hello**".into(), model: "m".into() },
                                       Entry::Health { report: chuck_device::health::Report { device: "phone".into(), ..Default::default() } },
@@ -1025,7 +1096,7 @@ mod tests {
         let cut = whole.find("\"b2\"}").unwrap();
         std::fs::write(&one, &whole[..cut]).unwrap();
         let some = had(&one).unwrap();
-        assert_eq!((some.id.as_str(), &some.entries[was..]), ("one", &["a1", "b1", "b2", "a2", "a3", "b3"].map(said)[..]));
+        assert_eq!((some.id.as_str(), some.name.as_str(), some.plan_first, &some.entries[was..]), ("one", "Mine", true, &["a1", "b1", "b2", "a2", "a3", "b3"].map(said)[..]));
         assert!(std::fs::read_dir(dir()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".bad-")));
         assert!(list(10).iter().any(|l| l.path == one));
         std::fs::write(&one, whole.replace(r#"{"k":"user","text":"b1"}"#, r#"{"k":"hologram","of":[1,2,{"x":"\\"}]}"#)).unwrap();

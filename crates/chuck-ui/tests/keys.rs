@@ -123,11 +123,19 @@ fn main() {
             // what opens over it, and closes
             17 => !says("Spending") && { key(gdk::Key::comma, CTRL); true },
             18 => dialog().is_some() && says("Who thinks") && { dialog().unwrap().close(); true },
-            19 => dialog().is_none() && { key(gdk::Key::F1, NONE); true },
+            19 => dialog().is_none() && {
+                // (planned first, or not)
+                key(gdk::Key::p, ALT);
+                assert!(says("Chuck plans it first"));
+                key(gdk::Key::p, ALT);
+                assert!(!says("Chuck plans it first"));
+                key(gdk::Key::F1, NONE);
+                true
+            },
             20 => dialog().is_some_and(|d| d.title() == "Commands and keys") && on().iter().any(|w| w.has_css_class("key")) && {
                 // whatever stands on that page as a key is one this test presses, or one of the box's own
                 let keys: Vec<String> = on().iter().filter(|w| w.has_css_class("key")).filter_map(|w| w.downcast_ref::<gtk::Label>()).map(|l| l.text().to_string()).collect();
-                let known = ["Ctrl+K", "Ctrl+N", "Ctrl+F", "Alt+↑", "Alt+↓", "Ctrl+M", "Ctrl+T", "Enter", "Shift+Enter", "↑", "Ctrl+V", "Ctrl +", "Ctrl −", "Ctrl 0", "Esc", "F9", "Shift+F9", "Ctrl+,", "F1", "Ctrl+Q"];
+                let known = ["Ctrl+K", "Ctrl+N", "Ctrl+F", "Alt+↑", "Alt+↓", "Alt+P", "Ctrl+M", "Ctrl+T", "Enter", "Shift+Enter", "↑", "Ctrl+V", "Ctrl +", "Ctrl −", "Ctrl 0", "Esc", "F9", "Shift+F9", "Ctrl+,", "F1", "Ctrl+Q"];
                 assert_eq!(keys.iter().filter(|k| !known.contains(&k.as_str())).count() + known.iter().filter(|k| !keys.iter().any(|x| x == *k)).count(), 0, "{keys:?}");
                 dialog().unwrap().close();
                 true

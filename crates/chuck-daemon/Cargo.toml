@@ -6,9 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-sandbox = { version = "19.15.4", path = "../chuck-sandbox" }
-chuck-store = { version = "19.15.4", path = "../chuck-store" }
-chuck-tools = { version = "19.15.4", path = "../chuck-tools" }
+chuck-sandbox = { version = "19.16.0", path = "../chuck-sandbox" }
+chuck-store = { version = "19.16.0", path = "../chuck-store" }
+chuck-tools = { version = "19.16.0", path = "../chuck-tools" }
 libc = "0.2.191"
 regex = "1.13.1"
 serde_json = "1.0.154"

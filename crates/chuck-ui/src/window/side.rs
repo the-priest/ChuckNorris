@@ -546,7 +546,7 @@ pub(super) fn refresh_programs(st: &State, shared: &Shared) {
 
 /// The daemons and the inbox, in the panel.
 pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
-    let (w1, w2, w3) = (Rc::downgrade(shared), Rc::downgrade(shared), Rc::downgrade(shared));
+    let (w1, w2, w3, w5) = (Rc::downgrade(shared), Rc::downgrade(shared), Rc::downgrade(shared), Rc::downgrade(shared));
     let on_toggle: Rc<dyn Fn(i64)> = Rc::new(move |id| {
         let Some(sh) = w1.upgrade() else { return };
         let sh2 = sh.clone();
@@ -592,11 +592,27 @@ pub(super) fn refresh_daemons(st: &State, shared: &Shared) {
     st.panel.set_memory(&st.memory.all(), &folder, on_forget);
     let live: Vec<i64> = st.daemon_live.keys().copied().collect();
     st.panel.set_daemons(&st.daemons.items, &live, on_toggle, on_remove);
-    st.panel.set_inbox(&st.inbox.items, on_read);
+    let on_reply: Rc<dyn Fn(&str, &str)> = Rc::new(move |from, report| {
+        let Some(sh) = w5.upgrade() else { return };
+        let (from, report) = (from.to_string(), report.to_string());
+        crate::next(move || reply(&sh, &from, &report));
+    });
+    st.panel.set_inbox(&st.inbox.items, &super::cards::render, on_reply, on_read);
     // seen from the button when the panel is closed
     let new = st.inbox.unread();
     if new > 0 { st.ui.side_btn.add_css_class("has-news") } else { st.ui.side_btn.remove_css_class("has-news") }
     st.ui.side_btn.set_tooltip_text(Some(&if new > 0 { format!("Side panel: {new} new in the inbox") } else { "Side panel".to_string() }));
+}
+
+/// A report is taken up: quoted in the message box of a fresh conversation, for what you say to it.
+pub(super) fn reply(shared: &Shared, from: &str, report: &str) {
+    let mut st = shared.borrow_mut();
+    st.new_chat(shared);
+    let buf = st.ui.input.buffer();
+    let typed = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+    let quoted = report.trim().lines().take(60).map(|l| format!("> {l}").trim_end().to_string()).collect::<Vec<_>>().join("\n");
+    buf.set_text(&format!("Your report \u{201c}{from}\u{201d}:\n{quoted}\n\n{}", typed.trim()));
+    buf.place_cursor(&buf.end_iter());
 }
 
 pub(super) fn notify(st: &State, id: &str, title: &str, body: &str) {

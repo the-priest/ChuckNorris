@@ -11,6 +11,7 @@ mod fold;
 mod fresh;
 mod help;
 mod menus;
+mod plan;
 mod settings;
 mod side;
 mod skills;
@@ -108,6 +109,8 @@ enum Do {
     Again(String),
     /// Carry on the paused job.
     Continue,
+    /// Yes to the plan.
+    Plan,
     /// Settings, at a page.
     Settings(&'static str),
     /// Check a device's health.
@@ -145,6 +148,8 @@ struct Running {
     kernel: Option<Arc<Kernel>>,
     done: Receiver<JobReport>,
     started: Instant,
+    /// It only plans.
+    plans: bool,
 }
 
 struct Ui {
@@ -177,6 +182,8 @@ struct Ui {
     scope_btn: gtk::MenuButton,
     scope: gtk::Label,
     access_btn: gtk::MenuButton,
+    plan: gtk::ToggleButton,
+    plan_word: gtk::Revealer,
     access: gtk::Label,
     model_btn: gtk::MenuButton,
     effort_btn: gtk::MenuButton,
@@ -575,8 +582,7 @@ impl State {
         self.ui.belt.set_visible(on);
         self.ui.send.set_tooltip_text(Some(if on { "Tell Chuck (it reads it at its next step)" } else {
             "Send (Enter). New line: Shift+Enter" }));
-        self.ui.hint.set_label(if on { "Add something, or change its mind" } else {
-            "Describe the job, or ask a question" });
+        self.what_to_type();
         if !on {
             self.ui.status.set_label("");
         }
@@ -601,6 +607,7 @@ impl State {
         if access.no_limits() {
             self.ui.access_btn.add_css_class("chip-full");
         }
+        self.plan_chip();
         let thinks = setup::thinking(&s);
         self.ui.effort.set_label(thinks.name());
         self.ui.gauge.set(menus::bars(thinks));
@@ -940,6 +947,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     }
     let (kind, class) = match &report.outcome {
         Outcome::Done { .. } => ("Done", "done-card"),
+        Outcome::Answered { text } if st.running.as_ref().is_some_and(|r| r.plans) && chuck_runtime::plan::is_one(text) => ("The plan", plan::CARD),
         Outcome::Answered { .. } => ("", ""),
         Outcome::Paused { .. } => ("Not finished yet", "gap-card"),
         Outcome::Failed { .. } => ("It couldn't go on", "gap-card"),
@@ -1014,6 +1022,9 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     if matches!(report.outcome, Outcome::Done { .. }) {
         speak(st, &reply);
         attention(st, "Chuck is done", &reply);
+    } else if class == plan::CARD {
+        speak(st, &format!("{reply}\n\nShall I do it?"));
+        attention(st, "Chuck has a plan, and waits for your yes", &crate::md::headline(&reply));
     } else if matches!(report.outcome, Outcome::Answered { .. }) {
         speak(st, &reply);
     } else {
@@ -1096,6 +1107,17 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         });
         return;
     }
+    // "/plan add a login": that, planned first
+    let to_plan = text.strip_prefix("/plan").filter(|r| r.starts_with(char::is_whitespace)).map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+    if let Some(job) = to_plan {
+        text = job;
+        st.plan_first(true);
+        if let Some(r) = &mut st.running {
+            r.late.push(text.clone()); // (what works now goes on: this is next)
+            st.add(Entry::Steer { text });
+            return st.save();
+        }
+    }
     if let Some(open) = slash::opener(&text).filter(|_| images.is_empty() && !st.behind) {
         let sh = shared.clone();
         crate::next(move || open(&sh));
@@ -1126,6 +1148,16 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
                     Slash::Job(ask) => words = ask,
                     _ => return st.save(),
                 }
+            }
+        }
+        // (yes to a plan that is being made: done as soon as it is there)
+        if shown.is_empty() && !st.waiting.iter().any(Waits::open) && chuck_runtime::plan::approved(&words) {
+            if let Some(r) = st.running.as_mut().filter(|r| r.plans) {
+                r.late.push(words);
+                if !there {
+                    st.add(Entry::Steer { text });
+                }
+                return st.save();
             }
         }
         // mid-job: it steers Chuck (a picture as its file, which it can look at)
@@ -1173,6 +1205,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             return;
         }
     }
+    let approved = st.said_to_plan(&text, !shown.is_empty());
     st.add(Entry::User { text: text.clone() });
     if !shown.is_empty() {
         st.add(Entry::Pasted { paths: shown });
@@ -1194,11 +1227,12 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
                 return;
             }
         },
-        None if chuck_runtime::resume::go_on(&text) => st.paused_here(false).map(|r| (r, String::new())),
+        None if approved.is_none() && chuck_runtime::resume::go_on(&text) => st.paused_here(false).map(|r| (r, String::new())),
         None => None,
     };
-    let mut ask = text.clone();
-    if resume.is_none() && text.starts_with('/') {
+    let approves = approved.is_some();
+    let mut ask = approved.unwrap_or_else(|| text.clone());
+    if resume.is_none() && !approves && text.starts_with('/') {
         match slash(st, shared, &text) {
             Slash::No => {}
             Slash::Job(a) => ask = a,
@@ -1242,6 +1276,12 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     job.programs = st.programs.entry(st.file.clone()).or_insert_with(chuck_runtime::programs::Programs::kept).clone();
     job.images = images;
     job.spoken = st.aloud();
+    let plans = resume.as_ref().map_or(st.saved.plan_first, |(r, _)| r.planning);
+    job.planning = plans && resume.is_none();
+    if job.planning {
+        st.plans_too(&text);
+    }
+    st.settle_plan();
     if let Some((r, extra)) = resume {
         st.settle_paused();
         job.ask = extra;
@@ -1274,7 +1314,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     st.saved.history.push(("user".into(), text));
     st.saved.works(true);
     st.unsaved = true;
-    st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, done: drx, started: Instant::now() });
+    st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, done: drx, started: Instant::now(), plans });
     st.set_running(true);
     st.show_panel();
     st.save();
@@ -1400,6 +1440,7 @@ fn tick(shared: &Shared) {
         let doing = match st.panel.now() {
             Some(now) if !doing.starts_with("waiting") => now,
             _ if doing == "acting" => "Working".into(),
+            _ if doing == "thinking" && st.running.as_ref().is_some_and(|r| r.plans) => "Planning".into(),
             _ => capital(&doing),
         };
         let mut s = format!("{}:{:02}  {doing}", elapsed / 60, elapsed % 60);
@@ -1548,8 +1589,10 @@ fn open_palette(shared: &Shared, query: &str) {
         it("New conversation", "Chat", "clear fresh reset", "Ctrl+N", with(|sh| sh.borrow_mut().new_chat(sh))),
         it("Find a conversation", "Chat", "search history earlier old", "Ctrl+F", with(side::search)),
         it("Stop everything", "Chat", "cancel halt kill agents commands", "Esc", with(|sh| { let b = sh.borrow().ui.stop.clone(); b.emit_clicked(); })),
+        it("Plan first, or do things at once", "Chat", "plan mode propose steps approve think before", "Alt+P", with(plan::turn)),
         it("Keep going: carry on the paused job", "Chat", "continue resume unfinished", "", run("/continue")),
         it("Give this conversation a name", "Chat", "rename title call", "", run("/rename")),
+        it("Go on in a copy of this conversation", "Chat", "branch fork duplicate try another way", "", run("/branch")),
         it("Save this conversation as Markdown", "Chat", "export markdown file", "", run("/export")),
         it("Check this computer", "Computer", "health diagnose wrong problems slow doctor", "", run("/check")),
         it("Fix what's wrong with this computer", "Computer", "repair health", "", run("/fix")),
@@ -1923,6 +1966,8 @@ pub fn build(app: &adw::Application, opts: Options) {
         line.prepend(&gauge);
     }
     row.append(&effort_btn);
+    let (plan_btn, plan_word) = plan::button();
+    row.append(&plan_btn);
     let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     gap.set_hexpand(true);
     row.append(&gap);
@@ -2146,7 +2191,7 @@ pub fn build(app: &adw::Application, opts: Options) {
             b.add_setter(s, "collapsed", Some(&true.to_value()));
         }
         if width == 560.0 {
-            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), effort.upcast_ref(), meter_box.upcast_ref()] {
+            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), effort.upcast_ref(), plan_word.upcast_ref(), meter_box.upcast_ref()] {
                 b.add_setter(w, "visible", Some(&false.to_value()));
             }
             for w in [&access_btn, &model_btn, &effort_btn] {
@@ -2155,6 +2200,8 @@ pub fn build(app: &adw::Application, opts: Options) {
             if let Some(word) = talk_btn.child().and_then(|l| l.last_child()) {
                 b.add_setter(&word, "visible", Some(&false.to_value()));
             }
+            // (as many buttons as there are fit only side by side)
+            b.add_setter(&row, "spacing", Some(&0i32.to_value()));
             // (its name has the room its picture took)
             if let Some(pic) = scope.prev_sibling() {
                 b.add_setter(&pic, "visible", Some(&false.to_value()));
@@ -2182,7 +2229,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     INPUT.with(|i| i.replace(Some(input.clone())));
     show_where_the_keys_are(&window, &scroller);
     let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), stop_room, talk_view,
-                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
+                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, plan: plan_btn.clone(), plan_word, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
@@ -2224,6 +2271,7 @@ pub fn build(app: &adw::Application, opts: Options) {
                 }
                 Do::Send(text) if !busy => start(&sh, text),
                 Do::Continue if !busy => start(&sh, "Keep going".into()),
+                Do::Plan if !busy => start(&sh, "Do it".into()),
                 Do::Fix(r) if !busy => start(&sh, if r.device == chuck_device::THIS { "/fix".into() } else { format!("/fix {}", r.device) }),
                 _ => {}
             }
@@ -2405,6 +2453,7 @@ pub fn build(app: &adw::Application, opts: Options) {
                     }
                 }
                 gdk::Key::Up | gdk::Key::Down if mods.contains(gdk::ModifierType::ALT_MASK) => side::beside(&sh, key == gdk::Key::Down),
+                gdk::Key::p | gdk::Key::P if mods.contains(gdk::ModifierType::ALT_MASK) => plan::turn(&sh),
                 gdk::Key::Insert if mods.contains(gdk::ModifierType::SHIFT_MASK) => paste_here(&sh),
                 _ if plain_key(&sh, key) == glib::Propagation::Stop => {}
                 // (whoever begins to type means the message, wherever the keyboard was)
@@ -2443,6 +2492,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     let sh = shared.clone();
     mic.connect_clicked(move |_| mic_clicked(&sh));
+    let sh = shared.clone();
+    plan_btn.connect_clicked(move |_| plan::turn(&sh));
     let on = settings.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true);
     speaker.set_active(on);
     speaker_look(&speaker, on);
@@ -2725,7 +2776,7 @@ fn act(sh: &Shared, what: &str) {
                 put_back(sh, n);
             }
         }
-        ("unfold", _) => {
+        ("unfold", what) => {
             fn all(w: &gtk::Widget) {
                 if let Some(e) = w.downcast_ref::<Unfold>() {
                     e.set_expanded(true);
@@ -2738,8 +2789,9 @@ fn act(sh: &Shared, what: &str) {
                     all(&c);
                 }
             }
-            let chat = sh.borrow().ui.transcript.clone();
-            all(chat.upcast_ref());
+            // (`unfold side`: what is on the right)
+            let of: gtk::Widget = if what == "side" { sh.borrow().panel.root.clone().upcast() } else { sh.borrow().ui.transcript.clone().upcast() };
+            all(&of);
         }
         ("open", title) => if let Some(l) = chat::list(400).iter().find(|l| l.title.contains(title)) {
             open_chat(sh, l);

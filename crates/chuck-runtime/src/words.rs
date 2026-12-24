@@ -13,6 +13,20 @@ pub struct Did {
     pub result: String,
 }
 
+impl Did {
+    /// It wasn't tried and didn't fail: its time hasn't come.
+    pub fn held(&self) -> bool {
+        self.icon == "pause"
+    }
+}
+
+/// A refusal's reason, without what is only for the AI: the brackets, and what it could do instead.
+fn reason(s: &str) -> &str {
+    let Some(inner) = s.strip_prefix('[').and_then(|s| s.strip_prefix("refused: ").or_else(|| s.strip_prefix("not run: "))) else { return s };
+    let inner = inner.trim_end_matches(']');
+    inner.split(" — ").next().unwrap_or(inner)
+}
+
 fn line(s: &str, n: usize) -> String {
     let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= n { flat } else { format!("{}…", flat.chars().take(n.saturating_sub(1)).collect::<String>()) }
@@ -91,10 +105,13 @@ pub fn unnumbered(s: &str) -> String {
     }
 }
 
+/// Why something wasn't done while a job is only planned.
+pub(crate) const ONLY_PLANNED: &str = "only planned";
+
 /// An action (as [`crate::Event::Action`] tells it) in words.
 pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     // (the system's number for an error means nothing to anybody)
-    let said = unnumbered(summary.trim());
+    let said = unnumbered(if ok { summary.trim() } else { reason(summary.trim()) });
     let (arg, summary) = (arg.trim(), said.as_str());
     let first = arg.split_whitespace().next().unwrap_or("");
     let rest = arg[first.len()..].trim();
@@ -114,6 +131,15 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     let either = |a: &'static str, b: &'static str| if ok { a } else { b };
     if !ok && summary == "first the cause" {
         return d("pause", "Held back until the cause is known:", arg, "");
+    }
+    if !ok && summary == ONLY_PLANNED {
+        let what = match tool {
+            "bash" | "sh" | "pc" | "test" => command(arg),
+            "mail" => "a mail",
+            "calendar" => "an appointment",
+            _ => arg,
+        };
+        return d("pause", "Waits for your yes:", what, "");
     }
     match tool {
         "bash" | "sh" | "pc" => match crate::apps::opened(arg).filter(|_| ok) {
@@ -359,6 +385,11 @@ mod tests {
     fn a_shells_numbers_have_names() {
         let r = |ok, s: &str| did("bash", "make", ok, s).result;
         assert_eq!((r(false, "exit 143"), r(false, "exit 127"), r(false, "exit 2"), r(true, "exit 0")), ("stopped".into(), "there is no such command".into(), "exit 2".into(), String::new()));
+        // (what is not done has its reason, and not what the AI hears)
+        let no = |s: &str| { let d = did("edit", "a.py", false, s); (d.verb.clone(), d.what.clone(), d.result.clone(), d.held()) };
+        assert_eq!(no("[refused: this folder is read-only — say what you would do]"), ("Couldn't edit".into(), "a.py".into(), "this folder is read-only".into(), false));
+        assert_eq!(no(ONLY_PLANNED), ("Waits for your yes:".into(), "a.py".into(), String::new(), true));
+        assert!(did("bash", "make", false, "first the cause").held() && !did("bash", "make", false, "exit 1").held());
         // (what is said while it lasts)
         assert_eq!(doing("search", "news: storms, week").0, "Searching the news for");
         assert_eq!(doing("fetch", "https://www.example.org/a/b 2").1, "example.org");

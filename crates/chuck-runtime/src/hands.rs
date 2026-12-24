@@ -143,6 +143,8 @@ impl LeadRun<'_> {
             "skill" => self.skill(arg, &call.body),
             other => (false, "unknown".into(), format!("[{other}: not a tool here]")),
         };
+        // (kept from it because the job is only planned: nothing went wrong)
+        let (summary, text) = if exec.plans && !ok && text.contains("this is set to look only") { exec.looks_only("") } else { (summary, text) };
         let what = if arg.is_empty() { call.body.lines().next().unwrap_or("").trim() } else { arg };
         let what = match self.root.to_str() {
             _ if call.tag == "screen" => arg,

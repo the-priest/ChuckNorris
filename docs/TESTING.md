@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 800 tests in 105 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 800 tests in 108 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -53,6 +53,8 @@ in the last column makes them go on for hours.
 | [`huge`](../crates/chuck-runtime/tests/huge.rs) | An AI writes a file of 50,000 lines, and a code base of 400 files, in one go, as a block, as a function call and in DeepSeek's own marks. Its service cuts every reply off after a few thousand lines, in the middle of a word, and the line breaks now and then. One job is stopped in the middle of a file and carried on later. | What is on the disk is what it wrote, to the last letter, in seconds, and half a file is never "done" | |
 | [`pictures`](../crates/chuck-ui/tests/pictures.rs) | Pictures of every shape are opened, zoomed far too near, thrown about, copied and left again; screenshots are pasted from everywhere, eight at once and one too many; some files are damaged or gone. | Each opens as what it is, what was pasted is sent, and nothing sticks out of the window | |
 | [`keys`](../crates/chuck-ui/tests/keys.rs), [`effort`](../crates/chuck-ui/tests/effort.rs) | Chuck without a mouse: every key on the help page. And how hard it thinks, set by button, key, mouse, command and in Settings. | Each key does what the page says and none reaches through an open dialog; all five say the same, and the next job goes by it | |
+| [`plans`](../crates/chuck-ui/tests/plans.rs), [`jobs`](../crates/chuck-runtime/tests/jobs.rs) | "Plan it first" with an AI that can't wait: it writes files, runs commands and stops services while it should only plan. The yes comes as a button, as a word, while it still plans, or after the conversation was closed and opened again. | Before the yes nothing is changed and nobody is asked; after it the plan is done, all of it, once | |
+| [`branches`](../crates/chuck-ui/tests/branches.rs), [`inbox`](../crates/chuck-ui/tests/inbox.rs) | One conversation goes on in two and in three, also while a job is at work in it; a watcher's report is read, answered and taken away while the next one comes. | Each knows what was said up to where it left the first and nothing after it, and the first stays as it was | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with

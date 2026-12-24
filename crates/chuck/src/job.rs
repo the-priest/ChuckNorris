@@ -3,7 +3,7 @@
 use crate::{look, term};
 use crate::tty::{echo, fail, give_back, is_tty, Above, Keys};
 use chuck_runtime::programs::Programs;
-use chuck_runtime::{resume, setup, Event, Events, Job, Outcome, Runtime};
+use chuck_runtime::{plan, resume, setup, Event, Events, Job, Outcome, Runtime};
 use chuck_sandbox::Access;
 use chuck_store::Settings;
 use std::io::{IsTerminal, Write};
@@ -93,12 +93,14 @@ pub struct RunArgs {
     pub access: Option<Access>,
     /// How hard it thinks this time (`--effort max`).
     pub effort: Option<setup::Thinking>,
+    /// Only say how it would be done, and wait for a yes (`--plan`).
+    pub plan: bool,
     pub images: Vec<PathBuf>,
     pub task: String,
 }
 
 pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> {
-    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, effort: None, images: Vec::new(), task: String::new() };
+    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, effort: None, plan: false, images: Vec::new(), task: String::new() };
     let mut words = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -132,6 +134,7 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
             "-y" | "--full" => a.access = Some(Access::Full),
             "--no-limits" => a.access = Some(Access::NoLimits),
             "--ask" => a.access = Some(Access::Guarded),
+            "--plan" => a.plan = true,
             "--look" => a.access = Some(Access::ReadOnly),
             "--" => {
                 words.extend(args[i + 1..].iter().cloned());
@@ -156,6 +159,10 @@ struct Session {
     verbose: bool,
     access: Option<Access>,
     effort: Option<setup::Thinking>,
+    /// What is asked is planned first, and done when the user says yes.
+    plan_first: bool,
+    /// What was asked for, and the plan for it that waits for a yes.
+    plan: Option<(String, String)>,
     history: Vec<(String, String)>,
     /// Said to a job in the moment it ended well: what to do next.
     unheard: Option<String>,
@@ -189,7 +196,7 @@ impl Session {
         watch_signals();
         let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
-        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, effort: a.effort, history: Vec::new(), unheard: None, keys,
+        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, effort: a.effort, plan_first: a.plan, plan: None, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
                   lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(), told: String::new(),
                   // somebody at the terminal: a server it starts is there for them to open
@@ -246,6 +253,17 @@ impl Session {
         let rt = Runtime::new(model, cfg, Events(Some(tx)));
         let mut job = Job::new(ask, &self.folder);
         job.stop = stop;
+        // (yes to the plan that was just made: that is the job)
+        let yes = self.plan.as_ref().filter(|_| resume.is_none() && images.is_empty() && plan::approved(ask)).map(|(of, plan)| plan::go(of, plan, ask));
+        if let Some(go) = yes {
+            (job.ask, self.plan, self.plan_first) = (go, None, false);
+        }
+        let plans = resume.as_ref().map_or(self.plan_first, |r| r.planning);
+        job.planning = plans && resume.is_none();
+        let of = match &self.plan {
+            Some((of, _)) if job.planning => format!("{of}\n\n{ask}"),
+            _ => resume.as_ref().map_or(ask, |r| &r.ask).to_string(),
+        };
         job.images = images;
         job.programs = self.programs.clone();
         job.history = if resume.is_some() { Vec::new() } else { self.history.clone() };
@@ -341,6 +359,15 @@ impl Session {
                 format!("See what changed:  chuck diff -C {0}\nPut it back as it was:  chuck rewind -C {0} {1}", look::typed(folder), &cp[..10]) });
             self.undo = Some((folder.clone(), cp));
         }
+        self.plan = match &report.outcome {
+            Outcome::Answered { text } if plans && plan::is_one(text) => Some((of, text.clone())),
+            // (an answer in between leaves the plan as it is)
+            _ if plans => self.plan.take(),
+            _ => None,
+        };
+        if self.plan.is_some() && self.chat {
+            hint("Nothing has been changed yet. \"do it\" carries the plan out; or say what should be different".into());
+        }
         self.paused = report.resume.clone();
         if self.paused.is_some() {
             hint(if self.chat { "\"keep going\" carries on where it stopped".into() } else {
@@ -404,6 +431,13 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
     let resume = cont.then(|| resume::load(&se.folder).unwrap_or_else(|| fail(&format!(
         "no paused job in {}: a finished job, or one never started here, has nothing to carry on", se.folder.display()))));
     let mut code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
+    // a plan waits for its yes here, if somebody is there to say it
+    let st = term::Style { color: std::io::stderr().is_terminal() && look::colours() };
+    while let (Some(_), Some(keys), None) = (&se.plan, se.keys.clone(), &se.unheard) {
+        eprintln!("\nNothing has been changed yet. Do it? Say yes, or what should be different. (no: it stays a plan)");
+        let Some(said) = keys.request(&format!("{} ", st.accent(&st.bold("›")))).filter(|t| !matches!(t.trim().to_lowercase().as_str(), "no" | "n" | "/quit" | "/q" | "/exit")) else { break };
+        code = se.job(&said, Vec::new(), None).unwrap_or_else(|e| fail(&e));
+    }
     while let Some(more) = se.unheard.take() {
         eprintln!("\n› {more}");
         code = se.job(&more, Vec::new(), None).unwrap_or_else(|e| fail(&e));
@@ -433,6 +467,7 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /cd DIR                  work in another folder (/cd ~ is the whole computer)
   /access full|no-limits|ask|look    what Chuck may do in this chat without asking
   /model [name]            the models on your account, or choose one
+  /plan [what]             plan it first: how it would be done, and nothing is changed until you say yes
   /effort [level]          how hard the AI thinks in this chat: auto, off, low, medium, high, max
   /diff                    what the last job that changed a project changed in it
   /undo                    put every file back as it was before the last job that changed one
@@ -493,7 +528,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
             "/new" | "/clear" => {
                 se.history.clear();
                 let up = std::mem::replace(&mut se.programs, Programs::kept()).running();
-                (se.paused, se.begun) = (None, now());
+                (se.paused, se.plan, se.begun) = (None, None, now());
                 eprintln!("A new conversation{}.", up.iter().enumerate().map(|(i, (n, _))| format!("{}{n}", if i == 0 { "; stopped " } else { ", " })).collect::<String>());
                 continue;
             }
@@ -566,6 +601,14 @@ pub fn chat_cmd(args: &[String]) -> i32 {
                 }
                 continue;
             }
+            "/plan" => {
+                se.plan_first = !rest.is_empty() || !se.plan_first;
+                if rest.is_empty() {
+                    eprintln!("{}", if se.plan_first { "From now on Chuck plans first, and changes nothing until you say yes. /plan again ends that." } else { "From now on things are done at once." });
+                    continue;
+                }
+                rest.to_string()
+            }
             "/continue" => "keep going".to_string(),
             "/fix" => match crate::devices::fix_task(&list(rest)) {
                 Some(t) => t,
@@ -583,7 +626,7 @@ pub fn chat_cmd(args: &[String]) -> i32 {
             }
             _ => text.clone(),
         };
-        let resume = if resume::go_on(&ask) { se.paused.take() } else { None };
+        let resume = if se.plan.is_none() && resume::go_on(&ask) { se.paused.take() } else { None };
         let ask = if resume.is_some() { String::new() } else { ask };
         if let Err(e) = se.job(&ask, std::mem::take(&mut images), resume) {
             keys.over();
@@ -623,6 +666,8 @@ mod tests {
         assert_eq!(deep(&["--effort", "mid", "x"]).unwrap(), Some("Medium"));
         assert_eq!(deep(&["--effort=MAX", "x"]).unwrap(), Some("Max"));
         assert_eq!((deep(&["x"]).unwrap(), deep(&["--effort", "off", "x"]).unwrap()), (None, Some("Off")));
+        let plan = |l: &[&str]| parse_run(&v(l), false).map(|a| (a.plan, a.task)).unwrap();
+        assert_eq!((plan(&["--plan", "add a login"]), plan(&["x", "--", "--plan"])), ((true, "add a login".into()), (false, "x --plan".into())));
         assert!(deep(&["--effort", "banana", "x"]).is_err() && deep(&["--effort"]).is_err());
         assert_eq!(a.task, "fix the test");
         assert!(parse_run(&v(&["--max-usd", "-1", "x"]), false).is_err());

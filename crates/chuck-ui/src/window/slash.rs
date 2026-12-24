@@ -12,6 +12,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/help" | "/?" => help::help,
         "/devices" | "/device" => |sh| settings_dialog(sh, "devices"),
         "/connect" | "/key" | "/setup" | "/settings" => |sh| settings_dialog(sh, "ai"),
+        "/plan" => plan::turn,
         "/skills" | "/skill" => |sh| settings_dialog(sh, "skills"),
         "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
         "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
@@ -23,7 +24,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
 }
 
 /// Those that say or do something in the conversation.
-const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/export", "/undo", "/diff", "/doctor", "/update", "/restart"];
+const REST: &[&str] = &["/check", "/health", "/fix", "/remind", "/daemon", "/job", "/continue", "/snags", "/cost", "/rename", "/branch", "/export", "/undo", "/diff", "/doctor", "/update", "/restart"];
 
 /// Does it begin with one of Chuck's commands?
 pub(super) fn known(text: &str) -> bool {
@@ -231,6 +232,18 @@ fn command(st: &mut State, shared: &Shared, cmd: &str, arg: &str) -> bool {
             refresh_chats(st, shared);
             let e = card("Renamed", "info-card", format!("This conversation is called “{}” now.", plain(&st.saved.name)));
             st.add(e);
+        }
+        "/branch" => {
+            if st.saved.empty() {
+                st.add(card("Nothing to go on from", "gap-card", "A second conversation begins with what was said in the first, and nothing was said here yet.".into()));
+                return true;
+            }
+            let sh = shared.clone();
+            crate::next(move || {
+                let mut st = sh.borrow_mut();
+                let at = st.saved.entries.len();
+                st.branch(at, &sh);
+            });
         }
         "/export" => {
             let dir = if arg.is_empty() { st.folder.clone() }

@@ -185,6 +185,8 @@ pub struct Exec<'a> {
     pub root: &'a Path,
     pub gate: &'a Mutex<DoneGate>,
     pub sandbox: Sandbox,
+    /// The job is only planned: that is why nothing may be changed.
+    pub plans: bool,
     /// `root` is the computer (home, `/`…), not a project: no sandboxed
     /// folder, nothing fingerprinted.
     pub whole: bool,
@@ -383,6 +385,14 @@ impl<'a> Exec<'a> {
         let arg = &if runs { chuck_tools::sql::shown(crate::words::command(arg)) } else { arg.to_string() };
         self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, 200), ok,
                                          summary: shown(summary, 300) });
+    }
+
+    /// Nothing may be changed, because of `why` or since it is only planned: (what the user sees, what the AI hears).
+    pub(crate) fn looks_only(&self, why: &str) -> (String, String) {
+        if self.plans {
+            return (crate::words::ONLY_PLANNED.into(), "[not done: look only, for now. This job is only planned; the user says yes to the plan first. Put it into the plan]".into());
+        }
+        (why.to_string(), format!("[refused: {why} — nothing is changed]"))
     }
 
     /// May this reach the paths outside the folder it names? Asks the user
@@ -790,9 +800,9 @@ impl<'a> Exec<'a> {
             return None;
         }
         if self.sandbox.access == Access::ReadOnly {
-            let e = "[refused: this folder is read-only (its access setting: look only) — nothing is changed]".to_string();
-            self.act(&b.tag, &b.path, false, &e);
-            res.feedback.push(e);
+            let (short, told) = self.looks_only("this folder is read-only (its access setting: look only)");
+            self.act(&b.tag, &b.path, false, &short);
+            res.feedback.push(told);
             return None;
         }
         if let Err(e) = self.allowed("write", &b.path) {
@@ -1445,7 +1455,9 @@ impl<'a> Exec<'a> {
             return;
         }
         if self.sandbox.access == Access::ReadOnly {
-            return refuse(res, "this folder is read-only (its access setting)".into());
+            let (short, told) = self.looks_only("this folder is read-only (its access setting)");
+            self.act("rename", old, false, &short);
+            return res.feedback.push(told);
         }
         let all: Vec<CriterionId> = self.gate.lock().unwrap().criteria.iter().map(|c| c.id).collect();
         let (plan, how) = match chuck_code::rename(self.servers(), self.root, old, new, Duration::from_secs(60)) {
@@ -1521,7 +1533,9 @@ impl<'a> Exec<'a> {
         }
         if !tool.read_only {
             if self.sandbox.access == Access::ReadOnly {
-                return refuse(res, "this folder is read-only, and this tool doesn't say it only reads".into());
+                let (short, told) = self.looks_only("this folder is read-only, and this tool doesn't say it only reads");
+                self.act("mcp", &target, false, &short);
+                return res.feedback.push(told);
             }
             let asks = match self.sandbox.access {
                 Access::NoLimits => false,
@@ -1862,7 +1876,7 @@ mod tests {
         let events = Events(None);
         let grants = Mutex::new(Grants::default());
         let exec = Exec { id, role: Role::Lead, kernel: &kernel, root: &d, gate: &gate,
-                          sandbox: Sandbox { access: Access::Full, bwrap: false }, whole: false, approve: None, secret: None,
+                          sandbox: Sandbox { access: Access::Full, bwrap: false }, plans: false, whole: false, approve: None, secret: None,
                           audit: None, stop: Arc::default(), events: &events, cmd_timeout: Duration::from_secs(10),
                           web: None, sources: 0, mcp: None, lsp: None, memory: None, grants: &grants, env: Default::default(), outputs: None, page: 12_000, hold: None };
         // sixty different checks, all failing: a few run

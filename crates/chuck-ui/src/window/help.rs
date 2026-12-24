@@ -13,6 +13,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
         ("Connect one", "A phone by cable, a PC over the network", "/devices", "/devices"),
     ]),
     ("The job", &[
+        ("Plan it first", "It looks at everything and says how it would do it. Nothing is changed until you say yes: /plan add a login. The map below the message box does the same", "/plan", "/plan "),
         ("Carry on", "A job that paused goes on exactly where it stopped. Add what you like", "/continue", "/continue "),
         ("What changed", "Every change the last job made", "/diff", "/diff"),
         ("Put it back", "The project as it was before the last job", "/undo", "/undo"),
@@ -24,6 +25,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ]),
     ("This conversation", &[
         ("Start a new one", "This one stays in the list on the left", "/clear", "/clear"),
+        ("Go on in a second one", "It begins with all of this, and this one stays as it is. From an earlier answer: right-click it", "/branch", "/branch"),
         ("Give it a name", "Or right-click it in the list", "/rename", "/rename "),
         ("Save it as a file", "As Markdown, in the folder you're in", "/export", "/export"),
         ("What it cost", "This window, today and this month", "/cost", "/cost"),
@@ -46,6 +48,7 @@ const KEYS: &[(&str, &[&str])] = &[
     ("A new conversation", &["Ctrl+N"]),
     ("Find a conversation", &["Ctrl+F"]),
     ("The conversation above, or below", &["Alt+↑", "Alt+↓"]),
+    ("Plan first, or do things at once", &["Alt+P"]),
     ("Write down what you say", &["Ctrl+M"]),
     ("A hands-free talk", &["Ctrl+T"]),
     ("Send, or start a new line", &["Enter", "Shift+Enter"]),

@@ -107,6 +107,8 @@ pub struct LeadRun<'a> {
     /// The last thing it did was set something for later: "I'll check it
     /// every morning" is then what it did, not what it forgot to do.
     pub(crate) scheduled: bool,
+    /// Only the plan is wanted: what it answers is that.
+    pub(crate) planning: bool,
     /// It was kept along the way (see `autosave`).
     pub saved: bool,
     /// The conversation it is part of (`Job::thread`).
@@ -323,7 +325,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, saved: false, thread: String::new(),
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
                   images: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
     }
 
@@ -716,6 +718,13 @@ impl<'a> LeadRun<'a> {
         if summary.is_empty() {
             return Err("[done needs a summary for the user: what changed and how it was verified]".into());
         }
+        if self.planning {
+            if let Some(more) = self.goes_on() {
+                return Err(more);
+            }
+            self.tell(&summary);
+            return Ok(Outcome::Answered { text: summary });
+        }
         let left = self.plan_left();
         if !left.is_empty() && !self.asked_plan {
             self.asked_plan = true; // asked once
@@ -930,7 +939,7 @@ impl<'a> LeadRun<'a> {
         };
         let (strangers, files) = { let g = self.grants.lock().unwrap(); (g.guard.strangers.clone(), g.guard.files.kept()) };
         crate::resume::Resume {
-            strangers, files, skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
+            planning: self.planning, strangers, files, skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
             ask: gate.ask.clone(), folder: self.started_in.display().to_string(), thread: self.thread.clone(),
             work: (self.root != self.started_in).then(|| self.root.display().to_string()), convo, head, gate,
             mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
@@ -1123,7 +1132,7 @@ impl<'a> LeadRun<'a> {
         let (mut think_next, mut first_turn) = (true, true);
         let plan = match ctx.cfg.reasoning.budget {
             0 if self.resumed && ctx.cfg.think_to_plan => ctx.cfg.think_when_stuck,
-            0 if ctx.cfg.think_to_plan => worth_a_thought(&ask, self.whole),
+            0 if ctx.cfg.think_to_plan => worth_a_thought(&ask, self.whole).max(if self.planning { ctx.cfg.think_when_stuck } else { 0 }),
             n => n,
         };
         // "it won't start, fix it": thought about once it has looked, before it changes anything
@@ -1262,7 +1271,7 @@ impl<'a> LeadRun<'a> {
                 let (root_dir, job_gate, grants) = (self.root.clone(), self.gate.clone(), self.grants.clone());
                 let exec = Exec { id: self.id, role: Role::Lead, kernel: &ctx.kernel, root: &root_dir, gate: &job_gate,
                                   sandbox: Sandbox { access: ctx.cfg.access, bwrap: ctx.cfg.bwrap },
-                                  whole: self.whole, approve: self.approver(), secret: self.secret_asker(None), audit: ctx.cfg.audit.clone().map(|l| (l, "lead".into())),
+                                  plans: self.planning, whole: self.whole, approve: self.approver(), secret: self.secret_asker(None), audit: ctx.cfg.audit.clone().map(|l| (l, "lead".into())),
                                   stop: ctx.stop.clone(), events: &ctx.events,
                                   cmd_timeout: ctx.cfg.cmd_timeout,
                                   web: ctx.cfg.web.as_deref(), sources: ctx.cfg.sources,
@@ -1422,6 +1431,17 @@ impl<'a> LeadRun<'a> {
                     }
                     notes.push("[your reply was empty: what you only think, nobody sees and nothing runs. Write it in the reply itself: the answer for the \
                         user, or the tool blocks]".into());
+                } else if self.planning && (crate::plan::is_one(&said) || !promised(&said) || nudged > 2) {
+                    // (nothing was changed, and what it says is there to be read: the user judges it)
+                    match self.goes_on() {
+                        None => {
+                            if unsaid {
+                                self.tell_last(&said);
+                            }
+                            return Outcome::Answered { text: said.trim().to_string() };
+                        }
+                        Some(more) => notes.push(more),
+                    }
                 } else if promised(&said) && nudged < 3 && !self.scheduled {
                     // "Let me look at the project first." with no tool: not an answer — don't stop there
                     nudged += 1;

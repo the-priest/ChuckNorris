@@ -72,13 +72,6 @@ pub(super) fn markup(m: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
-/// What a piece of Pango markup says, without its marks.
-fn plain(m: &str) -> String {
-    let mut inside = false;
-    let t: String = m.chars().filter(|c| match c { '<' => { inside = true; false } '>' => { let was = inside; inside = false; !was } _ => !inside }).collect();
-    md::unescape(&t)
-}
-
 /// A reply's words, lists, code and tables, as widgets.
 pub(super) fn render(text: &str) -> gtk::Box {
     let mut r = Reply { row: gtk::Grid::new(), root: gtk::Box::new(gtk::Orientation::Vertical, 0), parts: vec![] };
@@ -387,7 +380,7 @@ fn columns(head: &[String], rows: &[Vec<String>], lean: &[chuck_core::Lean]) -> 
     let mut cols = vec![1; rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len()).max(1)];
     for r in std::iter::once(head).chain(rows.iter().map(Vec::as_slice)) {
         for (w, m) in cols.iter_mut().zip(r) {
-            let m = plain(m);
+            let m = md::plain(m);
             // (a page in a cell gets a least width: see `steady`)
             let least = if m.len() > 1000 { 12 } else { 0 };
             *w = m.split_whitespace().map(|x| x.chars().count()).max().unwrap_or(0).max(least).clamp(*w, 16);
@@ -475,7 +468,7 @@ fn widget(p: &Part) -> gtk::Widget {
             let grid = gtk::Grid::builder().column_spacing(18).row_spacing(0).build();
             grid.add_css_class("md-table");
             let shape = columns(head, rows, lean);
-            if rows.iter().chain([head]).flatten().find(|m| plain(m).contains(char::is_alphabetic)).is_some_and(|m| crate::from_right(&plain(m))) {
+            if rows.iter().chain([head]).flatten().find(|m| md::plain(m).contains(char::is_alphabetic)).is_some_and(|m| crate::from_right(&md::plain(m))) {
                 grid.set_direction(gtk::TextDirection::Rtl);
             }
             // (one line under all of the head, however many lines its cells have)
@@ -526,6 +519,7 @@ fn card_icon(title: &str, class: &str) -> &'static str {
                  ("connected", "plug"), ("not finished", "pause"), ("stopped", "pause")];
     named.iter().find(|n| t.contains(n.0)).map(|n| n.1).unwrap_or(match class {
         "done-card" => "ok",
+        plan::CARD => "plan",
         "ask-card" => "question",
         "crit-card" | "gap-card" => "warn",
         _ => "info",
@@ -659,7 +653,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         w.set_ellipsize(if file { pango::EllipsizeMode::Middle } else { pango::EllipsizeMode::End });
         row.append(&w);
     }
-    let result = if !ok && d.result.is_empty() { "didn't work" } else { &d.result };
+    let result = if !ok && d.result.is_empty() && !d.held() { "didn't work" } else { &d.result };
     if !result.is_empty() {
         let l = one("", &["did-result"]);
         l.set_markup(&came_and_went(result));
@@ -693,7 +687,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
             if open { b.add_css_class("open") } else { b.remove_css_class("open") }
         });
     }
-    if !ok {
+    if !ok && !d.held() {
         col.add_css_class("did-failed");
     }
     col
@@ -897,6 +891,7 @@ pub(super) fn paused_text(gaps: &[String]) -> String {
 fn foot_button(text: &str, class: &str, tip: &str) -> gtk::Button {
     let b = gtk::Button::with_label(text);
     b.add_css_class("card-btn");
+    b.set_valign(gtk::Align::Center);
     if !class.is_empty() {
         b.add_css_class(class);
     }
@@ -1593,6 +1588,16 @@ impl State {
                         b.connect_clicked(move |_| go(Do::Settings("ai")));
                     }
                     foot.append(&b);
+                }
+                // (only while it is the last thing here)
+                if class == plan::CARD && (self.drawing.is_none() || self.running.is_none() && self.plan_here() == Some(text)) {
+                    let b = foot_button("Do it", "suggested-action", "All of it, as it says there");
+                    self.does(&b, Do::Plan);
+                    foot.append(&b);
+                    foot.append(&note("Or say below what should be different. Nothing has been changed yet."));
+                    foot.add_css_class("plan-goes");
+                } else if class == plan::CARD {
+                    c.add_css_class("settled");
                 }
                 open_buttons(&foot, opens);
                 self.append(&c);

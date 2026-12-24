@@ -536,6 +536,9 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .card-body { padding: 8px 18px 16px 18px; }
 .card-foot { padding: 0 18px; }
 .card-foot > * { margin-bottom: 16px; }
+.plan-card { border-color: alpha(@accent, 0.42); }
+.plan-card.settled { border-color: @line; }
+.plan-card .card-icon { color: @on_accent; -gtk-icon-palette: success @accent; }
 .done-card .card-icon { color: @bg; -gtk-icon-palette: success @good; }
 .ask-card { border-color: alpha(@accent, 0.42); }
 .ask-card .card-icon { color: @on_accent; -gtk-icon-palette: success @accent; }
@@ -692,6 +695,9 @@ pick { color: @raised; background-color: @sunk; border-radius: 12px; padding: 3p
 .pick-name { font-size: 12.5px; }
 .effort-row { padding: 12px; }
 gauge { transition: color 160ms; }
+.planbtn { background: transparent; border-radius: 9px; padding: 4px 9px; min-height: 26px; min-width: 16px; color: @mute; box-shadow: none; border: none; font-weight: 500; }
+.planbtn:hover { background-color: alpha(@ink, 0.07); color: @ink; }
+.planbtn:checked { background-color: @accent_bg; color: @accent_hi; }
 .chip-set > button gauge { color: @accent_hi; }
 .chip-set > button { color: @body; }
 .menu-row { padding: 8px 12px 8px 9px; border-radius: 9px; font-weight: 400; background: transparent; box-shadow: none; }
@@ -756,6 +762,8 @@ gauge { transition: color 160ms; }
 .dot-done { background-color: @good; }
 .dot-warn { background-color: @warn; }
 .dot-fail { background-color: @bad; }
+.report { padding: 2px 0 8px 0; }
+.report .prose { font-size: 13.5px; }
 .inbox-new { color: @ink; font-weight: 600; font-size: 13.5px; }
 .has-news { color: @accent_hi; background-color: @accent_bg; }
 .badge-new { color: @accent_hi; font-weight: 600; }

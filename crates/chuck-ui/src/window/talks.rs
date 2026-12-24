@@ -115,6 +115,7 @@ impl State {
         };
         self.swap(&mut t);
         if t.running.is_none() && t.later.is_empty() && t.saved.empty() {
+            self.saved.plan_first = t.saved.plan_first;
             return; // nothing was said in it: what is typed comes along
         }
         self.ui.input.buffer().set_text("");
@@ -180,6 +181,25 @@ impl State {
         self.redraw();
         self.panel.restore(&self.saved.progress);
         self.show(shared);
+    }
+
+    /// What was said and done as far as entry `at`, as a conversation of its own to go on in. This one stays as it is.
+    pub(super) fn branch(&mut self, at: usize, shared: &Shared) {
+        self.save();
+        let taken: Vec<String> = chat::list(400).into_iter().map(|l| l.title).collect();
+        let mut new = self.saved.until(at);
+        new.name = chat::another(&self.saved.title(), &taken);
+        self.step_aside();
+        (self.saved, self.kept) = (new, chat::Kept::default());
+        self.file = chat::file_for(&self.folder, &self.saved);
+        self.unsaved = true;
+        self.save();
+        self.redraw();
+        self.panel.restore(&self.saved.progress);
+        self.show(shared);
+        refresh_chats(self, shared);
+        self.toast(&format!("Go on here. The first one stays as it is: this is “{}”", self.saved.name));
+        self.ui.input.grab_focus();
     }
 
     /// What is in the box, as part of what is kept.

@@ -175,7 +175,7 @@ fn main() {
             "Done. That gave you six gigabytes back."])),
         "daemons" => Arc::new(Scripted::new().replies([
             "```bash\ndf -h / | tail -1\n```\n```bash\nsystemctl --failed --no-legend --plain\n```",
-            "Disk / is 41% full; one failed unit: bluetooth.service\n\nbluetooth.service failed at boot: the adapter \
+            "## Disk / is 41% full; one failed unit: `bluetooth.service`\n\n**bluetooth.service** failed at boot: the adapter \
              wasn't ready (journal: \"Failed to set mode: Not Ready\").\n\nPropose:\n- `sudo systemctl restart bluetooth`\n\
              - if it recurs: `sudo systemctl edit bluetooth` and add `ExecStartPre=/bin/sleep 2`"])),
         "chat" => Arc::new(Scripted::new().replies([

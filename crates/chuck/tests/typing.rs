@@ -27,6 +27,13 @@ impl Drop for Chat {
 
 impl Chat {
     fn start(home: &Path, term: &str) -> Chat {
+        let chat = Chat::start_as(home, term, &["chat"]);
+        chat.wait("to leave", 1);
+        chat.open_after("to leave");
+        chat
+    }
+
+    fn start_as(home: &Path, term: &str, args: &[&str]) -> Chat {
         let (mut ours, mut theirs) = (0, 0);
         let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
         // SAFETY: openpty fills two descriptors that are ours from here on
@@ -37,7 +44,7 @@ impl Chat {
         };
         let end = || Stdio::from(theirs.try_clone().unwrap());
         let mut c = Command::new(env!("CARGO_BIN_EXE_chuck"));
-        c.arg("chat").arg("-C").arg(home.join("proj")).env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("TERM", term)
+        c.arg(args[0]).arg("-C").arg(home.join("proj")).args(&args[1..]).env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("TERM", term)
             .stdin(end()).stdout(end()).stderr(end());
         // SAFETY: only calls that may be made between fork and exec
         unsafe {
@@ -56,9 +63,7 @@ impl Chat {
                 s.lock().unwrap().extend_from_slice(&b[..n]);
             }
         });
-        let chat = Chat { child, term: ours, theirs, seen };
-        chat.wait("to leave", 1);
-        chat
+        Chat { child, term: ours, theirs, seen }
     }
 
     fn text(&self) -> String {
@@ -178,6 +183,34 @@ fn a_paste_is_one_message_and_the_terminal_is_given_back() {
     std::fs::remove_dir_all(&h).unwrap();
 }
 
+/// On a busy computer what somebody typed in a second comes all at once. That is no paste.
+#[test]
+fn what_is_typed_faster_than_it_is_read_is_sent() {
+    let h = home("fast");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("/nope one\r/nope two\r/no");
+    c.wait("There is no /nope:", 2);
+    c.open_after("There is no /nope:");
+    c.key("pe three\r");
+    c.wait("There is no /nope:", 3);
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    let kept = |h: &Path| std::fs::read_to_string(h.join(".local/share/chucknorris/typed.json")).unwrap();
+    assert_eq!(kept(&h), json!(["/nope one", "/nope two", "/nope three"]).to_string());
+    std::fs::remove_dir_all(&h).unwrap();
+    // where nobody says what is pasted, it has to be guessed
+    let h = home("guess");
+    let mut c = Chat::start(&h, "vt220");
+    c.key("/nope one\rtwo\rthree");
+    c.wait("three", 1);
+    c.key("\r");
+    c.wait("There is no /nope:", 1);
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    assert_eq!(kept(&h), json!(["/nope one\ntwo\nthree"]).to_string());
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
 #[test]
 fn ctrl_c_stops_the_job_and_not_the_chat() {
     let h = home("stop");
@@ -245,8 +278,15 @@ fn a_terminal_that_can_do_nothing_still_works() {
     std::fs::remove_dir_all(&h).unwrap();
 }
 
-/// A home with an AI that asks for a colour, runs something, and is done; all it is sent is kept in `sent`.
+/// A home with an AI that asks for a colour, runs something, and is done.
 fn home_that_asks(name: &str) -> PathBuf {
+    home_where(name, |n, t| if t.contains("and now the gate") { "The gate is done too." } else {
+        ["```ask\nWhich colour shall it be?\n- Blue :: like the sky\n- Red\n```", "```bash\nsleep 3; echo wet\n```", "It is painted."][n.min(3) - 1]
+    }.into())
+}
+
+/// A home with an AI that answers its `n`th request, which was so, with this; all it is sent is kept in `sent`.
+fn home_where(name: &str, says: impl Fn(usize, &str) -> String + Send + 'static) -> PathBuf {
     let h = home(name);
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}/v1", l.local_addr().unwrap());
@@ -272,9 +312,7 @@ fn home_that_asks(name: &str) -> PathBuf {
         }
         n += 1;
         let _ = File::options().create(true).append(true).open(&sent).and_then(|mut f| writeln!(f, "{}", t.split_once("\r\n\r\n").map_or("", |t| t.1)));
-        let say = if t.contains("and now the gate") { "The gate is done too." } else {
-            ["```ask\nWhich colour shall it be?\n- Blue :: like the sky\n- Red\n```", "```bash\nsleep 3; echo wet\n```", "It is painted."][n.min(3) - 1]
-        };
+        let say = says(n, &t);
         let bit = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": say}, "finish_reason": null}]});
         let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 9}});
         let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {bit}\n\ndata: {end}\n\ndata: [DONE]\n\n");
@@ -310,4 +348,58 @@ fn what_you_said_meanwhile_is_known_later() {
     c.key("\x04");
     assert_eq!(c.ends(), 0);
     std::fs::remove_dir_all(&h).unwrap();
+}
+
+/// "Plan it first": the file is there after the yes and not before it, in a chat and as a single job, however the yes comes about.
+#[test]
+fn a_plan_waits_for_its_yes() {
+    let says = |_: usize, t: &str| {
+        let sent: serde_json::Value = serde_json::from_str(t.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let last = sent["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+        let blue = t.contains("in blue, please");
+        if last.contains("The plan:") || last.contains("Only the plan for now") {
+            // (while it plans, too)
+            return format!("```write fence.txt\n{}\n```\n```bash\ncat fence.txt\n```", if blue { "blue" } else { "red" });
+        }
+        if last.contains("look only") {
+            return format!("The fence is bare.\n\n1. `fence.txt`: {}\n2. look at it", if blue { "blue" } else { "red" });
+        }
+        "```done\nIt is painted.\n```".into()
+    };
+    let h = home_where("plan", says);
+    let made = |h: &Path| std::fs::read_to_string(h.join("proj/fence.txt")).ok();
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("/plan paint the fence\r");
+    c.wait("carries the plan out", 1);
+    c.open_after("carries the plan out");
+    assert_eq!(made(&h), None);
+    c.key("in blue, please\r");
+    c.wait("carries the plan out", 2);
+    c.open_after("carries the plan out");
+    assert_eq!(made(&h), None);
+    // (a command in between is nothing against it)
+    c.key("/diff\r");
+    c.wait("nothing to show", 1);
+    c.key("ok, do it\r");
+    c.wait("It is painted.", 1);
+    assert_eq!(made(&h).as_deref(), Some("blue\n"));
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    let sent = std::fs::read_to_string(h.join("sent")).unwrap();
+    let go = sent.lines().find(|l| l.contains("This was planned first")).unwrap();
+    assert!(go.contains("paint the fence\\n\\nin blue, please\\n\\n[This was planned first") && !go.contains("Only the plan for now"), "{go}");
+    std::fs::remove_dir_all(&h).unwrap();
+
+    // one job: it stays for the yes, and leaves it at the plan when there is none
+    for (name, says_so, yes) in [("plan-yes", "yes\r", true), ("plan-no", "no\r", false), ("plan-gone", "\x04", false)] {
+        let h = home_where(name, says);
+        let mut c = Chat::start_as(&h, "xterm-256color", &["run", "--plan", "paint the fence"]);
+        c.wait("Do it? Say yes", 1);
+        c.open_after("Do it? Say yes");
+        assert_eq!(made(&h), None);
+        c.key(says_so);
+        assert_eq!(c.ends(), 0);
+        assert_eq!(made(&h).as_deref(), yes.then_some("red\n"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
 }

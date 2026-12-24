@@ -25,7 +25,7 @@ const NOT: &[&str] = &["open", "download", "connect", "install", "set up", "upda
     "everything work", "does everything", "quit", "save this conversation", "find the update"];
 
 const SAID: &[&str] = &["fix it", "what's <b>new</b> & odd?", "", "   \n\n ", "make a thing with 'quotes' \"and\" `ticks`", "😀 日本語 مرحبا \u{202e}abc", "/help", "/cost", "/snags", "/diff", "/undo", "/access",
-    "/model", "/folder", "/clear", "/nonsense", "/remind", "/remind in 3h: stretch", "/daemon every 2h: look at the disk", "/job every day at 8: tidy", "/settings", "/continue", "/continue and hurry", "/export",
+    "/model", "/folder", "/clear", "/nonsense", "/remind", "/remind in 3h: stretch", "/daemon every 2h: look at the disk", "/job every day at 8: tidy", "/settings", "/plan", "/plan make a kite", "do it", "/branch", "/continue", "/continue and hurry", "/export",
     "a b c\nd e f\n```rust\nfn main() {}\n```", "stop", "yes", "1", "no"];
 
 fn talk(n: usize, dice: &Mutex<Dice>) -> String {
