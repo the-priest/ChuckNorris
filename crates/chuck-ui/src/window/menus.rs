@@ -40,9 +40,12 @@ fn row(title: &str, sub: &str, on: bool, pop: &gtk::Popover, run: impl Fn() + 's
     let b = gtk::Button::builder().child(&line).build();
     b.add_css_class("flat");
     b.add_css_class("menu-row");
-    let pop = pop.clone();
+    // (weakly: a menu whose lines held it would never go, and it is made anew each time it opens)
+    let pop = pop.downgrade();
     b.connect_clicked(move |_| {
-        pop.popdown();
+        if let Some(p) = pop.upgrade() {
+            p.popdown();
+        }
         run();
     });
     b
@@ -57,9 +60,11 @@ pub(super) fn line(pop: &gtk::Popover, icon: &str, text: &str, class: Option<&st
     for c in ["flat", "menu-row"].into_iter().chain(class) {
         b.add_css_class(c);
     }
-    let pop = pop.clone();
+    let pop = pop.downgrade();
     b.connect_clicked(move |_| {
-        pop.popdown();
+        if let Some(p) = pop.upgrade() {
+            p.popdown();
+        }
         run();
     });
     b
@@ -267,6 +272,8 @@ pub(super) fn load_models(st: &mut State) {
 /// The menu again, with the models in it.
 pub(super) fn models_came(shared: &Shared) {
     let b = shared.borrow().ui.model_btn.clone();
+    // (the keyboard first: GTK 4.14 never lets go of what goes away with the keyboard in it)
+    b.grab_focus();
     b.set_popover(Some(&model_menu(shared)));
     b.popup();
 }
@@ -300,8 +307,8 @@ fn find_model(pop: &gtk::Popover, col: &gtk::Box, models: Vec<(String, gtk::Butt
             row.emit_clicked();
         }
     });
-    let p = pop.clone();
-    find.connect_stop_search(move |_| p.popdown());
+    let p = pop.downgrade();
+    find.connect_stop_search(move |_| if let Some(p) = p.upgrade() { p.popdown() });
     if let Some(sc) = pop.child() {
         pop.set_child(gtk::Widget::NONE);
         let all = gtk::Box::new(gtk::Orientation::Vertical, 4);

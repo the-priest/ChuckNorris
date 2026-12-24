@@ -988,13 +988,13 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     }
     choices.push((foot_button("No", "", "It isn't done, and Chuck finds another way or explains"), "no", "no"));
     let tx = st.running.as_ref().map(|r| r.answers.clone());
-    let buttons: Vec<(gtk::Button, &str)> = choices.iter().map(|(b, w, _)| (b.clone(), *w)).collect();
+    let buttons: Vec<(glib::WeakRef<gtk::Button>, &str)> = choices.iter().map(|(b, w, _)| (b.downgrade(), *w)).collect();
     let say: Rc<dyn Fn(&str) -> bool> = Rc::new(move |text| {
         let grant = typed_grant(text);
         // (what nothing brings back takes the whole word)
         let word = match grant { Some("yes" | "always") if critical && !text.trim().eq_ignore_ascii_case("yes") => "no", g => g.unwrap_or("no") };
         let pick = buttons.iter().find(|b| b.1 == word).or(buttons.first().filter(|_| word == "always"));
-        if let Some((b, _)) = pick {
+        if let Some(b) = pick.and_then(|p| p.0.upgrade()) {
             b.emit_clicked();
         }
         grant.is_some()
@@ -1002,15 +1002,17 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     let id = st.saved.id.clone();
     for (b, word, said) in choices {
         let id = id.clone();
-        let (tx, f, sh, cmd, kind) = (tx.clone(), foot.clone(), shared.clone(), command.clone(), kind.to_string());
+        let (tx, f, sh, cmd, kind) = (tx.clone(), foot.downgrade(), shared.clone(), command.clone(), kind.to_string());
         b.connect_clicked(move |_| {
             if let Some(tx) = &tx {
                 let _ = tx.send(word.into());
             }
             // after this click is over: the buttons it came from are about to go
-            let (f, sh, cmd, kind, id) = (f.clone(), sh.clone(), cmd.clone(), kind.clone(), id.clone());
+            let (f, sh, cmd, kind, id) = (f.upgrade(), sh.clone(), cmd.clone(), kind.clone(), id.clone());
             crate::next(move || {
-                answered(&f, &format!("You said {said}."));
+                if let Some(f) = f {
+                    answered(&f, &format!("You said {said}."));
+                }
                 within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind, class: if critical { "crit-card".into() } else { "ask-card".into() },
                                                                                text: format!("```\n{cmd}\n```\n\nYou said **{said}**."), opens: vec![] }));
             });
@@ -1044,6 +1046,7 @@ impl State {
     /// Something waits for an answer. Its field gets the keyboard, but only when it is in sight: whoever reads
     /// further up stays there, and the button at the end of the view says what is below.
     fn waits(&mut self, w: Waits, field: Option<gtk::Widget>) {
+        self.waiting.retain(Waits::open);
         self.waiting.push(w);
         if self.behind {
             return;
@@ -1107,9 +1110,11 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     foot.append(&no);
     let tx = st.running.as_ref().map(|r| r.answers.clone());
     let given = if key.is_some() { "Given to this job's commands. It isn't kept after." } else { "Given to sudo for this job. It isn't kept." };
+    // (weakly: the field would hold itself, and stay in memory after it was answered)
     let give: Rc<dyn Fn(bool)> = {
-        let (entry, foot) = (entry.clone(), foot.clone());
+        let (entry, foot) = (entry.downgrade(), foot.downgrade());
         Rc::new(move |yes| {
+            let Some((entry, foot)) = entry.upgrade().zip(foot.upgrade()) else { return };
             let word = if yes { entry.text().to_string() } else { String::new() };
             if yes && word.is_empty() {
                 return;
@@ -1118,8 +1123,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
             if let Some(tx) = &tx {
                 let _ = tx.send(word);
             }
-            let f = foot.clone();
-            crate::next(move || answered(&f, if yes { given } else { "Not given." }));
+            crate::next(move || answered(&foot, if yes { given } else { "Not given." }));
         })
     };
     let g = give.clone();
@@ -1154,7 +1158,8 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     foot.append(&btn);
     let tx = st.running.as_ref().map(|r| r.answers.clone());
     let picks = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let (f2, p2, sh, q, id) = (foot.clone(), picks.clone(), shared.clone(), question.clone(), st.saved.id.clone());
+    // (weakly: what stands on the card calls this)
+    let (f2, p2, sh, q, id) = (foot.downgrade(), picks.downgrade(), shared.clone(), question.clone(), st.saved.id.clone());
     let send: Rc<dyn Fn(String)> = Rc::new(move |a: String| {
         if a.trim().is_empty() {
             return;
@@ -1162,10 +1167,14 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
         if let Some(tx) = &tx {
             let _ = tx.send(a.clone());
         }
-        p2.set_sensitive(false);
-        let (f2, sh, q, id) = (f2.clone(), sh.clone(), q.clone(), id.clone());
+        if let Some(p) = p2.upgrade() {
+            p.set_sensitive(false);
+        }
+        let (f2, sh, q, id) = (f2.upgrade(), sh.clone(), q.clone(), id.clone());
         crate::next(move || {
-            answered(&f2, &format!("You said: {a}"));
+            if let Some(f) = f2 {
+                answered(&f, &format!("You said: {a}"));
+            }
             within(&mut sh.borrow_mut(), &id, |st| st.record(Entry::Card { kind: "A question for you".into(), class: "info-card".into(),
                                                                            text: format!("{q}\n\n**You:** {a}"), opens: vec![] }));
         });
@@ -1201,8 +1210,8 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
     }
     let (e2, s2) = (entry.clone(), send.clone());
     btn.connect_clicked(move |_| s2(e2.text().to_string()));
-    let (e3, s3) = (entry.clone(), send.clone());
-    entry.connect_activate(move |_| s3(e3.text().to_string()));
+    let s3 = send.clone();
+    entry.connect_activate(move |e| s3(e.text().to_string()));
     st.append(&c);
     // (what you type in the box below is the answer, too)
     // (nor is the keyboard taken from words you have begun)

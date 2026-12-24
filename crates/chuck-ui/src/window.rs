@@ -2514,6 +2514,20 @@ pub fn build(app: &adw::Application, opts: Options) {
             refresh_chats(&st, &sh);
         });
     });
+    // what is closed doesn't stay (it says so as it begins to fade: it is over once it has left the window)
+    window.connect_visible_dialog_notify(|w| if let Some(d) = w.visible_dialog() {
+        d.connect_parent_notify(|d| if d.parent().is_none() {
+            let d = d.clone();
+            crate::next(move || if d.parent().is_none() {
+                crate::over_with(d.upcast_ref());
+                // (libadwaita 1.5 keeps the bare frame of one now and then: not what was in it. A question's is its own)
+                if let Some(c) = d.child().filter(|_| !d.is::<adw::AlertDialog>()) {
+                    d.set_child(gtk::Widget::NONE);
+                    crate::emptied(&c);
+                }
+            });
+        });
+    });
     // closing (the window, Ctrl-C, a logout's SIGTERM or SIGHUP) stops the job and every command first
     let sh = shared.clone();
     window.connect_close_request(move |w| {

@@ -134,18 +134,22 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         del.connect_clicked(move |_| if works { sh.borrow().stop_in(&item.path) } else { delete(&sh, &item) });
         // the other button, or the menu key: what else can be done with it
         let press = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
-        let (sh, item, over) = (shared.clone(), l.clone(), open.clone());
+        // (what listens to a button asks which it is: one that held it would keep it, and the list is made anew all the time)
+        let (sh, item) = (shared.clone(), l.clone());
         press.connect_pressed(move |g, _, x, y| {
             g.set_state(gtk::EventSequenceState::Claimed);
-            row_menu(&sh, &item, &over, x, y);
+            if let Some(over) = g.widget() {
+                row_menu(&sh, &item, &over, x, y);
+            }
         });
         open.add_controller(press);
         let keys = gtk::EventControllerKey::new();
-        let (sh, item, over) = (shared.clone(), l.clone(), open.clone());
-        keys.connect_key_pressed(move |_, key, _, m| {
+        let (sh, item) = (shared.clone(), l.clone());
+        keys.connect_key_pressed(move |k, key, _, m| {
+            let menu = || if let Some(over) = k.widget() { row_menu(&sh, &item, &over, 24.0, 30.0) };
             match key {
-                gdk::Key::Menu => row_menu(&sh, &item, &over, 24.0, 30.0),
-                gdk::Key::F10 if m.contains(gdk::ModifierType::SHIFT_MASK) => row_menu(&sh, &item, &over, 24.0, 30.0),
+                gdk::Key::Menu => menu(),
+                gdk::Key::F10 if m.contains(gdk::ModifierType::SHIFT_MASK) => menu(),
                 gdk::Key::F2 if item.kind != chat::Kind::Python => ask_name(&sh, &item),
                 gdk::Key::Delete if !works => delete(&sh, &item),
                 _ => return glib::Propagation::Proceed,
@@ -260,7 +264,7 @@ pub(super) fn row_menu(shared: &Shared, l: &chat::Listed, over: &impl IsA<gtk::W
 /// Ask what a conversation is to be called.
 pub(super) fn ask_name(shared: &Shared, l: &chat::Listed) {
     let d = adw::AlertDialog::new(Some("Rename this conversation"), None);
-    let e = gtk::Entry::builder().text(&l.title).activates_default(true).max_length(120).width_chars(34).build();
+    let e = gtk::Entry::builder().text(&l.title).activates_default(true).max_length(chat::NAME as i32).width_chars(34).build();
     e.add_css_class("name-entry");
     d.set_extra_child(Some(&e));
     d.add_responses(&[("no", "Cancel"), ("yes", "Rename")]);

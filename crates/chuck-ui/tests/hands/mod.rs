@@ -68,6 +68,65 @@ pub fn words(w: &gtk::Widget) -> String {
     out.trim().chars().take(90).collect()
 }
 
+/// What is cut to one line on the screen, and has a whole page behind it: all of that is laid out each time, for nothing.
+pub fn wordy(on: &[gtk::Widget]) -> Option<String> {
+    on.iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).filter(|l| l.ellipsize() != gtk::pango::EllipsizeMode::None && !l.wraps())
+        .find(|l| l.text().len() > 4000).map(|l| format!("{} letters in one line of .{}", l.text().len(), l.css_classes().join(".")))
+}
+
+/// Is there such a thing in it?
+pub fn within(w: &gtk::Widget, such: &dyn Fn(&gtk::Widget) -> bool) -> bool {
+    such(w) || std::iter::successors(w.first_child(), |c| c.next_sibling()).any(|c| within(&c, such))
+}
+
+/// Everything that was ever on the screen, to ask at the end what of it is in no window any more and still there.
+#[derive(Default)]
+pub struct Seen(std::collections::HashMap<usize, glib::WeakRef<gtk::Widget>>);
+
+impl Seen {
+    pub fn look(&mut self) {
+        for w in on_screen().map(|s| s.1).unwrap_or_default() {
+            let at = w.as_ptr() as usize;
+            // (the same place in memory may have been another one's)
+            if self.0.get(&at).is_none_or(|s| s.upgrade().is_none()) {
+                self.0.insert(at, w.downgrade());
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The strays, by what each hangs on at the top. Conversations that are kept as they were left (six of them, and those at
+    /// work), with their right sides, are none.
+    pub fn strays(&self) -> Vec<String> {
+        let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut talks = std::collections::HashSet::new();
+        for w in self.0.values().filter_map(|w| w.upgrade()).filter(|w| w.root().is_none()) {
+            let top = std::iter::successors(Some(w.clone()), |w| w.parent()).last().unwrap();
+            if top.has_css_class("talk") {
+                talks.insert(top);
+            } else if w == top && w.first_child().is_none() && ["ChuckSoft", "AdwNavigationPage"].contains(&w.type_().name())
+                || w.downcast_ref::<adw::Dialog>().is_some_and(|d| d.child().is_none()) {
+                // (nor an empty frame, which GTK forgets when a dialog gets narrow: see `emptied`)
+            } else if within(&top, &|w| w.type_().name() == "AdwBackButton") {
+                // (nor libadwaita's own button back, which it forgets then, too)
+            } else if within(&top, &|w| w.has_css_class("message-area")) {
+                // (nor what it asks: it is a part of itself)
+            } else if !["GtkTooltipWindow", "AdwGizmo", "AdwBreakpointBin", "AdwFloatingSheet", "AdwBottomSheet", "GtkWindowHandle"].contains(&w.type_().name()) {
+                // (those are GTK's one tooltip, and the bare frame of a dialog: libadwaita 1.5 keeps some of itself, with nothing in it)
+                // (whom something holds beside what it stands in: that is where to look)
+                let held = w.ref_count().saturating_sub(1 + w.parent().is_some() as u32 + (w == top) as u32);
+                *kinds.entry(format!("in {} .{}: {} .{}{}", top.type_().name(), top.css_classes().join("."), w.type_().name(), w.css_classes().join("."),
+                                     if held > 0 { format!(", held {held} times") } else { String::new() })).or_default() += 1;
+            }
+        }
+        let many = (talks.len() > 18).then(|| format!("{} conversations and right sides", talks.len()));
+        kinds.into_iter().map(|(k, n)| format!("{n} × {k}")).chain(many).collect()
+    }
+}
+
 /// Chuck's window (not one of its dialogs).
 pub fn root() -> Option<gtk::Window> {
     gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible() && w.has_css_class("main-window"))

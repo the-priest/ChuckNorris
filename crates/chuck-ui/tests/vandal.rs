@@ -15,7 +15,7 @@ mod hands;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use hands::{complaints, left_running, on_screen, press, words, Dice};
+use hands::{complaints, left_running, on_screen, press, words, wordy, Dice, Seen};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -327,9 +327,11 @@ fn window(seed: u64) {
     let (n5, home5, end_mark, done2, now5) = (note.clone(), home.clone(), home.join("now"), done.clone(), now.clone());
     let tell = std::env::var_os("CHUCK_VANDAL_TELL").is_some();
     let ends_itself = std::env::var("CHUCK_VANDAL_END").is_ok_and(|e| e == "close");
-    let mut left = 0;
+    let (mut left, mut been) = (0, Seen::default());
     glib::timeout_add_local(Duration::from_millis(45), move || {
         let Some((win, on)) = on_screen() else { return glib::ControlFlow::Continue };
+        been.look();
+        assert_eq!(wordy(&on), None);
         let mut d = dice.borrow_mut();
         // what is on the screen now: to be there for good
         let bubbles: Vec<String> = on.iter().filter(|w| w.has_css_class("user-bubble")).flat_map(|b| marks(&words(b), 'm')).collect();
@@ -362,6 +364,12 @@ fn window(seed: u64) {
             }
             if let Some(x) = win.downcast_ref::<adw::ApplicationWindow>().and_then(|w| w.visible_dialog()) {
                 x.force_close();
+                return glib::ControlFlow::Continue;
+            }
+            // (nothing that was closed is still in memory; what is on its way out has a moment for it)
+            let still = been.strays();
+            if !still.is_empty() && !ends_itself {
+                assert!(left < 300, "in no window any more, and still there:\n   {}", still.join("\n   "));
                 return glib::ControlFlow::Continue;
             }
             ending.store(true, Ordering::SeqCst);

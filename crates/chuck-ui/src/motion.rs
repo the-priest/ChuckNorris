@@ -112,6 +112,11 @@ impl Soft {
         s
     }
 
+    /// It stands empty, and what was in it is on its own.
+    pub fn leave(&self) -> Option<gtk::Widget> {
+        self.imp().child.take().inspect(|c| c.unparent())
+    }
+
     fn no_longer_waits(&self) {
         if let Some((clock, id)) = self.imp().waits.take() {
             clock.disconnect(id);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.15.1
+
+- **A conversation that begins with something long no longer makes the window crawl.** Paste a log of 60,000 letters as your first message,
+  and all of it was laid out in the list on the left, again and again, to show its first three words. Its name is one line now.
+- **Chuck stays small however long it is open.** Settings, the list of commands, the help page, the menus under the message box, cards you had
+  answered, and every row of the list on the left at each change of it stayed in memory after they were gone. They go now.
+- When what Chuck may do on another device can't be saved, the choice goes back to what it was, as the line beside it says.
+- New test: what is closed is gone. The tests that press and type at random ask for it, too.
+
 ## 19.15.0
 
 - **`chuck diff` shows what a job changed**, line by line and in colour, and `/diff` does so in `chuck chat`. The window could; the terminal

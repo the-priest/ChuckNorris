@@ -1,7 +1,8 @@
 //! Somebody who presses everything: the real window, used at random for some
 //! hundred steps while jobs run in it. Whatever is pressed, typed, resized or
 //! switched, the window stands, the toolkit has nothing to complain about,
-//! and in the end nothing is left running. Needs a display (`xvfb-run`).
+//! and in the end nothing is left running, nor in memory of what was closed.
+//! Needs a display (`xvfb-run`).
 //!
 //! CHUCK_MONKEY_STEPS (default 200) and CHUCK_MONKEY_SEED (default 1) make a
 //! longer walk, or another one; the same seed presses the same things as far
@@ -11,7 +12,7 @@ mod hands;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use hands::{all, complaints, left_running, press, root, words, Dice};
+use hands::{all, complaints, left_running, press, root, words, wordy, Dice, Seen};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -79,12 +80,16 @@ fn main() {
     let (dice, at, over) = (Rc::new(RefCell::new(Dice(seed * 104_729 + 1))), Rc::new(Cell::new(0usize)), Rc::new(Cell::new(false)));
     let (at2, over2, now2) = (at.clone(), over.clone(), now.clone());
     let mut quiet = 0;
+    let (mut seen, strays) = (Seen::default(), Rc::new(RefCell::new(Vec::new())));
+    let strays2 = strays.clone();
     glib::timeout_add_local(Duration::from_millis(35), move || {
         // (nobody can press anything before there is anything to see)
         let Some(win) = root().filter(|w| w.width() > 0) else { return glib::ControlFlow::Continue };
         let mut d = dice.borrow_mut();
+        seen.look();
         let mut on = Vec::new();
         all(win.upcast_ref(), &mut on);
+        assert_eq!(wordy(&on), None, "seed {seed}");
         // the end: every job is stopped, one conversation after the other, and the window closes by itself
         if at2.get() >= steps {
             quiet += 1;
@@ -93,10 +98,17 @@ fn main() {
             }
             // (closing the window with a dialog open closes the dialog)
             if let Some(x) = win.downcast_ref::<adw::ApplicationWindow>().and_then(|w| w.visible_dialog()) {
-                x.force_close();
+                // (as a hand does it, once it has opened)
+                if quiet % 20 == 10 { x.close(); }
                 return glib::ControlFlow::Continue;
             }
             if quiet > 60 {
+                // (a notice that is about to go is waited for)
+                let still = seen.strays();
+                if !still.is_empty() && quiet < 300 {
+                    return glib::ControlFlow::Continue;
+                }
+                strays2.replace(still);
                 over2.set(true);
                 win.close();
                 return glib::ControlFlow::Break;
@@ -194,6 +206,7 @@ fn main() {
     let wrong = wrong.lock().unwrap();
     assert!(over.get(), "the window went away at {}", now.lock().unwrap());
     assert!(wrong.is_empty(), "seed {seed}, {} complaints:\n{}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(strays.borrow().is_empty(), "seed {seed}: in no window any more, and still there:\n   {}", strays.borrow().join("\n   "));
     // nothing that was started in there is still running
     let left = || left_running(&home);
     let end = std::time::Instant::now() + Duration::from_secs(5);

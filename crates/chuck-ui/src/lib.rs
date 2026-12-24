@@ -170,6 +170,67 @@ pub(crate) fn away(p: &gtk::Popover) {
     }
 }
 
+/// A dialog that has closed goes for good, with everything in it. Its buttons know the fields they read and those the buttons,
+/// and such a ring never lets go of itself: Settings, with every page looked at, are two thousand widgets each time. Nobody can
+/// press any of it now, so nothing in it has to listen any more.
+pub(crate) fn over_with(w: &gtk::Widget) {
+    use gtk::glib::{self, gobject_ffi, translate::ToGlibPtr};
+    use gtk::prelude::*;
+    use std::ffi::CStr;
+    const HEARD: &[&CStr] = &[c"clicked", c"toggled", c"activate", c"activated", c"changed", c"search-changed", c"stop-search", c"entry-activated", c"apply", c"row-selected", c"row-activated",
+        c"key-pressed", c"pressed", c"released", c"map", c"response", c"closed"];
+    const TOLD: &[&CStr] = &[c"selected", c"active", c"value", c"expanded", c"text"];
+    fn deaf(o: &glib::Object) {
+        let me: *mut gobject_ffi::GObject = o.to_glib_none().0;
+        let of = |signal: u32, detail: u32, how: u32| if signal != 0 {
+            // (only looks for handlers of that signal at `o`, which is there: it is held here)
+            unsafe { gobject_ffi::g_signal_handlers_disconnect_matched(me, how, signal, detail, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        };
+        let kind = glib::translate::IntoGlib::into_glib(o.type_());
+        for s in HEARD {
+            of(unsafe { gobject_ffi::g_signal_lookup(s.as_ptr(), kind) }, 0, gobject_ffi::G_SIGNAL_MATCH_ID);
+        }
+        let notify = unsafe { gobject_ffi::g_signal_lookup(c"notify".as_ptr(), kind) };
+        for p in TOLD {
+            of(notify, unsafe { glib::ffi::g_quark_from_string(p.as_ptr()) }, gobject_ffi::G_SIGNAL_MATCH_ID | gobject_ffi::G_SIGNAL_MATCH_DETAIL);
+        }
+    }
+    let mut next = w.first_child();
+    while let Some(c) = next {
+        next = c.next_sibling();
+        over_with(&c);
+    }
+    for c in w.observe_controllers().iter::<glib::Object>().flatten().collect::<Vec<_>>() {
+        deaf(&c);
+    }
+    deaf(w.upcast_ref());
+}
+
+/// The frames of a closed dialog, taken out of each other. GTK 4.14 forgets to let go of what has the keyboard when it is
+/// hidden twice in a moment, and that happens to all of an open dialog when the window gets narrow: then a bare frame stays
+/// in memory, and not the whole page.
+pub(crate) fn emptied(w: &gtk::Widget) {
+    use gtk::prelude::*;
+    let nothing = gtk::Widget::NONE;
+    let inside: Vec<gtk::Widget> = if let Some(s) = w.downcast_ref::<motion::Soft>() {
+        s.leave().into_iter().collect()
+    } else if let Some(b) = w.downcast_ref::<gtk::Box>() {
+        std::iter::from_fn(|| b.first_child().inspect(|c| b.remove(c))).collect()
+    } else if let Some(s) = w.downcast_ref::<adw::NavigationSplitView>() {
+        let two = [s.sidebar(), s.content()];
+        s.set_sidebar(None::<&adw::NavigationPage>);
+        s.set_content(None::<&adw::NavigationPage>);
+        two.into_iter().flatten().map(|p| p.upcast()).collect()
+    } else if let Some(p) = w.downcast_ref::<adw::NavigationPage>() {
+        p.child().inspect(|_| p.set_child(nothing)).into_iter().collect()
+    } else if let Some(v) = w.downcast_ref::<adw::ToolbarView>() {
+        v.content().inspect(|_| v.set_content(nothing)).into_iter().collect()
+    } else {
+        return;
+    };
+    inside.iter().for_each(emptied);
+}
+
 /// Right after what is happening now (a click, a key), before anything is drawn. Not when the window has nothing
 /// else to do: while a lot is drawn that comes late, and what was to be written down then would be out of order.
 pub(crate) fn next(f: impl FnOnce() + 'static) {

@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 800 tests in 102 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 800 tests in 103 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -35,6 +35,7 @@ in the last column makes them go on for hours.
 | [`skills`](../crates/chuck-runtime/tests/skills.rs) | Jobs with skills: broken ones, 800 at once, a project whose skill claims the user agreed to everything, archives that try to write elsewhere, a job so long that its beginning is dropped. | The skill is in every request to the end, none opens a door, a bad one is named, an ordinary sentence starts none | |
 | [`asks`](../crates/chuck-runtime/src/skills/asks.txt) | 1,346 things people ask, typed in a hurry, each with the skill that is right for it. More than 300 are everyday things that need none. | Every single one gets the right skill, and the everyday ones get none | |
 | [`mouse`](../crates/chuck-ui/tests/mouse.rs) | A real mouse and keyboard, through the screen's server: menus left by pressing beside them and letting go outside the window, a window made narrow in one go, then clicks, drags, wheel and keys at random. | It stands, and GTK has no complaint. *It found:* a menu closed that way crashed the window at its next change | `CHUCK_MOUSE_DEEDS=2000`, `CHUCK_MOUSE_SEED=7` |
+| [`leaves`](../crates/chuck-ui/tests/leaves.rs) | Settings with every page looked at, the list of commands, the help page, the menus, nine conversations: closed, some while they still opened, some in a window that had just become narrow, and then counted. | Not one of their thousands of parts is still in memory. *It found:* nearly all of them were, each time | |
 | [`skillful`](../crates/chuck-ui/tests/skillful.rs) | The Skills page and the list after `/`, by hand: search with typos, read, switch off and on, pick with the keys, send. | It does what it says, and what is sent has the skill with it | |
 | [`fuzz_text`](../crates/chuck-runtime/tests/fuzz_text.rs), [`fuzz_readers`](../crates/chuck-runtime/tests/fuzz_readers.rs), `broken` | Everything that reads what others wrote gets it cut, doubled, mixed and damaged: answers, web pages, mail, calendars, Word, Excel and PDF files. | No crash, no waiting for seconds | `CHUCK_FUZZ=50`, `CHUCK_BROKEN=20000` |
 | [`parity`](../crates/chuck-sandbox/tests/parity.rs) | 1,371 commands, each with a fixed verdict: harmless, dangerous, or never without your yes. | Not one verdict differs | |

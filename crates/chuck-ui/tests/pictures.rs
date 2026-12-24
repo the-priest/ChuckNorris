@@ -7,7 +7,7 @@ mod hands;
 use adw::prelude::*;
 use chuck_model::Scripted;
 use gtk::{gdk, gio, glib};
-use hands::{complaints, on_screen, press, root};
+use hands::{complaints, on_screen, press, root, Seen};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -112,10 +112,11 @@ fn main() {
     let done = Rc::new(Cell::new(false));
     let (mut step, mut waited, mut times, d2, n2, h2) = (0, 0, 0, done.clone(), now.clone(), home.clone());
     // (what is said for a moment only: a slow computer has gone on by the time it is asked for)
-    let mut heard = std::collections::HashSet::new();
+    let (mut heard, mut seen) = (std::collections::HashSet::new(), Seen::default());
     glib::timeout_add_local(Duration::from_millis(40), move || {
         let Some(win) = root() else { return glib::ControlFlow::Continue };
         waited += 1;
+        seen.look();
         assert!(waited < 300, "step {step} never came: viewer {}, title {:?}, count {:?}, chips {}, typed {:?}, kept {:?}", viewer().is_some(), is("viewer-title"), is("viewer-count"), chips().len(), text(), kept(&h2));
         *n2.lock().unwrap() = format!("step {step}");
         heard.insert(is("viewer-count"));
@@ -245,7 +246,9 @@ fn main() {
             },
             24 => chips().len() == 1 && { key(gdk::Key::n, CTRL); true },
             25 => chips().is_empty() && thumbs().is_empty() && { press(win.upcast_ref(), gdk::Key::Down, gdk::ModifierType::ALT_MASK); true },
-            26 => chips().len() == 1 && thumbs().len() == 8 && {
+            26 => chips().len() == 1 && thumbs().len() == 8 && (seen.strays().is_empty() || waited > 200) && {
+                // (every picture that was looked at large is out of memory again)
+                assert!(seen.strays().is_empty(), "in no window any more, and still there:\n   {}", seen.strays().join("\n   "));
                 d2.set(true);
                 key(gdk::Key::q, CTRL);
                 return glib::ControlFlow::Break;

@@ -655,8 +655,30 @@ fn summary(s: &Saved) -> (String, String) {
             }
         }
     }
-    (title.split_whitespace().collect::<Vec<_>>().join(" "), hay)
+    (as_title(&title), hay)
 }
+
+/// One line, and no longer than a name can be: a whole log that was pasted is no title. (All of it was laid out, again and
+/// again, to show its first three words in the list.)
+fn as_title(t: &str) -> String {
+    let mut out = String::new();
+    for w in t.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+        if out.len() > 4 * NAME {
+            break;
+        }
+    }
+    if out.chars().count() > NAME {
+        out = out.chars().take(NAME - 1).collect::<String>().trim_end().to_string() + "…";
+    }
+    out
+}
+
+/// How many letters a conversation's name may have.
+pub const NAME: usize = 120;
 
 thread_local! {
     /// Parsed files by (path, modified): reading every conversation again on each keystroke would be slow.
@@ -677,7 +699,7 @@ fn read_listed(path: &Path, kind: Kind, modified: std::time::SystemTime) -> Opti
                 let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
                 let s = from_python(&v);
                 let (t, hay) = summary(&s);
-                let t = v.get("title").and_then(|t| t.as_str()).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+                let t = v.get("title").and_then(|t| t.as_str()).map(as_title)
                     .filter(|t| !t.is_empty()).unwrap_or(t);
                 (String::new(), t, s.folder, hay, None)
             } else {
@@ -848,7 +870,7 @@ pub fn rename(l: &Listed, name: &str) -> bool {
 
 /// A name as it is kept: on one line, and no longer than anyone reads.
 pub fn name_of(typed: &str) -> String {
-    typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect()
+    typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(NAME).collect()
 }
 
 /// A kept conversation as Markdown.
@@ -885,6 +907,14 @@ pub fn ago(t: std::time::SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_is_a_line_and_not_a_page() {
+        for (said, title) in [("fix  the\nprinter ", "fix the printer".to_string()), ("ž".repeat(120).as_str(), "ž".repeat(120)),
+                              ("ž".repeat(60_000).as_str(), "ž".repeat(119) + "…"), ("a log ".repeat(20_000).as_str(), "a log ".repeat(20).trim_end().to_string() + "…")] {
+            assert_eq!(as_title(said), title);
+        }
+    }
 
     #[test]
     fn a_conversation_comes_back_as_it_was() {

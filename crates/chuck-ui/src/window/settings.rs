@@ -335,12 +335,20 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                     let trust = gtk::DropDown::from_strings(&["As this computer", "Only looks", "Asks first", "Full access"]);
                     trust.set_valign(gtk::Align::Center);
                     trust.set_selected(match d.trust { Trust::Same => 0, Trust::Look => 1, Trust::Ask => 2, Trust::Full => 3 });
-                    let (dev, sh, r) = (d.clone(), shared.clone(), row.downgrade());
+                    let (dev, sh, r, was) = (d.clone(), shared.clone(), row.downgrade(), Cell::new(trust.selected()));
                     trust.connect_selected_notify(move |t| {
+                        // (put back, below: nothing was chosen)
+                        if t.selected() == was.get() {
+                            return;
+                        }
                         let mut d = dev.clone();
                         d.trust = [Trust::Same, Trust::Look, Trust::Ask, Trust::Full][(t.selected() as usize).min(3)];
-                        if let (Err(e), Some(r)) = (Registry::change(|r| r.put(d)), r.upgrade()) {
-                            r.set_subtitle(&md::escape(&format!("What it may do there couldn't be kept, it is as before: {e}")));
+                        match (Registry::change(|r| r.put(d)), r.upgrade()) {
+                            (Err(e), Some(r)) => {
+                                r.set_subtitle(&md::escape(&format!("What it may do there couldn't be kept, it is as before: {e}")));
+                                t.set_selected(was.get());
+                            }
+                            _ => was.set(t.selected()),
                         }
                         sh.borrow().look_again();
                     });
@@ -617,8 +625,8 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     };
     let s2 = show.clone();
     names.connect_row_selected(move |_, r| if let Some(r) = r { s2(r.index().max(0) as usize) });
-    let sp = split.clone();
-    names.connect_row_activated(move |_, _| sp.set_show_content(true));
+    let sp = split.downgrade();
+    names.connect_row_activated(move |_, _| if let Some(s) = sp.upgrade() { s.set_show_content(true) });
     let first = pages.iter().position(|p| p.name().as_deref() == Some(at)).unwrap_or(0);
     names.select_row(names.row_at_index(first as i32).as_ref());
     show(first);
@@ -632,6 +640,12 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     // (a dialog that may get narrow says how narrow)
     dialog.set_width_request(360);
     dialog.set_height_request(300);
+    // (a page nobody looked at is in no window, so it has to be told that it is over)
+    let unseen: Vec<adw::PreferencesPage> = pages.iter().map(|p| (*p).clone()).collect();
+    dialog.connect_closed(move |_| for p in unseen.iter().filter(|p| p.parent().is_none()) {
+        let p = p.clone();
+        crate::next(move || crate::over_with(p.upcast_ref()));
+    });
     dialog
 }
 
