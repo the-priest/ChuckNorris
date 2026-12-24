@@ -36,11 +36,16 @@ fn mb(n: u64) -> String {
     if n >= 1 << 20 { format!("{} MB", n >> 20) } else { format!("{} KB", n >> 10) }
 }
 
-/// A program that helps to set the voice up. It ends with Chuck: a window
-/// that closes halfway leaves nothing unpacking (the next set-up starts over).
+/// A program that helps to set the voice up. It ends with Chuck, and so does what it started itself (Python's own pip,
+/// what unpacks for tar): a window that closes halfway leaves nothing working, and nothing half in the place for
+/// temporary files. (The next set-up starts over.)
 fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(program);
+    chuck_tools::tag(&mut c);
+    if let Ok(d) = chuck_tools::scratch::place() {
+        c.env("TMPDIR", d);
+    }
     c.stdin(Stdio::null());
     unsafe {
         c.pre_exec(|| {
@@ -74,7 +79,9 @@ fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -
     if py.exists() && imports() {
         return Ok(());
     }
-    if !py.exists() || !venv.join("bin/pip").exists() {
+    let pip = || venv.join("bin/pip").exists() && helper(venv.join("bin/pip")).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    // (one that was cut short as it was made may be there without a pip, or with half of one)
+    if !py.exists() || !pip() {
         say("creating the voice's own Python environment");
         let base = which("python3").ok_or_else(|| format!("python3 is missing: {}", chuck_tools::packages::how("python3")))?;
         let o = helper(base).args(["-m", "venv", "--clear"]).arg(venv).output()
@@ -85,11 +92,17 @@ fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -
         }
     }
     if !packages.is_empty() {
-        say(&format!("installing {} (pip)", packages.join(", ")));
-        let o = helper(venv.join("bin/pip")).args(["install", "-q", "-U"]).args(packages)
-            .env("PIP_NO_INPUT", "1").output().map_err(|e| e.to_string())?;
-        if !o.status.success() {
-            return Err(format!("pip install {} failed: {}", packages.join(" "), tail(&o.stderr, &o.stdout, 300)));
+        // (a package that was half written when the power went is "already there" for pip: then all of it once more)
+        for again in [&[][..], &["--force-reinstall"]] {
+            say(&if again.is_empty() { format!("installing {} (pip)", packages.join(", ")) } else { format!("{module} is damaged: installing it again") });
+            let o = helper(venv.join("bin/pip")).args(["install", "-q", "-U"]).args(again).args(packages)
+                .env("PIP_NO_INPUT", "1").output().map_err(|e| e.to_string())?;
+            if !o.status.success() {
+                return Err(format!("pip install {} failed: {}", packages.join(" "), tail(&o.stderr, &o.stdout, 300)));
+            }
+            if imports() {
+                return Ok(());
+            }
         }
     }
     if imports() { Ok(()) } else { Err(format!("{module} was installed but doesn't load")) }

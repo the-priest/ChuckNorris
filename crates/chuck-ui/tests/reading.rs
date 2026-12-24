@@ -88,12 +88,19 @@ fn main() {
             3 => { std::fs::write(&stop, "").unwrap(); next = true; }
             4 => if let Some(r) = rows("seq").into_iter().find(|r| words(r.upcast_ref()).contains("chuck-check")) {
                 assert!(r.is_expanded(), "it shut when the command ended");
-                assert!(printed(&r).text().contains("line 3"), "{}", printed(&r).text());
+                let l = printed(&r);
+                assert!(l.text().contains("line 3"), "{}", l.text());
+                l.select_region(0, 4);
+                *read.borrow_mut() = Some((r, String::new(), 0));
                 next = true;
             },
-            // another one ran after it: it is open all the same
-            5 => if !rows("second").is_empty() {
-                assert!(rows("seq")[0].is_expanded() && !rows("second")[0].is_expanded());
+            // another one ran after it: it is the same row, open, and what was marked in it still is
+            5 => if rows("second").first().is_some_and(|s| s.parent() == rows("seq")[0].parent()) {
+                let r = rows("seq").remove(0);
+                assert!(r.is_expanded() && !rows("second")[0].is_expanded());
+                assert!(read.borrow().as_ref().is_some_and(|w| w.0 == r), "another row stands there now");
+                assert_eq!(printed(&r).selection_bounds(), Some((0, 4)));
+                assert!(r.next_sibling().is_none() && r.prev_sibling().is_some_and(|w| words(&w).contains("second")), "the newest stands first");
                 next = true;
             },
             _ => {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 19.12.1
+
+- **Closing the window while the voice is being set up leaves nothing working.** The program that sets it up ended with
+  Chuck, but what that one had started itself (Python's own pip, inside another Python) went on by itself for a while.
+  GitHub's machine caught it, which is why 19.12.0 has no release of its own.
+- **A voice set-up that was cut short repairs itself.** What was half on the disk when the power went or the window was
+  closed counted as "already there", for good: the voice said it was installed and didn't load. Now Chuck looks
+  whether it works, and puts the damaged part in again.
+- **What you marked in a finished command on the right stays marked** when the next command ends: its row stays as it
+  is instead of being made anew.
+- An invisible NUL character in the settings file (one a program or an editor can leave there) crashed the window as
+  it opened. It is taken out.
+- New hard test: the window without a home folder, with one nobody can write to, with a file where the folder should
+  be, with no place for temporary files, without any programs, with 96 file handles, in a language written from right
+  to left, with its folder gone in the middle of the work, and with settings that are pure rubbish.
+
 ## 19.12.0
 
 - **What you open on the right stays open.** A command's row, opened to watch what it prints, was shut again within a

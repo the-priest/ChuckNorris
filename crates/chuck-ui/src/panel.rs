@@ -44,18 +44,17 @@ fn clear(b: &gtk::Box) {
     }
 }
 
-/// What is in `b` made anew. What was opened in it to be read stays open.
-fn anew(b: &gtk::Box, make: impl FnOnce()) {
-    anew_with(b, vec![], make);
+/// The rows of a list that open.
+fn rows(b: &gtk::Box) -> impl Iterator<Item = gtk::Expander> {
+    std::iter::successors(b.first_child(), |w| w.next_sibling()).filter_map(|w| w.downcast::<gtk::Expander>().ok())
 }
 
-/// The same, with some more of it open.
-fn anew_with(b: &gtk::Box, mut open: Vec<glib::GString>, make: impl FnOnce()) {
-    let rows = || std::iter::successors(b.first_child(), |w| w.next_sibling()).filter_map(|w| w.downcast::<gtk::Expander>().ok());
-    open.extend(rows().filter(|e| e.is_expanded()).map(|e| e.widget_name()));
+/// What is in `b` made anew. What was opened in it to be read stays open.
+fn anew(b: &gtk::Box, make: impl FnOnce()) {
+    let open: Vec<_> = rows(b).filter(|e| e.is_expanded()).map(|e| e.widget_name()).collect();
     clear(b);
     make();
-    for e in rows().filter(|e| open.contains(&e.widget_name())) {
+    for e in rows(b).filter(|e| open.contains(&e.widget_name())) {
         e.set_expanded(true);
     }
 }
@@ -529,7 +528,17 @@ impl Panel {
         }
         if self.recent_dirty {
             self.recent_dirty = false;
-            anew_with(&self.recent_box, self.read_on.take(), || for c in self.recent.iter().take(30) {
+            // (what is over doesn't change: a row that is there stays, and with it what is marked in it)
+            let there: Vec<_> = rows(&self.recent_box).collect();
+            let (mut still, mut last) = (Vec::new(), None::<gtk::Expander>);
+            let open = self.read_on.take();
+            for c in self.recent.iter().take(30) {
+                let name = format!("{:?}", c.started);
+                if let Some(e) = there.iter().find(|e| e.widget_name() == name) {
+                    still.push(e.clone());
+                    last = Some(e.clone());
+                    continue;
+                }
                 let (ok, sum) = c.result.clone().unwrap_or((true, String::new()));
                 let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 head.append(&icon(if ok { "check" } else { "warn" }, &["step-icon", if ok { "ok" } else { "no" }]));
@@ -543,8 +552,14 @@ impl Panel {
                 body.append(&mono(&c.cmd));
                 body.append(&label(&sum, &["panel-meta"]));
                 body.append(&mono(if c.out.trim().is_empty() { "(it printed nothing)" } else { c.out.trim_end() }));
-                self.recent_box.append(&expander(&format!("{:?}", c.started), head.upcast_ref(), body.upcast_ref()));
-            });
+                let e = expander(&name, head.upcast_ref(), body.upcast_ref());
+                e.set_expanded(open.iter().any(|o| *o == name));
+                self.recent_box.insert_child_after(&e, last.as_ref());
+                last = Some(e);
+            }
+            for e in there.iter().filter(|e| !still.contains(e)) {
+                self.recent_box.remove(e);
+            }
         }
     }
 

@@ -39,8 +39,23 @@ fn parse(raw: &str) -> Option<Map<String, Value>> {
         serde_json::from_str(&fixed).ok()
     });
     match v {
-        Some(Value::Object(m)) => Some(m),
+        Some(mut v) if v.is_object() => {
+            if raw.contains("\\u0000") {
+                without_nul(&mut v);
+            }
+            v.as_object_mut().map(std::mem::take)
+        }
         _ => None,
+    }
+}
+
+/// No program, no file name and no window can take a NUL in the middle of a text.
+fn without_nul(v: &mut Value) {
+    match v {
+        Value::String(s) => s.retain(|c| c != '\0'),
+        Value::Array(a) => a.iter_mut().for_each(without_nul),
+        Value::Object(m) => m.values_mut().for_each(without_nul),
+        _ => {}
     }
 }
 

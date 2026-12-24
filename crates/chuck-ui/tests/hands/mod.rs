@@ -109,7 +109,7 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
                 }
                 eprintln!();
             }
-            let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema"];
+            let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "ibus", "Locale not supported", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema"];
             // GTK's own, with menus opened by code and no window manager; and the one frame in which
             // libadwaita has the new width of a window and still the old arrangement of its sides
             let gtks = ["GDK_IS_SURFACE (surface)' failed", "gdk_monitor_get_geometry", "'for_size >= -1' failed", "without a current allocation", "unexpected blinking"].iter().any(|m| said.contains(m))
@@ -129,7 +129,5 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
 pub fn left_running(home: &std::path::Path) -> Vec<String> {
     let ours = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| String::from_utf8_lossy(&e).split('\0').any(|v| v == format!("HOME={}", home.display())));
     std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")
-            // (setting the voice up ends with the program, and this one goes on after its window)
-            && !["/voices/", "bzip2 -d", "/voice/bin/python -c import ", "/voice/bin/pip ", " -m venv ", " -m ensurepip"].iter().any(|h| c.contains(h))).collect()
+        .filter(|p| *p != std::process::id() && ours(*p)).map(|p| std::fs::read_to_string(format!("/proc/{p}/cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.trim().is_empty() && !c.contains("dbus") && !c.contains("dconf-service")).collect()
 }
