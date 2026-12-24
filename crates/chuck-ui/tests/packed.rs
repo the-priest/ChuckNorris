@@ -60,6 +60,18 @@ fn chooser() -> Option<gtk::FileChooserDialog> {
     gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::FileChooserDialog>().ok()).find(|w| w.is_visible())
 }
 
+/// "Save" or "Open", once the chooser has got to that file (it reads the folder first, which takes a slow computer a while).
+fn accept(c: gtk::FileChooserDialog, f: PathBuf) {
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        if c.file().and_then(|at| at.path()).as_ref() != Some(&f) {
+            return glib::ControlFlow::Continue;
+        }
+        let c = c.clone();
+        glib::timeout_add_local_once(Duration::from_millis(400), move || c.response(gtk::ResponseType::Accept));
+        glib::ControlFlow::Break
+    });
+}
+
 fn main() {
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         eprintln!("skipped: no display (run it under xvfb-run)");
@@ -119,10 +131,10 @@ fn main() {
             },
             3 => click(d.as_ref().unwrap(), "Save it…"),
             4 => chooser().is_some_and(|c| {
-                let (c2, f) = (c.clone(), f2.clone());
+                let f = f2.clone();
                 c.set_current_folder(Some(&gio::File::for_path(f.parent().unwrap()))).unwrap();
                 c.set_current_name(&f.file_name().unwrap().to_string_lossy());
-                glib::timeout_add_local_once(Duration::from_millis(400), move || c2.response(gtk::ResponseType::Accept));
+                accept(c, f);
                 true
             }),
             5 => heading("Chuck is packed") && {
@@ -136,9 +148,9 @@ fn main() {
             },
             6 => d.is_none() && command("Bring in a packed"),
             7 => chooser().is_some_and(|c| {
-                let (c2, f) = (c.clone(), f2.clone());
+                let f = f2.clone();
                 c.set_file(&gio::File::for_path(&f)).unwrap();
-                glib::timeout_add_local_once(Duration::from_millis(800), move || c2.response(gtk::ResponseType::Accept));
+                accept(c, f);
                 true
             }),
             8 | 9 => heading("What is its password?") && there.contains("That wasn't it") == (step == 9) && {

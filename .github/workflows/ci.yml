@@ -53,6 +53,10 @@ jobs:
           key: tests-${{ steps.deps.outputs.hash }}
           restore-keys: tests-
       - name: Tests
+        env:
+          # (this machine draws without a graphics card and is about five times slower than a usual computer, where the
+          # window may not stand still for more than a second and a half)
+          CHUCK_VANDAL_STILL: 7500
         run: |
           timeout 1800 tools/test.sh
           cargo test --workspace --locked --doc -q

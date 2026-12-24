@@ -305,7 +305,7 @@ fn window(seed: u64) {
         let queued = || std::fs::read_to_string(format!("/proc/self/task/{}/schedstat", std::process::id())).ok()
             .and_then(|t| t.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1_000_000;
         let (mut told, mut own, mut before, mut since) = (0, 0, Instant::now(), (0, 0, 0));
-        let most = std::env::var("CHUCK_VANDAL_STILL").ok().and_then(|v| v.parse().ok()).unwrap_or(2500);
+        let most = std::env::var("CHUCK_VANDAL_STILL").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
         loop {
             std::thread::sleep(Duration::from_millis(50));
             own += before.elapsed().as_millis().min(80) as u64;

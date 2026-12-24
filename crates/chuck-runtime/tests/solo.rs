@@ -591,3 +591,26 @@ fn what_they_name_with_an_at_comes_along_with_their_words() {
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&other).unwrap();
 }
+
+/// A question answered in the closing note alone was never on the screen; and a note that only says that it was answered
+/// was taken for the answer (read aloud, and remembered as what Chuck had said).
+#[test]
+fn an_answer_in_the_closing_note_is_seen_and_a_note_is_no_answer() {
+    let long = "Your disk is 81% full: 412 GB of 512 GB. Most of it is in Downloads (188 GB) and in the caches of the browsers (41 GB).";
+    for (n, (reply, seen, answer)) in [
+        ("```done\nThere are 42 files in it.\n```".to_string(), vec!["There are 42 files in it."], "There are 42 files in it.".to_string()),
+        ("Here is what I found:\n\n```done\nThere are 42 files in it.\n```".to_string(), vec!["Here is what I found:", "There are 42 files in it."], "Here is what I found:\n\nThere are 42 files in it.".to_string()),
+        (format!("{long}\n\n```done\nAnswered the question about the disk.\n```"), vec![long], long.to_string()),
+        (format!("{long}\n\n```done\nThe disk is 81% full (412 GB of 512 GB), most of it Downloads and browser caches.\n```"), vec![long], long.to_string()),
+    ].into_iter().enumerate() {
+        let dir = tmp(&format!("closing-{n}"));
+        let model = Arc::new(Scripted::new().respond(move |req| if req.messages.len() == 2 { "```bash\nls\n```".to_string() } else { reply.clone() }));
+        let (tx, rx) = channel();
+        let rt = Runtime::new(model, RuntimeConfig { store: dir.join("store"), ..RuntimeConfig::default() }, Events(Some(tx)));
+        let (r, _) = run_within(60, rt, Job::new("how full is my disk?", &dir));
+        assert!(matches!(&r.outcome, Outcome::Answered { text } if *text == answer), "{n}: {:?}", r.outcome);
+        let said: Vec<String> = rx.try_iter().filter_map(|e| match e { Event::Said { text, .. } => Some(text), _ => None }).collect();
+        assert_eq!(said.iter().map(|s| s.trim()).collect::<Vec<_>>(), seen, "{n}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

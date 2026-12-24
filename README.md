@@ -195,6 +195,7 @@ Updates show up on the left of the window, and one click puts them in. Everythin
 
 ## Want to know more?
 
+- **[Chuck's own page](https://the-priest.github.io/ChuckNorris/)**: what it looks like and what it does, on one page, with a sample of its voice.
 - **[The guide](docs/GUIDE.md)**: everything it can do, every key and command, the terminal, other machines, skills, where
   things are kept, how to remove it.
 - [SECURITY.md](SECURITY.md) · [docs/TESTING.md](docs/TESTING.md) · [CHANGELOG.md](CHANGELOG.md)

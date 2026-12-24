@@ -67,6 +67,11 @@ fn state() -> String {
     row::<adw::ActionRow>("Connection").and_then(|r| r.subtitle()).unwrap_or_default().to_string()
 }
 
+/// The same of the first AI.
+fn first_state() -> String {
+    on_screen().map(|s| s.1).unwrap_or_default().into_iter().filter_map(|w| w.downcast::<adw::ActionRow>().ok()).find(|r| r.title() == "Connection").and_then(|r| r.subtitle()).unwrap_or_default().to_string()
+}
+
 /// Choose the entry that begins so.
 fn choose(title: &str, entry: &str) -> bool {
     let Some(r) = row::<adw::ComboRow>(title) else { return false };
@@ -113,7 +118,8 @@ fn main() {
         }
         let go = match step {
             // there is none, and nothing else to fill in
-            0 => row::<adw::ComboRow>("Service").is_some_and(|r| r.selected() == 0) && row::<adw::ComboRow>("Model").is_none() && row::<adw::SwitchRow>("Takes over").is_none() && choose("Service", "OpenAI"),
+            // (opened before the first AI has answered, its row catches up by itself)
+            0 => first_state() == "Connected · 1 model" && row::<adw::ComboRow>("Service").is_some_and(|r| r.selected() == 0) && row::<adw::ComboRow>("Model").is_none() && row::<adw::SwitchRow>("Takes over").is_none() && choose("Service", "OpenAI"),
             // one that wants a key says where to get it
             1 => state().starts_with("No key yet") && row::<adw::PasswordEntryRow>("API key").is_some() && choose("Service", "Another service"),
             // the first one again, with the model it has: that is none

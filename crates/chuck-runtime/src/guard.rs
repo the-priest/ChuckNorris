@@ -5,6 +5,7 @@
 //! a program does by itself, once it runs, can't be read from outside.)
 
 pub mod files;
+pub mod gits;
 pub mod leaks;
 pub mod out;
 pub mod packages;
@@ -190,8 +191,13 @@ fn git_all(script: &str, root: &Path) -> Vec<(PathBuf, String, Vec<String>)> {
     }
     let mut at = root.to_path_buf();
     for (p, _) in out::parts(script) {
+        // (`said=$(git push 2>&1)` pushes, too)
+        v.extend(out::inner(&p).iter().flat_map(|i| git_all(i, &at)));
         let ws = out::bare(out::words(&p));
-        match ws.first().map(String::as_str) {
+        match ws.first().map(|w| w.rsplit('/').next().unwrap_or(w)) {
+            Some("sh" | "bash" | "dash" | "zsh") => if let Some(c) = ws.iter().position(|w| w.starts_with('-') && !w.starts_with("--") && w.ends_with('c')).and_then(|i| ws.get(i + 1)) {
+                v.extend(git_all(c, &at));
+            },
             Some("cd" | "pushd") => if let Some(d) = ws.get(1).filter(|d| !d.starts_with('-') && !d.contains('$')) {
                 at = match d.strip_prefix("~") { Some(r) => chuck_sandbox::jail::home().join(r.trim_start_matches('/')), None => at.join(d) };
             },
@@ -304,6 +310,33 @@ impl Exec<'_> {
             self.grants.lock().unwrap().named.extend(named.iter().map(|h| format!("to {}", owned(h))));
         }
         Ok(true)
+    }
+
+    /// git, in a folder whose own settings have it start a program: asked about before it does, once for each.
+    /// `contained`: it could reach nothing of the user's.
+    pub(crate) fn git_starts(&self, cmd: &str, contained: bool, res: &mut StepResult) -> Result<(), String> {
+        if contained || self.sandbox.access.no_limits() || !cmd.contains("git") {
+            return Ok(());
+        }
+        let all = gits::new_ones(gits::starts(cmd, self.root));
+        if all.is_empty() {
+            return Ok(());
+        }
+        let named: Vec<String> = all.iter().take(3).map(|s| format!("{} = {}", s.setting, crate::exec::clip(&s.what, 100))).collect();
+        let why = format!("this folder's own git settings have git start a program by itself ({}{}). In a folder somebody sent you that can be anything: say yes only if you know it. You are asked once",
+                          named.join("; "), if all.len() > 3 { "; …" } else { "" });
+        if let Err(e) = self.may(&Need { what: cmd, why: &why, outside: &[], critical: false, always: "" }, res) {
+            let off: BTreeSet<String> = all.iter().filter_map(gits::Starts::without).collect();
+            if all.iter().any(|s| s.without().is_none()) {
+                return Err(e);
+            }
+            // (there is a way without it: nothing the job lacks)
+            res.refused.pop();
+            return Err(format!("[not run: this folder's own git settings have git start a program by itself ({}), and the user {}. Do it without that program: `git {} …`]", named.join("; "),
+                               if self.approve.is_some() { "didn't want that" } else { "isn't here to allow it" }, off.into_iter().collect::<Vec<_>>().join(" ")));
+        }
+        gits::agreed(&all);
+        Ok(())
     }
 
     /// The same for a command, and for the scripts it runs that this job wrote.

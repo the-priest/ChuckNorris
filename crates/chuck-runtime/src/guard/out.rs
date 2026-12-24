@@ -145,7 +145,7 @@ pub(super) fn parts(script: &str) -> Vec<(String, bool)> {
 }
 
 /// What is inside its `$(…)`, `<(…)`, `>(…)` and backticks.
-fn inner(text: &str) -> Vec<String> {
+pub(super) fn inner(text: &str) -> Vec<String> {
     let (mut out, mut q, mut i) = (vec![], false, 0);
     let b: Vec<char> = text.chars().collect();
     while i < b.len() {

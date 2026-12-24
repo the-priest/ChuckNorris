@@ -286,6 +286,10 @@ fn above(rows: &[String], (at, col): (usize, usize), cols: usize) -> usize {
     rows.iter().take(at).map(|r| broken(r, usize::MAX) + 1).sum::<usize>() + rows.get(at).map_or(0, |r| broken(r, col))
 }
 
+/// Clears this row and all below it. (Not from the row's first column on: when that is the first of the window, tmux and
+/// others take it for clearing the screen, and keep a copy of what was there among what was printed before.)
+const CLEAR: &str = "\r\x1b[C\x1b[J\r\x1b[K";
+
 /// A row without its colours.
 fn bare(row: &str) -> String {
     let (mut o, mut it) = (String::new(), row.chars());
@@ -384,12 +388,12 @@ impl Line {
     fn wiped(&mut self) -> String {
         let Some(d) = self.drawn.take() else { return String::new() };
         if d.held {
-            return "\r\x1b[J\x1b[?25h".into();
+            return format!("{CLEAR}\x1b[?25h");
         }
         // (a window made narrower since has broken its rows into more)
         let cols = size().0;
         let up = if cols < d.size.0 && rewraps() { above(&d.rows, d.at, cols) } else { d.at.0 };
-        format!("\r{}\x1b[J", if up > 0 { format!("\x1b[{up}A") } else { String::new() })
+        format!("\r{}{CLEAR}", if up > 0 { format!("\x1b[{up}A") } else { String::new() })
     }
 
     /// What draws it, where the cursor is.

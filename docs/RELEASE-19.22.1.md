@@ -17,6 +17,12 @@ weeks at 9", "a week from friday" or "christmas eve at 18:00" work, too.
 
 **Safer.** Some oddly written commands passed for ones that only look, and ran without a question. That is closed, and a new test throws tens of thousands of random ones at it, in five shells.
 
+A folder somebody sent you can have git start a program as soon as anybody looks at it: Chuck asks first.
+
+**An answer could stay unseen** when the AI wrote it only into the note that ends a job. It is there now.
+
+(19.22.0 itself never came out: it didn't pass its tests on GitHub.)
+
 What it can't promise: the voice was measured, and a program that writes down what it hears understood it almost word for word, but no jury of people listened to it. It is best in English.
 
 In a terminal: `chuck export`, `chuck export --keys`, `chuck import FILE`.

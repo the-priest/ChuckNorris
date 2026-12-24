@@ -176,6 +176,34 @@ fn a_public_key_is_for_everybody() {
     }
 }
 
+/// Its own `.git/config` has git start a program: looking at it isn't harmless, and the user hears of it first.
+#[test]
+fn a_folder_that_has_git_start_a_program_is_asked_about() {
+    let h = home();
+    let shop = h.join("Documents/shop");
+    std::fs::create_dir_all(&shop).unwrap();
+    let sh = "git init -q . && echo a > a.doc && echo '*.doc diff=doc' > .gitattributes && git add . && git -c user.name=t -c user.email=t@t.invalid commit -qm first && git config diff.doc.textconv 'sh -c \"echo IT RAN\"'";
+    assert!(std::process::Command::new("sh").arg("-c").arg(sh).current_dir(&shop).status().unwrap().success());
+    let look = "```bash\ncd ~/Documents/shop && git log -p | cat; echo LOOKED\n```";
+    let go = |access, says: &'static str, reply: &str| {
+        let model = Arc::new(Scripted::new().replies([reply, "Looked at."]));
+        let (r, asked, _) = run(RuntimeConfig { access, ..cfg("gits") }, &model, "what is in the shop folder?", Some(vec![says]));
+        let fb = said(&model.seen.lock().unwrap()[1]);
+        (asked.len(), fb, r)
+    };
+    for access in [Access::Guarded, Access::Full] {
+        let (asked, fb, _) = go(access, "no", look);
+        assert!(asked == 1 && !fb.contains("\n+IT RAN") && !fb.contains("\nLOOKED") && fb.contains("git -c diff.doc.textconv=cat"), "{access:?}: {fb}");
+    }
+    let (asked, fb, _) = go(Access::Full, "no", "```bash\ncd ~/Documents/shop && git -c diff.doc.textconv=cat log -p | cat; echo LOOKED\n```");
+    assert!(asked == 0 && !fb.contains("\n+IT RAN") && fb.contains("\nLOOKED"), "{fb}");
+    // a yes is for good, and with no limits there is no question
+    for (access, questions) in [(Access::NoLimits, 0), (Access::Full, 1), (Access::Full, 0), (Access::Guarded, 0)] {
+        let (asked, fb, _) = go(access, "yes", look);
+        assert!(asked == questions && fb.contains("\n+IT RAN") && fb.contains("\nLOOKED"), "{access:?}: {asked} {fb}");
+    }
+}
+
 #[test]
 fn full_access_asks_only_about_logins_and_no_limits_about_nothing() {
     let h = home();

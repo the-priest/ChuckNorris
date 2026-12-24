@@ -396,6 +396,7 @@ fn a_key_committed_and_pushed_in_one_go_is_seen() {
     for (n, (cmd, stopped)) in [
         ("git add -A && git commit -qm x && git push -q origin main", true), ("git add . ; git commit -qm x; git push -q", true), ("git add sub/config.py && git commit -m x && git push -q origin main", true),
         ("git commit -qam x && git push -q origin main", true), ("git add b.txt && git commit -qm x && git push -q origin main", false), ("git commit -qm x --allow-empty && git push -q origin main", false),
+        ("git add -A && git commit -qm x && said=$(git push -q origin main 2>&1); echo \"$said\"", true), ("bash -c 'git add -A && git commit -qm x && git push -q origin main'", true),
         ("git add -A && git commit -qm x", false), ("cd sub && git add -A . && git commit -qm x && git push -q origin main", true),
     ].into_iter().enumerate() {
         let r = Try::new("one-go", "commit and push my work").with(|w| {

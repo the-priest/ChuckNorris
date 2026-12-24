@@ -124,8 +124,11 @@ impl Hand {
     }
 }
 
+/// (Never squeezed so much at once that what moves has no room in it: see `a_window_squeezed_small_leaves_no_copies`.)
 fn resized(t: &Tmux, d: &mut Dice) {
-    t.run(&["resize-window", "-x", &(24 + d.roll(96)).to_string(), "-y", &(8 + d.roll(32)).to_string()]);
+    let (wide, high) = (24 + d.roll(96), 8 + d.roll(32));
+    let now: usize = t.run(&["display-message", "-p", "#{pane_width}"]).trim().parse().unwrap_or(0);
+    t.run(&["resize-window", "-x", &wide.to_string(), "-y", &(if wide < now { high.max(24) } else { high }).to_string()]);
 }
 
 fn round(seed: u64) {
@@ -275,5 +278,40 @@ fn a_question_stays_whole_while_the_window_changes() {
     drop(t);
     let kept = Command::new("grep").args(["-rlF", "Green with a little gold at the edges"]).arg(home.join(".local/share/chucknorris")).output().unwrap();
     assert!(!kept.stdout.is_empty(), "the answer that was typed isn't the one that arrived");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A window squeezed until what moves, broken into more rows, has no room in it: its first rows are among what was printed
+/// before then, where nothing takes them away. But that is once. (Its cursor is in the first corner then, and clearing the
+/// screen from there tmux keeps a copy of all of it: every letter and every turn left one.)
+#[test]
+fn a_window_squeezed_small_leaves_no_copies() {
+    if !Command::new("tmux").arg("-V").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no tmux");
+        return;
+    }
+    let seed = 7_000_002;
+    let home = home(seed, vec![format!("```bash\nfor i in $(seq 1 40); do echo out-$i-end; sleep 0.1; done; echo {}\n```", "abcdefghij".repeat(12)), "```done\nIt counted: FINALWORD.\n```".into()]);
+    let t = Tmux(format!("chuck-resize-{seed}-{}", std::process::id()));
+    t.run(&["new-session", "-d", "-x", "110", "-y", "14", &format!("cd '{0}/proj'; export HOME='{0}' XDG_RUNTIME_DIR='{0}' LANG=C.UTF-8; '{1}' chat; echo left; sleep 100", home.display(), env!("CARGO_BIN_EXE_chuck"))]);
+    t.wait("to leave");
+    t.run(&["send-keys", "-l", "count for me"]);
+    t.run(&["send-keys", "Enter"]);
+    t.wait("Running");
+    let long: Vec<String> = (0..36).map(|n| format!("word{n}")).collect();
+    t.run(&["send-keys", "-l", "--", &long.join(" ")]);
+    t.wait("word35");
+    t.run(&["resize-window", "-x", "24", "-y", "8"]);
+    std::thread::sleep(Duration::from_millis(700));
+    for _ in 0..8 {
+        t.run(&["send-keys", "-l", "x"]);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    t.wait("FINALWORD");
+    std::thread::sleep(Duration::from_millis(400));
+    let all = t.all();
+    let turning = all.chars().filter(|c| "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".contains(*c)).count();
+    assert!(turning <= 1, "{turning} copies of what moved were left behind:\n{all}");
+    drop(t);
     let _ = std::fs::remove_dir_all(home);
 }

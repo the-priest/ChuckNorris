@@ -17,6 +17,59 @@ pub(super) fn side_button(text: &str) -> gtk::Button {
     b
 }
 
+/// The row that says how it stands with a service, at a glance and in words.
+#[derive(Clone)]
+pub(super) struct Link {
+    pub row: adw::ActionRow,
+    pub button: gtk::Button,
+    mark: gtk::Stack,
+}
+
+impl Link {
+    pub fn new() -> Link {
+        let row = adw::ActionRow::builder().title("Connection").build();
+        row.set_subtitle_lines(4);
+        let mark = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(160).valign(gtk::Align::Center).visible(false).build();
+        let (yes, no) = (crate::icons::image("check"), crate::icons::image("warn"));
+        yes.add_css_class("link-on");
+        no.add_css_class("link-off");
+        mark.add_named(&gtk::Spinner::builder().spinning(true).build(), Some("asking"));
+        mark.add_named(&yes, Some("on"));
+        mark.add_named(&no, Some("off"));
+        let button = side_button("Connect");
+        row.add_suffix(&mark);
+        row.add_suffix(&button);
+        Link { row, button, mark }
+    }
+
+    fn say(&self, mark: &str, words: &str) {
+        self.mark.set_visible(!mark.is_empty());
+        if !mark.is_empty() {
+            self.mark.set_visible_child_name(mark);
+        }
+        self.row.set_subtitle(words);
+        self.button.set_sensitive(mark != "asking");
+        self.button.set_label(if mark == "on" { "Check again" } else { "Connect" });
+    }
+
+    /// Nothing is known yet (`words` may have a link in them).
+    pub fn open(&self, words: &str) { self.say("", words) }
+
+    pub fn asking(&self, who: &str) { self.say("asking", &md::escape(&format!("Asking {who}…"))) }
+
+    pub fn on(&self, words: &str) { self.say("on", &md::escape(words)) }
+
+    pub fn reached(&self, models: usize) { self.on(&format!("Connected · {models} model{}", if models == 1 { "" } else { "s" })) }
+
+    pub fn off(&self, words: &str) { self.say("off", &md::escape(words)) }
+
+    /// Enter in `row` is a click on the button.
+    pub fn enter(&self, row: &impl IsA<adw::EntryRow>) {
+        let b = self.button.clone();
+        row.upcast_ref::<adw::EntryRow>().connect_entry_activated(move |_| b.emit_clicked());
+    }
+}
+
 /// Puts a page's values into the settings when the dialog closes.
 pub(super) type Save = Box<dyn Fn(&mut Settings)>;
 /// Fills the list of models: the one chosen, and those there are.
@@ -33,11 +86,10 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     which.set_subtitle_lines(2);
     let key = adw::PasswordEntryRow::builder().title("API key").build();
     let base = adw::EntryRow::builder().title("Address (empty: the usual one)").build();
-    let state = adw::ActionRow::builder().title("Connection").build();
-    state.set_subtitle_lines(4);
-    let test = side_button("Connect");
-    state.add_suffix(&test);
-    for r in [which.upcast_ref::<gtk::Widget>(), key.upcast_ref(), base.upcast_ref(), state.upcast_ref()] {
+    let state = Link::new();
+    state.enter(&key);
+    state.enter(&base);
+    for r in [which.upcast_ref::<gtk::Widget>(), key.upcast_ref(), base.upcast_ref(), state.row.upcast_ref()] {
         service.add(r);
     }
     page.add(&service);
@@ -45,6 +97,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     // what is typed is kept per service while you look around, and saved when Settings closes
     let edited: Rc<RefCell<Settings>> = Rc::new(RefCell::new(s.clone()));
     let filling = Rc::new(Cell::new(false));
+    let (mine, sh) = (account::chosen(s).map(|p| p.id), shared.clone());
     let show: Rc<dyn Fn()> = {
         let (which, key, base, state, edited, filling) = (which.clone(), key.clone(), base.clone(), state.clone(), edited.clone(), filling.clone());
         Rc::new(move || {
@@ -57,7 +110,14 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
             key.set_visible(p.needs_key() || p.id == "custom");
             base.set_visible(!p.needs_key());
             which.set_subtitle(&md::escape(&capital(p.about)));
-            state.set_subtitle(&match account::account_of(&e, p) {
+            // (looking at another one and coming back: it is as connected as before)
+            if mine == Some(p.id) {
+                if let Some(Ok(ai)) = &sh.borrow().ai {
+                    state.reached(ai.models.len());
+                    return;
+                }
+            }
+            state.open(&match account::account_of(&e, p) {
                 Ok(a) => md::escape(&a.from_env.map_or("Press Connect to try it".to_string(), |v| format!("The key is from {v}. Press Connect to try it"))),
                 Err(_) if p.needs_key() => format!("No key yet. <a href=\"{k}\">Make one here</a>, paste it above and press Connect", k = md::escape(p.keys)),
                 Err(err) => md::escape(&err),
@@ -83,12 +143,51 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
             model.fill(account::account_of(&e, p).ok(), &account::get(&e, p.id, "model").unwrap_or_default(), best, live);
         })
     };
-    match shared.borrow().ai.clone() {
-        Some(Ok(ai)) => {
-            state.set_subtitle(&md::escape(&format!("Connected · {} models", ai.models.len())));
-            fill(&ai.model, &ai.models);
+    fill("", &[]);
+    // what Chuck has reached is here at once, or as soon as it has (`words`: also said in the row above)
+    let follow = {
+        let (state, fill, which, shared) = (state.clone(), fill.clone(), which.clone(), shared.clone());
+        move |words: bool| {
+            let (state, fill, which, shared) = (state.clone(), fill.clone(), which.clone(), shared.clone());
+            let of = which.selected();
+            let look = move || {
+                let ai = { let st = shared.borrow(); st.ai.clone().filter(|_| st.models_asked.is_none()) };
+                let Some(ai) = ai else { return state.row.parent().is_some() };
+                // (they look at another service by now)
+                if which.selected() != of {
+                    return false;
+                }
+                match ai {
+                    Ok(ai) => {
+                        fill(&ai.model, &ai.models);
+                        if words {
+                            state.reached(ai.models.len());
+                        }
+                    }
+                    Err(e) if words && account::account_of(&Settings::load(), &PROVIDERS[of as usize]).is_ok() => state.off(&e),
+                    Err(_) => {}
+                }
+                false
+            };
+            if look() {
+                glib::timeout_add_local(Duration::from_millis(200), move || if look() { glib::ControlFlow::Continue } else { glib::ControlFlow::Break });
+            }
         }
-        _ => fill("", &[]),
+    };
+    if account::account_of(s, &PROVIDERS[chosen]).is_ok() {
+        let asked = {
+            let mut st = shared.borrow_mut();
+            if st.ai.is_none() {
+                load_models(&mut st);
+            }
+            st.models_asked.is_some()
+        };
+        if asked {
+            state.asking(PROVIDERS[chosen].name);
+        }
+        if asked || shared.borrow().ai.is_some() {
+            follow(true);
+        }
     }
     model_group.add(&model.row);
     // how hard it thinks, as under the message box
@@ -131,38 +230,26 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     page.add(&fine);
 
     {
-        let (which, state, edited, fill, sh) = (which.clone(), state.clone(), edited.clone(), fill.clone(), shared.clone());
-        test.connect_clicked(move |b| {
+        let (which, state, edited, sh) = (which.clone(), state.clone(), edited.clone(), shared.clone());
+        state.button.clone().connect_clicked(move |_| {
             let p = &PROVIDERS[which.selected() as usize];
             let (k, a) = {
                 let e = edited.borrow();
                 (account::get(&e, p.id, "key").unwrap_or_default(), account::get(&e, p.id, "base").unwrap_or_default())
             };
-            b.set_sensitive(false);
-            state.set_subtitle(&format!("Asking {}…", md::escape(p.name)));
-            let (b, state, fill, sh) = (b.clone(), state.clone(), fill.clone(), sh.clone());
+            state.asking(p.name);
+            let (state, sh, follow) = (state.clone(), sh.clone(), follow.clone());
             try_service(p, k, a, move |r| {
-                b.set_sensitive(true);
                 match r {
-                    Err(e) => state.set_subtitle(&md::escape(&e)),
+                    Err(e) => state.off(&e),
                     Ok(m) => {
-                        state.set_subtitle(&md::escape(&format!("Connected. Chuck will think with {m}")));
+                        state.on(&format!("Connected. Chuck will think with {m}"));
                         let mut st = sh.borrow_mut();
+                        st.models_asked = None; // (what is on its way was asked with the key of before)
                         load_models(&mut st);
                         drop(st);
                         // the list for the box above, once it's here
-                        let (sh, fill) = (sh.clone(), fill.clone());
-                        glib::timeout_add_local(Duration::from_millis(200), move || {
-                            let ai = sh.borrow().ai.clone();
-                            match ai {
-                                None => glib::ControlFlow::Continue,
-                                Some(Ok(ai)) => {
-                                    fill(&ai.model, &ai.models);
-                                    glib::ControlFlow::Break
-                                }
-                                Some(Err(_)) => glib::ControlFlow::Break,
-                            }
-                        });
+                        follow(false);
                     }
                 }
             });
@@ -561,9 +648,15 @@ fn each(w: &gtk::Widget, f: &mut dyn FnMut(&gtk::Widget)) {
 /// (In the way of libadwaita it is cut down to three dots so that those stay on one line.)
 fn read_whole(r: &adw::ComboRow) {
     let r = r.clone();
-    crate::next(move || each(r.upcast_ref(), &mut |w| if w.is::<gtk::ListView>() && w.has_css_class("inline") {
+    crate::next(move || each(r.upcast_ref(), &mut |w| if let Some(l) = w.downcast_ref::<gtk::Label>().filter(|l| l.has_css_class("title")) {
+        // (what the row is called isn't broken for it: "Mod-el")
+        l.set_width_chars(r.title().split(' ').map(|w| w.chars().count()).max().unwrap_or(0).min(14) as i32);
+    } else if w.is::<gtk::ListView>() && w.has_css_class("inline") {
         each(w, &mut |w| if let Some(l) = w.downcast_ref::<gtk::Label>() {
             l.set_size_request(-1, -1);
+            // (where there is room for more than two dozen letters it takes it; `maker/a-model-7B` ends in what tells it apart)
+            l.set_max_width_chars(48);
+            l.set_ellipsize(if l.text().contains('/') { pango::EllipsizeMode::Middle } else { pango::EllipsizeMode::End });
             l.set_size_request(l.measure(gtk::Orientation::Horizontal, -1).1.min(200), -1);
         });
     }));

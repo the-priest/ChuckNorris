@@ -1,6 +1,6 @@
 //! Settings › AI, the second one: whose it is, which model, and what it is for.
 
-use super::settings::{side_button, Save};
+use super::settings::{Link, Save};
 use super::*;
 use chuck_model::PROVIDERS;
 use chuck_runtime::account;
@@ -63,17 +63,16 @@ pub(super) fn second_group(s: &Settings, edited: &Rc<RefCell<Settings>>, first: 
     which.set_subtitle_lines(2);
     let key = adw::PasswordEntryRow::builder().title("API key").build();
     let base = adw::EntryRow::builder().title("Address (empty: the usual one)").build();
-    let state = adw::ActionRow::builder().title("Connection").build();
-    state.set_subtitle_lines(4);
-    let test = side_button("Connect");
-    state.add_suffix(&test);
+    let state = Link::new();
+    state.enter(&key);
+    state.enter(&base);
     let model = Pick::new("Model");
     let on = |k: &str| s.map.get(k).and_then(|v| v.as_bool()) != Some(false);
     let goes = adw::SwitchRow::builder().title("Takes over").subtitle("The first one's service is down, the account is empty or the key no longer good: the job goes on")
         .active(on("second_goes_on")).build();
     let tells = adw::SwitchRow::builder().title("Gives advice").subtitle("The first one gets nowhere, or wants its work checked: this one looks at it with fresh eyes")
         .active(on("second_advises")).build();
-    for r in [which.upcast_ref::<gtk::Widget>(), key.upcast_ref(), base.upcast_ref(), state.upcast_ref(), model.row.upcast_ref(), goes.upcast_ref(), tells.upcast_ref()] {
+    for r in [which.upcast_ref::<gtk::Widget>(), key.upcast_ref(), base.upcast_ref(), state.row.upcast_ref(), model.row.upcast_ref(), goes.upcast_ref(), tells.upcast_ref()] {
         group.add(r);
     }
     let of = |w: &adw::ComboRow| (w.selected() as usize).checked_sub(1).and_then(|i| PROVIDERS.get(i));
@@ -93,15 +92,14 @@ pub(super) fn second_group(s: &Settings, edited: &Rc<RefCell<Settings>>, first: 
         })
     };
     let ask: Rc<dyn Fn()> = {
-        let (which, state, test, model, with, turn) = (which.clone(), state.clone(), test.clone(), model.clone(), with.clone(), turn.clone());
+        let (which, state, model, with, turn) = (which.clone(), state.clone(), model.clone(), with.clone(), turn.clone());
         Rc::new(move || {
             let Some(p) = of(&which) else { return };
             turn.set(turn.get() + 1);
             let mine = turn.get();
-            state.set_subtitle(&format!("Asking {}…", md::escape(p.name)));
-            test.set_sensitive(false);
+            state.asking(p.name);
             let s = with();
-            let (state, test, model, with, turn) = (state.clone(), test.clone(), model.clone(), with.clone(), turn.clone());
+            let (state, model, with, turn) = (state.clone(), model.clone(), with.clone(), turn.clone());
             crate::beside(move || account::account_of(&s, p).and_then(|a| {
                 let live = a.check(&s)?;
                 let mut one = s.clone();
@@ -114,24 +112,25 @@ pub(super) fn second_group(s: &Settings, edited: &Rc<RefCell<Settings>>, first: 
                 if turn.get() != mine {
                     return;
                 }
-                test.set_sensitive(true);
                 match r {
-                    Err(e) => state.set_subtitle(&md::escape(&e)),
+                    Err(e) => state.off(&e),
                     Ok((a, best, live)) => {
                         model.fill(Some(a), &model.chosen().unwrap_or_default(), &best, &live);
-                        state.set_subtitle(&md::escape(&setup::second(&with()).map_or_else(|e| capital(&e), |_| format!("Connected · {} models", live.len()))));
+                        match setup::second(&with()) {
+                            Ok(_) => state.reached(live.len()),
+                            Err(e) => state.off(&capital(&e)),
+                        }
                     }
                 }
             });
         })
     };
     let show: Rc<dyn Fn()> = {
-        let (which, key, base, state, edited, filling, first, ask, test, turn) = (which.clone(), key.clone(), base.clone(), state.clone(), edited.clone(), filling.clone(),
-                                                                                      first.clone(), ask.clone(), test.clone(), turn.clone());
-        let rest: Vec<gtk::Widget> = vec![state.clone().upcast(), model.row.clone().upcast(), goes.clone().upcast(), tells.clone().upcast()];
+        let (which, key, base, state, edited, filling, first, ask, turn) = (which.clone(), key.clone(), base.clone(), state.clone(), edited.clone(), filling.clone(),
+                                                                                      first.clone(), ask.clone(), turn.clone());
+        let rest: Vec<gtk::Widget> = vec![state.row.clone().upcast(), model.row.clone().upcast(), goes.clone().upcast(), tells.clone().upcast()];
         Rc::new(move || {
             turn.set(turn.get() + 1);
-            test.set_sensitive(true);
             let p = of(&which);
             rest.iter().for_each(|w| w.set_visible(p.is_some()));
             which.set_subtitle(&p.map_or(String::new(), |p| md::escape(&capital(p.about))));
@@ -149,8 +148,8 @@ pub(super) fn second_group(s: &Settings, edited: &Rc<RefCell<Settings>>, first: 
             };
             match there {
                 Ok(_) => ask(),
-                Err(_) if p.needs_key() => state.set_subtitle(&format!("No key yet. <a href=\"{k}\">Make one here</a>, paste it above and press Connect", k = md::escape(p.keys))),
-                Err(e) => state.set_subtitle(&md::escape(&e)),
+                Err(_) if p.needs_key() => state.open(&format!("No key yet. <a href=\"{k}\">Make one here</a>, paste it above and press Connect", k = md::escape(p.keys))),
+                Err(e) => state.open(&md::escape(&e)),
             }
         })
     };
@@ -159,15 +158,15 @@ pub(super) fn second_group(s: &Settings, edited: &Rc<RefCell<Settings>>, first: 
         row.connect_changed(move |k| if let Some(p) = of(&w2).filter(|_| !f2.get()) { account::put(&mut e2.borrow_mut(), p.id, field, &k.text()) });
     }
     let a2 = ask.clone();
-    test.connect_clicked(move |_| a2());
+    state.button.connect_clicked(move |_| a2());
     // another model may be the same as the first one's, or no longer
     let (st2, with2) = (state.clone(), with.clone());
     model.row.connect_selected_notify(move |r| {
         if r.model().is_some_and(|m| m.n_items() > 1) {
             if let Err(e) = setup::second(&with2()) {
-                st2.set_subtitle(&md::escape(&capital(&e)));
-            } else if st2.subtitle().is_some_and(|t| t.starts_with("The second AI is the same")) {
-                st2.set_subtitle("Connected");
+                st2.off(&capital(&e));
+            } else if st2.row.subtitle().is_some_and(|t| t.starts_with("The second AI is the same")) {
+                st2.on("Connected");
             }
         }
     });

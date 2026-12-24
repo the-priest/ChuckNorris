@@ -306,6 +306,18 @@ fn set_straight(n: u32, functions: bool) -> String {
         Take the next step of the job now, written exactly like that]")
 }
 
+/// Does the closing note say what the answer beside it doesn't? (Not when it is short beside it, or says the same again.)
+fn adds_to(note: &str, said: &str) -> bool {
+    let words = |t: &str| t.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3 || w.chars().any(|c| c.is_ascii_digit())).map(str::to_lowercase).collect::<std::collections::BTreeSet<_>>();
+    let (new, known) = (words(note), words(said));
+    // ("Here is what I found:" is no answer)
+    if known.is_empty() || promised(said) {
+        return true;
+    }
+    let again = new.iter().filter(|w| known.contains(*w)).count();
+    2 * new.len() > known.len() && 5 * again < 3 * new.len()
+}
+
 /// A reply that announces work instead of doing it ("Let me check…",
 /// "I'll start with:"), which would otherwise end the job as an answer.
 pub fn promised(said: &str) -> bool {
@@ -875,6 +887,21 @@ impl<'a> LeadRun<'a> {
         self.tell(said);
     }
 
+    /// An answer that stands in the closing note alone is there to be read, too; and a note that only says that the
+    /// question was answered isn't taken for the answer.
+    fn closing(&mut self, o: Outcome, said: &str) -> Outcome {
+        let (Outcome::Answered { text: note }, said) = (&o, said.trim()) else { return o };
+        if self.planning {
+            // (the note was told already)
+            return if crate::plan::is_one(said) && !crate::plan::is_one(note) { Outcome::Answered { text: said.to_string() } } else { o };
+        }
+        if !adds_to(note, said) {
+            return Outcome::Answered { text: said.to_string() };
+        }
+        self.tell(note);
+        if said.is_empty() { o } else { Outcome::Answered { text: format!("{said}\n\n{note}") } }
+    }
+
     /// What the answer says that nothing it saw bears out: it hears that
     /// once, before the user relies on it.
     fn doubtful(&mut self, answer: &str, fb: &[String]) -> Option<String> {
@@ -1413,7 +1440,7 @@ impl<'a> LeadRun<'a> {
                             found
                         }
                         "done" => match self.done(call, &fb, Some(&exec)) {
-                            Ok(o) => return o,
+                            Ok(o) => return self.closing(o, &said),
                             Err(refused) => refused,
                         },
                         other => format!("[{other}: not a tool here]"),

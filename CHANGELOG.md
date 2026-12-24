@@ -1,5 +1,16 @@
 # Changelog
 
+## 19.22.1
+
+- **A folder that has git start a program is asked about.** A folder somebody sent you can name a program in its own `.git/config`, and `git status` starts it: looking at the folder is enough. Chuck
+  tells you which setting it is and what it starts, once for each, and does without it if you say no. What people really use there (Git LFS, git-crypt, pagers, editors, ssh keys) is known and asks nothing.
+- Settings › AI shows at a glance whether an AI is connected, being asked, or can't be reached. Opened right after the start it said "Press Connect" although Chuck was connecting by himself; now it
+  follows along. Enter in the key's box connects. Long names of services and models stand there whole, and in a narrow window a row keeps its name.
+- **An answer could stay unseen.** When the AI put its answer into the note that ends a job, and nowhere else, the window and the terminal showed only what it had cost. It is there now. And a note that
+  only says "answered the question" is no longer what is read aloud and remembered in place of the answer.
+- In tmux: a window squeezed very small while Chuck works left a copy of the moving line for every step it took. No more.
+- A key on its way out is also noticed when the push stands inside something else: `said=$(git push 2>&1)`, `bash -c "git push"`.
+
 ## 19.22.0
 
 - **The voice reads like a person now.**

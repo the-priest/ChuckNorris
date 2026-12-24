@@ -513,6 +513,9 @@ impl Exec<'_> {
     /// What a careful person would look at before a command runs: does it send something away that nobody asked to
     /// send, put a package here that nobody knows, publish a key, or write over what the user changed meanwhile?
     fn first(&self, cmd: &str, place: &Place, res: &mut StepResult) -> Result<(), (&'static str, String)> {
+        // (in the project's sandbox there is nothing of the user's to reach)
+        let contained = *place == Place::Project && self.sandbox.bwrap && !self.sandbox.access.full() && chuck_sandbox::outside_paths(cmd, self.root).is_empty();
+        self.git_starts(cmd, contained, res).map_err(|e| ("this folder has git start a program: not approved", e))?;
         res.agreed = self.command_leaving(cmd, res).map_err(|e| ("it sends something away: not approved", e))?.then(|| cmd.to_string());
         if *place == Place::Look {
             return Ok(());
