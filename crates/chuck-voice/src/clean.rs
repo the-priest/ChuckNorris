@@ -642,10 +642,24 @@ fn sentences(block: &str) -> Vec<&str> {
     v
 }
 
+/// A text that is made into a recording: there is no screen beside it to look at.
+pub fn for_a_recording(text: &str, lang: &str) -> String {
+    let s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &text.replace('\r', ""), "\n");
+    let s = clean_in(&s, lang);
+    if lang != "en" { return s }
+    let s = s.replace("The table is on the screen.", "There is a table here.").replace(": it's on the screen.", ".").replace(" the formula on the screen", " a formula");
+    sub(rx!(r"\n{3,}"), s.trim(), "\n\n")
+}
+
 /// What [`clean`] made, in pieces to be said one after another. Sentences of
 /// one paragraph are said together up to `together` characters (0: each on
 /// its own): short ones sound better in company.
 pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
+    in_pieces(clean, together, true)
+}
+
+/// `soon`: somebody waits for the first of them, so it is a short one.
+pub(crate) fn in_pieces(clean: &str, together: usize, soon: bool) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     // (a title of a word or two is said with what follows it: by itself it comes out clipped)
     let mut lines: Vec<String> = Vec::new();
@@ -678,8 +692,8 @@ pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
             // the first ones stay short, each next one may be longer
             let room = match out.len() {
                 _ if together > 0 && out[first_here..].last().is_some_and(|p| char_len(&p.text) < SHORT) => LONGEST,
-                0 | 1 => 60.min(together),
-                2 => 130.min(together),
+                0 | 1 if soon => 60.min(together),
+                2 if soon => 130.min(together),
                 _ => together,
             };
             match out[first_here..].last_mut() {
@@ -701,7 +715,7 @@ pub fn pieces(clean: &str, together: usize) -> Vec<Piece> {
         }
     }
     // a long first sentence: its first half is said while the rest is made
-    if let Some(p) = out.first().filter(|p| char_len(&p.text) > FIRST).cloned() {
+    if let Some(p) = out.first().filter(|p| soon && char_len(&p.text) > FIRST).cloned() {
         if let Some((cut, pause)) = breath(&p.text, 30, FIRST).filter(|(c, pause)| *pause > 0.1 && char_len(&p.text[*c..]) > 25) {
             out[0] = Piece { text: p.text[cut..].trim().to_string(), ..p.clone() };
             out.insert(0, Piece { text: p.text[..cut].trim().to_string(), pause, mid: true });

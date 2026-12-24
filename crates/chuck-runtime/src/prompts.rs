@@ -68,6 +68,8 @@ every month on the 1st at 9, every second friday, the last friday of every month
 ```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it \
 (never ask for one in words)
 ```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)
+```say <talk.mp3>``` + optional lines `voice: heart`, `voices: Anna = heart, Ben = michael`, `language: …`, `title: …`, then the text (`# headings` are its chapters, a line `Anna: …` is in her voice) + ```   \
+speech in a natural voice, made on this computer; ```say book.m4b from book.epub [3-5]```   reads a document, ```say dub.wav from film.srt```   each line at its time; ```say``` + text + ```   aloud, now
 ```think``` + what about + ```   the next turn is thought through: a hard design, a cause that isn't clear
 ```recall <words>```   earlier conversations with the user (what was done about something before); ```recall #id``` opens one, ```recall``` lists the latest
 ```skill <name>``` read a how-to (```skill <name> <file>``` a file of it, ```skill find <words>``` looks for one); \

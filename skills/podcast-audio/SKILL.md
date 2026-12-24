@@ -41,6 +41,10 @@ Several people on separate tracks: clean each alone, bring them to the same loud
 - By text: ```hear``` with times, mark what goes (false starts, "that belongs out"), cut with `atrim` and joins of 10 ms fades. **Don't change what somebody meant.** An "um" now and then may stay.
 - Longer works by hand: Audacity, Ardour, Tenacity.
 
+## No microphone: Chuck's voice
+
+```say talk.mp3``` with `voices: Anna = heart, Ben = michael` and lines `Anna: …`, `Ben: …` speaks a talk; ```say book.m4b from book.epub``` reads a book with its chapters; ```say dub.wav from film.srt``` a film's lines at their times. Write for the ear: short sentences, no brackets, no lists. Say in the description that the voices are made by a computer.
+
 ## An episode
 
 1. Question of the episode in one sentence; a hook of 15 to 30 seconds from the best passage; then who and what; then in. Intro music at most 8 seconds.

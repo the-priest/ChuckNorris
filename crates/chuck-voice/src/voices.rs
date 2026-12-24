@@ -93,6 +93,11 @@ impl Own {
     }
 }
 
+/// Has a language one voice only, whoever is speaking?
+pub fn one_voice(lang: &str) -> bool {
+    KOKORO.iter().find(|k| k.0 == lang).is_none_or(|k| k.1 == k.2) && lang != "en"
+}
+
 /// How espeak-ng calls a language.
 pub(crate) fn espeak(lang: &str) -> &str {
     match lang { "en" => "en-us", "no" => "nb", "zh" => "cmn", o => o }

@@ -1397,6 +1397,7 @@ fn below(body: &str, tags: &[&str]) -> Option<(String, bool, bool)> {
         "done" | "review" | "think" => arg.is_empty() && rest.split_whitespace().count() > 3,
         "secret" => words == 1 && arg.chars().all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit()),
         "draw" => path(first) && more,
+        "say" => path(first) && (more || arg.contains(" from ")),
         _ => false,
     };
     if !could {

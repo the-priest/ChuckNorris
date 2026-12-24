@@ -120,6 +120,11 @@ fn one(tag: &str) -> Option<Value> {
         "hear" => block("hear", "What is said in a recording or a film, written down on this computer, with its times: a voice message, a meeting, a talk, subtitles.",
                         "the file", "optional lines: `language: japanese` (else found out), `speakers: yes` (who says what; or how many, or their names in the order they speak), \
                          `save: talk.srt` (or .vtt, .txt, .md)", &["arg"]),
+        "say" => block("say", "Speak: a sound file in a natural voice, made on this computer (an audiobook with chapters, a voice-over, a talk between two), or aloud on its speakers now.",
+                       "the file to make (`talk.mp3`; .m4b for a book, .wav, .ogg, .flac), and where its text comes from if it isn't given: `book.m4b from book.epub 3-5` (chapters; pages of a PDF), \
+                        `dub.wav from film.srt` (each line at its time); nothing: aloud",
+                       "the text as it is to be heard (headings make chapters); optional first lines `voice: heart`, `voices: Anna = heart, Ben = michael` (who reads the lines beginning `Anna:`), \
+                        `language: german` (else found out), `speed: 1.1`, `title: …`", &[]),
         "review" => block("review", "A second pair of eyes on the work before it is done: another agent looks for what is wrong.", "", "what to look at most (optional)", &[]),
         "undo" => block("undo", "Put the project back to an earlier point of this job; or bring back what was deleted or written over anywhere else on the computer (kept for a month).",
                         "nothing (lists the points), `<n>`, `start`, or a file; `kept` (lists what is kept from elsewhere), `kept <n>` (brings it back), `kept drop <n>` (for good)", "", &[]),

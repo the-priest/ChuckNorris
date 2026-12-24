@@ -2001,7 +2001,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         let f = field.clone();
         glib::timeout_add_local_once(Duration::from_millis(250), move || {
             f.hover(Some((x + 260.0, y + 120.0)));
-            f.poke(x, y);
+            f.summon(x, y);
         });
     }
     let first_part = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -2133,6 +2133,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     main.add_overlay(&column);
     main.set_measure_overlay(&column, true);
     field.listen(&main);
+    field.stage(&[comp.clone().upcast(), first.connect.clone().upcast()], &first_part);
     let area = field.area.clone();
     let [hero, lede] = first.words.clone();
     let rises: [gtk::Widget; 3] = [first.mark.clone().upcast(), hero.upcast(), lede.upcast()];

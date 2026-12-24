@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 const TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search", "fetch", "images", "videos", "mcp", "browse",
     "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "draw", "secret", "think", "routine", "recall", "mail", "calendar",
-    "hear", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+    "hear", "say", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 
 type Call = (&'static str, Vec<(&'static str, String)>);
 

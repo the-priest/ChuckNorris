@@ -17,6 +17,7 @@ pub mod guard;
 pub mod guess;
 pub mod hands;
 mod hear;
+mod say;
 mod hints;
 pub mod lead;
 pub mod loops;

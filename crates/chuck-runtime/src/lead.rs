@@ -99,6 +99,8 @@ pub struct LeadRun<'a> {
     pub(crate) keys: crate::make::Keys,
     /// Pictures it made, and the thinking its next turn gets.
     pub(crate) drawn: u32,
+    /// The sound files it made: made again, they are replaced.
+    pub(crate) spoken: Vec<PathBuf>,
     /// The how-tos it has read: what it asked for, and the text.
     pub(crate) skills: Vec<(String, String)>,
     /// Those that were put before it, or pointed at, without its asking: each only once.
@@ -351,7 +353,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
                   words: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
     }
 
@@ -1375,7 +1377,7 @@ impl<'a> LeadRun<'a> {
                         };
                     }
                     let before = (self.acted, std::mem::take(&mut self.looked));
-                    let changes = matches!(call.tag.as_str(), "undo" | "pull" | "draw" | "mail" | "calendar" | "skill");
+                    let changes = matches!(call.tag.as_str(), "undo" | "pull" | "draw" | "say" | "mail" | "calendar" | "skill");
                     if changes {
                         grants.lock().unwrap().guard.files.before();
                     }

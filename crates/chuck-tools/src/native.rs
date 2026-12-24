@@ -62,6 +62,7 @@ pub(crate) fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("mail", &["email", "emails", "read_mail", "read_email", "gmail", "inbox", "search_email", "search_emails"]),
         ("calendar", &["events", "agenda", "get_calendar", "calendar_events", "schedule_events"]),
         ("hear", &["transcribe", "transcribe_audio", "transcription", "speech_to_text", "listen", "whisper", "subtitles", "stt"]),
+        ("say", &["text_to_speech", "tts", "speak", "read_aloud", "voice_over", "voiceover", "narrate", "speech", "synthesize_speech", "generate_speech", "generate_audio", "create_audiobook"]),
         ("check", &["health", "healthcheck", "health_check", "check_health", "system_check", "check_system", "check_computer"]),
         ("remind", &["reminder", "set_reminder", "create_reminder", "add_reminder"]),
         ("remember", &["save_memory", "add_memory", "store_memory"]),

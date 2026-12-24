@@ -1,5 +1,17 @@
 # Changelog
 
+## 19.23.0
+
+- **For Chuck Norris.** Press an empty spot on the first page, and out of the ripple comes his face, drawn in code characters: the wave
+  brings him up, he moves with the water until it calms, looks at you, and sinks again. Press again while he is there, and the water
+  stirs. The water itself is finer, too: smaller characters, closer together, rings that follow the wave, and it comes back
+  from the edges of the window. Nothing moves if your desktop is set to show no animations.
+- **Chuck makes sound files with its voice.** "Turn this book into an audiobook": from an e-book, a PDF, a Word document or a plain
+  text, with chapters to jump to. "Make a podcast of this": every speaker has their own voice. "Dub this film": it takes the
+  subtitles and says each line at its time. "Read me the news aloud every morning at 8" works as well. Everything is made on your
+  computer: MP3, M4B, M4A, OGG, FLAC or WAV. What is stopped on the way keeps what is there so far.
+- An e-book whose pages don't mark their titles is read with the chapter names from its list of contents.
+
 ## 19.22.3
 
 - **Bigger text takes everything along.** With Ctrl and + the headings in Settings and the words in dialogs stayed small, and

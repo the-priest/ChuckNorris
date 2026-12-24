@@ -10,6 +10,8 @@ pub mod hear;
 pub mod install;
 pub mod listen;
 mod other;
+pub mod record;
+pub mod script;
 pub mod speak;
 mod tables;
 pub mod tongue;

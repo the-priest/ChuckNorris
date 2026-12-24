@@ -632,14 +632,53 @@ fn epub(f: &Files) -> Result<String, String> {
             }
         }
     }
+    // the book's own list of its chapters: for the pages that don't say their title as one
+    let mut names: HashMap<String, String> = HashMap::new();
+    let end = |h: &str| h.split('#').next().unwrap_or("").rsplit('/').next().unwrap_or("").replace("%20", " ");
+    for h in items.values() {
+        let list = h.ends_with(".ncx") || h.to_lowercase().contains("nav") && !h.ends_with(".css");
+        if let Some(x) = list.then(|| part(f, &format!("{dir}{h}"))).flatten() {
+            contents(&x).into_iter().for_each(|(to, t)| { names.entry(end(&to)).or_insert(t); });
+        }
+    }
     let mut o = String::new();
     for i in order {
-        if let Some(p) = items.get(&i).and_then(|h| part(f, &format!("{dir}{}", h.replace("%20", " ")))) {
-            o += &page(&p);
+        let Some(h) = items.get(&i) else { continue };
+        if let Some(p) = part(f, &format!("{dir}{}", h.replace("%20", " "))) {
+            let p = page(&p);
+            let p = p.trim_start();
+            if let Some(n) = names.get(&end(h)).filter(|_| !p.lines().any(|l| l.starts_with('#')) && p.chars().filter(|c| c.is_alphanumeric()).count() > 40) {
+                // (it stands there as any other line)
+                let same = |a: &str| a.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+                let first = p.lines().next().unwrap_or("");
+                o += &format!("# {n}\n\n{}\n\n", if same(first) == same(n) { p[first.len()..].trim_start() } else { p });
+                continue;
+            }
+            o += p;
             o += "\n\n";
         }
     }
     Ok(o)
+}
+
+/// What a book's list of contents says: (the page, its title).
+fn contents(x: &str) -> Vec<(String, String)> {
+    let (mut out, mut words, mut to): (Vec<(String, String)>, String, Option<String>) = (vec![], String::new(), None);
+    for b in bits(x) {
+        match b {
+            Bit::Open { name, attrs, .. } => match local(name) {
+                "navLabel" => words.clear(),
+                "a" => { words.clear(); to = attr(attrs, "href") }
+                "content" => if let Some(h) = attr(attrs, "src") { out.push((h, words.split_whitespace().collect::<Vec<_>>().join(" "))) },
+                _ => {}
+            },
+            Bit::Close(n) if local(n) == "a" => if let Some(h) = to.take() { out.push((h, words.split_whitespace().collect::<Vec<_>>().join(" "))) },
+            Bit::Text(t) => { words += &unesc(t); words.push(' ') }
+            _ => {}
+        }
+    }
+    out.retain(|(_, t)| !t.is_empty() && t.chars().count() < 120);
+    out
 }
 
 /// A web page's words.
@@ -677,6 +716,19 @@ fn page(x: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_book_knows_its_chapters() {
+        let mut f: Files = HashMap::new();
+        for (n, x) in [("META-INF/container.xml", r#"<container><rootfiles><rootfile full-path="OPS/b.opf"/></rootfiles></container>"#),
+            ("OPS/b.opf", r#"<package><manifest><item id="a" href="a%20b.xhtml"/><item id="b" href="b.xhtml"/><item id="c" href="c.xhtml"/><item id="n" href="toc.ncx"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>"#),
+            ("OPS/toc.ncx", r##"<ncx><navMap><navPoint><navLabel><text>One &amp; only</text></navLabel><content src="a%20b.xhtml#s"/></navPoint><navPoint><navLabel><text>Two</text></navLabel><content src="b.xhtml"/></navPoint><navPoint><navLabel><text>Three</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"##),
+            ("OPS/a b.xhtml", "<html><head><title>x</title></head><body><p class='t'>ONE &amp; ONLY</p><p>It was a dark night, and nobody was out in it at all.</p></body></html>"),
+            ("OPS/b.xhtml", "<html><body><h2>Two, really</h2><p>Text.</p></body></html>"), ("OPS/c.xhtml", "<html><body><p>And on the third day it was as bright as it had ever been.</p></body></html>")] {
+            f.insert(n.into(), x.as_bytes().to_vec());
+        }
+        assert_eq!(epub(&f).unwrap().trim(), "# One & only\n\nIt was a dark night, and nobody was out in it at all.\n\n\n\n## Two, really\n\n\n\nText.\n\n\n\n# Three\n\nAnd on the third day it was as bright as it had ever been.");
+    }
 
     #[test]
     fn what_is_written_is_read_back() {

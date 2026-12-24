@@ -239,14 +239,14 @@ pub fn piper_model(p: &Prefs) -> Option<PathBuf> {
 
 /// Who reads it: a speaker of Kokoro's and the language, or a model of its own.
 #[derive(Clone)]
-struct Speaker {
+pub(crate) struct Speaker {
     voice: String,
     lang: String,
-    model: Option<PathBuf>,
+    pub(crate) model: Option<PathBuf>,
 }
 
 /// How something is read in a language.
-enum Way {
+pub(crate) enum Way {
     Kokoro(Speaker),
     Files(&'static str),
 }
@@ -572,9 +572,14 @@ impl Voice {
         self.inner.lock().unwrap().trouble.clone().filter(|t| t.0 == gen).map(|t| t.1)
     }
 
+    /// Nothing here can play sound: why.
+    pub fn mute(&self, p: &Prefs) -> Option<String> {
+        (p.player.is_empty() && self.player().is_none()).then(|| self.inner.lock().unwrap().last_error.clone())
+    }
+
     /// Who reads `lang` for speech `gen`. A voice that isn't here yet is
     /// fetched; without one espeak-ng reads. Never the sounds of another language.
-    fn way(&self, p: &Prefs, lang: &'static str, gen: u64) -> Result<Way, String> {
+    pub(crate) fn way(&self, p: &Prefs, lang: &'static str, gen: u64) -> Result<Way, String> {
         let name = crate::tongue::name(lang);
         let engine = self.engine_for(p);
         if lang == "en" {
@@ -738,8 +743,29 @@ impl Voice {
         gen
     }
 
+    /// `text` said by `who`, as raw sound; an engine that broke is started once more.
+    pub(crate) fn sound(&self, text: &str, who: &Speaker, speed: f64) -> Result<Vec<u8>, String> {
+        let mut k = self.kokoro.lock().unwrap();
+        let scratch = Voice::scratch();
+        let once = |k: &mut Option<Kokoro>| self.wake(k).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, who, speed, &scratch));
+        once(&mut k).or_else(|_| {
+            *k = None;
+            once(&mut k)
+        })
+    }
+
+    /// Does it pause between the sentences of one text?
+    pub(crate) fn pauses(&self) -> Result<bool, String> {
+        self.wake(&mut self.kokoro.lock().unwrap())
+    }
+
+    /// A number for something that is said, and what was said before it ends.
+    pub(crate) fn next(&self) -> u64 {
+        self.gen.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     /// (what is spoken is nobody else's to hear)
-    fn scratch() -> PathBuf {
+    pub(crate) fn scratch() -> PathBuf {
         chuck_tools::scratch::place().unwrap_or_else(|_| std::env::temp_dir())
     }
 
@@ -919,7 +945,7 @@ impl Voice {
 }
 
 /// One chunk to a wav file (Piper, else espeak-ng). False: it couldn't.
-fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang: &str) -> bool {
+pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang: &str) -> bool {
     let timeout = Duration::from_secs((8 + chunk.len() as u64 / 8).clamp(20, 90));
     let run = |argv: Vec<String>| -> bool {
         let Ok((mut child, _g)) = spawn(&argv, Stdio::piped(), Stdio::null()) else { return false };

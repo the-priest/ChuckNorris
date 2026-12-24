@@ -49,6 +49,7 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
     match tool {
         "test" => ("Checking", command(what).into(), true),
         "hear" => ("Listening to", last(what), false),
+        "say" => if what.is_empty() { ("Speaking", String::new(), false) } else { ("Recording", last(what), false) },
         "browse" => match what.strip_prefix("on: ") {
             Some(page) => ("Working on the page", page.into(), false),
             None => ("In the browser:", what.into(), false),
@@ -298,6 +299,8 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "calendar" if summary.ends_with(" free") => d("calendar", "Checked times in your calendar", "", summary),
         "calendar" => d("calendar", "Looked at your calendar", arg, summary),
         "hear" => d("mic", either("Listened to", "Couldn't listen to"), arg, summary),
+        "say" if crate::say::into_a_file(arg) => d("speaker", either("Recorded", "Couldn't record"), arg, summary),
+        "say" => d("speaker", either("Said aloud", "Couldn't say it aloud"), "", summary),
         "review" => d("eye", "Had it reviewed", "", summary),
         "undo" => d("undo", "Put back", if arg.is_empty() { "(looked what it could)" } else { arg }, summary),
         "remember" => d("bookmark", "Remembered", if arg.is_empty() { summary } else { arg }, ""),
@@ -461,6 +464,7 @@ mod tests {
     fn what_is_at_work_is_said_as_people_say_it() {
         let f = |t: &str, w: &str| { let d = doing(t, w); format!("{} {}", d.0, d.1) };
         assert_eq!(f("hear", "/home/a/My talk.m4a"), "Listening to My talk.m4a");
+        assert_eq!((f("say", "out/My book.m4b"), f("say", "")), ("Recording My book.m4b".into(), "Speaking ".into()));
         assert_eq!(f("write", "report.docx"), "Making report.docx");
         assert_eq!(f("bash", "cd x && make"), "Running make");
         assert_eq!(f("on pixel", "ls"), "Running ls");

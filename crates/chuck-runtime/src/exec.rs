@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
     "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
-    "draw", "secret", "think", "routine", "recall", "mail", "calendar", "hear", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
+    "draw", "secret", "think", "routine", "recall", "mail", "calendar", "hear", "say", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// What a call to a tool there is none of gets back.
 pub fn no_such_tool(name: &str, tags: &[&str]) -> String {
     let near = chuck_tools::native::meant(name, tags).map(|t| format!(" Did you mean ```{t}```?")).unwrap_or_default();
@@ -89,7 +89,7 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 pub(crate) const MADE: &str = "made";
 
 const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
-                         "routine", "recall", "mail", "calendar", "hear", "undo"];
+                         "routine", "recall", "mail", "calendar", "hear", "say", "undo"];
 
 /// How the lead runs one of them. Returns what the model reads.
 pub type Now<'a> = &'a mut dyn FnMut(&LeadCall, &mut StepResult) -> String;
@@ -1311,6 +1311,23 @@ impl<'a> Exec<'a> {
                     }
                     Err(e) => {
                         self.act(tag, arg, false, "not allowed");
+                        res.feedback.push(e);
+                    }
+                }
+            }
+            // (whose text is read aloud is read: asked like any reading)
+            "say" => {
+                res.actions.push(format!("say {}", if arg.is_empty() { clip(t.body.trim().lines().next().unwrap_or(""), 80) } else { arg.to_string() }));
+                let from = crate::say::source(self.root, arg, &t.body);
+                let may = from.map_or(Ok(()), |name| {
+                    let secret = chuck_tools::safe(self.root, &name).is_ok_and(|p| secret_path(&p));
+                    self.allowed("read", &name).and_then(|()| if secret { self.logins(&format!("read {name}"), res) } else { Ok(()) })
+                        .and_then(|()| self.tool_outside(&name, &format!("read {name}"), res)).map(|_| ())
+                });
+                match may {
+                    Ok(()) => res.lead_calls.push(LeadCall { tag: "say".into(), arg: arg.into(), body: t.body.clone() }),
+                    Err(e) => {
+                        self.act("say", arg, false, "not allowed");
                         res.feedback.push(e);
                     }
                 }

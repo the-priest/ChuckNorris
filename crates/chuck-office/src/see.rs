@@ -96,6 +96,85 @@ pub fn pdf_text(p: &Path) -> Result<String, String> {
     Ok(o)
 }
 
+/// The words of a PDF in the order they are read, for an ear: columns one after the other, no running heads, no page
+/// numbers, no words cut in two at a line's end. (`only`: these pages, from 1.)
+pub fn pdf_prose(p: &Path, only: Option<(usize, usize)>) -> Result<String, String> {
+    let (a, b) = only.map_or((1, usize::MAX), |(a, b)| (a.max(1), b));
+    let (from, to) = (a.to_string(), b.min(1_000_000).to_string());
+    let t = poppler(p, |p| tool("pdftotext", &["-enc", "UTF-8", "-f", &from, "-l", &to, s(p), "-"], 120))?;
+    Ok(prose(&String::from_utf8_lossy(&t)))
+}
+
+fn prose(t: &str) -> String {
+    let pages: Vec<Vec<&str>> = t.trim_end_matches('\u{c}').split('\u{c}').map(|p| p.lines().map(str::trim).collect()).collect();
+    // what stands at the top or the foot of several pages is no part of the text
+    let key = |l: &str| l.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect::<String>();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let ends = |p: &[&str]| -> Vec<usize> {
+        let full: Vec<usize> = (0..p.len()).filter(|i| !p[*i].is_empty()).collect();
+        let mut e: Vec<usize> = full.iter().take(2).chain(full.iter().rev().take(2)).copied().collect();
+        e.sort_unstable();
+        e.dedup();
+        e
+    };
+    for p in &pages {
+        let mut k: Vec<String> = ends(p).into_iter().map(|i| key(p[i])).collect();
+        k.sort_unstable();
+        k.dedup();
+        k.into_iter().for_each(|k| *seen.entry(k).or_default() += 1);
+    }
+    let number = |l: &str| l.len() < 24 && l.chars().any(|c| c.is_ascii_digit()) && l.split(|c: char| !c.is_alphanumeric()).all(|w| w.is_empty() || w.chars().all(|c| c.is_ascii_digit()) || matches!(w.to_lowercase().as_str(), "page" | "of" | "seite" | "von" | "stranica" | "p"));
+    let mut lines: Vec<&str> = Vec::new();
+    for p in &pages {
+        // (one page number at each end: another number there is the text's)
+        let mut off: Vec<usize> = Vec::new();
+        let full: Vec<usize> = (0..p.len()).filter(|i| !p[*i].is_empty()).collect();
+        for way in [full.clone(), full.iter().rev().copied().collect()] {
+            let mut numbered = false;
+            for i in way.into_iter().take(2) {
+                let again = seen.get(&key(p[i])).copied().unwrap_or(0);
+                let running = pages.len() > 2 && again > 1 && again * 3 >= pages.len() && !key(p[i]).is_empty();
+                if !running && (numbered || !number(p[i])) { break }
+                numbered |= number(p[i]);
+                off.push(i);
+            }
+        }
+        let kept: Vec<&str> = (0..p.len()).filter(|i| !off.contains(i)).map(|i| p[i]).collect();
+        let from = kept.iter().position(|l| !l.is_empty()).unwrap_or(kept.len());
+        while lines.last().is_some_and(|l| l.is_empty()) { lines.pop(); }
+        // (a sentence goes on over the page)
+        if lines.last().is_some_and(|l| l.ends_with(['.', '!', '?', ':', '”', '"', '»', '…'])) || kept.get(from).is_none_or(|l| !l.starts_with(char::is_lowercase)) { lines.push("") }
+        lines.extend(&kept[from..]);
+    }
+    let all: std::collections::HashSet<&str> = t.split(|c: char| !(c.is_alphanumeric() || c == '-')).collect();
+    let mut wide: Vec<usize> = lines.iter().map(|l| l.chars().count()).filter(|n| *n > 20).collect();
+    wide.sort_unstable();
+    let wide = wide.get(wide.len() * 3 / 4).copied().unwrap_or(0);
+    let mut o = String::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let l = lines[i];
+        let next = lines.get(i + 1).copied().unwrap_or("");
+        let cut = l.strip_suffix(['-', '\u{ad}', '‐']).filter(|b| b.ends_with(char::is_alphabetic) && next.starts_with(char::is_lowercase));
+        match cut {
+            Some(b) => {
+                let (head, tail) = (b.rsplit(|c: char| !(c.is_alphanumeric() || c == '-')).next().unwrap_or(""), next.split(|c: char| !(c.is_alphanumeric() || c == '-')).next().unwrap_or(""));
+                let hyphen = l.ends_with(['-', '‐']) && !all.contains(format!("{head}{tail}").as_str()) && (all.contains(format!("{head}-{tail}").as_str()) || head.contains('-'));
+                o += b;
+                if hyphen { o.push('-') }
+            }
+            None => {
+                o += l;
+                o.push('\n');
+                // (a paragraph that ends short of the margin, with no space under it)
+                if l.ends_with(['.', '!', '?', '”', '"', '»']) && l.chars().count() * 4 < wide * 3 && !next.is_empty() { o.push('\n') }
+            }
+        }
+        i += 1;
+    }
+    o
+}
+
 /// A word on a page, and where it is: in points, from the top left corner.
 #[derive(Clone)]
 pub struct Word {
@@ -405,6 +484,13 @@ mod tests {
         assert_eq!(w.iter().map(|w| (w.t.as_str(), w.x0, w.x1, w.y1)).collect::<Vec<_>>(), [("Open", 5.0, 25.0, 22.0), ("7", 90.0, 110.0, 22.0)]);
         let has: Vec<String> = ["deu", "eng", "fra", "osd"].map(String::from).to_vec();
         assert_eq!((wanted("de_AT.UTF-8", &has), wanted("C.UTF-8", &has), wanted("nl_NL", &has[2..])), (vec!["deu", "eng"], vec!["eng"], vec!["fra"]));
+    }
+
+    #[test]
+    fn a_pdf_is_put_in_order_for_an_ear() {
+        let page = |n: usize, body: &str| format!("The Long Report\n\n{body}\n\nPage {n} of 3\n\n\u{c}");
+        let t = [page(1, "It began in the spring, when nobody was look-\ning at the well-\nknown river. Everybody\nslept."), page(2, "and nobody knew it. A looking glass, a well-known one, and here is a line of some length."), page(3, "The end of it.\n1984")].concat();
+        assert_eq!(prose(&t).split("\n").filter(|l| !l.is_empty()).collect::<Vec<_>>(), ["It began in the spring, when nobody was looking at the well-known river. Everybody", "slept.", "and nobody knew it. A looking glass, a well-known one, and here is a line of some length.", "The end of it.", "1984"]);
     }
 
     #[test]

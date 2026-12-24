@@ -46,7 +46,7 @@ is yours to decide. You can type to it, or talk to it and hear it answer.
 | **sit in front of paperwork** | *"What does this contract say about ending it early?"* · *"Fill in this form with my details and put my signature on it."* |
 | **write** | *"Make this sound like me and not like a robot."* · *"Write down what's said in this recording, with who says what."* |
 | **play** | *"This game won't start."* · *"My controller isn't found."* |
-| **make things** | *"A poster for our summer party, A3, no clip art."* · *"Cut the silence out of this recording."* |
+| **make things** | *"A poster for our summer party, A3, no clip art."* · *"Cut the silence out of this recording."* · *"Turn this book into an audiobook."* |
 | **write code** | *"The parser crashes on empty input. Fix it and add tests."* · *"Review this branch before I merge it."* |
 | **look after servers** | *"Why did this service fail last night?"* · *"Tell me when the disk is above 90%."* |
 | **would rather talk than type** | press **Talk**, say it, hear the answer, go on |

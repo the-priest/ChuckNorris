@@ -400,7 +400,7 @@ fn main() {
                                                      else { Some(open) }, web,
                                                  listen: mode == "voice",
                                                  palette: (mode == "palette").then(|| std::env::var("CHUCK_SHOT_ASK").unwrap_or("do".into())),
-                                                 poke: (mode == "wave").then_some((400.0, 380.0)),
+                                                 poke: (mode == "wave").then(|| std::env::var("CHUCK_SHOT_POKE").ok().and_then(|p| { let (x, y) = p.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) }).unwrap_or((400.0, 380.0))),
                                                  attach: if matches!(mode.as_str(), "attach" | "pasted") {
                                                      std::env::var_os("CHUCK_SHOT_IMAGE").map(std::path::PathBuf::from)
                                                          .into_iter().collect() } else { Vec::new() },

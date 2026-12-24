@@ -167,6 +167,7 @@ impl LeadRun<'_> {
             "mail" => self.mail(arg, &call.body),
             "calendar" => self.calendar(arg, &call.body),
             "hear" => self.hear(exec.outputs.as_deref(), exec.page, arg, &call.body),
+            "say" => self.say(arg, &call.body),
             "undo" => {
                 let what = if arg.is_empty() { call.body.trim() } else { arg };
                 match what.split_whitespace().next() { Some("kept") => self.kept(what), _ => self.undo(self.id, what) }
