@@ -54,6 +54,20 @@ fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
 /// The environment at `venv` with `packages` in it (checked by importing
 /// `module`): made if missing (or made without pip), else just checked.
 pub fn ensure_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -> Result<(), String> {
+    make_venv(venv, packages, module, say).map_err(|e| or_no_room(e, venv))
+}
+
+/// Why it went wrong. On a full disk that is the reason, whatever Python, pip or tar make of it.
+fn or_no_room(why: String, at: &Path) -> String {
+    match chuck_tools::path::room(at) {
+        Some(left) if left < 64 << 20 || why.contains("No space left") => {
+            format!("the disk is full: {} free in {}. Delete something you don't need (Chuck can look for it), then try again", mb(left), at.parent().unwrap_or(at).display())
+        }
+        _ => why,
+    }
+}
+
+fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -> Result<(), String> {
     let py = venv.join("bin/python");
     let imports = || helper(&py).args(["-c", &format!("import {module}")])
         .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
@@ -123,8 +137,10 @@ pub fn download(url: &str, dest: &Path, label: &str, say: &dyn Fn(&str), stop: &
         }
         Err(why)
     })();
-    res.and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| e.to_string())).inspect_err(|_| {
+    res.and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| e.to_string())).map_err(|e| {
+        let e = or_no_room(e, &tmp);
         let _ = std::fs::remove_file(&tmp);
+        e
     })
 }
 
@@ -358,7 +374,7 @@ fn unpack(arc: &Path, to: &Path, keep: &[&str]) -> Result<(), String> {
         }
         let missing: Vec<&str> = keep.iter().copied().filter(|f| !to.join(f).exists()).collect();
         if missing.is_empty() { Ok(()) } else { Err(format!("the speech model was incomplete: {}", missing.join(", "))) }
-    })();
+    })().map_err(|e| or_no_room(e, to));
     let _ = std::fs::remove_dir_all(&tmp);
     res
 }
@@ -449,6 +465,15 @@ mod tests {
         assert!(to.join("a.onnx").exists() && to.join("tokens.txt").exists() && !to.join("README.md").exists());
         assert!(unpack(&arc, &d.join("m2"), &["a.onnx", "missing.onnx"]).unwrap_err().contains("missing.onnx"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_full_disk_is_called_one() {
+        let d = std::env::temp_dir();
+        assert!(or_no_room("tar: x: Cannot write: No space left on device".into(), &d.join("a/b")).starts_with("the disk is full: "));
+        if chuck_tools::path::room(&d).is_some_and(|r| r > 80 << 20) {
+            assert_eq!(or_no_room("no such host".into(), &d), "no such host");
+        }
     }
 
     #[test]

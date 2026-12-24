@@ -42,12 +42,6 @@ fn many(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-fn free_gb(p: &Path) -> Option<f64> {
-    let s = std::ffi::CString::new(p.display().to_string()).ok()?;
-    let mut v: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(s.as_ptr(), &mut v) } == 0).then(|| v.f_bavail as f64 * v.f_frsize as f64 / 1e9)
-}
-
 /// Every check, in order. Takes a few seconds (it talks to the network);
 /// run it off the main thread.
 pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check> {
@@ -56,11 +50,14 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     // (what asks the network asks at once: together they take as long as the slowest)
     let account = crate::account::account(&s);
     let web = setup::web(&s);
-    let (newest, models, found) = std::thread::scope(|t| {
+    let probe = folder.map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
+    let (newest, models, found, servers) = std::thread::scope(|t| {
+        // (each of these is started once and asked for its version)
+        let servers: Vec<_> = chuck_code::lsp::LANGS.iter().map(|(l, _, _)| { let probe = &probe; (*l, t.spawn(move || chuck_code::lsp::server_for(l, probe))) }).collect();
         let newest = t.spawn(crate::update::check);
         let models = t.spawn(|| account.as_ref().map_err(Clone::clone).and_then(|a| a.check(&s)));
         let found = web.search("linux kernel", 3);
-        (newest.join(), models.join(), found)
+        (newest.join(), models.join(), found, servers.into_iter().map(|(l, s)| (l, s.join().ok().flatten())).collect::<Vec<_>>())
     });
     let (newest, models) = (newest.unwrap_or_else(|_| Err("the check failed".into())), models.unwrap_or_else(|_| Err("the check failed".into())));
     out.push(c("Chuck", State::Ok, match crate::update::installed() {
@@ -75,7 +72,6 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
         Err(e) => out.push(c("Updates", State::Warn, format!("couldn't ask GitHub: {e}"))),
     }
     // the model API, for real
-    let probe = folder.map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
     match account {
         Err(e) => out.push(c("The AI", State::Fail, e)),
         Ok(a) => match models {
@@ -169,8 +165,8 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
         }
     }
     let (mut there, mut not) = (Vec::new(), Vec::new());
-    for (l, _, _) in chuck_code::lsp::LANGS {
-        match chuck_code::lsp::server_for(l, &probe) {
+    for (l, server) in servers {
+        match server {
             Some(argv) => there.push(format!("{l} ({})", Path::new(&argv[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
             None => not.push(format!("{l}: {}", chuck_code::lsp::install_hint(l))),
         }
@@ -185,7 +181,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     out.push(c("Memory", State::Ok, match mem.all().len() { 0 => "nothing kept yet".to_string(), n => many(n, "fact") }));
     let data = chuck_store::ledger::data_dir();
     let _ = std::fs::create_dir_all(&data);
-    match free_gb(&data) {
+    match chuck_tools::path::room(&data).map(|b| b as f64 / 1e9) {
         Some(g) if g < 1.0 => out.push(c("Disk", State::Fail, format!("{g:.1} GB free where Chuck keeps its data"))),
         Some(g) if g < 5.0 => out.push(c("Disk", State::Warn, format!("{g:.1} GB free"))),
         Some(g) => out.push(c("Disk", State::Ok, format!("{g:.0} GB free"))),

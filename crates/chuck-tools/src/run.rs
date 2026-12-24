@@ -191,7 +191,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     if let Some(b) = beside.as_mut() {
         b.watch(pgid, o.password.take());
     }
-    let _live = Live::register(pgid);
+    let live = Live::register(pgid);
     let to: Option<Box<dyn std::io::Write + Send>> = match &tty {
         Some(t) => t.try_clone().ok().map(|f| Box::new(f) as _),
         None => child.stdin.take().map(|p| Box::new(p) as _),
@@ -272,7 +272,7 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             if let Some(b) = beside.as_ref() {
                 b.stop(pgid);
             }
-            end_group(pgid, &mut child, o.grace);
+            end_group(live.0, &mut child, o.grace);
             break;
         }
     }
@@ -428,19 +428,48 @@ impl Capped {
     }
 }
 
+/// When a process began, in ticks since the computer did. (None: there is none with that number.)
+fn began(pid: i32) -> Option<u64> {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(19)?.parse().ok()
+}
+
+/// A process group this program made. Its number is only its own as long as it is there: once all of it has ended, the
+/// system hands the number to some other program, and a signal meant for this one would end that.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Group {
+    id: i32,
+    began: Option<u64>,
+}
+
+impl Group {
+    fn of(id: i32) -> Group {
+        Group { id, began: began(id) }
+    }
+
+    /// Is one there, and still this one? (While any of a group lives, nobody else gets its number.)
+    fn signal(self, sig: i32) -> bool {
+        if self.id <= 1 || began(self.id).is_some_and(|b| Some(b) != self.began) {
+            return false;
+        }
+        // SAFETY: a signal to a process group this program made
+        unsafe { libc::killpg(self.id, sig) == 0 }
+    }
+}
+
 /// Every command's process group while it runs, so Chuck can end them all
 /// when it quits (nothing an agent started may outlive the app).
-fn live() -> &'static std::sync::Mutex<std::collections::HashSet<i32>> {
-    static LIVE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<i32>>> = std::sync::OnceLock::new();
+fn live() -> &'static std::sync::Mutex<std::collections::HashSet<Group>> {
+    static LIVE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Group>>> = std::sync::OnceLock::new();
     LIVE.get_or_init(Default::default)
 }
 
-struct Live(i32);
+struct Live(Group);
 
 impl Live {
     fn register(pgid: i32) -> Live {
-        live().lock().unwrap_or_else(|e| e.into_inner()).insert(pgid);
-        Live(pgid)
+        let g = Group::of(pgid);
+        live().lock().unwrap_or_else(|e| e.into_inner()).insert(g);
+        Live(g)
     }
 }
 
@@ -452,18 +481,24 @@ impl Drop for Live {
 
 /// Long-lived helpers Chuck starts (MCP servers): not commands, so not
 /// counted as running ones, but ended with everything else on quit.
-fn services() -> &'static std::sync::Mutex<std::collections::HashSet<i32>> {
-    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<i32>>> = std::sync::OnceLock::new();
+fn services() -> &'static std::sync::Mutex<std::collections::HashSet<Group>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Group>>> = std::sync::OnceLock::new();
     S.get_or_init(Default::default)
 }
 
 /// A helper's process group, registered while the guard lives.
-pub struct Service(i32);
+pub struct Service(Group);
 
 impl Service {
     pub fn register(pgid: i32) -> Service {
-        services().lock().unwrap_or_else(|e| e.into_inner()).insert(pgid);
-        Service(pgid)
+        let g = Group::of(pgid);
+        services().lock().unwrap_or_else(|e| e.into_inner()).insert(g);
+        Service(g)
+    }
+
+    /// A signal to all of it; to nobody, if it has ended long ago and another program has its number.
+    pub fn signal(&self, sig: i32) -> bool {
+        self.0.signal(sig)
     }
 }
 
@@ -560,8 +595,7 @@ pub fn kill_session() {
 /// whose screen went away under it. Looked at when Chuck starts; how many there were.
 pub fn end_leftovers() -> usize {
     let at = |pid: &str, what: &str| std::fs::read_link(format!("/proc/{pid}/{what}")).ok();
-    // (when a process began, in ticks since the computer did)
-    let began = |pid: &str| std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(19)?.parse::<u64>().ok();
+    let began = |pid: &str| began(pid.parse().ok()?);
     // who started a process began before it; one that has the number and is younger is another program
     let there = |owner: &str, pid: &str| match (began(owner), began(pid)) {
         (Some(o), Some(p)) => o <= p,
@@ -593,35 +627,30 @@ pub fn end_leftovers() -> usize {
 /// End every command still running — the whole process group of each,
 /// TERM then KILL — and everything they left behind. Called when the app quits.
 pub fn kill_all() {
-    let mut groups: Vec<i32> = live().lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect();
+    let mut groups: Vec<Group> = live().lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect();
     groups.extend(services().lock().unwrap_or_else(|e| e.into_inner()).iter().copied());
     for g in &groups {
-        unsafe {
-            libc::killpg(*g, libc::SIGTERM);
-        }
+        g.signal(libc::SIGTERM);
     }
     if !groups.is_empty() {
         std::thread::sleep(Duration::from_millis(200));
     }
     for g in &groups {
-        unsafe {
-            libc::killpg(*g, libc::SIGKILL);
-        }
+        g.signal(libc::SIGKILL);
     }
     kill_session();
 }
 
 /// TERM to the whole group, KILL to what is still there after `grace` (a
 /// database or a game server saves what it has first).
-fn end_group(pgid: i32, child: &mut std::process::Child, grace: Duration) {
-    // SAFETY: signals to a process group this program made
-    let send = |sig: i32| unsafe { libc::killpg(pgid, sig) };
+fn end_group(group: Group, child: &mut std::process::Child, grace: Duration) {
+    let send = |sig: i32| group.signal(sig);
     send(libc::SIGTERM);
     let t0 = Instant::now();
     while t0.elapsed() < grace {
         // (the shell counts as there until it is waited for)
         let _ = child.try_wait();
-        if send(0) != 0 {
+        if !send(0) {
             return;
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -632,6 +661,24 @@ fn end_group(pgid: i32, child: &mut std::process::Child, grace: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What it started has ended, and the system gave its number to somebody else's program: that one lives on.
+    #[test]
+    fn a_number_that_is_somebody_elses_now_is_left_alone() {
+        use std::os::unix::process::CommandExt;
+        let mut theirs = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let ours = Group::of(theirs.id() as i32);
+        assert!(ours.began.is_some() && ours.signal(0));
+        for began in [None, ours.began.map(|b| b - 1)] {
+            let old = Service(Group { began, ..ours });
+            services().lock().unwrap().insert(old.0);
+            assert!(!old.signal(libc::SIGKILL));
+        }
+        assert!(theirs.try_wait().unwrap().is_none(), "ended somebody else's program");
+        assert!(!Group { id: 0, began: None }.signal(0) && !Group { id: 1, began: began(1) }.signal(0), "never its own group, never all there are");
+        assert!(ours.signal(libc::SIGKILL));
+        assert!(!theirs.wait().unwrap().success() && !ours.signal(0));
+    }
 
     #[test]
     fn a_server_in_front_is_told_apart_from_one_in_the_background() {

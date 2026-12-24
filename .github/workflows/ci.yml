@@ -42,12 +42,12 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: test-${{ steps.deps.outputs.hash }}
-          restore-keys: test-
+          key: tests-${{ steps.deps.outputs.hash }}
+          restore-keys: tests-
       - name: Tests
         run: |
-          cargo test --workspace --locked --no-run
-          timeout 1800 xvfb-run -a cargo test --workspace --locked --no-fail-fast
+          timeout 1800 tools/test.sh
+          cargo test --workspace --locked --doc -q
       # (every way to be root there is: sudo, doas and su, each with a password and without)
       - name: Root
         run: |
@@ -56,6 +56,11 @@ jobs:
           sudo CI=1 tools/test-root.sh "$t"
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
+      # (Chuck's own parts are built anew each time: kept, they would only take minutes to fetch)
+      - name: What is kept for the next time
+        run: |
+          find target -type f \( -name '*chuck*' -o -perm -u+x -size +20M \) ! -name '*.so' -delete
+          du -sh target
 
   # (at the same time as the tests; only what passes them is published)
   build:

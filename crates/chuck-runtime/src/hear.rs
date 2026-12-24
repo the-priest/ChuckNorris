@@ -113,13 +113,6 @@ fn space(m: Model) -> u64 {
     (match m { Model::Parakeet => 1_300, Model::Sense => 500, Model::Whisper => 1_900 }) << 20
 }
 
-fn free(p: &Path) -> Option<u64> {
-    let there = p.ancestors().find(|a| a.exists())?;
-    let c = std::ffi::CString::new(there.to_str()?).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
-}
-
 impl LeadRun<'_> {
     /// `file`: checked already (see `exec`), its whole path. `long`: where what is too long to hand back goes.
     pub(crate) fn hear(&mut self, long: Option<&Path>, page: usize, arg: &str, body: &str) -> (bool, String, String) {
@@ -222,7 +215,7 @@ impl LeadRun<'_> {
         loop {
             if !m.ready(want.speakers.is_some()) {
                 let dir = chuck_voice::speak::voice_dir();
-                if let Some(f) = free(&dir).filter(|f| *f < space(m)) {
+                if let Some(f) = chuck_tools::path::room(&dir).filter(|f| *f < space(m)) {
                     return Err(format!("the speech model takes {} MB on the disk while it is set up, and {} MB are free there ({})", space(m) >> 20, f >> 20, dir.display()));
                 }
                 // (a line for every twentieth of a download, not two a second)

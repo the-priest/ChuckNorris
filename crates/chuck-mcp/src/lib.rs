@@ -174,8 +174,7 @@ pub struct Server {
     next: AtomicU64,
     alive: Arc<AtomicBool>,
     stderr: Arc<Mutex<VecDeque<String>>>,
-    pgid: i32,
-    _guard: chuck_tools::Service,
+    guard: chuck_tools::Service,
 }
 
 /// `cmd` on PATH (or as a path).
@@ -322,8 +321,8 @@ impl Server {
             }
         }).map_err(|e| e.to_string())?;
         let mut s = Server { name: name.to_string(), spec: spec.clone(), tools: Vec::new(), info: Value::Null, stdin,
-                             pending, next: AtomicU64::new(0), alive, stderr, pgid: pid,
-                             _guard: chuck_tools::Service::register(pid) };
+                             pending, next: AtomicU64::new(0), alive, stderr,
+                             guard: chuck_tools::Service::register(pid) };
         let init = s.request("initialize", json!({
             "protocolVersion": PROTOCOL,
             "capabilities": {"roots": {"listChanged": false}},
@@ -456,13 +455,9 @@ impl Server {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        unsafe {
-            libc::killpg(self.pgid, libc::SIGTERM);
-        }
+        self.guard.signal(libc::SIGTERM);
         std::thread::sleep(Duration::from_millis(50));
-        unsafe {
-            libc::killpg(self.pgid, libc::SIGKILL);
-        }
+        self.guard.signal(libc::SIGKILL);
         for (_, tx) in self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain() {
             let _ = tx.send(json!({"error": {"message": "the server was stopped"}}));
         }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 19.10.1
+
+- The installer closes an open window of the Chuck it replaces, and nothing else. It closed every program called `chuck`, also one you built
+  yourself and keep somewhere else.
+- When Chuck quits, it ends what it started. A helper that had crashed long before has given its number back, and the system may have handed it
+  to another program: that one is left alone now.
+- Setting up the voice on a full disk says that the disk is full, and no longer that `python3-venv` might be missing.
+- `chuck doctor`, and Health in the window, are done sooner: more of it is checked at the same time.
+- New versions are tested in less time, so they reach you sooner. `tools/test.sh` runs the tests side by side.
+
 ## 19.10.0
 
 - **What you changed stays.** You edit a file while Chuck works on it, or between two of its jobs: it hears what you changed and goes on from

@@ -112,7 +112,7 @@ pub(crate) struct Lasting {
     pub stdout: Option<std::process::ChildStdout>,
     pub pid: i32,
     pub exited: Arc<std::sync::atomic::AtomicBool>,
-    pub _guard: chuck_tools::Service,
+    pub guard: chuck_tools::Service,
 }
 
 impl Lasting {
@@ -144,7 +144,7 @@ impl Lasting {
         }).map_err(|e| e.to_string())?;
         let (stdin, stdout, pid) = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "it didn't start".to_string())??;
         let (Some(stdin), Some(stdout)) = (stdin, stdout) else { return Err("no pipes to it".into()) };
-        Ok(Lasting { stdin, stdout: Some(stdout), pid, exited, _guard: chuck_tools::Service::register(pid) })
+        Ok(Lasting { stdin, stdout: Some(stdout), pid, exited, guard: chuck_tools::Service::register(pid) })
     }
 
     pub fn alive(&self) -> bool {
@@ -152,9 +152,7 @@ impl Lasting {
     }
 
     pub fn kill(&self) {
-        unsafe {
-            libc::killpg(self.pid, libc::SIGKILL);
-        }
+        self.guard.signal(libc::SIGKILL);
     }
 }
 

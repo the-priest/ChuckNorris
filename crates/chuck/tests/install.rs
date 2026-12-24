@@ -100,7 +100,7 @@ impl Lab {
         let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let every = ["sh", "cat", "cp", "mv", "rm", "mkdir", "mktemp", "chmod", "touch", "sed", "grep", "head", "tail", "cut", "tr", "wc", "sort", "id", "uname", "date", "ls", "find", "awk", "sleep",
-            "basename", "dirname", "tar", "gzip", "sha256sum", "env", "ps", "ln", "id"];
+            "basename", "dirname", "readlink", "tar", "gzip", "sha256sum", "env", "ps", "ln", "id"];
         for t in every.iter().chain(more) {
             if let Some(at) = ["/usr/bin", "/bin", "/usr/local/bin"].iter().map(|d| Path::new(d).join(t)).find(|p| p.exists()) {
                 let _ = std::os::unix::fs::symlink(at, bin.join(t));
@@ -263,6 +263,34 @@ fn a_window_that_does_not_start_is_not_put_in_place() {
     let (said, ok) = l.install(&["/bin/sh"], &[]);
     assert!(ok && l.installed() == "chuck 19.0.0 (terminal)", "{said}");
     assert!(!l.home().join(".local/share/applications/org.thepriest.chucknorris.desktop").exists(), "no menu entry for what has no window\n{said}");
+}
+
+/// An open window of the Chuck it replaces is closed. Every other program is left alone, also one called chuck.
+#[test]
+fn only_the_window_it_replaces_is_closed() {
+    let l = Lab::new("windows");
+    let (here, elsewhere) = (l.home().join(".local/bin"), l.dir.join("elsewhere"));
+    // (a program called chuck that waits: a plain shell, listening to nobody)
+    let start = |dir: &Path, args: &[&str]| {
+        std::fs::create_dir_all(dir).unwrap();
+        if !dir.join("chuck").exists() {
+            std::fs::copy("/bin/sh", dir.join("chuck")).unwrap();
+        }
+        Command::new(dir.join("chuck")).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+    };
+    let (mut window, mut job, mut other) = (start(&here, &[]), start(&here, &["-s"]), start(&elsewhere, &[]));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let (said, ok) = l.install(&["/bin/sh"], &[]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let ends = [&mut window, &mut job, &mut other].map(|c| {
+        let gone = c.try_wait().unwrap().is_some();
+        let _ = c.kill();
+        let _ = c.wait();
+        gone
+    });
+    assert!(ok && l.installed() == "chuck 19.0.0", "{said}");
+    assert_eq!(ends, [true, false, false], "closed: the window, a job in a terminal, one from somewhere else\n{said}");
+    assert!(said.contains("closed the Chuck window that was open"), "{said}");
 }
 
 /// Stopped in the middle, at any moment: what is there works.

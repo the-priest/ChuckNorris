@@ -7,11 +7,12 @@ There are more than 780 tests in 87 programs. Every push to `main` runs all of t
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
-cargo test --workspace
+tools/test.sh
 ```
 
-They need no key and no internet. A script plays the AI: it writes broken calls, forgets to finish them, invents what you
-say next, repeats itself without end and claims to be done when it isn't, as real ones do now and then.
+It runs a few of the programs side by side; `cargo test --workspace` runs the same ones one after the other. They need no
+key and no internet. A script plays the AI: it writes broken calls, forgets to finish them, invents what you say next,
+repeats itself without end and claims to be done when it isn't, as real ones do now and then.
 
 ## The hard ones
 

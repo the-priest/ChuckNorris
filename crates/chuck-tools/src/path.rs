@@ -15,6 +15,17 @@ const LAST: &[&str] = &[".local/bin", "bin", ".cargo/bin", "go/bin", ".bun/bin",
 const SYSTEM: &[&str] = &["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin", "/snap/bin", "/usr/local/go/bin",
     "/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/var/lib/flatpak/exports/bin"];
 
+/// The bytes free for this user where `p` is, or would be.
+pub fn room(p: &Path) -> Option<u64> {
+    let there = p.ancestors().find(|a| a.exists())?;
+    let c = std::ffi::CString::new(there.as_os_str().as_bytes()).ok()?;
+    // SAFETY: a path that ends in nothing, and a place for the answer
+    unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(c.as_ptr(), &mut s) == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
+    }
+}
+
 /// nvm's node: the version its `default` names, else the newest.
 fn nvm(home: &Path) -> Option<PathBuf> {
     let dir = home.join(".nvm");

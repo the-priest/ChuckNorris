@@ -297,13 +297,15 @@ esac
 # A Chuck window still open from before is the OLD version. A Rust one
 # saves and stops cleanly on SIGTERM, so it is closed; an old Python one is
 # asked about (its unsaved text could be lost), never killed unasked.
-OLD_RUST=""; OLD_PY=""
+# (only one of the Chuck that was just replaced: another, somewhere else, is none of ours)
+OLD_RUST=""; OLD_PY=""; OURS="$(cd "$BIN" && pwd -P)/chuck"
 for d in /proc/[0-9]*; do
   [ -O "$d" ] || continue
   read -r name < "${d}/comm" 2>/dev/null || continue
   case "$name" in
     # a window is `chuck` with no arguments; `chuck run …` in a terminal is someone's job: left alone
-    chuck) if [ "$(tr '\0' '\n' < "${d}/cmdline" 2>/dev/null | wc -l)" -le 1 ]; then OLD_RUST="${OLD_RUST} ${d#/proc/}"; fi ;;
+    chuck) case "$(readlink "${d}/exe" 2>/dev/null)" in "$OURS" | "${OURS} (deleted)") : ;; *) continue ;; esac
+      if [ "$(tr '\0' '\n' < "${d}/cmdline" 2>/dev/null | wc -l)" -le 1 ]; then OLD_RUST="${OLD_RUST} ${d#/proc/}"; fi ;;
     # only a Python running chucknorris.py, not anything that mentions it
     python*) case "$(tr '\0' '\n' < "${d}/cmdline" 2>/dev/null | sed -n 2p)" in *chucknorris.py) OLD_PY="${OLD_PY} ${d#/proc/}" ;; esac ;;
   esac

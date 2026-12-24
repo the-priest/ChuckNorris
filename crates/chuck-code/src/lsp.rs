@@ -199,10 +199,9 @@ pub struct Client {
     opened: Mutex<HashMap<PathBuf, Seen>>,
     /// the project's files as the server was last told of them
     disk: Mutex<HashMap<PathBuf, Stamp>>,
-    pgid: i32,
     /// When it was last asked for.
     used: Mutex<Instant>,
-    _guard: chuck_tools::Service,
+    guard: chuck_tools::Service,
 }
 
 fn frame(msg: &Value) -> Vec<u8> {
@@ -332,7 +331,7 @@ impl Client {
             wt.lock().unwrap_or_else(|e| e.into_inner()).clear(); // dropped senders wake every waiter
         }).map_err(|e| LspError(e.to_string()))?;
         let c = Client { name, lang, root: root.clone(), stdin, waiting, next: AtomicU64::new(0), used: Mutex::new(Instant::now()), dead,
-                         opened: Mutex::default(), disk: Mutex::new(disk), pgid: pid, _guard: chuck_tools::Service::register(pid) };
+                         opened: Mutex::default(), disk: Mutex::new(disk), guard: chuck_tools::Service::register(pid) };
         let caps = json!({
             "textDocument": {"definition": {"linkSupport": false}, "references": {}, "rename": {"prepareSupport": false},
                              "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
@@ -438,9 +437,7 @@ impl Client {
 
     fn kill(&self) {
         self.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
-        unsafe {
-            libc::killpg(self.pgid, libc::SIGKILL);
-        }
+        self.guard.signal(libc::SIGKILL);
         self.dead.store(true, Ordering::SeqCst);
     }
 

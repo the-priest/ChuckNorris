@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Everything that only looks. (Not `update`, which asks the internet.)
+/// Everything that only looks.
 const LOOKS: &[&str] = &["version", "help", "help run", "devices", "models", "access", "kept", "rewind", "daemons", "inbox", "ledger", "doctor", "voice", "voice ready", "watch status", "nonsense", "run", "key", ""];
 
 /// An AI that has a file made, looks at it, and is done.
@@ -100,6 +100,8 @@ impl Place {
         let mut c = Command::new(env!("CARGO_BIN_EXE_chuck"));
         // (whatever it starts has this in its environment: so it is found, should it be left running)
         c.args(args).env_clear().env("HOME", self.home()).env("PATH", "/usr/local/bin:/usr/bin:/bin").env("TERM", "xterm-256color").env("CHUCK_ROUGH", &self.top)
+            // (no internet here: `doctor` would ask it dozens of times, and wait for it)
+            .env("HTTPS_PROXY", "http://127.0.0.1:9").env("NO_PROXY", "127.0.0.1")
             .current_dir(self.home().join("proj")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         c
     }
