@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.17.2
+
+- **The voice reads what is meant, not what is written.** "The 1990s" were 1990 *seconds*, 100 m² were 100 metres, 10⁶ was 10, x² was x, and "0.6s" was "0 dot
+  6 seconds". Now: the nineteen nineties, 100 square meters, 10 to the power of 6, x squared, 0.6 seconds. Also keys (Ctrl+Shift+T is "Control
+  Shift T"), mail addresses, prices ($20/month, $0.04/M tokens), 1.2M people, 512M of memory, ½ cup, 5'11", Mon–Fri, 24.12.2026, World War II and Henry
+  VIII, `git add .` (its dot no longer ends the sentence), Windows paths by the file's name, HTML and `\*` in an answer. Of a checksum or a commit's forty letters it says that
+  the code is on the screen.
+- **In Croatian and German too**: 65 m², €/m², °C, km/h, dates written as numbers, "14 sati i 5 minuta", 450 od 500 gigabajta.
+
 ## 19.17.1
 
 - 19.17.0 as it was meant to come out: a test still said no where Chuck now asks (`rm -rf ./*`). It says yes, and checks that what somebody agreed

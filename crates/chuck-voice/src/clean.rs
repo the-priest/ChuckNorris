@@ -39,13 +39,51 @@ fn say_code(code: &str, w: &Says) -> String {
     if rx!(r"^https?://\S+$").is_match(code).unwrap_or(false) {
         return format!(" {} ", w.link);
     }
-    let code = if code.contains('/') && !code.contains(' ') { sub(rx!(r"^.*/(?=.)"), code.trim_end_matches('/'), "") } else { code.to_string() };
+    // (the top of the disk; and C:\Users\me\notes.txt goes by its name too)
+    let en = std::ptr::eq(w, crate::other::says("en"));
+    let mut said = sub(rx!(WINDOWS), code, "$1");
+    if en {
+        said = sub_with(rx!(r"(?<= )(={1,3}|!==?|&&|\|\||[<>]=?)(?= )"), &said, |c| match &c[1] {
+            "&&" => "and", "||" => "or", "!=" | "!==" => "is not", "<" => "less than", ">" => "greater than", "<=" => "at most", ">=" => "at least", _ => "equals",
+        }.into());
+        if said.contains(['*', '.', '~', '/']) {
+            // `git add .`: that dot ends no sentence
+            said = sub(rx!(r"(?:^|(?<=[ /]))\\?\*\.(?=\w)"), &sub(rx!(r"(?:^|(?<= ))\./\*(?= |$)"), &said, "dot slash star"), "star dot ");
+            said = sub_with(rx!(r"(?:^|(?<= ))(?:(/)|(~/?)|(\.\./?)|(\.)|\*)(?= |$)"), &said, |c| match (1..5).find(|i| c.get(*i).is_some()) { Some(1) => "slash", Some(2) => "home", Some(3) => "dot dot", Some(4) => "dot", _ => "star" }.into());
+        }
+    }
+    let code = if said.contains('/') && !said.contains(' ') && said.len() > 1 { sub(rx!(r"^.*/(?=.)"), said.trim_end_matches('/'), "") } else { said };
     if code.chars().count() > 32 || code.contains('\n') {
         // (words with a space between them that start small: a command)
         let cmd = rx!(r"^(?:\$ ?)?(?:\./)?[a-z][\w.-]*(?: |$)");
         return format!(" {} ", if cmd.is_match(&code).unwrap_or(false) { w.command } else { w.code });
     }
-    format!(" {} ", sub(rx!(r"[-_=<>{}()\[\];$`\\|]+"), &code, " ").trim())
+    format!(" {} ", sub(rx!(r"(?<! )=|=(?! )|[-_<>{}()\[\];$`\\|#]+"), &code, " ").trim())
+}
+
+/// A path as Windows writes it, and what it is of.
+const WINDOWS: &str = r#"(?<![\w\\])(?:[A-Za-z]:|\\\\[\w.-]+|%\w+%)\\(?:[^\\\n\x22<>|?*:`]+\\)*([^\\\s\x22<>|?*:`]+)\\?"#;
+
+/// The backslash of `\*` and `\_` is for whoever draws the text, and so are the tags and `&amp;`.
+fn unwrapped(s: String) -> String {
+    let mut s = sub(rx!(WINDOWS), &s, " $1");
+    if s.contains('\\') {
+        s = sub(rx!(r"(?<=[\w)])[ \t]?\\\*[ \t]?(?=[\w(])"), &s, " × ");
+        s = sub(rx!(r"\\[*`]|\\(?=\n|$)"), &s, "");
+        s = sub(rx!(r#"\\([!\x22#$%&'()+,./:;<=>?@\[\\\]^_{|}~-])"#), &s, "$1");
+    }
+    if s.contains('<') {
+        s = sub(rx!(r"(?i)<sup>2</sup>"), &s, "²");
+        s = sub(rx!(r"(?i)<sup>3</sup>"), &s, "³");
+        s = sub(rx!(r"(?i)<br\s*/?>"), &s, " ");
+        s = sub(rx!(r"(?i)</?(?:b|i|u|s|em|strong|code|kbd|samp|var|sub|sup|mark|small|big|span|div|p|hr|details|summary|a|img|center|font|del|ins|h[1-6]|[uo]l|li|abbr|cite|q)(?:\s[^<>\n]*)?/?>"), &s, "");
+    }
+    if s.contains('&') {
+        for (e, c) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&ndash;", "–"), ("&mdash;", "—"), ("&hellip;", "…"), ("&times;", "×"), ("&deg;", "°"), ("&euro;", "€"), ("&amp;", "&")] {
+            s = s.replace(e, c);
+        }
+    }
+    s
 }
 
 /// What is written short and said long. A dot left in one of these would be
@@ -77,7 +115,7 @@ const ABBR: &[(&str, &str)] = &[
     (r"\bDec(?:\.(?=\s)|(?=\s+\d)|(?<=\d Dec)\b)", "December"),
     (r"\b(\d+)\s?(?i:a\.m\.)(?=\s+[a-z\d(])", "$1 AM"), (r"\b(\d+)\s?(?i:p\.m\.)(?=\s+[a-z\d(])", "$1 PM"),
     (r"(?i)\b(\d+)\s?a\.m\.", "$1 AM."), (r"(?i)\b(\d+)\s?p\.m\.", "$1 PM."),
-    (r"(?<=\d)\s?mins?\b(?:\.(?=\s+[a-z]))?", " minutes"), (r"(?<=\d)\s?h(?:rs?)?\b(?:\.(?=\s+[a-z]))?", " hours"),
+    (r"(?<=\d)\s?mins?\b(?:\.(?=\s+[a-z]|[,;)]))?", " minutes"), (r"(?<=\d)\s?h(?:rs?)?\b(?:\.(?=\s+[a-z]))?", " hours"),
     (r"(?<=\d)\s?secs?\b(?:\.(?=\s+[a-z]))?", " seconds"), (r"(?<=\d)\s?yrs?\b(?:\.(?=\s+[a-z]))?", " years"), (r"(?<=\d)\s?wks?\b", " weeks"),
     (r"(?i)\bhrs\b", "hours"), (r"(?i)\byrs\b", "years"), (r"(?i)\bmins\b", "minutes"), (r"(?i)\bsecs\b", "seconds"),
     (r"(?<=\d hours )(\d+)m\b", "$1 minutes"), (r"(?<![\w.$€£])(\d+)m (?=\d+(?:\.\d+)?s\b)", "$1 minutes "), (r"(?<![\w.$€£])(\d+)m(?= (?:ago|later|left)\b)", "$1 minutes"),
@@ -89,7 +127,7 @@ const UNITS: &[(&str, &str)] = &[
     ("KB", "kilobytes"), ("kB", "kilobytes"), ("KiB", "kilobytes"), ("MB", "megabytes"), ("MiB", "megabytes"), ("GB", "gigabytes"),
     ("GiB", "gigabytes"), ("TB", "terabytes"), ("TiB", "terabytes"), ("Mbps", "megabits per second"), ("Mbit/s", "megabits per second"),
     ("Gbps", "gigabits per second"), ("Gbit/s", "gigabits per second"), ("ms", "milliseconds"), ("s", "seconds"), ("GHz", "gigahertz"),
-    ("MHz", "megahertz"), ("mAh", "milliamp hours"), ("km/h", "kilometres an hour"), ("mph", "miles an hour"), ("fps", "frames a second"),
+    ("MHz", "megahertz"), ("mAh", "milliamp hours"), ("km/h", "kilometers an hour"), ("km/s", "kilometers per second"), ("m/s", "meters per second"), ("m/s²", "meters per second squared"), ("kcal", "kilocalories"), ("tbsp", "tablespoons"), ("tsp", "teaspoons"), ("L", "liters"), ("l", "liters"), ("mph", "miles an hour"), ("fps", "frames a second"),
     ("rpm", "revolutions a minute"), ("FPS", "frames a second"), ("RPM", "revolutions a minute"), ("km", "kilometers"), ("cm", "centimeters"),
     ("mm", "millimeters"), ("kg", "kilograms"), ("mg", "milligrams"), ("lbs", "pounds"), ("lb", "pounds"), ("oz", "ounces"), ("ft", "feet"),
     ("ml", "milliliters"), ("mL", "milliliters"), ("kWh", "kilowatt hours"), ("Wh", "watt hours"), ("kW", "kilowatts"), ("MW", "megawatts"),
@@ -117,8 +155,8 @@ fn say_inside(s: String) -> String {
     s = sub(rx!(r"(?<![\w.:])(\d{1,2}):(\d{1,2})(?![\w:])"), &s, "$1 to $2");
     // an address, a version, then any dotted name
     s = sub_with(rx!(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"), &s, |c| c[0].replace('.', " dot "));
-    s = sub_with(rx!(r"\b\d+(?:\.\d+){2,}\b"), &s, |c| c[0].replace('.', " point "));
-    s = sub(rx!(r"(?<=[\p{L}\d_-])\.(?=\p{L}[\p{L}\d_-]|[a-z]\b|\d+\p{L})(?<!\b[A-Z]\.)"), &s, " dot ");
+    s = sub_with(rx!(r"\b\d+(?:\.\d+){2,}\b"), &s, |c| sub(rx!(r"\.0(?=\d)"), &c[0], " oh ").replace('.', " point "));
+    s = sub(rx!(r"(?<=[\p{L}\d_-])\.(?=\p{L}[\p{L}\d_-]|[a-z]\b)(?<!\b[A-Z]\.)|(?<=\p{L})\.(?=\d+\p{L})"), &s, " dot ");
     s = sub(rx!(r"(?<=\s)\.(?=\p{L}{2,})"), &s, "dot ");
     // U.S.A., J. R. Hartley: letters, not sentences
     s = sub_with(rx!(r"\b(?:[A-Z]\.){2,}(\s+[A-Z]|\s*$)?"), &s, |c| {
@@ -129,12 +167,15 @@ fn say_inside(s: String) -> String {
     });
     s = sub(rx!(r"(?<![\p{L}\d] )(?<=\b[A-Z])\.(?=\s+[A-Z][a-z])(?<!\b(?:[Pp]lan|[Tt]ype|[Pp]art|[Ss]tep|[Cc]ase|[Tt]eam) [A-Z]\.)"), &s, "");
     s = sub(rx!(r"(?<=[\p{L}\d]):(?=[\p{L}\d])"), &s, " ");
-    s = sub_with(rx!(r"(?<=\d)(\+)?\s?(KiB|MiB|GiB|TiB|[KkMGT]B|Mbps|Gbps|[MG]bit/s|[MG]b/s|ms|[μµ]s|GHz|MHz|kHz|Hz|mAh|km/h|mph|fps|FPS|rpm|RPM|kWh|Wh|[kMG]W|W|V|km|cm|mm|nm|kg|mg|lbs?|oz|ft|m[lL]|dB|MP|s)(/s)?(?![\w/&'])"), &s, |c| {
+    s = sub_with(rx!(r"(?<=\d)(\+)?\s?(KiB|MiB|GiB|TiB|[KkMGT]B|Mbps|Gbps|[MG]bit/s|[MG]b/s|ms|[μµ]s|GHz|MHz|kHz|Hz|mAh|km/h|km/s|m/s²|m/s(?!²)|mph|fps|FPS|rpm|RPM|kWh|Wh|[kMG]W|W|V|km|cm|mm|nm|kg|mg|lbs?|oz|ft|m[lL]|[lL]|kcal|tbsp|tsp|dB|MP|s)(/s)?(?![\w/&'])"), &s, |c| {
         let said = UNITS.iter().find(|(u, _)| *u == &c[2]).map_or("", |(_, s)| s);
         format!("{} {said}{}", if c.get(1).is_some() { " or more" } else { "" }, if c.get(3).is_some() { " per second" } else { "" })
     });
     s = sub(rx!(r"(?<=\d)\+(?!\w)"), &s, " or more");
-    s = sub(rx!(r"(?<![\d.,])(1 (?:kilobyte|megabyte|gigabyte|terabyte|millisecond|second|minute|hour|day|week|year|kilometer|centimeter|millimeter|kilogram|milligram|pound|ounce|milliliter|watt|volt|decibel|degree|time))s\b"), &s, "$1");
+    // (3g and 5g are networks)
+    s = sub(rx!(r"(?:(?<=\d\d|\.\d)g|(?<=\d) g)(?![\w/&'])"), &s, " grams");
+    s = sub(rx!(r"(?<![\d.,])(1 (?:kilobyte|megabyte|gigabyte|terabyte|millisecond|second|minute|hour|day|week|year|kilometer|centimeter|millimeter|kilogram|milligram|pound|ounce|milliliter|watt|volt|decibel|degree|time|gram|liter|tablespoon|teaspoon|kilocalorie|(?:square|cubic) (?:kilo|centi|milli)?meter|square mile))s\b"), &s, "$1");
+    s = sub(rx!(r"(?<=\d)( (?:gigabyte|terabyte|megabyte))s(?= (?:SSD|HDD|NVMe|USB|RAM|SD|hard|solid|external|drive|disk|stick|card|file|model|partition|limit|swap|download)\b)"), &s, "$1");
     // "a 16 gigabyte stick", but "16 gigabytes"
     s = sub(rx!(r"(?i)\b(an?|your|my|this|that|its|each|every|another|the)( (?:new |old |second |first |big |small )?\d+(?:\.\d+)?) (gigabyte|megabyte|terabyte|kilobyte|watt|volt|kilowatt|kilometer|centimeter|millimeter|kilogram|gigahertz|megahertz|megapixel|pound|ounce|minute|hour|second|day|week|year)s(?= (?!of|free|used|left|ago|long|and|or|to|in|on|at|is|was|are|were|per|a|the|for|from|with|later|away|more|less|than|total|it|that)[a-z])"), &s, "$1$2 $3");
     sub(rx!(r"(?<=\p{L})/(?=\p{L})"), &s, " ")
@@ -208,6 +249,126 @@ fn fraction(up: u32, down: u32) -> Option<String> {
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/// 1990 and an s are the nineteen nineties, not that many seconds.
+fn decade(n: &str) -> String {
+    let tens = |n: usize| ["hundreds", "tens", "twenties", "thirties", "forties", "fifties", "sixties", "seventies", "eighties", "nineties"][n % 10];
+    let n: usize = n.parse().unwrap_or(0);
+    match n {
+        2000 => "two thousands".into(),
+        1100.. => format!("{} {}", match n / 100 { 11 => "eleven", 12 => "twelve", 13 => "thirteen", 14 => "fourteen", 15 => "fifteen", 16 => "sixteen", 17 => "seventeen", 18 => "eighteen", 19 => "nineteen", _ => "twenty" }, tens(n / 10)),
+        _ => tens(n / 10).into(),
+    }
+}
+
+/// What a Roman number is, up to 39.
+fn roman(s: &str) -> u32 {
+    let v = |c: char| match c { 'X' => 10, 'V' => 5, _ => 1 };
+    let c: Vec<u32> = s.chars().map(v).collect();
+    (0..c.len()).map(|i| if c.get(i + 1).is_some_and(|n| *n > c[i]) { -(c[i] as i32) } else { c[i] as i32 }).sum::<i32>() as u32
+}
+
+/// Dates, decades, powers, measures, keys and signs that are read by what they mean.
+fn figures(mut s: String) -> String {
+    // 24.12.2026, 24/12/2026 and 12/24/2026, where only one reading is a date
+    s = sub_with(rx!(r"(?<![\w./-])(\d{1,2})([./])(\d{1,2})\2((?:19|20)\d\d)(?![\w/-]|\.\d)"), &s, |c| {
+        let (a, b) = (c[1].parse::<usize>().unwrap_or(0), c[3].parse::<usize>().unwrap_or(0));
+        let (d, m) = if &c[2] == "." || a > 12 { (a, b) } else if b > 12 { (b, a) } else { return c[0].to_string() };
+        if (1..=12).contains(&m) && (1..=31).contains(&d) { format!("{} {d}, {}", MONTHS[m - 1], &c[4]) } else { c[0].to_string() }
+    });
+    s = sub_with(rx!(r"(?i)(?<![\w.])['’]?(19\d0|20\d0|(?<=the |early |late |mid-| mid )1[1-8]\d0)['’]?s\b(?! (?:timeout|limit|delay|pause|cap))"), &s, |c| decade(&c[1]));
+    s = sub_with(rx!(r"(?i)(?:(?<![\w’'])['’]([1-9]0)|(?<=\bthe |\bhis |\bher |\btheir |\bmy |\byour |\bour |early |early-| late |late-| mid |mid-)([1-9]0))['’]?s\b(?! (?:timeout|time|limit|mark|delay|wait|window|interval|video|clip|pause|break|countdown|timer|cap))"), &s,
+        |c| decade(c.get(1).or(c.get(2)).map_or("", |m| m.as_str())));
+    s = sub_with(rx!(r"(?<=ties|tens)(,? (?:and|or|to) |, )['’]?([1-9]0)s\b"), &s, |c| format!("{}{}", &c[1], decade(&c[2])));
+    // days and months, by themselves and from one to the other
+    s = sub_with(rx!(r"\b(Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?[ \t]?[–-][ \t]?(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:t|s|rs?)?\b\.?(?![ \t]*$)"), &s, |c| {
+        let full = |t: &str| DAYS.iter().chain(&MONTHS).find(|d| d.starts_with(&t[..3])).map_or(t.to_string(), |d| d.to_string());
+        format!("{} to {}", full(&c[1]), full(&c[2]))
+    });
+    s = sub_with(rx!(r"\b(?:(Mon|Tue|Thu|Fri)(?:s|rs?)?(?=\.?(?:[,;:)]|$| (?:at|and|or|to|until|morning|noon|afternoon|evening|night|\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))))|(Wed|Sat|Sun)(?=\.?,? (?:\d|at \d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))))\b\.?"), &s, |c| {
+        let t = c.get(1).or(c.get(2)).map_or("", |m| m.as_str());
+        DAYS.iter().find(|d| d.starts_with(t)).map_or(c[0].to_string(), |d| d.to_string())
+    });
+    // measures of ground and room, then powers
+    s = sub(rx!(r"(?i)\bsq\.? ?(ft|m|km)\b\.?"), &s, "$1²");
+    s = sub_with(rx!(r"(?<=(\d)|([ /]))([ \t]?)(km|cm|mm|m|ft|in|mi)(?:([²³])|\^([23])|(?<=\d [cmk]m|\d m)([23]))(?![\w^])"), &s, |c| {
+        let kind = if [5, 6, 7].iter().any(|i| c.get(*i).is_some_and(|m| matches!(m.as_str(), "²" | "2"))) { "square" } else { "cubic" };
+        let (one, many) = match &c[4] { "km" => ("kilometer", "kilometers"), "cm" => ("centimeter", "centimeters"), "mm" => ("millimeter", "millimeters"), "m" => ("meter", "meters"), "ft" => ("foot", "feet"), "in" => ("inch", "inches"), _ => ("mile", "miles") };
+        let after = c.get(1).is_some() || s[..c.get(0).unwrap().start()].trim_end().ends_with(|c: char| c.is_ascii_digit());
+        format!("{}{kind} {}", if c.get(1).is_some() { " " } else { &c[3] }, if after { many } else { one })
+    });
+    s = sub(rx!(r"(?<=\w)/(?=(?:square|cubic) )"), &s, " per ");
+    s = s.replace("(²)", "").replace("(³)", "");
+    s = sub_with(rx!(r"(?<=[\p{L}\d)])(?:([⁻⁺]?)([⁰¹²³⁴-⁹]+)|(?<!\p{L}\p{L}\p{L})\^\(?([-−+]?)(\d+|[a-z]\b)\)?)"), &s, |c| {
+        let n: String = c.get(2).or(c.get(4)).map_or("", |m| m.as_str()).chars().map(|c| match c { '¹' => '1', '²' => '2', '³' => '3', '⁰' => '0', '⁴'..='⁹' => (b'4' + (c as u32 - '⁴' as u32) as u8) as char, c => c }).collect();
+        let less = c.get(1).or(c.get(3)).is_some_and(|m| matches!(m.as_str(), "⁻" | "-" | "−"));
+        match (n.as_str(), less) { ("2", false) => " squared".into(), ("3", false) => " cubed".into(), _ => format!(" to the power of {}{n}", if less { "minus " } else { "" }) }
+    });
+    s = sub(rx!(r"(?<=\d) m(?![\w/²³'^])(?<!hours \d m)(?<!hours \d\d m)(?<!hour \d m)(?<!hour \d\d m)(?<!\d h \d m)(?<!\d h \d\d m)(?<!\dh \d m)(?<!\dh \d\d m)"), &s, " meters");
+    s = s.chars().map(|c| match c { '₀'..='₉' => (b'0' + (c as u32 - '₀' as u32) as u8) as char, c => c }).collect();
+    // parts of one
+    s = sub(rx!(r"½(?= (?!of|the|an?\b)\p{L})(?<!\d½)(?<!\d ½)"), &s, "half a");
+    s = sub_with(rx!(r"(\d ?)?([½⅓⅔¼¾⅛])"), &s, |c| {
+        let part = match &c[2] { "½" => "a half", "⅓" => "a third", "⅔" => "2 thirds", "¼" => "a quarter", "¾" => "3 quarters", _ => "an eighth" };
+        c.get(1).map_or(part.to_string(), |n| format!("{} and {part}", n.as_str().trim_end()))
+    });
+    // 5'11", a 27" screen, §4
+    s = sub(rx!(r#"(?<![\w'’])([3-8])['’′][ \t]?(\d{1,2})[\x22”″]"#), &s, "$1 foot $2");
+    s = sub(rx!(r#"(?<=\d)(?:″|[\x22”](?= (?:\w+ )?(?:monitor|screen|display|laptop|TV|panel|tablet|disk|drive|pipe|pizza|wheel)s?\b))"#), &s, " inch");
+    s = sub(rx!(r"§§?[ \t]*(?=\d)"), &s, "section ");
+    // keys pressed together
+    s = sub(rx!(r"\b(?:Ctrl|CTRL)\b"), &s, "Control");
+    s = sub_with(rx!(r"\b(Control|Alt|Shift|Super)(?:\+| \+ )([,.+−–=/-])(?=[ ;:)]|$)"), &s, |c| {
+        format!("{} {}", &c[1], match &c[2] { "," => "comma", "." => "period", "+" => "plus", "=" => "equals", "/" => "slash", _ => "minus" })
+    });
+    s = sub_with(rx!(r"\b(?:Control|ctrl)[+-](?=[\w`+-])|\b(Alt|Shift|Super|Meta|Cmd|Win|AltGr|Fn|Tab)\+(?=\w)"), &s, |c| format!("{} ", c.get(1).map_or("Control", |m| match m.as_str() { "Cmd" => "Command", "Win" => "Windows", o => o })));
+    s = sub(rx!(r"(?<=\b(?:press|hold|hit|then|and|or|Press|Hold|Hit|Then|the|Alt|ift|rol|Tab) )(?:(Esc)|(Del))\b"), &s, "${1}${2}key");
+    s = s.replace("Esckey", "Escape").replace("Delkey", "Delete");
+    // an address, a mention, a number with its mark
+    s = sub(rx!(r"(?<=[\w])@(?=[\w-]+)"), &s, " at ");
+    s = sub(rx!(r"(?<![\w@])@(?=\w)"), &s, "");
+    s = sub(rx!(r"(?i)\b(issues?|PRs?|requests?|tickets?|bugs?|number|no\.?|step|item|line|part) #(?=\d)"), &s, "$1 ");
+    s = sub(rx!(r"(?<![\w&#])#(?=\d+\b)"), &s, "number ");
+    s = sub(rx!(r"(?<![\w&#])#(?=\p{L})"), &s, "");
+    // what it costs, and for how long or how much
+    s = sub_with(rx!(r"(?<=[\d€£kKM])/(1?M|1?[kK]|mo|month|yr|year|hr|hour|h|day|d|wk|week|min|minute|night|user|person|seat|token|request|image|unit|item|piece|kWh|kg|lb|GB|TB)\b(?!/|\.\w)(?:(?<=mo|yr|hr|wk)\.(?=\s+[a-z]))?"), &s, |c| match &c[1] {
+        "mo" | "month" => " a month", "yr" | "year" => " a year", "h" | "hr" | "hour" => " an hour", "d" | "day" => " a day", "wk" | "week" => " a week", "min" | "minute" => " a minute", "night" => " a night",
+        "M" | "1M" => " per million", "k" | "K" | "1k" | "1K" => " per thousand", "kWh" => " per kilowatt hour", "kg" => " per kilogram", "lb" => " per pound", "GB" => " per gigabyte", "TB" => " per terabyte",
+        o => return format!(" per {o}"),
+    }.into());
+    // Rocky IV, World War II; Henry VIII is the eighth
+    s = s.replace("WWII", "World War 2");
+    s = sub_with(rx!(r"\b(\p{Lu}[\p{L}'’]{2,})( )(X{0,3}(?:IX|IV|VI{1,3}|V|I{1,3})|XX?)\b(?!['’.-]\w)"), &s, |c| {
+        const KINGS: &str = "Elizabeth Charles Henry Louis George William Edward James Richard Philip Felipe Frederick Friedrich Wilhelm Napoleon Paul John Benedict Pius Leo Gregory Clement Innocent Urban Francis Catherine Nicholas Alexander Alexandra Peter Mary Harald Haakon Carlos Gustaf Rama Ramesses Ramses Margrethe Christian Albert Otto Ivan Theodosius Constantine Ptolemy Darius Cyrus";
+        let king = KINGS.split(' ').any(|k| k == &c[1]);
+        let not = matches!(&c[1], "The" | "This" | "That" | "Your" | "With" | "Use" | "Open" | "Run" | "And" | "But" | "Vim" | "Size" | "Can" | "Should" | "Then" | "When" | "What" | "How" | "For" | "Vitamin" | "Plan" | "Did" | "Was" | "Now" | "May" | "Also" | "Yes" | "Well");
+        // (one letter is a number only after what is counted)
+        let counted = matches!(&c[1], "Chapter" | "Part" | "Volume" | "Phase" | "Section" | "Act" | "Type" | "War" | "Level" | "Stage" | "Title" | "Article" | "Class" | "Tier" | "Mark" | "Episode" | "Bowl");
+        // ("the part I wrote" is no part one)
+        let me = &c[3] == "I" && &c[1] != "War" && rx!(r"^ [a-z]").is_match(&s[c.get(0).unwrap().end()..]).unwrap_or(false);
+        if not || me || c[3].len() < 2 && !(counted || king && &c[3] != "I") {
+            return c[0].to_string();
+        }
+        let n = roman(&c[3]);
+        if !king {
+            return format!("{} {n}", &c[1]);
+        }
+        format!("{} the {n}{}", &c[1], match (n, n % 10) { (11..=13, _) => "th", (_, 1) => "st", (_, 2) => "nd", (_, 3) => "rd", _ => "th" })
+    });
+    s = sub(rx!(r"\biPhone (\d)s\b"), &s, "iPhone $1 S");
+    if s.contains("buntu") {
+        s = sub(rx!(r"(?<![\w.$€£])([12]\d)\.04(?:\.(\d))?(?![\w%]|\.\d)"), &s, "$1 oh 4 $2");
+    }
+    s = sub(rx!(r"(?<!\d)(?<!\d )\bkm/h\b"), &s, "kilometers an hour");
+    for (sign, said) in [("±", " plus or minus "), ("≠", " is not "), ("÷", " divided by "), ("√", " the square root of "), ("∞", " infinity "), ("™", ""), ("®", ""), ("©", ""), (" • ", ", "), (" · ", ", ")] {
+        if s.contains(sign) {
+            s = s.replace(sign, said);
+        }
+    }
+    sub(rx!(r"(?<=\w) / (?=\w)"), &s, ", ")
+}
+
 /// The abbreviations and signs of an English text.
 fn english(mut s: String) -> String {
     // 2026-12-22 is December 22nd
@@ -215,7 +376,8 @@ fn english(mut s: String) -> String {
         let n = |i: usize| c[i].parse::<usize>().unwrap_or(1);
         format!("{} {}, {}{}", MONTHS[n(2) - 1], n(3), &c[1], &c[4])
     });
-    s = sub(rx!(r"\b24/7\b"), &s, "24 7");
+    s = sub(rx!(r"\b(24/7|50/50)\b"), &sub(rx!(r"\b50/50\b"), &sub(rx!(r"\b24/7\b"), &s, "24 7"), "50 50"), "$1");
+    s = figures(s);
     s = sub_with(rx!(r"(?<![\w/.])(\d+)[ \t]+([1357])/(2|4|8|16)(?![\w/])"), &s, |c| {
         fraction(c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0)).map_or(c[0].to_string(), |f| format!("{} and {f}", &c[1]))
     });
@@ -236,7 +398,12 @@ fn english(mut s: String) -> String {
     s = sub(rx!(r"(?<![^\s(])[-−](?=\d)"), &s, "minus ");
     s = sub(rx!(r"(?<![\w.])(\d{3,})[ \t]?[x×][ \t]?(?=\d{3,}(?!\w))"), &s, "$1 by ");
     s = sub(rx!(r"(?<![\w.])(\d+(?:\.\d+)?)[x×](?!\w)"), &s, "$1 times");
-    s = sub(rx!(r"(?<![\w.$€£])(\d+(?:\.\d+)?)[kK](?!\w)"), &s, "$1 thousand");
+    s = sub(rx!(r"(?<![\w.$€£-])([2458])K(?!\w)"), &s, "$1 K");
+    s = sub(rx!(r"(?<![\w.$€£-])(\d+(?:\.\d+)?)[kK](?!\w)"), &s, "$1 thousand");
+    s = sub(rx!(r"(?<![\w.$€£-])(64|128|256|512|768|1024|2048|4096)M(?![\w/])"), &s, "$1 megabytes");
+    s = sub(rx!(r"(?<![\w.$€£-])(\d+(?:\.\d+)?)M(?![\w/])"), &s, "$1 million");
+    s = sub(rx!(r"(?<![\w.$€£-])(\d{2,}|[16-9])G(?![\w/])"), &s, "$1 gigabytes");
+    s = sub(rx!(r"(?<![\w.$€£-])(\d+(?:\.\d+)?)(?:bn|B(?= (?:people|users|parameters|params|tokens|rows|views|records|dollars|euros|years)\b)|(?<=\.\d)B)(?!\w)"), &s, "$1 billion");
     for (r, rep) in abbr() {
         s = sub(r, &s, rep);
     }
@@ -248,11 +415,14 @@ fn english(mut s: String) -> String {
     s = sub(rx!(r"[ \t]*(?:->|=>|→)[ \t]*"), &s, ", then ");
     s = sub(rx!("[\u{2190}-\u{21FF}]"), &s, " ");
     s = sub(rx!(r"[ \t]+&[ \t]+"), &s, " and ");
+    s = sub(rx!(r"(?<=[\w)])[ \t]+\+[ \t]+(?=[\w(])"), &s, " plus ");
     s = sub(rx!(r"[ \t]+-{1,3}[ \t]+"), &s, " — ");
     s = sub(rx!(r"(?<![\w/])~[ \t]?(?=\d)"), &s, "about ");
     s = sub(rx!(r"(?i)\bversion v(?=\d)"), &s, "version ");
     s = sub(rx!(r"\bv(\d+(?:\.\d+)+)\b"), &s, "version $1");
-    s = sub(rx!(r"(?<=\d)[ \t]?[–-][ \t]?(?=\d+(?:[ \t]?(?:%|[A-Za-z]))?(?![\d-]))(?<!\d-\d{2}-)(?<!\d{4}-)"), &s, " to ");
+    s = sub(rx!(r"\b((?:1[5-9]|20)\d\d)[ \t]?[–-][ \t]?(?=(?:1[5-9]|20)\d\d(?![\w-])|(?:1[3-9]|[2-9]\d)(?![\w-]))"), &s, "$1 to ");
+    s = sub(rx!(r"(?i)((?:\)|\b(?:phone|call|tel|mobile|dial|number)):?[ \t]*\d{3})-(?=\d{4}(?![\d-]))"), &s, "$1 ");
+    s = sub(rx!(r"(?<![\p{L}\d_.,-])(\d+(?:[.,]\d+)*)[ \t]?[–-][ \t]?(?=\d+(?:[ \t]?(?:%|[A-Za-z]))?(?![\d-]))(?<!\d-\d{2}-)(?<!\d{4}-)"), &s, "$1 to ");
     s = sub(rx!(r"(?<=[\w)])[ \t]+>=[ \t]+(?=[\w(])"), &s, " at least ");
     s = sub(rx!(r"(?<=[\w)])[ \t]+<=[ \t]+(?=[\w(])"), &s, " at most ");
     s = sub(rx!(r"(?<=[\w)])[ \t]+>[ \t]+(?=[\w(])"), &s, " greater than ");
@@ -277,7 +447,7 @@ fn uncited(text: &str) -> String {
     static R: OnceLock<[Regex; 7]> = OnceLock::new();
     let r = R.get_or_init(|| [
         // footnotes: [1], [1, 2], [^1], [1](https://…), ¹
-        re(r"(?:(?<=\S)[ \t]?|(?<=\s))\[\^?\d{1,2}(?:[ \t]*[,–-][ \t]*\^?\d{1,2})*\](?:\([^)\n]*\))?(?!:)|(?<=[\p{L}.,;!?\d])[¹⁴-⁹⁰]+|(?<=[\p{L}.,;!?])[²³]"),
+        re(r"(?:(?<=\S)[ \t]?|(?<=\s))\[\^?\d{1,2}(?:[ \t]*[,–-][ \t]*\^?\d{1,2})*\](?:\([^)\n]*\))?(?!:)|(?<=\p{L}\p{L}\p{L}|[.,;!?”)]|\d\d\d)[¹⁴-⁹⁰][⁰¹²³⁴-⁹]*|(?<=\p{L}\p{L}\p{L}|[.,;!?”)])[²³]"),
         re(r"(?m)^[ \t]*\[\^?\d{1,2}\]:?[ \t].*$"),
         // the list at the end, with its title
         re(&format!(r"(?m)^[ \t]*(?:#{{1,6}}[ \t]*|[*_]{{1,3}})?{SOURCES}(?:[*_]{{0,3}}[ \t]*:?[*_]{{0,3}}[ \t]*#*[ \t]*$(?:\n[ \t]*(?:\n|(?:[-*+•]|\d{{1,2}}[.)])[ \t].*|\[.*|<?https?://.*|{PAPERS}.*))*|[*_]{{0,3}}:[*_]{{0,3}}[ \t].*$)")),
@@ -375,11 +545,11 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &s, "\n");
     s = sub(rx!(r"(?s)```.*?```"), &s, " ");
     s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
-    s = uncited(&s);
+    s = uncited(&unwrapped(s));
     s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
     s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
     s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
-    s = sub(rx!(r"(?m)^[ \t]*>+[ \t]?"), &s, "");
+    s = sub(rx!(r"(?m)^[ \t]*(?:>+[ \t]?|:[ \t]+)"), &s, "");
     s = sub(rx!(r"<((?:https?|ftp)://[^>\s]+)>"), &s, "$1");
     s = sub(rx!(r"!\[[^\]]*\]\([^)]*\)"), &s, " ");
     s = sub(rx!(r"\[([^\]]+)\]\([^)]*\)"), &s, "$1");
@@ -393,6 +563,8 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     });
     s = sub(rx!(r"(?<![\w.])~/(?=[\w.])"), &s, "");
     s = sub(rx!("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]"), &s, " ");
+    // a checksum, a commit's or a device's whole number: nobody listens to forty letters
+    s = sub_with(rx!(r"(?<![\w-])(?:[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}|(?=[a-fA-F]*\d)(?=\d*[a-fA-F])[0-9a-fA-F]{16,}|(?=[\w+/-]*\d)(?=[\w+/-]*[A-Z])(?=[\w+/-]*[a-z])[\w+/-]{33,}={0,2})(?![\w-])"), &s, |_| w.code.into());
     s = blocks(&s);
     s = sub(rx!(r"\.{3,}|(?:\. ){2,}\."), &s, "…");
     s = if lang == "en" { english(s) } else {
@@ -408,6 +580,7 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     s = sub(rx!(r"[ \t]+(?=[.,!?;:)…])"), &s, "");
     s = sub(rx!(r"\([ \t]*\)|\[[ \t]*\]"), &s, "");
     s = sub(rx!(r"\([ \t]+"), &s, "(");
+    s = sub(rx!(r"(?<=\w)\.(?=[,;])"), &s, "");
     s = sub(rx!(r"([.!?])[.,;:]+(?=[ \n]|$)"), &s, "$1");
     s = sub(rx!(r",(?:[ \t]*,)+"), &s, ",");
     s = sub(rx!(r"[ \t]+"), &s, " ");
@@ -562,6 +735,7 @@ mod tests {
 
     #[test]
     fn what_is_written_short_is_said_in_full() {
+        let mut wrong: Vec<String> = Vec::new();
         for (written, want) in [
             ("Open `src/main.rs`, then node.js and github.com.", "Open main dot rs, then node dot js and github dot com."),
             ("Dr. Smith met Mr. Jones at 10:30, not 9:05 or 8:00.", "Doctor Smith met Mister Jones at 10 30, not 9 oh 5 or 8 o'clock."),
@@ -589,11 +763,32 @@ mod tests {
             ("Run `pip install --upgrade some-long-package-name-here` then restart.", "Run the command shown then restart."),
             ("Version 2 (new) — read/write, TCP/IP.", "Version 2 (new) — read write, TCP IP."),
             ("Done! 🎉 It works ✅.", "Done! It works."),
+            // years are no seconds, and seconds no years
+            ("In the 1990s, the early '80s and 2020s; he is in his 40s or 50s.", "In the nineteen nineties, the early eighties and twenty twenties; he is in his forties or fifties."),
+            ("It took 90s, the 30s timeout is 1800s.", "It took 90 seconds, the 30 second timeout is 1800 seconds."),
+            ("x² + y² = z² on 100 m², 1 m² or 10 m³ at €9/m²; 10⁶ or 2^10.", "x squared plus y squared equals z squared on 100 square meters, 1 square meter or 10 cubic meters at 9 euros per square meter; 10 to the power of 6 or 2 to the power of 10."),
+            ("The mayor said so.² Nobody knew³ in 2024⁴.", "The mayor said so. Nobody knew in 2024."),
+            ("Use 2 \\* 3 \\= 6 and \\_this\\_\\.", "Use 2 times 3 equals 6 and this."),
+            ("Press Ctrl+Shift+T, Ctrl-C, Ctrl+, or `Alt+F4`, then Esc.", "Press Control Shift T, Control C, Control comma or Alt F4, then Escape."),
+            ("`/` is 91% full: `git add .`, then `cmake ..` and `rm *.log`.", "slash is 91% full: git add dot, then cmake dot dot and rm star dot log."),
+            ("If `x == 1 && y != 2`, open C:\\Users\\me\\My Files\\a.txt.", "If x equals 1 and y is not 2, open a dot txt."),
+            ("<kbd>Ctrl</kbd>+<kbd>C</kbd> is <b>bold</b> &amp; x<sup>2</sup>.<br>Next.", "Control C is bold and x squared. Next."),
+            ("Commit 6b9fb51a0c3d4e5f60718293a4b5c6d7e8f90123, id 550e8400-e29b-41d4-a716-446655440000.", "Commit the code shown, id the code shown."),
+            ("Mail me@example.com about issue #42, #7 by @ana.", "Mail me at example dot com about issue 42, number 7 by ana."),
+            ("Rocky IV, World War II and Henry VIII; an IV drip, the CLI, the part I wrote.", "Rocky 4, World War 2 and Henry the 8th; an IV drip, the CLI, the part I wrote."),
+            ("It's $20/month, €9.99/mo. or $0.04/M tokens for 1.2M people with 512M.", "It's 20 dollars a month, 9 euros and 99 cents a month or 4 cents per million tokens for 1.2 million people with 512 megabytes."),
+            ("Open Mon–Fri, 9–5, and Jan–Mar 2026; from 2019-2021. Mon amour.", "Open Monday to Friday, 9 to 5, and January to March 2026; from 2019 to 2021. Mon amour."),
+            ("He's 5'11\", took ½ cup, 200 g and 0.5 L for 25 min., on a 27\" screen in 4K.", "He's 5 foot 11, took half a cup, 200 grams and 0.5 liters for 25 minutes, on a 27 inch screen in 4 K."),
+            ("On 24.12.2026 or 12/24/2026, not 3/4/2026, at 50/50.", "On December 24, 2026 or December 24, 2026, not 3/4/2026, at 50 50."),
+            ("It ran 0.6s at 3.5mm, 5 m/s, i7-12700K on Ubuntu 24.04.1; ±2%, √16.", "It ran 0.6 seconds at 3.5 millimeters, 5 meters per second, i7-12700K on Ubuntu 24 oh 4 1; plus or minus 2%, the square root of 16."),
             ("So \\(E = mc^2\\), and \\(x_1\\) is $\\frac{1}{2}$.", "So E equals m c squared, and x 1 is one half."),
             ("It is \\(ax^2 + b \\le 5\\):\n\n\\[\nx = \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix}\n\\]\n\nThen stop.", "It is A x squared plus b is at most 5:\n\nthe formula on the screen.\n\nThen stop."),
         ] {
-            assert_eq!(said(written), want, "{written:?}");
+            if said(written) != want {
+                wrong.push(format!("{written}\n  {}\n  {want}", said(written)));
+            }
         }
+        assert!(wrong.is_empty(), "written, said, wanted:\n{}", wrong.join("\n"));
     }
 
     #[test]

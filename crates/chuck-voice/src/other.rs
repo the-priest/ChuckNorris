@@ -62,7 +62,10 @@ pub(crate) fn says(lang: &str) -> &'static Says {
 
 /// Written short, said long; a dot in them ends no sentence.
 const ABBR: &[(&str, &[(&str, &str)])] = &[
-    ("de", &[(r"\b[zZ]\.\s?[Bb]\.", "zum Beispiel"), (r"\b[dD]\.\s?h\.", "das heißt"), (r"\b[uU]\.\s?[aA]\.", "unter anderem"), (r"\b[iI]\.\s?d\.\s?R\.", "in der Regel"), (r"\busw\.", "und so weiter"),
+    ("de", &[(r"/\s?m²", " pro Quadratmeter"), (r"(?<=\d)\s?m²", " Quadratmeter"), (r"(?<=\d)\s?km²", " Quadratkilometer"), (r"(?<=\d)\s?m³", " Kubikmeter"), (r"(?<=\d)\s?km/h\b", " Kilometer pro Stunde"),
+             (r"(?<=\d)\s?°\s?C\b", " Grad Celsius"), (r"(?<=[\p{L}\d)])²", " hoch zwei"), (r"(?<=[\p{L}\d)])³", " hoch drei"), (r"(?<![^\s(])[-−](?=\d)", "minus "), (r"(?<=\d)\s?[×*]\s?(?=\d)", " mal "),
+             (r"(?<=[\w)])\s\+\s(?=[\w(])", " plus "), (r"(?<=[\w)])\s=\s(?=[\w(])", " gleich "), (r"(?<=€|\d)/(?:Mt?\.?|Monat)(?![\w.])", " im Monat"), (r"\bStrg[+-](?=\w)", "Steuerung "),
+             (r"\b[zZ]\.\s?[Bb]\.", "zum Beispiel"), (r"\b[dD]\.\s?h\.", "das heißt"), (r"\b[uU]\.\s?[aA]\.", "unter anderem"), (r"\b[iI]\.\s?d\.\s?R\.", "in der Regel"), (r"\busw\.", "und so weiter"),
              (r"\bbzw\.", "beziehungsweise"), (r"\b[cC]a\.", "zirka"), (r"\bNr\.", "Nummer"), (r"\b[eE]vtl\.", "eventuell"), (r"\b[gG]gf\.", "gegebenenfalls"), (r"\binkl\.", "inklusive"), (r"\bzzgl\.", "zuzüglich"),
              (r"\bDr\.", "Doktor"), (r"\bHr\.", "Herr"), (r"\bFr\.(?=\s+\p{Lu})", "Frau"), (r"\bStr\.", "Straße"), (r"(?<=\p{Ll})str\.", "straße"), (r"\bSt\.(?=\s+\p{Lu})", "Sankt"), (r"\bmax\.", "maximal"), (r"\bmin\.(?=\s+\d)", "mindestens"),
              (r"\bMio\.", "Millionen"), (r"\bMrd\.", "Milliarden"), (r"\bAbs\.", "Absatz"), (r"\bvgl\.", "vergleiche"), (r"§§?\s*(?=\d)", "Paragraph ")]),
@@ -71,7 +74,10 @@ const ABBR: &[(&str, &[(&str, &str)])] = &[
     ("it", &[(r"\bSig\.ra\b", "signora"), (r"\bSig\.", "signor"), (r"\bes\.(?=\s)", "esempio"), (r"\becc\.(?=\s+\p{Ll})", "eccetera"), (r"\bn\.\s*(?=\d)", "numero "), (r"\bca\.", "circa")]),
     ("pt", &[(r"\bSr\.", "senhor"), (r"\bSra\.", "senhora"), (r"\bp\.\s?ex\.", "por exemplo"), (r"\betc\.(?=\s+\p{Ll})", "et cetera"), (r"\bn\.?º\s*(?=\d)", "número ")]),
     ("nl", &[(r"\bbijv\.", "bijvoorbeeld"), (r"\bd\.w\.z\.", "dat wil zeggen"), (r"\benz\.(?=\s+\p{Ll})", "enzovoort"), (r"\bnr\.", "nummer"), (r"\bca\.", "circa"), (r"\bo\.a\.", "onder andere")]),
-    ("hr", &[(r"\bnpr\.", "na primjer"), (r"\btj\.", "to jest"), (r"\bitd\.(?=\s+\p{Ll})", "i tako dalje"), (r"\bbr\.\s*(?=\d)", "broj "), (r"\bdr\.(?=\s+\p{Lu})", "doktor"), (r"\bg(?:od)?\.(?=\s+\p{Ll})", "godine"), (r"\bsv\.(?=\s+\p{Lu})", "sveti"),
+    ("hr", &[(r"/\s?m²", " po kvadratnom metru"), (r"(?<=\d)\s?m²", " kvadratnih metara"), (r"(?<=\d)\s?km²", " kvadratnih kilometara"), (r"(?<=\d)\s?m³", " kubičnih metara"), (r"(?<=\d)\s?km/h\b", " kilometara na sat"),
+             (r"(?<=\d)\s?°\s?C\b", " stupnjeva Celzija"), (r"(?<=[\p{L}\d)])²", " na kvadrat"), (r"(?<=[\p{L}\d)])³", " na treću"), (r"(?<![^\s(])[-−](?=\d)", "minus "), (r"(?<=\d)\s?[×*]\s?(?=\d)", " puta "),
+             (r"(?<=\d)x\b", " puta"), (r"(?<=[\w)])\s\+\s(?=[\w(])", " plus "), (r"(?<=[\w)])\s=\s(?=[\w(])", " jednako "), (r"(?<=€|\d)/(?:mj\b(?:\.(?=\s+\p{Ll}))?|mjesec\b)", " mjesečno"), (r"\b(\d{4})\.?\s?[–-]\s?(\d{4})\b(?:\.(?=\s+\p{Ll}))?", "$1 do $2"), (r"\bCtrl[+-](?=\w)", "kontrol "),
+             (r"\bdr\.\s?sc\.", "doktor znanosti"), (r"\bčl\.\s*(?=\d)", "članak "), (r"(?<=\d\. )st\.\s*(?=\d)", "stavak "), (r"\bnpr\.", "na primjer"), (r"\btj\.", "to jest"), (r"\bitd\.(?=\s+\p{Ll})", "i tako dalje"), (r"\bbr\.\s*(?=\d)", "broj "), (r"\bdr\.(?=\s+\p{Lu})", "doktor"), (r"\bg(?:od)?\.(?=\s+\p{Ll})", "godine"), (r"\bsv\.(?=\s+\p{Lu})", "sveti"),
              (r"\bcca\.?", "oko"), (r"\bul\.(?=\s+\p{Lu})", "ulica"), (r"(?<=\d)\s*%", " posto"), (r"(?<=\d)\s*€|(?<=\d)\s*EUR\b", " eura"), (r"(?<=\d)\s*\$", " dolara"), (r"\b[mM]in\b\.?(?<=\d min)", "minuta")]),
     ("pl", &[(r"\bnp\.", "na przykład"), (r"\btzn\.", "to znaczy"), (r"\bitd\.(?=\s+\p{Ll})", "i tak dalej"), (r"\bnr\b\.?\s*(?=\d)", "numer "), (r"\bok\.\s*(?=\d)", "około "), (r"\bul\.", "ulica"), (r"\bdr\b\.?(?=\s+\p{Lu})", "doktor")]),
     ("cs", &[(r"\bnapř\.", "například"), (r"\btj\.", "to jest"), (r"\batd\.(?=\s+\p{Ll})", "a tak dále"), (r"\bč\.\s*(?=\d)", "číslo "), (r"\bcca\.?", "asi")]),
@@ -105,12 +111,31 @@ pub(crate) fn spoken(mut s: String, lang: &str) -> String {
     for (r, rep) in abbr(lang).iter() {
         s = sub(r, &s, rep);
     }
-    s = sub_with(rx!(r"\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b(\s*Uhr)?"), &s, |c| {
+    // 24.12.2026 has a month's name when it is said, and 450/500 GB are so many of so many
+    s = sub_with(rx!(r"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?((?:19|20)\d\d)(?!\d|\.\d)(?:\.(?=\s+[\p{Ll},;)]))?"), &s, |c| {
+        const DE: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+        const HR: [&str; 12] = ["siječnja", "veljače", "ožujka", "travnja", "svibnja", "lipnja", "srpnja", "kolovoza", "rujna", "listopada", "studenoga", "prosinca"];
+        match (lang, c[2].parse::<usize>()) {
+            ("de", Ok(m @ 1..=12)) => format!("{}. {} {}", c[1].trim_start_matches('0'), DE[m - 1], &c[3]),
+            ("hr", Ok(m @ 1..=12)) => format!("{}. {} {}", c[1].trim_start_matches('0'), HR[m - 1], &c[3]),
+            _ => c[0].to_string(),
+        }
+    });
+    if let Some(of) = match lang { "de" => Some("von"), "hr" => Some("od"), _ => None } {
+        s = sub(rx!(r"(?<![\w/.,])(\d+(?:[.,]\d+)?)/(\d+(?:[.,]\d+)?)(?=\s?(?:[KkMGT]i?B|%))"), &s, &format!("$1 {of} $2"));
+    }
+    s = sub_with(rx!(r"\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b(\s*(?:Uhr|h\b))?"), &s, |c| {
         let bare = |t: &str| t.trim_start_matches('0').chars().next().map_or("0".to_string(), |_| t.trim_start_matches('0').to_string());
         match (lang, &c[2]) {
             ("de", "00") => format!("{} Uhr", bare(&c[1])),
             ("de", m) => format!("{} Uhr {}", bare(&c[1]), bare(m)),
-            ("hr", "00") => format!("{} sati", bare(&c[1])),
+            ("hr", m) => {
+                // (jedan sat, dva sata, pet sati; jedna minuta, dvije minute, pet minuta)
+                let kind = |n: &str| { let n: u32 = n.parse().unwrap_or(0); match (n % 100, n % 10) { (11..=19, _) => 2, (_, 1) => 0, (_, 2..=4) => 1, _ => 2 } };
+                let (h, m) = (bare(&c[1]), bare(m));
+                let hours = format!("{h} {}", ["sat", "sata", "sati"][kind(&h)]);
+                if m == "0" { hours } else if c.get(3).is_some() { format!("{hours} i {m} {}", ["minuta", "minute", "minuta"][kind(&m)]) } else { format!("{h} i {m}") }
+            }
             (_, "00") => bare(&c[1]),
             (_, m) => format!("{} {}", bare(&c[1]), bare(m)),
         }
@@ -317,6 +342,11 @@ mod tests {
             ("de", "Der Brief ist **fertig**, z.B. für den 23. Dezember um 14:30 Uhr. Es kostet ca. 5–6 €.", "Der Brief ist fertig, zum Beispiel für den dreiundzwanzigsten Dezember um 14 Uhr 30. Es kostet zirka 5 bis 6 €."),
             ("de", "Siehe `brief.docx` und [die Seite](https://a.b/c), § 536 BGB. Es sind 20 GB frei", "Siehe brief Punkt docx und die Seite, Paragraph 536 BGB. Es sind 20 Gigabyte frei."),
             ("hr", "Datoteka je iz 23. prosinca 2026., ima 20 GB i košta 1.250,50 €.", "Datoteka je iz dvadeset trećeg prosinca 2026, ima 20 gigabajta i košta 1250,50 eura."),
+            ("hr", "Stan ima 65 m² i košta 1.250 €/m². Vani je -5 °C, vjetar 20 km/h.", "Stan ima 65 kvadratnih metara i košta 1250 eura po kvadratnom metru. Vani je minus 5 stupnjeva Celzija, vjetar 20 kilometara na sat."),
+            ("hr", "Od 2019.-2021. bilo je tako; 24. 12. 2026. u 14:05 h ili 8:00.", "Od 2019 do 2021 bilo je tako; dvadeset četvrtog prosinca 2026 u 14 sati i 5 minuta ili 8 sati."),
+            ("hr", "Disk je pun, 450/500 GB: 9,99 €/mj. Pritisni Ctrl+C.", "Disk je pun, 450 od 500 gigabajta: 9,99 eura mjesečno. Pritisni kontrol C."),
+            ("de", "65 m² zu 9 €/m² am 24.12.2026, 450/500 GB, x² = 4.", "65 Quadratmeter zu 9 € pro Quadratmeter am vierundzwanzigsten Dezember 2026, 450 von 500 Gigabyte, x hoch zwei gleich 4."),
+            ("fr", "Il a 65 m² ; ouvre C:\\Users\\ana\\notes.txt, <b>vite</b> &amp; bien.", "Il a 65 m²; ouvre notes point txt, vite et bien."),
             ("hr", "Otvori PDF u GIMP-u, USB radi.", "Otvori pe de ef u GIMP-u, u es be radi."),
             ("sr", "Твој лаптоп је спор, диск има 20 GB.", "Tvoj laptop je spor, disk ima 20 gigabajta."),
             ("uk", "Chrome працює, файл PDF готовий на 5%.", "хром працює, файл пі ді еф готовий на п'ять відсотків."),
