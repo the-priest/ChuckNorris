@@ -1,5 +1,26 @@
 # Changelog
 
+## 19.14.0
+
+- **The window moves.** The box you type in glides from the middle of the first screen to its place under the conversation, and
+  back for a new one; one conversation melts into the next; in every list the mark behind the chosen row slides to the
+  next one; menus and tips open softly; buttons give a little under the finger; Stop slides in beside Send when there is something to
+  stop. Going from dark to light, the colours melt. The first screen comes in piece by piece. Things are in their
+  new place at once for whoever clicks meanwhile, only what is painted follows, and with the desktop's animations switched off nothing moves.
+- **A light passes over the words of what is at work**, so that one look tells which line it is.
+- **Send is quiet until there is something to send,** then it lights up.
+- Buttons and cards have a fine edge of light, the message box glows while you type, lists and conversations fade out at their edges
+  instead of being cut, and a "Done" gets its tick a moment after the card is there. The frame around what the keyboard is on
+  is round where the row isn't.
+- **What you open stays under your hand on a slow computer too.** After half a second Chuck looked whether everything still fits and then
+  followed the end again; a computer that hadn't painted it by then was taken to the end. "To the end" right after "Show earlier" really goes
+  there.
+- Writing a huge code base takes up to a third less time: only lines that name a day of the week are searched for wrong dates.
+- `chuck skills` fits on a screen: their names under six headings. `chuck skills code` says what each of a group is for, and
+  `chuck skills auto off` (or `on`) is the switch from Settings › Skills.
+- The tests were run on a computer made three times slower, and those that counted seconds count pictures now. A new one asks for one
+  movement after the other faster than they can end, and looks that nothing is left half way.
+
 ## 19.13.2
 
 - **A line with thousands of brackets or stars no longer holds up a document.** Each mark was looked for through the next

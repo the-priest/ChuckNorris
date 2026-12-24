@@ -93,6 +93,15 @@ fn from_the_first_look_to_the_last() {
     h.says(&[], 0, &["(off)"]);
     h.says(&["on", "tidy"], 0, &["on"]);
     assert!(!h.chuck(&[]).1.contains("(off)"));
+    // by itself, or not: what Settings says too
+    h.says(&["auto"], 0, &["On:"]);
+    h.says(&["auto", "off"], 0, &["Off:"]);
+    h.says(&[], 0, &["auto on"]);
+    h.says(&["auto"], 0, &["Off:"]);
+    h.says(&["auto", "on"], 0, &["On:"]);
+    // one group of them, with what each is for
+    let t = h.says(&["life"], 0, &["Everyday things", "gift"]);
+    assert!(!t.contains("debugging"), "{t}");
     h.says(&["remove", "tidy"], 0, &["kept for a month"]);
     assert_eq!(files(&h.mine()), ["rooty"]);
     h.says(&["show", "tidy"], 1, &["no skill called tidy"]);
@@ -110,6 +119,7 @@ fn what_can_go_wrong_is_said() {
     h.says(&["add", "--yes"], 1, &["chuck:"]);
     h.says(&["--what"], 1, &["chuck skills"]);
     h.says(&["off"], 1, &["chuck skills"]);
+    h.says(&["auto", "maybe"], 1, &["auto on", "auto off"]);
     h.says(&["update"], 0, &["None of your skills"]);
     h.put("work/empty/readme.txt", "no skill in here");
     h.says(&["add", "./empty", "--yes"], 1, &["chuck:"]);

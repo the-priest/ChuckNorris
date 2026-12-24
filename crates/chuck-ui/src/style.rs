@@ -83,6 +83,8 @@ impl Palette {
         s.push_str(if self.dark { "@define-color sunk rgba(0,0,0,0.26);\n@define-color raised #3A3734;\n" }
                    else { "@define-color sunk rgba(50,40,20,0.075);\n@define-color raised #FFFFFF;\n" });
         s.push_str(&format!("@define-color shade {};\n", if self.dark { "rgba(0,0,0,0.42)" } else { "rgba(60,50,30,0.13)" }));
+        // the light that falls on an upper edge
+        s.push_str(&format!("@define-color gleam {};\n", if self.dark { "rgba(255,255,255,0.055)" } else { "rgba(255,255,255,0.85)" }));
         for (theirs, ours) in [("window_bg_color", self.bg), ("window_fg_color", self.body), ("view_bg_color", self.surface),
                                ("view_fg_color", self.body), ("headerbar_bg_color", self.bg), ("headerbar_fg_color", self.body),
                                ("headerbar_border_color", self.line), ("headerbar_backdrop_color", self.bg),
@@ -148,6 +150,7 @@ tooltip, tooltip.background { border-radius: 0; box-shadow: none; margin: 0; }
 /// Put the look the settings ask for on the window; follows the desktop when
 /// asked to. Call again when a setting changed.
 pub fn apply() {
+    crate::motion::look_changes();
     let s = Settings::load();
     let m = adw::StyleManager::default();
     m.set_color_scheme(match s.str("look").unwrap_or("dark") {
@@ -287,17 +290,31 @@ scrollbar { background: transparent; border: none; }
 scrollbar slider { background-color: alpha(@ink, 0.18); min-width: 6px; min-height: 6px; }
 scrollbar slider:hover { background-color: alpha(@ink, 0.34); }
 button:focus-visible, .chip-btn > button:focus-visible, entry:focus-within { outline: 2px solid alpha(@accent, 0.75); outline-offset: 1px; }
+list.boxed-list > row:focus-visible { border-radius: 12px; outline-offset: -3px; }
 entry:focus-within, .chat-open:focus-visible, .side-row:focus-visible, .vitals:focus-visible, .fresh:focus-visible, .menu-row:focus-visible { outline-offset: -2px; }
-button.suggested-action { background-color: @accent; color: @on_accent; background-image: none; box-shadow: none; }
-button.suggested-action:hover { background-color: @accent_hi; background-image: none; }
-button.suggested-action:disabled { background-color: @surface3; color: @mute; opacity: 1; }
-button.destructive-action { background-color: @bad; color: @bg; background-image: none; box-shadow: none; }
+/* what can be pressed changes softly, and gives under the finger: what is on it does, its edge stays where the pointer found it */
+button { transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease; }
+button > * { transition: transform 170ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+button.pill-sm:active > *, button.card-btn:active > *, button.suggested-action:active > *, button.destructive-action:active > *, button.talkbtn:active > *, button.jump-btn:active > *, button.code-copy:active > * { transform: scale(0.95); transition-duration: 60ms; }
+button.tile:active > *, .viewer-btn:active > * { transform: scale(0.9); transition-duration: 60ms; }
+button.side-row:active > *, button.menu-row:active > *, button.chat-open:active > *, button.ask-option:active > *, button.vitals:active > *, button.fresh:active > *, .chip-btn > button:active > * { transform: scale(0.985); transition-duration: 60ms; }
+button.suggested-action { background-color: @accent; color: @on_accent; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px @shade; }
+button.suggested-action:hover { background-color: @accent_hi; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); }
+button.suggested-action:disabled { background-color: @surface3; background-image: none; box-shadow: none; color: @mute; opacity: 1; }
+button.destructive-action { background-color: @bad; color: @bg; background-image: linear-gradient(to bottom, rgba(255,255,255,0.13), rgba(255,255,255,0)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 1px 2px @shade; }
+/* the mark behind what is chosen (motion.rs draws it, in this colour) */
+marked { color: alpha(@ink, 0.085); }
+.has-mark > row:selected, .has-mark > row:selected:hover { background-color: transparent; }
+/* the light that passes over what is at work */
+lit { color: @accent_hi; }
+.melts { background-color: @bg; }
 
 .app-name { font-weight: 700; color: @ink; font-size: 15px; }
 .sub      { color: @mute; font-size: 12.5px; }
 /* an icon on its squircle, which it draws itself, in the colour called "success" here */
 button.tile, button.tile:hover, button.tile:active, button.tile:checked { background: none; box-shadow: none; border: none; padding: 0; min-width: 0; min-height: 0; border-radius: 12px; }
-.tile image, image.tile { transition: -gtk-icon-palette 160ms ease, color 160ms ease; }
+/* (its colour comes from the button, which changes softly by itself: twice over, it would lag behind) */
+.tile image, image.tile { transition: -gtk-icon-palette 140ms ease, transform 170ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 .headerbtn { color: @mute; }
 .headerbtn image { -gtk-icon-size: 34px; -gtk-icon-palette: success alpha(@ink, 0); }
 .headerbtn:hover, .headerbtn:checked { color: @ink; }
@@ -326,7 +343,7 @@ windowcontrols > button > image { border-radius: 8px; }
 .set-pages > row { border-radius: 10px; min-height: 0; padding: 9px 10px; margin: 1px 0; font-weight: 500; font-size: 13.5px; color: @body; }
 .set-pages > row image { color: @mute; -gtk-icon-size: 16px; }
 .set-pages > row:hover { background-color: alpha(@ink, 0.05); }
-.set-pages > row:selected { background-color: alpha(@ink, 0.085); color: @ink; }
+.set-pages > row:selected { color: @ink; }
 .set-pages > row:selected image { color: @accent_hi; }
 
 /* (a heading without words under it stands as high as one with them) */
@@ -348,7 +365,6 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .suggest, .suggest > row { background: none; }
 .suggest > row { padding: 0; border-radius: 9px; }
 .suggest > row:hover { background-color: alpha(@ink, 0.04); }
-.suggest > row:selected { background-color: alpha(@ink, 0.085); }
 .suggest-row { padding: 6px 10px 6px 6px; }
 .suggest-what { color: @mute; font-size: 13px; }
 .suggest > row:selected .suggest-what { color: @body; }
@@ -360,7 +376,7 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .palette-row image { color: @mute; -gtk-icon-size: 16px; }
 .palette-list > row:hover .palette-row { background-color: alpha(@ink, 0.04); }
 .palette-list > row:selected { outline: none; }
-.palette-list > row:selected .palette-row { background-color: alpha(@ink, 0.085); }
+.palette-list > row:selected .palette-row, .palette-list > row:selected:hover .palette-row { background-color: transparent; }
 .palette-list > row:selected .palette-row image { color: @accent_hi; }
 .palette-title { color: @ink; font-size: 14.5px; }
 .palette-group { color: @faint; font-size: 12.5px; }
@@ -372,8 +388,7 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .side-head { color: @faint; font-size: 12px; font-weight: 600; margin: 14px 10px 4px 10px; }
 .chat-row { border-radius: 10px; transition: background-color 120ms ease; }
 .chat-row:hover { background-color: alpha(@ink, 0.05); }
-.chat-current { background-color: alpha(@ink, 0.09); }
-.chat-current:hover { background-color: alpha(@ink, 0.11); }
+.chat-current:hover { background-color: alpha(@ink, 0.03); }
 .chat-open { padding: 7px 10px; border-radius: 10px; font-weight: 400; background: transparent; box-shadow: none; }
 .chat-title { color: @body; font-size: 13.5px; }
 .chat-current .chat-title { color: @ink; font-weight: 600; }
@@ -381,10 +396,19 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .dot-works { background-color: @accent_color; animation: breathe 1.6s ease-in-out infinite alternate; }
 .dot-asks { background-color: @warn; }
 .dot-new { background-color: @good; }
-@keyframes arrives-a { from { opacity: 0; } to { opacity: 1; } }
-@keyframes arrives-b { from { opacity: 0; } to { opacity: 1; } }
-.arrives-a { animation: arrives-a 240ms ease-out; }
-.arrives-b { animation: arrives-b 240ms ease-out; }
+@keyframes arrives-a { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+@keyframes arrives-b { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+.arrives-a { animation: arrives-a 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.arrives-b { animation: arrives-b 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* (a card is there, and then what kind it is) */
+.card.arrives-a > .card-head > .card-icon, .card.arrives-b > .card-head > .card-icon { animation: pops 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) 130ms both; }
+@keyframes pops { from { transform: scale(0.4); opacity: 0; } 55% { transform: scale(1.14); opacity: 1; } to { transform: none; opacity: 1; } }
+/* (the first screen: one after the other) */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.rise-1 { animation: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 30ms both; }
+.rise-2 { animation: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 90ms both; }
+.rise-3 { animation: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 150ms both; }
+.rise-4 { animation: rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) 210ms both; }
 @keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
 .chat-asks { color: @warn; font-size: 11px; font-weight: 600; }
 .chat-paused { color: @faint; font-size: 11px; }
@@ -417,6 +441,13 @@ toast { background-color: @surface3; color: @ink; border-radius: 13px; border: 1
 
 /* the conversation */
 .chat-scroll, .chat-scroll > viewport { background-color: @bg; }
+/* (what goes on up there or down there fades out: it isn't cut) */
+.chat-scroll > undershoot.top, .fades > undershoot.top { background: linear-gradient(to bottom, @bg, alpha(@bg, 0) 26px); }
+.chat-scroll > undershoot.bottom, .fades > undershoot.bottom { background: linear-gradient(to top, @bg, alpha(@bg, 0) 26px); }
+.fades-side > undershoot.top { background: linear-gradient(to bottom, @side, alpha(@side, 0) 22px); }
+.fades-side > undershoot.bottom { background: linear-gradient(to top, @side, alpha(@side, 0) 22px); }
+.fades-dialog > undershoot.top, preferencespage > scrolledwindow > undershoot.top { background: linear-gradient(to bottom, @dialog_bg_color, alpha(@dialog_bg_color, 0) 22px); }
+.fades-dialog > undershoot.bottom, preferencespage > scrolledwindow > undershoot.bottom { background: linear-gradient(to top, @dialog_bg_color, alpha(@dialog_bg_color, 0) 22px); }
 .user-row { margin-top: 26px; }
 .bot-row  { margin-top: 16px; }
 .user-bubble { background-color: @surface2; border-radius: 18px 18px 6px 18px; padding: 11px 16px; }
@@ -497,7 +528,7 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .md-head-rule { margin: 0 0 2px 0; }
 .page-shot { border: 1px solid @line; border-radius: 10px; }
 
-.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; box-shadow: 0 1px 2px @shade; }
+.card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; box-shadow: 0 1px 3px @shade, inset 0 1px 0 @gleam; }
 .card-head { padding: 14px 18px 0 18px; }
 .card-icon { color: @mute; -gtk-icon-size: 26px; -gtk-icon-palette: success @surface2; }
 .card-kind { color: @ink; font-size: 14.5px; font-weight: 700; }
@@ -585,8 +616,8 @@ button.viewer-turn:hover { background-color: rgba(58,58,63,0.92); }
 
 /* what you type */
 .composer { background-color: @surface; border: 1px solid @line2; border-radius: 18px; padding: 10px 10px 9px 14px;
-            box-shadow: 0 8px 28px @shade; transition: border-color 160ms ease; }
-.composer:focus-within { border-color: alpha(@accent, 0.65); }
+            box-shadow: 0 8px 28px @shade, 0 0 0 0 alpha(@accent, 0), inset 0 1px 0 @gleam; transition: border-color 200ms ease, box-shadow 240ms ease; }
+.composer:focus-within { border-color: alpha(@accent, 0.6); box-shadow: 0 8px 28px @shade, 0 0 0 4px alpha(@accent, 0.085), inset 0 1px 0 @gleam; }
 .composer textview, .composer text { background: transparent; color: @ink; font-size: 15.5px; }
 .composer text selection { background-color: alpha(@accent, 0.35); }
 .composer-hint { color: @faint; font-size: 15.5px; }
@@ -596,7 +627,11 @@ button.viewer-turn:hover { background-color: rgba(58,58,63,0.92); }
 .sendbtn:active image { -gtk-icon-palette: success shade(@accent, 0.88); }
 .sendbtn:disabled { color: @mute; opacity: 1; filter: none; }
 .sendbtn:disabled image { -gtk-icon-palette: success @surface3; }
-.stopbtn { color: @bg; }
+/* (nothing to send yet: it lights up with the first letter) */
+.sendbtn.idle, .sendbtn.idle:hover { color: @mute; }
+.sendbtn.idle image { -gtk-icon-palette: success alpha(@ink, 0.08); }
+.sendbtn.idle:hover image { -gtk-icon-palette: success alpha(@ink, 0.13); }
+.stopbtn { color: @bg; margin-right: 4px; }
 .stopbtn image { -gtk-icon-palette: success @ink; }
 .stopbtn:hover image, .stopbtn:active image { -gtk-icon-palette: success @bad; }
 .statusbar { color: @mute; font-size: 13px; font-feature-settings: "tnum"; }
@@ -641,7 +676,9 @@ popover, popover.background { background: none; }
 /* (dimmed by its colour, not as a whole: a link in it keeps its own) */
 row label.subtitle, preferencesgroup > box > .header .dim-label, preferencesgroup > box > .header .dimmed { opacity: 1; color: @mute; }
 popover listview { font-size: 14px; } popover listview > row { min-height: 20px; padding-top: 7px; padding-bottom: 7px; }
-popover.menu > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; box-shadow: 0 14px 40px @shade; }
+popover.menu > contents { padding: 6px; border-radius: 14px; border: 1px solid @line2; box-shadow: 0 14px 40px @shade, inset 0 1px 0 @gleam; }
+popover.background > contents, tooltip.background > contents { animation: opens 150ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes opens { from { opacity: 0; transform: scale(0.965); } to { opacity: 1; transform: none; } }
 popover.menu > arrow { background: none; border: none; }
 .menu-find { margin: 4px 4px 2px 4px; }
 .menu-foot { color: @faint; font-size: 12.5px; margin: 0 12px 8px 12px; }

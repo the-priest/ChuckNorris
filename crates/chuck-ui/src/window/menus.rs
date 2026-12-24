@@ -318,8 +318,9 @@ pub(super) fn bars(t: Thinking) -> Option<u8> {
     }
 }
 
-/// The efforts side by side, and under them what the chosen one means. `chosen` is told of another one.
-pub(super) fn effort_pick(now: Thinking, chosen: impl Fn(Thinking) + 'static) -> gtk::Box {
+/// The efforts side by side, and under them what the chosen one means, `inset` from the edge: right under the words
+/// above it. `chosen` is told of another one.
+pub(super) fn effort_pick(now: Thinking, inset: i32, chosen: impl Fn(Thinking) + 'static) -> gtk::Box {
     let col = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let faces = setup::LEVELS.iter().map(|(t, name, _)| {
         let face = gtk::Box::new(gtk::Orientation::Vertical, 5);
@@ -339,8 +340,8 @@ pub(super) fn effort_pick(now: Thinking, chosen: impl Fn(Thinking) + 'static) ->
         let l = label(what, &["menu-sub"]);
         l.set_max_width_chars(46);
         l.set_valign(gtk::Align::Start);
-        l.set_margin_start(6);
-        l.set_margin_end(6);
+        l.set_margin_start(inset);
+        l.set_margin_end(inset);
         says.add_named(&l, Some(&i.to_string()));
     }
     says.set_visible_child_name(&at.to_string());
@@ -360,7 +361,7 @@ fn effort_menu(shared: &Shared) -> gtk::Popover {
     let head = label("How hard it thinks", &["menu-head"]);
     col.append(&head);
     let sh = shared.clone();
-    let all = effort_pick(setup::thinking(&Settings::load()), move |t| later(&sh, move |st, _| st.set_effort(t)));
+    let all = effort_pick(setup::thinking(&Settings::load()), 6, move |t| later(&sh, move |st, _| st.set_effort(t)));
     all.set_margin_start(6);
     all.set_margin_end(6);
     all.set_margin_bottom(6);

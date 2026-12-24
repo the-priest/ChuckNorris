@@ -114,7 +114,7 @@ impl Vitals {
         let put = |r: &Row, at: Option<(f64, String, bool)>| {
             r.root.set_visible(at.is_some());
             if let Some((f, text, full)) = at {
-                r.bar.set_fraction(f);
+                crate::motion::fills(&r.bar, f);
                 r.value.set_label(&text);
                 if full { r.bar.add_css_class("full") } else { r.bar.remove_css_class("full") }
             }

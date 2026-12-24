@@ -108,7 +108,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let choice = gtk::Box::new(gtk::Orientation::Vertical, 10);
     choice.add_css_class("effort-row");
     choice.append(&label("How hard it thinks", &["title"]));
-    choice.append(&menus::effort_pick(effort.get(), move |t| e2.set(t)));
+    choice.append(&menus::effort_pick(effort.get(), 1, move |t| e2.set(t)));
     model_group.add(&adw::PreferencesRow::builder().title("How hard it thinks: effort, thinking, reasoning").activatable(false).selectable(false).child(&choice).build());
     let stuck = adw::SwitchRow::builder().title("Think when something goes wrong")
         .subtitle("A failed step is thought through before the next one, even with thinking off")
@@ -589,7 +589,10 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
         (p, v, h)
     };
     let (side, side_view, _) = bar("Settings");
-    side_view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&names).build()));
+    let down = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&crate::motion::Marked::list(&names, 10.0)).build();
+    down.add_css_class("fades-side");
+    names.set_adjustment(Some(&down.vadjustment()));
+    side_view.set_content(Some(&down));
     side.add_css_class("set-side");
     let (page, page_view, _) = bar("");
     page_view.set_content(Some(&stack));
@@ -616,7 +619,9 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     names.select_row(names.row_at_index(first as i32).as_ref());
     show(first);
     split.set_show_content(true);
-    let dialog = adw::Dialog::builder().title("Settings").content_width(880).content_height(660).child(&split).build();
+    let whole = crate::motion::Soft::new(&split);
+    whole.add_css_class("melts");
+    let dialog = adw::Dialog::builder().title("Settings").content_width(880).content_height(660).child(&whole).build();
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, 640.0, adw::LengthUnit::Px));
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     dialog.add_breakpoint(narrow);

@@ -749,13 +749,15 @@ impl AtWork {
         icon.set_margin_end(2);
         row.append(&icon);
         let (does, what, code) = chuck_runtime::words::doing(tool, cmd);
+        let words = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let v = label(does, &["did-verb"]);
         v.set_wrap(false);
-        row.append(&v);
+        words.append(&v);
         let w = label(&one_line(&what, 160), if code { &["did-what", "did-code"] } else { &["did-what"] });
         w.set_wrap(false);
         w.set_ellipsize(pango::EllipsizeMode::End);
-        row.append(&w);
+        words.append(&w);
+        row.append(&crate::motion::Lit::new(&words));
         col.append(&row);
         let tail = label("", &["panel-mono", "did-tail"]);
         tail.set_wrap(false);
@@ -1639,6 +1641,9 @@ impl State {
     /// Draw a whole saved conversation: its end at once, the rest when it's
     /// asked for (a long one has thousands of rows).
     pub(super) fn redraw(&mut self) {
+        if !self.behind {
+            self.ui.talk_view.gives_way();
+        }
         let all = self.saved.entries.len();
         let from = super::fold::begin_at(&self.saved.entries, all, SHOWN_AT_FIRST);
         while let Some(c) = self.ui.transcript.first_child() {

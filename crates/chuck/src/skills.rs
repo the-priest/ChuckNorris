@@ -6,7 +6,7 @@ use crate::tty::fail;
 use chuck_runtime::skills::{self, get, From, Shelf, Skill};
 use std::io::IsTerminal;
 
-const HOW: &str = "chuck skills [NAME | add SOURCE [NAME…] | remove NAME | on NAME | off NAME | find WORDS]";
+const HOW: &str = "chuck skills [NAME | GROUP | add SOURCE [NAME…] | remove NAME | on NAME | off NAME | auto on | auto off | find WORDS]";
 
 fn here() -> Shelf {
     Shelf::open(std::env::current_dir().ok().as_deref())
@@ -20,8 +20,14 @@ fn one<'a>(s: &'a Shelf, name: Option<&String>) -> &'a Skill {
     })
 }
 
-/// The skills under a heading each, by where they come from.
-fn list(all: &[&Skill]) {
+/// Is the one that fits a job used by itself? (the switch in Settings › Skills)
+fn auto() -> bool {
+    chuck_store::Settings::load().map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false)
+}
+
+/// The skills under a heading each, by where they come from. `short`: of those that are built in only the names, so that
+/// all of them fit a screen.
+fn list(all: &[&Skill], short: bool) {
     let (st, wide) = (look::style(), look::wide());
     let at = all.iter().map(|k| k.name.len()).max().unwrap_or(0).min(26) + 4;
     let mut kinds = vec![(From::Project, "", "This project's"), (From::Yours, "", "Yours"), (From::Others, "", "From your other AI tools")];
@@ -29,6 +35,12 @@ fn list(all: &[&Skill]) {
     for (from, group, title) in kinds {
         let of: Vec<&&Skill> = all.iter().filter(|k| k.from == from && (group.is_empty() || k.group == group)).collect();
         if of.is_empty() {
+            continue;
+        }
+        if short && from == From::Chuck {
+            println!("{}{}", st.bold(title), st.dim(&format!("  {}: chuck skills {group}", of.len())));
+            let names: Vec<String> = of.iter().map(|k| if k.off { format!("{} (off)", k.name) } else { k.name.clone() }).collect();
+            println!("{}\n", look::row(" ", &names.join(", "), 2, wide));
             continue;
         }
         println!("{}", st.bold(title));
@@ -46,11 +58,13 @@ pub fn cmd(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         None | Some("list" | "--list" | "-l") => {
             let s = here();
-            list(&s.skills.iter().collect::<Vec<_>>());
+            list(&s.skills.iter().collect::<Vec<_>>(), std::io::stdout().is_terminal());
             for b in &s.broken {
                 look::say(&format!("Can't be used: {}: {}", look::tilde(&b.file), b.why));
             }
-            println!("{}", st.dim("Chuck reads the one that fits by itself. You start one with /NAME in a chat, or: chuck \"/debugging the login test fails\"\nchuck skills NAME shows one; chuck skills add owner/project lets some in from GitHub"));
+            let by_itself = if auto() { "Chuck reads the one that fits by itself (chuck skills auto off: only when the AI thinks of it)." }
+                else { "The one that fits isn't read by itself (chuck skills auto on: it is)." };
+            println!("{}", st.dim(&crate::md::fold(&format!("{by_itself} You start one with /NAME in a chat, or: chuck \"/debugging the login test fails\"\nchuck skills NAME shows one; chuck skills add owner/project lets some in from GitHub"), look::wide())));
             0
         }
         Some("find" | "search") => {
@@ -59,7 +73,7 @@ pub fn cmd(args: &[String]) -> i32 {
             if found.is_empty() {
                 fail(&format!("no skill here is about {}", rest.join(" ")));
             }
-            list(&found.into_iter().take(12).collect::<Vec<_>>());
+            list(&found.into_iter().take(12).collect::<Vec<_>>(), false);
             0
         }
         Some("show") => show(&here(), rest.first()),
@@ -69,6 +83,20 @@ pub fn cmd(args: &[String]) -> i32 {
             let on = args[0] == "on";
             skills::switch(&k.name, on).unwrap_or_else(|e| fail(&e));
             look::say(&format!("{} is {}.", k.name, if on { "on: Chuck reads it when a job needs it" } else { "off: Chuck doesn't know of it" }));
+            0
+        }
+        Some("auto") => {
+            let on = match rest.first().map(String::as_str) {
+                None => auto(),
+                Some(w @ ("on" | "off")) => {
+                    let mut s = chuck_store::Settings::load();
+                    s.set("skills_auto", (w == "on").into());
+                    s.save().unwrap_or_else(|e| fail(&format!("it couldn't be kept: {e}")));
+                    w == "on"
+                }
+                Some(_) => fail("chuck skills auto on, or: chuck skills auto off"),
+            };
+            look::say(if on { "On: the skill that fits a job is read by itself." } else { "Off: the AI only knows that there are some, and reads one when it thinks of it. You start one with /NAME." });
             0
         }
         Some("remove" | "rm" | "delete" | "uninstall") => {
@@ -84,7 +112,14 @@ pub fn cmd(args: &[String]) -> i32 {
         Some("add" | "install" | "i") => add(rest),
         Some("update" | "upgrade") => update(rest),
         Some(w) if w.starts_with('-') => fail(HOW),
-        Some(_) => show(&here(), args.first()),
+        Some(w) => {
+            let s = here();
+            if s.get(w.trim_start_matches('/')).is_none() && skills::GROUPS.iter().any(|g| g.0 == w) {
+                list(&s.skills.iter().filter(|k| k.from == From::Chuck && k.group == w).collect::<Vec<_>>(), false);
+                return 0;
+            }
+            show(&s, args.first())
+        }
     }
 }
 

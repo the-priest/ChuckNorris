@@ -69,7 +69,9 @@ impl Suggest {
     pub fn on(input: &gtk::TextView, over: &impl IsA<gtk::Widget>) -> Rc<Suggest> {
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
         list.add_css_class("suggest");
-        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(300).child(&list).build();
+        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(300)
+            .child(&crate::motion::Marked::list(&list, 9.0)).build();
+        list.set_adjustment(Some(&scroll.vadjustment()));
         let pop = gtk::Popover::builder().autohide(false).has_arrow(false).position(gtk::PositionType::Top).child(&scroll).build();
         pop.add_css_class("suggest-pop");
         // (it never takes the keys away from the box)
@@ -227,6 +229,7 @@ fn text_sheet(title: &str, about: &str, small_print: &str, body: &str) -> (adw::
     col.append(&cards::render(body));
     let clamp = adw::Clamp::builder().maximum_size(720).child(&col).build();
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).focusable(true).build();
+    scroll.add_css_class("fades-dialog");
     let d = sheet(title, &scroll, 700, 720);
     // (or its first words would be marked)
     d.set_focus(Some(&scroll));

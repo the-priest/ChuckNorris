@@ -157,6 +157,10 @@ struct Ui {
     hint: gtk::Label,
     send: gtk::Button,
     stop: gtk::Button,
+    /// What it stands in: it slides in with a job, and away.
+    stop_room: gtk::Revealer,
+    /// The conversation on the screen: one melts into the next.
+    talk_view: crate::motion::Soft,
     status: gtk::Label,
     meter: gtk::Label,
     /// Back down to the end of the conversation, and the field of a card that came while you were further up.
@@ -251,12 +255,24 @@ fn stay(w: &impl IsA<gtk::Widget>) {
     let Some(y) = height_in(w, &view) else { return };
     let followed = stick.replace(false);
     hold.set(Some((w.clone(), y)));
-    // (it all still fits, or it closed again: then the end is followed as before)
-    glib::timeout_add_local_once(Duration::from_millis(500), move || {
+    if !followed {
+        return;
+    }
+    // (it all still fits, or it closed again: then the end is followed as before. Pictures are counted too: a slow computer
+    // hasn't drawn any of it after half a second, and the view flew to the end)
+    let begun = Cell::new(None);
+    let pictures = Cell::new(0);
+    view.add_tick_callback(move |view, clock| {
+        let t = clock.frame_time();
+        pictures.set(pictures.get() + 1);
+        if pictures.get() < 5 || t - begun.get().unwrap_or_else(|| { begun.set(Some(t)); t }) < 500_000 {
+            return glib::ControlFlow::Continue;
+        }
         let a = view.vadjustment();
-        if followed && a.upper() - a.page_size() - a.value() <= 1.0 {
+        if a.upper() - a.page_size() - a.value() <= 1.0 {
             stick.set(true);
         }
+        glib::ControlFlow::Break
     });
 }
 
@@ -555,7 +571,7 @@ impl State {
         if self.behind {
             return;
         }
-        self.ui.stop.set_visible(on);
+        self.ui.stop_room.set_reveal_child(on);
         self.ui.belt.set_visible(on);
         self.ui.send.set_tooltip_text(Some(if on { "Tell Chuck (it reads it at its next step)" } else {
             "Send (Enter). New line: Shift+Enter" }));
@@ -1630,11 +1646,12 @@ fn words_that_fit(row: &gtk::Box, words: Vec<gtk::Label>) {
             const GAP: i32 = 7;
             let long = |l: &gtk::Label| (l.create_pango_layout(Some(&l.text())).pixel_size().0 + 2).min(230) + GAP;
             let all: i32 = words.iter().map(&long).sum();
-            if was.replace((row.width(), all)) == (row.width(), all) {
-                return;
-            }
             let shown: i32 = words.iter().filter(|l| l.get_visible()).map(&long).sum();
             let mut need = row.measure(gtk::Orientation::Horizontal, -1).1 - shown + all;
+            // (the button that stops a job takes its room, too)
+            if was.replace((row.width(), need)) == (row.width(), need) {
+                return;
+            }
             for l in &words {
                 // (the last one, a long name, is cut before it goes)
                 let last = Some(l) == words.last();
@@ -1799,7 +1816,14 @@ pub fn build(app: &adw::Application, opts: Options) {
                 let whole = w.root().map_or((0, 0), |r| (r.width(), r.height()));
                 let (before, size) = was.replace((now.clone(), whole));
                 // (the last thing that is still there tells: what goes away above it doesn't move it)
-                let moved = now.iter().find_map(|(r, y)| before.iter().find(|b| b.0 == *r).map(|b| b.1 - y));
+                let last = |calm: bool| now.iter().filter(|(r, _)| !calm || r.upgrade().is_some_and(|r| !crate::glide::arriving(&r)))
+                    .find_map(|(r, y)| before.iter().find(|b| b.0 == *r).map(|b| b.1 - y));
+                // (one on its way in moves by itself, a little: then the last that doesn't tells it exactly)
+                let moved = match (last(false), last(true)) {
+                    (Some(a), Some(b)) if (a - b).abs() <= crate::glide::RISE => Some(b),
+                    (Some(a), None) if a.abs() <= crate::glide::RISE => None,
+                    (a, _) => a,
+                };
                 // (a window that is being made larger or smaller has what is in it follow at once)
                 if let Some(by) = moved.filter(|_| whole == size) {
                     g.moved(by, page);
@@ -1810,9 +1834,11 @@ pub fn build(app: &adw::Application, opts: Options) {
         });
     });
     let asked = Asked::default();
-    let (a3, s3, field) = (adj.clone(), stick.clone(), asked.clone());
+    let (a3, s3, h4, field) = (adj.clone(), stick.clone(), hold.clone(), asked.clone());
     jump.connect_clicked(move |b| {
         s3.set(true);
+        // (whatever was to stay where it was: you want to be down there)
+        h4.take();
         a3.set_value(a3.upper() - a3.page_size());
         b.set_visible(false);
         // (what waits down there can be answered at once)
@@ -1840,8 +1866,13 @@ pub fn build(app: &adw::Application, opts: Options) {
             f.poke(x, y);
         });
     }
-    stack.add_named(&first_scroll(&first.root), Some("welcome"));
-    stack.add_named(&overlay, Some("chat"));
+    let first_part = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let first_way = crate::motion::Soft::new(&first.root);
+    first_way.set_vexpand(true);
+    first_part.append(&first_way);
+    stack.add_named(&first_scroll(&first_part), Some("welcome"));
+    let talk_view = crate::motion::Soft::new(&overlay);
+    stack.add_named(&talk_view, Some("chat"));
     stack.set_vexpand(true);
     // (as much room under what you type as over who this is)
     let below = gtk::Box::builder().orientation(gtk::Orientation::Vertical).vexpand(true).height_request(48).build();
@@ -1897,14 +1928,29 @@ pub fn build(app: &adw::Application, opts: Options) {
     let stop = crate::icons::tile_button("stop", 16.0 / 36.0);
     stop.add_css_class("sendbtn");
     stop.add_css_class("stopbtn");
-    stop.set_visible(false);
     stop.set_valign(gtk::Align::Center);
     stop.set_tooltip_text(Some("Stop Chuck and every command it runs (Esc)"));
-    row.append(&stop);
+    let stop_room = gtk::Revealer::builder().child(&stop).transition_type(gtk::RevealerTransitionType::SlideLeft).transition_duration(200).build();
+    // (the two of them stand closer: nothing is left of its room when it's gone)
+    let ends = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    ends.append(&stop_room);
+    row.append(&ends);
     let send = crate::icons::tile_button("send", 17.0 / 36.0);
     send.add_css_class("sendbtn");
     send.set_valign(gtk::Align::Center);
-    row.append(&send);
+    ends.append(&send);
+    // (gold when there is something to send)
+    let lights_up = {
+        let (send, text, attach) = (send.downgrade(), input.buffer(), attach.clone());
+        move || if let Some(s) = send.upgrade() {
+            let nothing = !attach.get_visible() && text.text(&text.start_iter(), &text.end_iter(), false).trim().is_empty();
+            if nothing { s.add_css_class("idle") } else { s.remove_css_class("idle") }
+        }
+    };
+    lights_up();
+    let l2 = lights_up.clone();
+    input.buffer().connect_changed(move |_| l2());
+    attach.connect_visible_notify(move |_| lights_up());
     comp.append(&row);
     // (what is said least of first: the model's name is the last to go)
     let talk_word = talk_btn.child().and_then(|l| l.last_child()).and_downcast::<gtk::Label>().expect("it has its word");
@@ -1935,7 +1981,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     let bclamp = adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&bottom).build();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&stack);
-    column.append(&bclamp);
+    let foot = crate::motion::Soft::new(&bclamp);
+    column.append(&foot);
     // on the first screen what you type is in the middle; in a conversation it's at the foot
     column.append(&below);
     let main = gtk::Overlay::new();
@@ -1944,10 +1991,19 @@ pub fn build(app: &adw::Application, opts: Options) {
     main.set_measure_overlay(&column, true);
     field.listen(&main);
     let area = field.area.clone();
+    let [hero, lede] = first.words.clone();
+    let rises: [gtk::Widget; 3] = [first.mark.clone().upcast(), hero.upcast(), lede.upcast()];
+    crate::motion::rise(&[&rises[..], &[comp.clone().upcast()]].concat());
     let first_look = move |s: &gtk::Stack| {
         let first = s.visible_child_name().as_deref() == Some("welcome");
+        if first && s.is_mapped() {
+            crate::motion::rise(&rises);
+        }
+        // (what you type in goes there, and what stood over it goes along while it fades)
+        foot.moves();
+        first_way.moves();
         below.set_visible(first);
-        area.set_visible(first);
+        crate::motion::fades(&area, first);
     };
     first_look(&stack);
     stack.connect_visible_child_name_notify(first_look);
@@ -1997,8 +2053,10 @@ pub fn build(app: &adw::Application, opts: Options) {
     chats_box.append(&chats_search);
     let chats_list = gtk::Box::new(gtk::Orientation::Vertical, 1);
     chats_list.set_margin_bottom(8);
+    let marked = crate::motion::Marked::new(&chats_list, 10.0, |l| std::iter::successors(l.first_child(), |c| c.next_sibling()).find(|c| c.has_css_class("chat-current")));
     let chats_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true)
-        .child(&chats_list).build();
+        .child(&marked).build();
+    chats_scroll.add_css_class("fades-side");
     chats_box.append(&chats_scroll);
     let vitals = crate::vitals::Vitals::new();
     vitals.root.set_margin_top(6);
@@ -2104,7 +2162,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     let above = gtk::Overlay::builder().child(&outer).build();
     above.add_css_class(crate::viewer::STAGE);
     toasts.set_child(Some(&above));
-    window.set_content(Some(&toasts));
+    let whole = crate::motion::Soft::new(&toasts);
+    whole.add_css_class("melts");
+    window.set_content(Some(&whole));
 
     // where: asked for, else the project this was started in, else where you were last, else the whole computer
     let home = chuck_sandbox::jail::home();
@@ -2114,7 +2174,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
     INPUT.with(|i| i.replace(Some(input.clone())));
     show_where_the_keys_are(&window, &scroller);
-    let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
+    let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), stop_room, talk_view,
                   status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };

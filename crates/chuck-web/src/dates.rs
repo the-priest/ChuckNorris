@@ -149,6 +149,27 @@ fn long(m: u32, y: i32) -> u32 {
     match m { 2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29, 2 => 28, 4 | 6 | 9 | 11 => 30, _ => 31 }
 }
 
+/// The lines of a text that name a day of the week, each with the one before and after it. A code base of fifty thousand
+/// lines has hardly any, and looking for dates in all of it took a third of the time of writing it down.
+fn that_name_a_day(text: &str) -> String {
+    static NAMES: OnceLock<std::collections::HashSet<&str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| WEEK.iter().flat_map(|w| w.split('|')).map(|n| n.split('-').next().unwrap_or(n)).chain(["mo", "di", "mi", "do", "fr", "sa", "so"]).collect());
+    let named = |l: &str| l.split(|c: char| !c.is_alphabetic()).any(|w| (2..=14).contains(&w.len()) && names.contains(w.to_lowercase().as_str()));
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut out, mut next) = (String::new(), 0);
+    for (i, _) in lines.iter().enumerate().filter(|(_, l)| named(l)) {
+        if i > next + 1 {
+            out.push_str("\n;\n"); // (what is left out between two keeps them apart)
+        }
+        for l in &lines[next.max(i.saturating_sub(1))..lines.len().min(i + 2)] {
+            out.push_str(l);
+            out.push('\n');
+        }
+        next = next.max(i + 2);
+    }
+    out
+}
+
 /// Where a text gives a day of the week with a date that doesn't fall on it
 /// ("Friday, 9 January 2027": a Saturday), and days no month has. A date
 /// without a year is in one the text names, else the nearest to `today`.
@@ -164,7 +185,7 @@ pub fn wrong_weekdays(text: &str, today: i64) -> Vec<String> {
     let named = NAMED.get_or_init(|| Regex::new(r"\b(?:19|20)\d{2}\b").unwrap());
     let place = |names: &[&str], w: &str| names.iter().position(|n| n.split('|').any(|n| n == w));
     let mut out: Vec<String> = Vec::new();
-    for c in r.captures_iter(text) {
+    for c in r.captures_iter(&that_name_a_day(text)) {
         let k = if c.name("w1").is_some() { "1" } else if c.name("w2").is_some() { "2" } else { "3" };
         let word = |n: &str| c.name(&format!("{n}{k}")).map(|m| m.as_str().to_lowercase());
         let num = |n: &str| if k == "3" && !"efg".contains(n) { None } else { word(n).and_then(|t| t.parse::<u32>().ok()) };
@@ -288,6 +309,10 @@ mod tests {
         assert_eq!(f("due 2027-03-01 (Tuesday)"), ["\"2027-03-01 (Tuesday)\": 2027-03-01 is a Monday"]);
         assert_eq!(f("Monday, February 29, 2027"), ["\"Monday, February 29, 2027\": that month has 28 days"]);
         assert_eq!(f("domenica 27 dicembre 2026, lunedì 27 dicembre 2026").len(), 1);
+        // over two lines, on the first and the last of many, and not made of two that are far from each other
+        let code = "let x = 9; // January\n".repeat(400);
+        assert_eq!(f(&format!("on FRIDAY,\n9 January 2027\n{code}2027-03-01\n(Tuesday)")), ["\"FRIDAY,\n9 January 2027\": 2027-01-09 is a Saturday", "\"2027-03-01\n(Tuesday)\": 2027-03-01 is a Monday"]);
+        assert_eq!(f(&format!("see you Friday,\n\n{code}\n9 January 2027 (soon)\n")), Vec::<String>::new());
     }
 
     #[test]

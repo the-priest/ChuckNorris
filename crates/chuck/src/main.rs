@@ -58,6 +58,7 @@ SKILLS (how-tos Chuck reads when a job needs one; many are built in)
   chuck skills [NAME]          those there are, or what one says; /NAME in a chat starts one
   chuck skills add owner/project [NAME]    let some in from GitHub (or an address, or a folder); --look only lists them
   chuck skills [remove | on | off] NAME    chuck skills update looks for newer ones
+  chuck skills auto on|off     the one that fits a job is read by itself, or not
 
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one

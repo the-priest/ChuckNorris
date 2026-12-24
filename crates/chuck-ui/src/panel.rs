@@ -302,6 +302,7 @@ impl Panel {
             s.root.set_visible(false);
         }
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
+        root.add_css_class("fades");
         root.add_css_class("side-pane");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
                         gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), read_on: Default::default(),

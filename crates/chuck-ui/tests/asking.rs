@@ -98,9 +98,15 @@ impl Walk {
                 if let Some(b) = find(root, &|w| w.downcast_ref::<gtk::Button>().is_some_and(|b| b.label().is_some_and(|l| l == "Show 320 earlier"))).filter(|_| self.here > 2) {
                     b.downcast_ref::<gtk::Button>().unwrap().emit_clicked();
                     let (chat, jump) = (chat.clone(), find(root, &|w| w.has_css_class("jump-btn")).unwrap());
-                    glib::timeout_add_local_once(Duration::from_millis(1500), move || {
-                        assert!(chat.vadjustment().value() > 5000.0);
+                    let since = std::time::Instant::now();
+                    glib::timeout_add_local(Duration::from_millis(100), move || {
+                        let a = chat.vadjustment();
+                        if a.upper() < 20_000.0 || since.elapsed() < Duration::from_millis(1500) {
+                            return glib::ControlFlow::Continue;
+                        }
+                        assert!(a.value() > 5000.0);
                         jump.downcast_ref::<gtk::Button>().unwrap().emit_clicked();
+                        glib::ControlFlow::Break
                     });
                 }
                 false

@@ -127,6 +127,14 @@ impl Glide {
     }
 }
 
+/// From how far down things come in, at most (the stylesheet's `arrives`), and a little more.
+pub const RISE: f64 = 10.0;
+
+/// On its way in: where it is says nothing about the rest.
+pub fn arriving(w: &gtk::Widget) -> bool {
+    w.has_css_class("arrives-a") || w.has_css_class("arrives-b")
+}
+
 thread_local!(static TURN: Cell<bool> = const { Cell::new(false) });
 
 /// This was just put there: it appears, where it would be there all at once.

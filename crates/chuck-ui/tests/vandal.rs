@@ -78,7 +78,10 @@ fn main() {
         let mut broke = Vec::new();
         let life = Duration::from_millis(2500 + d.roll(4500) as u64);
         let t0 = Instant::now();
-        while t0.elapsed() < life {
+        // (a slow computer needs that long for the window alone: something has to be on it before it goes)
+        let shown = || std::fs::read_to_string(home.join("said.log")).unwrap_or_default().lines().filter(|l| l.starts_with("shown\t")).count();
+        let had = shown();
+        while t0.elapsed() < life || shown() == had && t0.elapsed() < 6 * life {
             std::thread::sleep(Duration::from_millis(300 + d.roll(900) as u64));
             if d.chance(22) {
                 broke.push(sabotage(&mut d, &home, &chats, &config));

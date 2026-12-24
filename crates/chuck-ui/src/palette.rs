@@ -91,7 +91,11 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
     col.append(&entry);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
     list.add_css_class("palette-list");
-    let scroll = gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&list).build();
+    // (the mark is behind the command, not behind the heading over it)
+    let marked = crate::motion::Marked::new(&list, 10.0, |l| std::iter::successors(l.downcast_ref::<gtk::ListBox>()?.selected_row()?.child(), |c| c.last_child()).find(|c| c.has_css_class("palette-row")));
+    let scroll = gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&marked).build();
+    scroll.add_css_class("fades-dialog");
+    list.set_adjustment(Some(&scroll.vadjustment()));
     col.append(&scroll);
     dialog.set_child(Some(&col));
     let items = std::rc::Rc::new(items);

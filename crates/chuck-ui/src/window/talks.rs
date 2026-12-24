@@ -212,6 +212,7 @@ impl State {
 
     /// Put the conversation that was swapped in on the screen.
     fn show(&mut self, shared: &Shared) {
+        self.ui.talk_view.gives_way();
         self.stage.set_child(Some(&self.ui.transcript));
         self.ui.split.set_sidebar(Some(&self.panel.root));
         self.follow.set(true);

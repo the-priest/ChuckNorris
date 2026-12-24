@@ -22,7 +22,7 @@ fn main() {
         std::env::set_var(k, v);
     }
     let model = chuck_model::Scripted::new().respond(|r| {
-        if r.messages.iter().any(|m| m["role"] == "assistant") { "That's it.".into() } else { "```bash\nfor i in $(seq 100); do echo $i >> ticks; sleep 0.1; done\n```".into() }
+        if r.messages.iter().any(|m| m["role"] == "assistant") { "That's it.".into() } else { "```bash\nfor i in $(seq 1200); do echo $i >> ticks; sleep 0.1; done\n```".into() }
     });
     let ticks = proj.join("ticks");
     let count = move || std::fs::read_to_string(&ticks).map_or(0, |t| t.lines().count());

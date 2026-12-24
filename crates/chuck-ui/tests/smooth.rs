@@ -18,7 +18,11 @@ const REPLY: &str = "Here is **what I found** in `src/main.rs`, and it is *not* 
     And then a good deal of text that goes on and on, with **several bold words** in it, so that there are lines enough to push the rest up. \
     It says the same thing in other words, and `again` in others, and *once more* after that. The end of **it all**.";
 
-/// Writes in lots, as a busy service does: nothing for a while, and then many words at once.
+/// How many pictures were painted.
+static PAINTED: AtomicUsize = AtomicUsize::new(0);
+
+/// Writes in lots, as a busy service does: nothing for a while, and then many words at once. (On a computer that paints
+/// four pictures a second it takes its time: there has to be something to look at.)
 struct Lots(AtomicUsize);
 impl ChatModel for Lots {
     fn chat(&self, _: &ChatRequest, sink: &mut dyn Sink) -> Result<Outcome, ModelError> {
@@ -29,8 +33,12 @@ impl ChatModel for Lots {
             if sink.should_stop() {
                 return Err(ModelError::Stopped);
             }
+            let (seen, since) = (PAINTED.load(Ordering::SeqCst), std::time::Instant::now());
             sink.delta(&piece.iter().collect::<String>());
             std::thread::sleep(Duration::from_millis([260, 90, 420, 160][i % 4]));
+            while PAINTED.load(Ordering::SeqCst) < seen + 3 && since.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
         Ok(Outcome { text: said, ..Default::default() })
     }
@@ -58,7 +66,7 @@ struct Picture {
     off: f64,
     page: f64,
     /// Where the last things of the conversation are painted, the lowest first.
-    rows: Vec<(gtk::Widget, f64)>,
+    rows: Vec<(gtk::Widget, f64, bool)>,
     /// What stands in the last reply of the conversation.
     words: String,
 }
@@ -96,6 +104,7 @@ fn main() {
             let glide = one(&root, &|w| w.type_().name() == "ChuckGlide").expect("the part that glides");
             let (bar, seen, talk) = (chat.vadjustment(), seen.clone(), chat.clone());
             win.frame_clock().unwrap().connect_after_paint(move |c| {
+                PAINTED.fetch_add(1, Ordering::SeqCst);
                 let mut rows = vec![];
                 all(talk.upcast_ref(), &|w| w.has_css_class("bot-row"), &mut rows);
                 let mut parts = vec![];
@@ -105,7 +114,7 @@ fn main() {
                 let words = parts.iter().map(|l| l.downcast_ref::<gtk::Label>().unwrap().text().to_string()).collect::<Vec<_>>().join("\n");
                 let talk_box = rows.last().and_then(|r| r.parent());
                 let lowest = std::iter::successors(talk_box.and_then(|b| b.last_child()), |c| c.prev_sibling()).filter(|c| c.is_visible() && c.height() > 0).take(8)
-                    .filter_map(|c| c.compute_point(&talk, &gtk::graphene::Point::zero()).map(|p| (c.clone(), p.y() as f64 + glide.property::<f64>("off")))).collect();
+                    .filter_map(|c| c.compute_point(&talk, &gtk::graphene::Point::zero()).map(|p| (c.clone(), p.y() as f64 + glide.property::<f64>("off"), c.has_css_class("arrives-a") || c.has_css_class("arrives-b")))).collect();
                 seen.borrow_mut().push(Picture { rows: lowest, at: c.frame_time(), value: bar.value(), below: bar.upper() - bar.page_size() - bar.value(),
                                                  off: glide.property("off"), page: bar.page_size(), words });
             });
@@ -147,7 +156,9 @@ fn main() {
         let Some((was, is)) = b.rows.iter().find_map(|r| a.rows.iter().find(|x| x.0 == r.0).map(|x| (x.1, r.1))) else { continue };
         let moved = was - is;
         let too_far = ((was - (is - b.off)).abs() - b.page * 0.7).max(0.0);
-        if moved.abs() > a.off.abs().max(too_far) + 2.0 {
+        // (one that is on its way in comes up those few pixels by itself)
+        let rise = b.rows.iter().find(|r| a.rows.iter().any(|x| x.0 == r.0)).filter(|r| r.2).map_or(0.0, |_| 9.0);
+        if moved.abs() > a.off.abs().max(too_far) + 2.0 + rise {
             odd.push(when(format!("it jumped by {moved:.0} px, {:?} after {:?}", (b.value, b.off), (a.value, a.off))));
         }
         if b.value != a.value {

@@ -13,6 +13,7 @@ mod glyphs;
 mod icons;
 mod md;
 mod media;
+mod motion;
 mod outlines;
 mod palette;
 mod pick;
