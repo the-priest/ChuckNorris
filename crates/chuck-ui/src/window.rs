@@ -1044,6 +1044,8 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     st.saved.history.push(("lead".into(), known));
     st.lane = None;
     st.running = None;
+    st.saved.works(false);
+    st.unsaved = true;
     st.ticks = 0; // (what it cost is shown now, not at the next look)
     st.unseen = st.behind;
     st.set_running(false);
@@ -1183,7 +1185,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         Some(rest) => match st.paused_here(true) {
             Some(r) => Some((r, rest.trim().to_string())),
             None => {
-                let other = chuck_runtime::resume::load(&st.folder).and_then(|r| chat::known_by(&r.thread)).filter(|l| l.id != st.saved.id);
+                let other = chuck_runtime::resume::load(&st.folder).and_then(|r| chat::known_by(&r.thread)).filter(|l| l.id != st.saved.id && !l.elsewhere());
                 st.add(Entry::Card { kind: "Nothing to continue".into(), class: "gap-card".into(), text: match other {
                     Some(l) => format!("No job is paused in this conversation. One is in **{}**: open it in the list on the left.", chuck_core::escapes::plain(&l.title)),
                     None => "No job is paused here. Say what you'd like done.".into(),
@@ -1270,6 +1272,8 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         let _ = dtx.send(rt.run(job));
     }).expect("start the job thread");
     st.saved.history.push(("user".into(), text));
+    st.saved.works(true);
+    st.unsaved = true;
     st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, done: drx, started: Instant::now() });
     st.set_running(true);
     st.show_panel();
@@ -1295,6 +1299,7 @@ fn pump(st: &mut State, shared: &Shared) -> bool {
         }
         Ok(Err(e)) => {
             st.running = None;
+            st.saved.works(false);
             st.set_running(false);
             // it was never answered: the next message doesn't build on it
             st.saved.history.pop();

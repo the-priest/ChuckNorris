@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.14.2
+
+- **A job that was cut off can be carried on where you see it.** When Chuck was killed in the middle of a job, or the computer went off, the
+  list said "paused: open it and press Keep going", and there was nothing to press. The conversation says "Cut off" now, with what was
+  still to do and the button. Where nothing had been done yet it says that.
+- **The terminal remembers what you said while it worked.** What you answered to its questions, and what you typed meanwhile, was known in that
+  job only: "why blue?" afterwards met an AI that had never heard of blue. It is told of it now, as in the window.
+- **A conversation another window is working in says so.** It looked paused, and "Keep going" began the same job a second time.
+
 ## 19.14.1
 
 - **Other computers are reached whatever the user is called.** With a name of 15 to 21 letters (or a home folder that deep), ssh

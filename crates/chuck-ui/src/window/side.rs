@@ -23,7 +23,8 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     let here = st.file.clone();
     let home = chuck_sandbox::jail::home();
     let all: Vec<_> = listed(&q).map(|l| {
-        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m).or_else(|| l.paused().map(|_| Mark::Paused));
+        let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m)
+            .or_else(|| if l.elsewhere() { Some(Mark::Elsewhere) } else { l.paused().map(|_| Mark::Paused) });
         (l, mark)
     }).collect();
     let now: Vec<String> = std::iter::once(q.trim().is_empty().to_string())
@@ -60,6 +61,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         let col = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let is = match mark {
             Some(Mark::Works) => "\nChuck is at work here",
+            Some(Mark::Elsewhere) => "\nChuck is at work here, for another window",
             Some(Mark::Asks) => "\nChuck waits for your answer here",
             Some(Mark::New) => "\nThis is finished",
             Some(Mark::Paused) => "\nNot finished yet. Open it and press Keep going",
@@ -69,7 +71,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.set_valign(gtk::Align::Center);
             dot.add_css_class("chat-dot");
-            dot.add_css_class(match m { Mark::Works => "dot-works", Mark::Asks => "dot-asks", _ => "dot-new" });
+            dot.add_css_class(match m { Mark::Works | Mark::Elsewhere => "dot-works", Mark::Asks => "dot-asks", _ => "dot-new" });
             col.append(&dot);
         }
         let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();

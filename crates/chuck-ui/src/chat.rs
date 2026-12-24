@@ -116,6 +116,9 @@ pub struct Saved {
     /// it is: two may have the same conversation open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drafts: Vec<(String, String)>,
+    /// The window a job is at work for in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_work: Option<String>,
 }
 
 /// A window, by the process it is: its number, and when it began (the number
@@ -129,6 +132,15 @@ fn window_of(pid: u32) -> Option<String> {
 fn me() -> &'static str {
     static ME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ME.get_or_init(|| window_of(std::process::id()).unwrap_or_else(|| std::process::id().to_string()))
+}
+
+/// It was closed, or killed, or its computer went off.
+fn gone(w: &str) -> bool {
+    w != me() && w.split('-').next().and_then(|p| p.parse().ok()).and_then(window_of).as_deref() != Some(w)
+}
+
+fn elsewhere(w: Option<&str>) -> bool {
+    w.is_some_and(|w| w != me() && !gone(w))
 }
 
 /// The conversation as Markdown (/export): what was said, what Chuck
@@ -246,11 +258,26 @@ impl Saved {
     /// What a window that is gone left unsent is in this one's box from now
     /// on. -> the windows it was in.
     fn adopt(&mut self) -> Vec<String> {
-        let gone = |w: &str| w != me() && w.split('-').next().and_then(|p| p.parse().ok()).and_then(window_of).as_deref() != Some(w);
         let (ours, theirs): (Vec<_>, Vec<_>) = std::mem::take(&mut self.drafts).into_iter().partition(|d| d.0 == me() || gone(&d.0));
         self.drafts = theirs;
         self.set_draft(&ours.iter().map(|d| d.1.trim_end()).collect::<Vec<_>>().join("\n\n"));
         ours.into_iter().map(|d| d.0).filter(|w| w != me()).collect()
+    }
+
+    /// A job of this window begins in it, or is over.
+    pub fn works(&mut self, on: bool) {
+        self.at_work = on.then(|| me().into());
+    }
+
+    /// Another window is at work in it.
+    pub fn elsewhere(&self) -> bool {
+        elsewhere(self.at_work.as_deref())
+    }
+
+    /// A job was at work in it, and nobody is any more: it never came to write how it ended. True once.
+    /// (To be asked where this window has none in it either.)
+    pub fn was_cut_off(&mut self) -> bool {
+        !self.elsewhere() && self.at_work.take().is_some()
     }
 
     /// Nothing was asked in it and nothing done (a reminder that came up, a
@@ -346,7 +373,7 @@ fn salvage(text: &str) -> Option<Saved> {
         let i = text.find(&format!("\"{key}\":\""))? + key.len() + 3;
         serde_json::Deserializer::from_str(&text[i..]).into_iter::<String>().next()?.ok()
     };
-    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), ..Saved::default() };
+    let mut s = Saved { folder: one("folder").unwrap_or_default(), id: one("id").unwrap_or_default(), history: items(text, "history"), entries: items(text, "entries"), drafts: items(text, "drafts"), at_work: one("at_work"), ..Saved::default() };
     remembered(&mut s);
     (!s.entries.is_empty()).then_some(s)
 }
@@ -428,6 +455,10 @@ pub fn save(p: &Path, s: &Saved, kept: &mut Kept) -> bool {
             t.folder = s.folder.clone();
             t.drafts.retain(|d| !kept.adopted.contains(&d.0));
             t.set_draft(s.draft());
+            // (what another window does in it, that one says)
+            if !elsewhere(t.at_work.as_deref()) {
+                t.at_work = s.at_work.clone().filter(|w| w == me());
+            }
             if t.id.is_empty() {
                 t.id = s.id.clone();
             }
@@ -527,6 +558,8 @@ pub struct Listed {
     pub folder: String,
     pub modified: std::time::SystemTime,
     pub kind: Kind,
+    /// The window a job was at work for in it.
+    at_work: Option<String>,
     /// Lower-cased text to search in.
     hay: String,
 }
@@ -535,6 +568,11 @@ impl Listed {
     pub fn matches(&self, q: &str) -> bool {
         let q = q.trim().to_lowercase();
         q.is_empty() || q.split_whitespace().all(|w| self.hay.contains(w))
+    }
+
+    /// Another window is at work in it.
+    pub fn elsewhere(&self) -> bool {
+        elsewhere(self.at_work.as_deref())
     }
 
     /// The file of the job that was paused in it, if one was.
@@ -635,23 +673,23 @@ fn read_listed(path: &Path, kind: Kind, modified: std::time::SystemTime) -> Opti
         }
         let l = (|| {
             let raw = std::fs::read(path).ok()?;
-            let (id, title, folder, hay) = if kind == Kind::Python {
+            let (id, title, folder, hay, at_work) = if kind == Kind::Python {
                 let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
                 let s = from_python(&v);
                 let (t, hay) = summary(&s);
                 let t = v.get("title").and_then(|t| t.as_str()).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
                     .filter(|t| !t.is_empty()).unwrap_or(t);
-                (String::new(), t, s.folder, hay)
+                (String::new(), t, s.folder, hay, None)
             } else {
                 let s = read(&raw).0?;
                 if s.empty() {
                     return None;
                 }
                 let (t, hay) = summary(&s);
-                (s.id, t, s.folder, hay)
+                (s.id, t, s.folder, hay, s.at_work)
             };
             let hay = format!("{} {} {hay}", title.to_lowercase(), folder.to_lowercase());
-            Some(Listed { path: path.to_path_buf(), id, title, folder, modified, kind, hay })
+            Some(Listed { path: path.to_path_buf(), id, title, folder, modified, kind, at_work, hay })
         })();
         seen.borrow_mut().insert(path.to_path_buf(), (modified, l.clone()));
         l
@@ -863,7 +901,7 @@ mod tests {
                                       Entry::Did { tool: "bash".into(), arg: "ls".into(), ok: true, summary: "exit 0".into(), out: "a".into() },
                                       Entry::Note { kind: "warn".into(), text: "slow".into() },
                                       Entry::Card { kind: "DONE".into(), class: "done-card".into(), text: "ok".into(), opens: vec![] }],
-                        progress: Progress { finished: true, ..Default::default() }, drafts: vec![(me().into(), "and a wor".into())] };
+                        progress: Progress { finished: true, ..Default::default() }, drafts: vec![(me().into(), "and a wor".into())], at_work: None };
         // each in a file of its own
         let (one, two) = (file_for(&folder, &s), file_for(&folder, &Saved { id: "two".into(), ..s.clone() }));
         assert!(one != two && save_to(&one, &s) && !two.exists());

@@ -297,7 +297,10 @@ impl Session {
             }
             view.show(&e);
             match (&e, &self.keys) {
-                (Event::Ask { .. }, Some(k)) => k.ask(&view.st.bold(">"), false),
+                (Event::Ask { question, options, .. }, Some(k)) => {
+                    k.about(question, options);
+                    k.ask(&view.st.bold(">"), false);
+                }
                 (Event::Secret { .. }, Some(k)) => k.ask(&view.st.bold(">"), true),
                 (Event::Confirm { critical, always, .. }, Some(k)) => k.ask(&view.st.bold(&if *critical {
                     "type yes to run it, anything else to refuse >".to_string()
@@ -351,8 +354,11 @@ impl Session {
         };
         // (stopped in the middle of its words: it knows later what it had said)
         let said = if code == 0 || view.said.is_empty() { said } else { format!("{}\n\n{said}", view.said) };
-        if !ask.is_empty() {
-            self.history.push(("user".into(), ask.into()));
+        // (and what was said to it meanwhile)
+        let told = self.keys.as_ref().map(|k| k.told(report.unheard.as_deref().unwrap_or(""))).unwrap_or_default().join("\n");
+        let asked = [ask, &told].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+        if !asked.is_empty() {
+            self.history.push(("user".into(), asked));
         }
         self.history.push(("lead".into(), said));
         self.unheard = report.unheard.clone().filter(|_| code == 0);

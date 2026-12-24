@@ -22,6 +22,10 @@ temporary files are kept in a folder with a long name, the browser didn't start.
 **Undo knows which repository it was.** When one in your project had been deleted and cloned anew at the same place, going back could give the
 old files the new one's history. It gives back the right one now.
 
+**A job that was cut off goes on where you see it.** If Chuck was killed in the middle, or the computer went off, open the conversation:
+it says so, and "Keep going" carries on from the last step. The terminal version also remembers later what you told it while it
+worked.
+
 Everything is in the [changelog](https://github.com/the-priest/ChuckNorris/blob/main/CHANGELOG.md). What came just before, thinking effort,
 fifty thousand lines in one go, pictures full screen and pasted screenshots, is on the
 [page of 19.13](https://github.com/the-priest/ChuckNorris/releases/tag/v19.13.2).

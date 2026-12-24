@@ -127,7 +127,7 @@ fn one(seed: u64) -> Result<String, String> {
     let cfg = RuntimeConfig {
         access,
         store: dir.join("store"), data: dir.join("data"), resume_dir: Some(dir.join("resume")), checkpoints: (d.roll(2) == 0).then(|| dir.join("cp")),
-        native_tools: d.roll(3) == 0, persist: d.roll(2) == 0, check_facts: true, find_cause: true, think_when_stuck: 500, think_to_plan: true, debug: d.roll(4) == 0,
+        native_tools: d.roll(3) == 0, persist: d.roll(2) == 0, skills_auto: seed.is_multiple_of(2), check_facts: true, find_cause: true, think_when_stuck: 500, think_to_plan: true, debug: d.roll(4) == 0,
         context_chars: [30_000, 120_000, 1_200_000][d.roll(3)], job_quota: chuck_core::Quota::tokens([60_000, 300_000, 900_000][d.roll(3)]),
         ask_wait: Duration::from_millis(80), cmd_timeout: Duration::from_secs(4), outage_wait: Duration::from_millis(100), ..RuntimeConfig::default()
     };
@@ -140,7 +140,7 @@ fn one(seed: u64) -> Result<String, String> {
         let (steer, typed) = channel();
         let (answer, answers) = channel();
         let stop = Arc::new(AtomicBool::new(false));
-        let mut job = Job::new(["fix a.py", "what is in here?", "make a report of b.txt", ""][if go == 0 { d.roll(3) } else { 3 }], &proj);
+        let mut job = Job::new(["fix a.py, it crashes", "what is in here?", "make a report of b.txt as a word document", ""][if go == 0 { d.roll(3) } else { 3 }], &proj);
         (job.stop, job.steer, job.answers, job.resume) = (stop.clone(), Some(typed), (d.roll(2) == 0).then_some(answers), resume.take());
         let rt = Runtime::new(model.clone(), cfg.clone(), Events(Some(etx)));
         std::thread::Builder::new().name(format!("job-{seed}")).spawn(move || {

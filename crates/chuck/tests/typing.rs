@@ -244,3 +244,70 @@ fn a_terminal_that_can_do_nothing_still_works() {
     assert_eq!(c.ends(), 0);
     std::fs::remove_dir_all(&h).unwrap();
 }
+
+/// A home with an AI that asks for a colour, runs something, and is done; all it is sent is kept in `sent`.
+fn home_that_asks(name: &str) -> PathBuf {
+    let h = home(name);
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", l.local_addr().unwrap());
+    let s = json!({"provider": "custom", "providers": {"custom": {"base": base, "key": "k", "model": "m"}}, "tts": false, "access": "full"});
+    std::fs::write(h.join(".config/chucknorris/settings.json"), s.to_string()).unwrap();
+    let (sent, mut n) = (h.join("sent"), 0);
+    std::thread::spawn(move || for mut c in l.incoming().flatten() {
+        let (mut b, mut buf) = (Vec::new(), [0; 65536]);
+        let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+        let t = loop {
+            let got = c.read(&mut buf).unwrap_or(0);
+            b.extend_from_slice(&buf[..got]);
+            let t = String::from_utf8_lossy(&b).into_owned();
+            let long = t.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|n| n.trim().parse::<usize>().ok())).unwrap_or(0);
+            if got == 0 || t.split_once("\r\n\r\n").is_some_and(|(_, body)| body.len() >= long) {
+                break t;
+            }
+        };
+        if t.starts_with("GET") {
+            let list = r#"{"data":[{"id":"m"}]}"#;
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len());
+            continue;
+        }
+        n += 1;
+        let _ = File::options().create(true).append(true).open(&sent).and_then(|mut f| writeln!(f, "{}", t.split_once("\r\n\r\n").map_or("", |t| t.1)));
+        let say = if t.contains("and now the gate") { "The gate is done too." } else {
+            ["```ask\nWhich colour shall it be?\n- Blue :: like the sky\n- Red\n```", "```bash\nsleep 3; echo wet\n```", "It is painted."][n.min(3) - 1]
+        };
+        let bit = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": say}, "finish_reason": null}]});
+        let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 9}});
+        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {bit}\n\ndata: {end}\n\ndata: [DONE]\n\n");
+    });
+    h
+}
+
+/// What was answered and said while a job worked is known in the jobs after it, as in the window.
+#[test]
+fn what_you_said_meanwhile_is_known_later() {
+    let h = home_that_asks("meanwhile");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.key("paint the fence\r");
+    c.wait("Which colour shall it be?", 1);
+    c.wait("Red", 1);
+    std::thread::sleep(Duration::from_millis(300));
+    c.key("1\r");
+    c.wait("sleep 3", 1);
+    c.key("be quick about it\r");
+    c.wait("told Chuck", 1);
+    c.wait("It is painted.", 1);
+    c.wait(" tokens · ", 1); // (it is over)
+    c.open_after(" tokens · ");
+    c.key("and now the gate\r");
+    c.wait("The gate is done too.", 1);
+    c.wait(" tokens · ", 2);
+    c.open_after(" tokens · ");
+    let sent = std::fs::read_to_string(h.join("sent")).unwrap();
+    let last = sent.lines().find(|l| l.contains("and now the gate")).unwrap();
+    for said in ["paint the fence", "(you asked: Which colour shall it be?) Blue", "(while you worked I said:) be quick about it", "It is painted."] {
+        assert_eq!(last.matches(said).count(), 1, "{said}: {last}");
+    }
+    c.key("\x04");
+    assert_eq!(c.ends(), 0);
+    std::fs::remove_dir_all(&h).unwrap();
+}

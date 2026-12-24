@@ -42,6 +42,8 @@ pub(super) enum Mark {
     Works,
     /// It waits for your answer.
     Asks,
+    /// A job of another window works in it.
+    Elsewhere,
     /// Its job ended while you were elsewhere.
     New,
     /// Its job isn't finished, and nobody is at it.
@@ -148,8 +150,14 @@ impl State {
             self.folder = folder;
             let (saved, kept) = read.unwrap_or_default();
             (self.saved, self.kept, self.file) = (saved.known(), kept, file);
+            let cut = self.saved.was_cut_off();
             self.redraw();
             self.panel.restore(&self.saved.progress);
+            if cut {
+                self.cut_off();
+            } else if self.saved.elsewhere() {
+                self.toast("Chuck is at work here, for another window");
+            }
         }
         self.fill_box();
         if let Some(pics) = self.unsent_pics.remove(&self.saved.id) {
@@ -193,9 +201,18 @@ impl State {
     /// Another window went on in this conversation: what was said there is
     /// here too (not while a job of this window writes in it).
     pub(super) fn catch_up(&mut self) {
-        if self.running.is_some() || !self.kept.more_in(&self.file) {
+        if self.running.is_some() {
             return;
         }
+        if self.kept.more_in(&self.file) {
+            self.read_again();
+        }
+        if self.saved.was_cut_off() {
+            self.cut_off();
+        }
+    }
+
+    fn read_again(&mut self) {
         self.save();
         let Some((saved, kept)) = chat::load(&self.file) else { return };
         let news = saved.entries != self.saved.entries;
@@ -233,6 +250,21 @@ impl State {
         refresh_chats(self, shared);
     }
 
+    /// The window its job worked for was killed, or the computer went off: it says so, and can go on from there.
+    fn cut_off(&mut self) {
+        self.unsaved = true;
+        let was = "Chuck was closed in the middle of this, or the computer went off.";
+        let left = self.paused_here(false).map(|r| r.plan.into_iter().filter(|s| !s.1).map(|s| s.0).collect::<Vec<_>>());
+        self.saved.history.push(("lead".into(), format!("[{was} It isn't finished.]")));
+        self.add(match left {
+            Some(l) => Entry::Paused { head: "Cut off".into(), text: if l.is_empty() { was.into() } else {
+                format!("{was}\n\nStill to do:\n{}", l.iter().map(|s| format!("- {}", crate::sentence(s))).collect::<Vec<_>>().join("\n"))
+            } },
+            None => Entry::Card { kind: "Cut off".into(), class: "gap-card".into(), text: format!("{was} Nothing was done yet. Send your message again to get an answer."), opens: vec![] },
+        });
+        self.save();
+    }
+
     /// A fresh conversation here.
     pub(super) fn new_chat(&mut self, shared: &Shared) {
         if self.running.is_some() || !self.saved.entries.is_empty() {
@@ -258,6 +290,9 @@ impl State {
     /// terminal, or one that is gone).
     pub(super) fn paused_here(&self, any: bool) -> Option<chuck_runtime::resume::Resume> {
         use chuck_runtime::resume;
+        if self.saved.elsewhere() {
+            return None; // (it is at work, and only looks paused)
+        }
         resume::load_of(&self.folder, &self.saved.id)
             // (as an older Chuck kept it)
             .or_else(|| resume::load_of(&self.folder, "").filter(|_| any || matches!(self.saved.entries.last(), Some(Entry::Paused { .. }))))
@@ -272,7 +307,7 @@ impl State {
             return None;
         }
         let r = resume::load(&self.folder).filter(|r| r.thread != self.saved.id && !self.away.iter().any(|t| t.running.is_some() && t.saved.id == r.thread))?;
-        chat::known_by(&r.thread)
+        chat::known_by(&r.thread).filter(|l| !l.elsewhere())
     }
 
     /// Stop the job of the conversation kept in `file`.

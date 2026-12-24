@@ -2,6 +2,7 @@
 //! and secrets, which are never shown.
 
 use crate::edit::{width, Bit, Did, Drawn, Editor};
+use chuck_runtime::{lead::picked, Choice};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -230,6 +231,10 @@ struct Line {
     chat: bool,
     answers: Option<Sender<String>>,
     steer: Option<Sender<String>>,
+    /// What is asked now, and the ways to go it offers (nothing that is typed hidden).
+    question: Option<(String, Vec<Choice>)>,
+    /// What the user said while the job worked, each with what it was said to.
+    told: Vec<(String, String)>,
     /// Keys one by one, and the line drawn; or lines as the terminal gives them.
     keys: bool,
     color: bool,
@@ -357,6 +362,10 @@ impl Line {
     fn said(&mut self, t: String, tx: &Sender<Option<String>>) {
         match (self.to, &self.answers, &self.steer) {
             (To::Answer, Some(a), _) => {
+                if let Some((q, options)) = self.question.take().filter(|_| !t.trim().is_empty() && !self.hidden) {
+                    let said = picked(&t, &options).map_or_else(|| t.trim().to_string(), |o| o.label.clone());
+                    self.told.push((t.clone(), format!("(you asked: {}) {said}", chuck_core::evidence::clip(&q.split_whitespace().collect::<Vec<_>>().join(" "), 300))));
+                }
                 let _ = a.send(t);
                 self.asked();
             }
@@ -372,8 +381,11 @@ impl Line {
                 let _ = tx.send(Some(t));
                 self.quietly("  (that comes when this is done; /stop stops it)");
             }
-            (To::Steer, _, Some(s)) if !t.is_empty() => match s.send(t) {
-                Ok(()) => self.quietly("  (told Chuck: it reads this before its next step)"),
+            (To::Steer, _, Some(s)) if !t.is_empty() => match s.send(t.clone()) {
+                Ok(()) => {
+                    self.told.push((t.clone(), format!("(while you worked I said:) {}", t.trim())));
+                    self.quietly("  (told Chuck: it reads this before its next step)");
+                }
                 // (the job was over in that moment: it is the next thing to do)
                 Err(e) => { let _ = tx.send(Some(e.0)); }
             },
@@ -388,6 +400,7 @@ impl Line {
     fn asked(&mut self) {
         self.to = To::Steer;
         self.hidden = false;
+        self.question = None;
         let mut t = std::mem::take(&mut self.aside);
         t.extend(self.ed.take());
         self.ed.put(t);
@@ -446,7 +459,7 @@ impl Keys {
         }
         let line = Arc::new(Mutex::new(Line {
             live: None, job: 0, ed, to: To::Request, prompt: String::new(), open: false, hidden: false, aside: vec![], drawn: None, leaving: false,
-            folder: folder.to_path_buf(), chat, answers: None, steer: None, keys, color: crate::look::colours(),
+            folder: folder.to_path_buf(), chat, answers: None, steer: None, question: None, told: vec![], keys, color: crate::look::colours(),
         }));
         let k = Keys { line, requests: Arc::new(Mutex::new(rx)) };
         k.lock().mode();
@@ -555,6 +568,7 @@ impl Keys {
     pub fn job(&self, answers: Sender<String>, steer: Sender<String>) {
         let mut l = self.lock();
         (l.to, l.answers, l.steer) = (To::Steer, Some(answers), Some(steer));
+        l.told.clear();
         l.job += 1;
         l.mode();
         l.draw();
@@ -624,6 +638,16 @@ impl Keys {
             l.asked();
         }
         (l.to, l.answers, l.steer, l.live) = (To::Request, None, None, None);
+    }
+
+    /// What was said to the last job while it worked, as it is told of it later. `again`: what it didn't hear, and hears next.
+    pub fn told(&self, again: &str) -> Vec<String> {
+        std::mem::take(&mut self.lock().told).into_iter().filter(|(t, _)| !again.contains(t.trim())).map(|(_, line)| line).collect()
+    }
+
+    /// The question that is asked next, and the ways to go it offers.
+    pub fn about(&self, question: &str, options: &[Choice]) {
+        self.lock().question = Some((question.to_string(), options.to_vec()));
     }
 
     /// Chuck asks something: the next line is the answer.
