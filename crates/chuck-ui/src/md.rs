@@ -310,6 +310,92 @@ pub fn beginning(text: &str) -> Option<String> {
     long.then(|| format!("{}{}…{end}", t.trim_end(), if open.is_some() { "\n" } else { " " }))
 }
 
+/// The first `n` characters of a reply that is still coming, as far as they can be shown: up to the end of a word, and
+/// not in the middle of what stands between two marks. A `**` whose other half isn't there yet would be seen as two stars.
+pub fn so_far(text: &str, n: usize) -> &str {
+    let mut at = text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+    if at < text.len() && !text[at..].starts_with(char::is_whitespace) {
+        // (some languages have no spaces)
+        at = text[..at].char_indices().rev().take(24).find(|(_, c)| c.is_whitespace()).map_or(at, |(i, _)| i);
+    }
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[line..].find('\n').map_or(text.len(), |i| line + i);
+    let l = text[line..at].trim_start();
+    // a row of a table, the line that opens a block, a mark without its words: all of it, or nothing yet
+    let row = |l: &str| l.trim_start().starts_with('|');
+    let opens = fence(text[line..end].trim_start()).is_some() || !l.is_empty() && l.len() < 3 && l.chars().all(|c| c == '`');
+    let whole = at == end && end < text.len() || !(row(l) || opens || l.trim_end().chars().all(|c| "#>-*+.0123456789 \t".contains(c)));
+    if !whole || row(l) {
+        let t = text[..if whole { at } else { line }].trim_end_matches('\n');
+        // (the first row of a table is one once the line below it has come)
+        let last = t.rfind('\n').map_or(0, |i| i + 1);
+        return if row(&t[last..]) && !row(t[..last].lines().last().unwrap_or("")) { t[..last].trim_end_matches('\n') } else { t };
+    }
+    // (in a block of code a star is a star)
+    let mut open = None;
+    for l in text[..line].lines() {
+        match open {
+            Some(n) => if ends(l, n) { open = None },
+            None => open = fence(l.trim_start()),
+        }
+    }
+    if open.is_some() || opens {
+        return &text[..at];
+    }
+    for _ in 0..6 {
+        let Some((from, mark)) = half(&text[line..at]) else { break };
+        // its other half has come: up to there
+        let after = (line + from + mark.len()).max(at.min(end));
+        let close = if mark == "[" { ")" } else { mark };
+        match text[after..end].find(close) {
+            Some(i) if mark != "[" || text[line + from..after + i].contains("](") => at = after + i + close.len(),
+            _ => return text[..line + from].trim_end_matches(' '),
+        }
+    }
+    &text[..at]
+}
+
+/// The first mark in a line that has no other half: where it is, and which.
+fn half(l: &str) -> Option<(usize, &'static str)> {
+    let mut open: Vec<(usize, &'static str)> = Vec::new();
+    let mut i = 0;
+    let mut before = ' ';
+    while let Some(c) = l[i..].chars().next() {
+        let code = open.last().is_some_and(|o| o.1 == "`");
+        let mark = if l[i..].starts_with('`') { Some("`") } else if code { None } else {
+            ["**", "~~", "*", "["].into_iter().find(|m| l[i..].starts_with(m))
+        };
+        match mark {
+            Some("[") => {
+                let link = l[i..].find(']').map(|e| (e, l[i + e + 1..].starts_with('('), l[i + e + 1..].contains(')')));
+                match link {
+                    Some((e, true, true)) => {
+                        i += e + 1 + l[i + e + 1..].find(')').unwrap_or(0);
+                    }
+                    Some((_, false, _)) if !l.ends_with(']') => {}
+                    _ => return Some(open.first().copied().unwrap_or((i, "["))),
+                }
+            }
+            Some(m) => {
+                let word = l[i + m.len()..].chars().next().is_some_and(|c| !c.is_whitespace());
+                if let Some(p) = open.iter().rposition(|o| o.1 == m) {
+                    open.truncate(p);
+                } else if m == "`" || (word || i + m.len() == l.len()) && !before.is_alphanumeric() && before != '\\' {
+                    open.push((i, m));
+                }
+                i += m.len();
+                before = '*';
+                continue;
+            }
+            None => {}
+        }
+        let c = if i < l.len() { l[i..].chars().next().unwrap_or(c) } else { break };
+        before = c;
+        i += c.len_utf8();
+    }
+    open.first().copied()
+}
+
 /// Parse a reply.
 pub fn parse(text: &str) -> Vec<Part> {
     // (no holes: a news page's empty lines, a model's endless ones)
@@ -438,6 +524,36 @@ pub fn parse(text: &str) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
+    /// However much of a reply is shown while it comes, no mark is seen that will be gone in the next moment.
+    #[test]
+    fn what_flows_shows_no_half_marks() {
+        let t = "Here is **what I found** in `src/a b.rs` and *two* more, see [the docs](https://a.org/x-y).\n\n## The heading **here**\n\n- one `x *y* z`\n- **two** 3 * 4 * 5\n\n\
+            | a | b |\n|---|---|\n| **c d** | e |\n\n```python\nx = a ** b\nprint('`')\n```\n\nA list[0] and 2 ** 3, and 漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字。 The end of **it all**.";
+        let all = t.chars().count();
+        let mut longest = 0;
+        for n in 0..=all {
+            let s = super::so_far(t, n);
+            assert!(t.starts_with(s), "{s:?}");
+            for p in super::parse(s) {
+                let shown = match p {
+                    super::Part::Prose(p) | super::Part::Heading { text: p, .. } => p,
+                    super::Part::List(l) => l.into_iter().map(|i| i.2).collect::<Vec<_>>().join("\n"),
+                    _ => continue,
+                };
+                let bare = shown.replace("3 * 4 * 5", "").replace("3 * 4 *", "").replace("3 * 4", "").replace("3 *", "").replace("2 ** 3", "").replace("2 **", "").replace("x *y* z", "");
+                assert!(!bare.contains(['*', '`', '#', '|']) && !bare.contains("[the"), "at {n}: {bare:?} of {s:?}");
+            }
+            longest = longest.max(s.len());
+        }
+        assert_eq!(super::so_far(t, all), t);
+        assert_eq!(super::so_far("Some words here", 7), "Some");
+        for n in [9, 99] {
+            assert_eq!(super::so_far("a **bold thing", n), "a", "its other half hasn't come");
+        }
+        assert_eq!(super::so_far("a\n\n``", 99), "a", "a block begins there");
+        assert_eq!(super::so_far("a **bold thing** b", 9), "a **bold thing**");
+    }
+
     #[test]
     fn escaped_marks_are_drawn_as_what_they_are() {
         let one = |s: &str| match &super::parse(s)[..] { [super::Part::Prose(p)] => p.clone(), o => panic!("{s}: {o:?}") };

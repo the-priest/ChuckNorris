@@ -284,6 +284,7 @@ struct State {
     marked: RefCell<Vec<(PathBuf, Mark)>>,
     /// Where the open conversation is shown, and whether the view follows its end.
     stage: adw::Clamp,
+    glide: crate::glide::Glide,
     follow: Rc<Cell<bool>>,
     /// What has to stay where it is while something comes above it.
     hold: Hold,
@@ -304,7 +305,7 @@ struct State {
     /// written), so the conversation keeps only what was said and done.
     live_cards: Vec<gtk::Box>,
     /// The reply being written, as it comes.
-    typing: Option<Reply>,
+    typing: Option<Flowing>,
     /// The same, for the reply that is about to be added: it is on the screen, whole.
     grown: Option<Reply>,
     /// What was found or seen, until the line that says how it was looked for is there: it goes under that.
@@ -659,7 +660,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             if st.is_lead(id) {
                 st.unhold();
                 let model = st.models.get(&id).cloned().unwrap_or_default();
-                st.grown = st.typing.take();
+                st.grown = st.typing.take().and_then(Flowing::done);
                 clear_live(st);
                 // (said again word for word, with nothing done between: once is enough)
                 if !matches!(st.saved.entries.last(), Some(Entry::Lead { text: t, .. }) if t.trim() == text.trim()) {
@@ -677,10 +678,11 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
             match &mut st.typing {
-                Some(r) => r.show(&text),
+                Some(r) => r.to(&text),
                 None => {
-                    let mut r = Reply::new();
-                    r.show(&text);
+                    let r = Flowing::new();
+                    r.to(&text);
+                    crate::glide::arrives(&r.row);
                     st.append(&r.row);
                     st.typing = Some(r);
                 }
@@ -1619,7 +1621,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     // the conversation
     let transcript = transcript();
     let clamp = adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&transcript).build();
-    let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
+    let glide = crate::glide::Glide::new(&clamp);
+    let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&glide).vexpand(true).build();
     scroller.add_css_class("chat-scroll");
     // follow the conversation while you're at the bottom; stay where you are when you scrolled up
     // to read, with a button back down
@@ -1651,10 +1654,12 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     // (between working out where things go and painting them: the end is never seen to slip away and
     // come back, whatever grew: the talk, the message box, the window)
-    let (s3, h3) = (stick.clone(), hold.clone());
+    let (s3, h3, g3) = (stick.clone(), hold.clone(), glide.clone());
     scroller.connect_realize(move |w| {
         let Some(clock) = w.frame_clock() else { return };
-        let (w, s, h) = (w.downgrade(), s3.clone(), h3.clone());
+        let (w, s, h, g) = (w.downgrade(), s3.clone(), h3.clone(), g3.clone());
+        // how much was above the view at the end, and how large the view was
+        let was = Cell::new((0.0, 0.0));
         clock.connect_layout(move |_| {
             let Some(w) = w.upgrade().filter(|w| w.is_mapped()) else { return };
             let a = w.vadjustment();
@@ -1662,9 +1667,18 @@ pub fn build(app: &adw::Application, opts: Options) {
                 if let Some(now) = height_in(&part, &w) {
                     a.set_value(a.value() + now - y);
                 }
-            } else if s.get() && a.upper() - a.page_size() - a.value() > 0.5 {
-                a.set_value(a.upper() - a.page_size());
+            } else if s.get() {
+                let (end, page) = ((a.upper() - a.page_size()).max(0.0), a.page_size());
+                if end - a.value() > 0.5 {
+                    a.set_value(end);
+                }
+                let (before, size) = was.replace((end, page));
+                if page == size {
+                    g.moved(end - before, page);
+                }
+                return;
             }
+            was.set((0.0, -1.0));
         });
     });
     let asked = Asked::default();
@@ -1763,7 +1777,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     belt.set_margin_end(16);
     belt.set_visible(false);
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    line.set_margin_start(6);
+    // (its first letter over the first one of what you type)
+    line.set_margin_start(16);
+    line.set_margin_end(16);
     line.set_height_request(22);
     line.append(&status);
     let bottom = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -1954,7 +1970,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
     let shared: Shared = Rc::new(RefCell::new(State {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
-        marked: RefCell::new(Vec::new()), stage: clamp, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
+        marked: RefCell::new(Vec::new()), stage: clamp, glide, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
         models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
         pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),

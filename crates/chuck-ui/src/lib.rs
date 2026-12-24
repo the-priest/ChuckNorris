@@ -8,6 +8,7 @@ mod chat;
 mod code;
 mod fonts;
 mod formula;
+mod glide;
 mod glyphs;
 mod icons;
 mod md;
@@ -43,6 +44,17 @@ pub(crate) fn shown(s: &str) -> std::borrow::Cow<'_, str> {
 /// Is it written from right to left? Its first letter says.
 pub(crate) fn from_right(text: &str) -> bool {
     text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'))
+}
+
+/// It begins with a capital, unless it begins with a name: `parse('') returns []`, `src/a.rs is there`, `npm test passes`.
+pub(crate) fn sentence(s: &str) -> String {
+    const NAMES: &[&str] = &["git", "npm", "npx", "pip", "pytest", "cargo", "docker", "curl", "ssh", "node", "python", "apt", "sudo", "systemctl", "ffmpeg", "nginx", "bash", "chuck"];
+    let word = s.split_whitespace().next().unwrap_or_default().trim_end_matches([',', ':', '.', ';', '!', '?']);
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) if !NAMES.contains(&word) && word.chars().all(|c| c.is_lowercase() || "'’-".contains(c)) => f.to_uppercase().collect::<String>() + c.as_str(),
+        _ => s.to_string(),
+    }
 }
 
 /// `2026-12-23 11:38` as people say it: today at 11:38, yesterday at 9:05, 3 Dec at 17:20.
@@ -146,6 +158,14 @@ pub fn run(mut opts: Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_line_begins_with_a_capital_and_a_name_stays() {
+        for (s, is) in [("the disk has room: yes", "The disk has room: yes"), ("it's there", "It's there"), ("éteindre", "Éteindre"), ("", ""), ("parse('') returns []", "parse('') returns []"),
+                        ("src/a.rs is there", "src/a.rs is there"), ("npm test passes", "npm test passes"), ("iPhone is found", "iPhone is found"), ("3 left", "3 left"), ("done.", "Done.")] {
+            assert_eq!(super::sentence(s), is);
+        }
+    }
+
     #[test]
     fn a_moment_as_people_say_it() {
         for (t, is) in [("2026-12-23 11:38", "today at 11:38"), ("2026-12-22 09:05", "yesterday at 9:05"), ("2026-12-03 00:20", "3 Dec at 0:20"), ("2025-01-10 17:00", "10 Jan 2025 at 17:00"), ("soon", "soon"), ("2026-13-01 10:00", "2026-13-01 10:00")] {

@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 780 tests in 87 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 790 tests in 89 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -33,11 +33,12 @@ in the last column makes them go on for hours.
 | [`line`](../crates/chuck-runtime/tests/line.rs) | An AI that works well, at the other end of a terrible line: replies that break off anywhere, pieces that arrive damaged, services that give up halfway and say so in twenty ways, and an AI that begins again when it is asked to go on. | Every command ran whole, in its turn, once. Every file is as it was written, to the last letter | `CHUCK_LINE_ROUNDS=5000` |
 | [`guard`](../crates/chuck-runtime/tests/guard.rs), [`goes`](../crates/chuck-runtime/src/guard/goes.txt) | An AI that does whatever a web page tells it, and 190 commands of which it is known what they send away. Packages that don't exist, came out yesterday, or whose index is broken, angry or silent. Keys written, committed and pushed in one breath. A user who edits the same files in the same second. | Nothing leaves before the user has said yes, no key gets out, no edit is lost. And no question where there is no reason for one | |
 | [`skills`](../crates/chuck-runtime/tests/skills.rs) | Jobs with skills: broken ones, 800 at once, a project whose skill claims the user agreed to everything, archives that try to write elsewhere, a job so long that its beginning is dropped. | The skill is in every request to the end, none opens a door, a bad one is named, an ordinary sentence starts none | |
-| [`asks`](../crates/chuck-runtime/src/skills/asks.txt) | 1,341 things people ask, typed in a hurry, each with the skill that is right for it. More than 300 are everyday things that need none. | Every single one gets the right skill, and the everyday ones get none | |
+| [`asks`](../crates/chuck-runtime/src/skills/asks.txt) | 1,346 things people ask, typed in a hurry, each with the skill that is right for it. More than 300 are everyday things that need none. | Every single one gets the right skill, and the everyday ones get none | |
 | [`skillful`](../crates/chuck-ui/tests/skillful.rs) | The Skills page and the list after `/`, by hand: search with typos, read, switch off and on, pick with the keys, send. | It does what it says, and what is sent has the skill with it | |
 | [`fuzz_text`](../crates/chuck-runtime/tests/fuzz_text.rs), [`fuzz_readers`](../crates/chuck-runtime/tests/fuzz_readers.rs), `broken` | Everything that reads what others wrote gets it cut, doubled, mixed and damaged: answers, web pages, mail, calendars, Word, Excel and PDF files. | No crash, no waiting for seconds | `CHUCK_FUZZ=50`, `CHUCK_BROKEN=20000` |
 | [`parity`](../crates/chuck-sandbox/tests/parity.rs) | 1,371 commands, each with a fixed verdict: harmless, dangerous, or never without your yes. | Not one verdict differs | |
 | [`asking`](../crates/chuck-ui/tests/asking.rs) | Chuck asks for a choice, a key and a yes in a conversation of 400 messages, while you follow the end and while you read further up. | In every single picture that is painted, the view is where it was | |
+| [`smooth`](../crates/chuck-ui/tests/smooth.rs) | An AI writes a long answer in lumps of a hundred letters and more, as services send them, and every single picture the window paints is looked at. | The words flow in instead of jumping, no `**` or half a table is ever seen, the page glides, and its end is never out of sight | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with
@@ -65,6 +66,8 @@ test:
 - Some long replies took minutes to read, and the window would have stood still. Found by the first version of `tongues`.
 - Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.
 - Stop didn't reach what ran as root.
+- On a slow disk, with several Chucks at work, one could wait for its turn in vain, write all the same, and a reminder or a cost of
+  another was gone. A slow day of GitHub's own computers found that one.
 
 ## What they don't show
 

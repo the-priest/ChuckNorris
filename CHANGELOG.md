@@ -1,5 +1,19 @@
 # Changelog
 
+## 19.11.0
+
+- **Words flow.** An answer is written on in front of you, word by word, however big the lumps are in which the service sends it. No `**`, no half
+  link and no half table shows on the way.
+- **The conversation glides** when it makes room for something new, and what is new fades in. It used to jump by a line or a whole card at a time.
+  With animations switched off in your desktop, everything is there at once, as before.
+- One hand for all icons: the pencils, eyes, arrows and magnifying glasses in Settings, menus and search fields were GTK's own and are Chuck's now.
+- Fields where Chuck asks you something, search fields, headings, switches and buttons line up, and look the same everywhere. Goals and steps begin
+  with a capital letter. The row about this computer says what is wrong in few words, and when it was checked.
+- **A reminder, a cost or something remembered can't get lost on a slow disk** when several Chucks write at once. One that waited three seconds for
+  its turn wrote all the same. Now they take turns, and nobody waits in vain.
+- **What you change in Settings and what a terminal changes meanwhile both stay.** Closing Settings wrote back everything as it was when opened.
+- "Make me a little web app to track my workouts" is about an app: Chuck took its training skill for it.
+
 ## 19.10.2
 
 - **Half a command is never run.** When a reply breaks off in the middle, half of `rm -rf ~/old/cache` is `rm -rf ~/old`. What of a call has

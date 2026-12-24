@@ -609,7 +609,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let devices = devices_page(shared);
     let skills = skills::page(shared);
 
-    let web = page("Web", "web", "search");
+    let web = page("Web", "web", "globe");
     let research = adw::PreferencesGroup::builder().title("Research")
         .description("Where Chuck searches the web, and how it reads pages.").build();
     let searx = adw::EntryRow::builder().title("Address of your own SearXNG, if you have one")
@@ -865,7 +865,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         gtk::FileLauncher::new(Some(&f)).launch(None::<&gtk::Window>, gtk::gio::Cancellable::NONE, |_| {});
     });
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    buttons.set_margin_top(8);
+    buttons.set_margin_top(12);
     buttons.append(&reload);
     buttons.append(&open);
     let mcp_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -878,7 +878,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
 
     let about_page = page("About", "about", "info");
     let updates = adw::SwitchRow::builder().title("Look for new versions")
-        .subtitle("Every few hours. When there is one, a row on the left says so, and a click puts it in")
+        .subtitle("A row on the left says when there is one, and a click puts it in")
         .active(s.map.get("check_updates").and_then(|v| v.as_bool()) != Some(false)).build();
     let about = adw::PreferencesGroup::new();
     let head = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -924,9 +924,11 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         });
     }
     let sh = shared.clone();
+    // (as it was when this was opened: what isn't touched here isn't written, whatever a terminal did to it since)
+    let opened = s.clone();
     dialog.connect_closed(move |_| {
         let before = account::account(&Settings::load()).ok();
-        let mut s = Settings::load();
+        let mut s = opened.clone();
         save_ai(&mut s);
         save_jobs(&mut s);
         s.set("searx_url", searx.text().trim().into());
@@ -945,6 +947,9 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         s.set("voice_autosend", autosend.is_active().into());
         s.set("voice_language", tongues[tongue.selected() as usize].0.clone().into());
         let saved = s.save();
+        if saved.is_ok() {
+            s = Settings::load();
+        }
         let mut st = sh.borrow_mut();
         if let Err(e) = saved {
             st.ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Settings weren't saved: {e}")));
@@ -954,7 +959,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
             load_models(&mut st);
         }
         st.refresh_header();
-        let on = tts.is_active();
+        let on = s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(tts.is_active());
         let speaker = st.ui.speaker.clone();
         drop(st);
         speaker.set_active(on);

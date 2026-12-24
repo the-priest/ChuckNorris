@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What couldn't be written, and why.
 static TROUBLE: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
@@ -97,19 +97,76 @@ pub fn read_json(path: &Path) -> Option<Value> {
     v
 }
 
+/// A file held for a change; let go when it is dropped.
+pub struct Held {
+    _lock: std::fs::File,
+    path: PathBuf,
+}
+
+thread_local! {
+    /// What this thread let go of last, and when.
+    static LET_GO: std::cell::RefCell<Option<(PathBuf, Instant)>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let path = std::mem::take(&mut self.path);
+        let _ = LET_GO.try_with(|l| *l.borrow_mut() = Some((path, Instant::now())));
+    }
+}
+
+/// Longer than `wait_lock` sleeps between two looks.
+const A_TURN: Duration = Duration::from_millis(8);
+
 /// Hold `path` for a change (read, change, write) that no other Chuck may
-/// come between; let go when it is dropped. It waits three seconds at most.
-pub fn hold(path: &Path) -> Option<std::fs::File> {
+/// come between; let go when it is dropped. None: whoever has it has been
+/// stuck for a quarter of a minute (a change takes a moment, on a slow disk
+/// a second), or nothing can be written there.
+pub fn hold(path: &Path) -> Option<Held> {
+    // (who has just had it lets those who wait go first: they'd never get it from one that takes it again and again)
+    let just = LET_GO.with(|l| l.borrow().as_ref().filter(|l| l.0 == path).map(|l| l.1.elapsed()));
+    if let Some(rest) = just.and_then(|t| A_TURN.checked_sub(t)) {
+        std::thread::sleep(rest);
+    }
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     let f = std::fs::File::options().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
-    crate::wait_lock(&f, Duration::from_secs(3)).then_some(f)
+    crate::wait_lock(&f, Duration::from_secs(15)).then(|| Held { _lock: f, path: path.to_path_buf() })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a slow disk every change takes long, and one that has much to change takes the file again at once.
+    #[test]
+    fn everybody_gets_a_turn() {
+        use std::sync::atomic::AtomicBool;
+        let d = std::env::temp_dir().join(format!("chuck-turns-{}", std::process::id()));
+        let (p, done) = (d.join("x.json"), AtomicBool::new(false));
+        let slow = || std::thread::sleep(Duration::from_millis(40));
+        let longest = std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| while !done.load(Ordering::Relaxed) {
+                    let _held = hold(&p).expect("a turn");
+                    slow();
+                });
+            }
+            slow();
+            let waits: Vec<Duration> = (0..12).map(|_| {
+                let t = Instant::now();
+                let got = hold(&p).is_some();
+                assert!(got || done.swap(true, Ordering::Relaxed));
+                t.elapsed()
+            }).collect();
+            done.store(true, Ordering::Relaxed);
+            waits.into_iter().max().unwrap()
+        });
+        // (two before it, 40 ms each; the rest is for a busy computer)
+        assert!(longest < Duration::from_secs(3), "waited {longest:?}");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn whole_or_not_at_all_and_nothing_thrown_away() {

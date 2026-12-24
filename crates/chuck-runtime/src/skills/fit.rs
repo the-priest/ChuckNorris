@@ -235,6 +235,14 @@ fn a_small_thing(ask: &str) -> bool {
     }
 }
 
+/// "make me a little web app to track my workouts": something is to be built, and the rest says what it is for. -> where that begins, and is it a script?
+fn its_purpose(said: &[Word]) -> Option<(usize, bool)> {
+    let at = |from: usize, room: usize, v: &[&str]| (from..said.len().min(from + room)).find(|i| v.contains(&said[*i].said.as_str()));
+    let made = at(0, 8, &["make", "build", "create", "write", "develop", "code", "program", "making", "building"])?;
+    let thing = at(made + 1, 7, &["app", "application", "webapp", "website", "site", "webpage", "tool", "script", "bot", "program", "extension", "plugin", "game", "dashboard", "widget", "api"])?;
+    at(thing + 1, 2, &["to", "for", "that", "which", "where", "so", "with", "about", "like"]).map(|i| (i + 1, said[thing].said == "script"))
+}
+
 /// What all the skills listen for.
 pub(super) struct Ears<'a>(Vec<(&'a Skill, &'a [Rule])>);
 
@@ -250,8 +258,13 @@ impl<'a> Ears<'a> {
         if said.is_empty() || a_small_thing(&own) {
             return vec![];
         }
+        let what_for = its_purpose(&said);
+        // (an app that tracks workouts is about an app, and there is none to install; a script that backs up photos is about backups, too)
+        let beside = |k: &Skill, at: &[usize]| k.from == From::Chuck && what_for.is_some_and(|(p, script)| {
+            k.name == "install-software" || k.group != "code" && !(script && k.group == "computer") && at.iter().all(|i| *i >= p)
+        });
         let mut v: Vec<(usize, Vec<usize>, &Skill)> = self.0.iter()
-            .filter_map(|(k, rules)| rules.iter().filter_map(|r| met(&said, r)).max_by_key(|x| x.0).map(|(n, at)| (n, at, *k))).collect();
+            .filter_map(|(k, rules)| rules.iter().filter_map(|r| met(&said, r)).filter(|x| !beside(k, &x.1)).max_by_key(|x| x.0).map(|(n, at)| (n, at, *k))).collect();
         v.sort_by_key(|x| (std::cmp::Reverse(x.0), x.2.from, x.1.first().copied()));
         v
     }

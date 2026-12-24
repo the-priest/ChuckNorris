@@ -324,6 +324,11 @@ windowcontrols > button > image { border-radius: 8px; }
 .set-pages > row:selected { background-color: alpha(@ink, 0.085); color: @ink; }
 .set-pages > row:selected image { color: @accent_hi; }
 
+/* (a heading without words under it stands as high as one with them) */
+.set-page preferencesgroup > box > .header.single-line { min-height: 0; margin-bottom: 9px; }
+.set-page row .edit-icon { min-width: 16px; min-height: 16px; padding: 9px; }
+.set-page row > box.header > .suffixes { margin-left: 12px; }
+
 /* every command, found by typing */
 .palette-entry { background: transparent; border: none; box-shadow: none; border-radius: 0; border-bottom: 1px solid @line; min-height: 56px; padding: 0 20px; font-size: 16px; color: @ink; }
 .palette-entry:focus-within { outline: none; }
@@ -354,9 +359,9 @@ windowcontrols > button > image { border-radius: 8px; }
 .palette-list > row:first-child .palette-head { padding-top: 4px; }
 .cmd { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; font-size: 12.5px; color: @body; background-color: alpha(@ink, 0.07); border-radius: 6px; padding: 3px 8px; }
 .key { color: @mute; font-size: 11.5px; font-weight: 500; background-color: alpha(@ink, 0.07); border-radius: 6px; padding: 2px 7px; }
-.chats entry { background-color: alpha(@ink, 0.05); border-radius: 10px; border: none; box-shadow: none; min-height: 34px; font-size: 13px; }
+.find-skill, .menu-find, .chats entry { background-color: alpha(@ink, 0.05); border-radius: 10px; border: none; box-shadow: none; min-height: 34px; font-size: 13px; }
 .side-head { color: @faint; font-size: 12px; font-weight: 600; margin: 14px 10px 4px 10px; }
-.chat-row { border-radius: 10px; }
+.chat-row { border-radius: 10px; transition: background-color 120ms ease; }
 .chat-row:hover { background-color: alpha(@ink, 0.05); }
 .chat-current { background-color: alpha(@ink, 0.09); }
 .chat-current:hover { background-color: alpha(@ink, 0.11); }
@@ -367,6 +372,10 @@ windowcontrols > button > image { border-radius: 8px; }
 .dot-works { background-color: @accent_color; animation: breathe 1.6s ease-in-out infinite alternate; }
 .dot-asks { background-color: @warn; }
 .dot-new { background-color: @good; }
+@keyframes arrives-a { from { opacity: 0; } to { opacity: 1; } }
+@keyframes arrives-b { from { opacity: 0; } to { opacity: 1; } }
+.arrives-a { animation: arrives-a 240ms ease-out; }
+.arrives-b { animation: arrives-b 240ms ease-out; }
 @keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
 .chat-asks { color: @warn; font-size: 11px; font-weight: 600; }
 .chat-paused { color: @faint; font-size: 11px; }
@@ -490,6 +499,10 @@ expander-widget > box > title:hover > expander { color: @ink; }
 .card-btn { border-radius: 10px; padding: 6px 16px; min-height: 22px; font-size: 13.5px; font-weight: 600; box-shadow: none; }
 .card-btn:not(.suggested-action):not(.destructive-action) { background-color: @surface2; color: @ink; }
 .card-btn:not(.suggested-action):not(.destructive-action):hover { background-color: @surface3; }
+/* a field on a card: as round as the button beside it, and drawn like the box you type in */
+.card entry { background-color: @bg; border: 1px solid @line2; border-radius: 10px; box-shadow: none; min-height: 32px; padding: 0 12px; color: @ink;
+    transition: border-color 160ms ease; }
+.card entry:focus-within { outline: none; border-color: alpha(@accent, 0.65); }
 .card-why { color: @mute; font-size: 14px; }
 .cmd-text { font-family: "JetBrains Mono", "Adwaita Mono", "Fira Code", "DejaVu Sans Mono", monospace; color: @ink; font-size: 13px; }
 .cmd-block { background-color: @term; border: 1px solid @line; border-radius: 10px; padding: 10px 12px; }

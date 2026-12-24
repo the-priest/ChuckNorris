@@ -138,6 +138,50 @@ pub fn show(i: &gtk::Image, name: &str) {
     }
 }
 
+/// What GTK calls its own icons in rows, fields and lists, and which of these stands there instead.
+const THEIRS: &[(&str, &str)] = &[
+    ("pan-down-symbolic", "down"), ("go-down-symbolic", "down"), ("adw-expander-arrow-symbolic", "up"), ("go-next-symbolic", "right"),
+    ("document-edit-symbolic", "pencil"), ("adw-entry-apply-symbolic", "ok"), ("object-select-symbolic", "ok"),
+    ("view-reveal-symbolic", "eye"), ("view-conceal-symbolic", "eye-off"), ("adw-external-link-symbolic", "right"),
+    ("system-search-symbolic", "search"), ("edit-find-symbolic", "search"), ("edit-clear-symbolic", "close"),
+    ("value-increase-symbolic", "plus"), ("list-add-symbolic", "plus"), ("value-decrease-symbolic", "minus"), ("list-remove-symbolic", "minus"),
+];
+
+/// GTK's own icons give way to these wherever one is about to be seen: all are drawn by one hand then. It sets them again
+/// as it likes (the eye of a password, open and shut): that is seen to as well.
+fn own_all() {
+    use glib::{ffi, gobject_ffi, translate::*};
+    fn ours(i: &gtk::Image) {
+        if let Some((_, name)) = i.icon_name().and_then(|n| THEIRS.iter().find(|t| t.0 == n)) {
+            i.set_widget_name("");
+            show(i, name);
+            // (GTK 4.14 draws it as large as the room it is given)
+            if i.halign() == gtk::Align::Fill {
+                i.set_halign(gtk::Align::Center);
+            }
+            if i.valign() == gtk::Align::Fill {
+                i.set_valign(gtk::Align::Center);
+            }
+        }
+    }
+    unsafe extern "C" fn shown(_: *mut gobject_ffi::GSignalInvocationHint, n: u32, v: *const gobject_ffi::GValue, _: ffi::gpointer) -> ffi::gboolean {
+        // SAFETY: the first value of a signal is what it came from, and it lives until the signal is through
+        let of = (n > 0).then(|| unsafe { &*(v as *const glib::Value) }.get::<gtk::Widget>().ok()).flatten();
+        if let Some(i) = of.and_downcast::<gtk::Image>().filter(|i| i.icon_name().is_some_and(|n| THEIRS.iter().any(|t| t.0 == n))) {
+            ours(&i);
+            i.connect_icon_name_notify(ours);
+        }
+        true.into_glib()
+    }
+    // (its signals are known once there was one)
+    let _ = gtk::Image::new();
+    // SAFETY: "map" is a signal of every widget, and the hook is a plain function
+    unsafe {
+        let map = gobject_ffi::g_signal_lookup(c"map".as_ptr(), gtk::Widget::static_type().into_glib());
+        gobject_ffi::g_signal_add_emission_hook(map, 0, Some(shown), std::ptr::null_mut(), None);
+    }
+}
+
 /// A button with nothing but an icon on it.
 pub fn button(name: &str) -> gtk::Button {
     let b = gtk::Button::new();
@@ -186,6 +230,7 @@ pub fn install() {
     if let Some(all) = gtk::Settings::default() {
         all.set_gtk_icon_theme_name(Some("Adwaita"));
     }
+    own_all();
 }
 
 /// Files as GLib's own resource bundle, what `glib-compile-resources` makes:

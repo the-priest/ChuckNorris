@@ -94,6 +94,81 @@ pub(super) struct Reply {
     parts: Vec<(Part, gtk::Widget)>,
 }
 
+/// A reply as it is being written. The words come in lots, seven times a second; here they flow.
+pub(super) struct Flowing {
+    pub reply: Rc<RefCell<Reply>>,
+    pub row: gtk::Grid,
+    aim: Rc<RefCell<String>>,
+    /// How many characters of it are there.
+    at: Rc<Cell<f64>>,
+    /// Is it still behind?
+    runs: Rc<Cell<bool>>,
+    clock: RefCell<Option<gtk::TickCallbackId>>,
+}
+
+impl Flowing {
+    pub fn new() -> Flowing {
+        let r = Reply::new();
+        Flowing { row: r.row.clone(), reply: Rc::new(RefCell::new(r)), aim: Rc::default(), at: Rc::default(), runs: Rc::default(), clock: RefCell::default() }
+    }
+
+    /// What has been written so far.
+    pub fn to(&self, text: &str) {
+        let before = std::mem::replace(&mut *self.aim.borrow_mut(), text.to_string());
+        if !crate::glyphs::animations_on() || !self.row.is_mapped() && !before.is_empty() {
+            self.reply.borrow_mut().show(md::so_far(text, usize::MAX));
+            self.at.set(text.chars().count() as f64);
+            return;
+        }
+        if self.runs.replace(true) {
+            return;
+        }
+        self.at.set(common(&before, text) as f64);
+        let (reply, aim, runs, place) = (self.reply.clone(), self.aim.clone(), self.runs.clone(), self.at.clone());
+        // when it was drawn, and when it is worth drawing again
+        let (last, next) = (Cell::new(None::<i64>), Cell::new(0i64));
+        let id = self.row.add_tick_callback(move |_, clock| {
+            let now = clock.frame_time();
+            let dt = last.replace(Some(now)).map_or(0.016, |l| (now - l) as f64 / 1e6).min(0.25);
+            let Ok(text) = aim.try_borrow() else { return glib::ControlFlow::Continue };
+            let all = text.chars().count() as f64;
+            // (as fast as it is behind: it neither waits nor jumps)
+            let at = place.get().min(all);
+            let at = (at + ((all - at) * (1.0 - (-dt / 0.2).exp())).max(40.0 * dt)).min(all);
+            place.set(at);
+            if now < next.get() && at < all {
+                return glib::ControlFlow::Continue;
+            }
+            let t0 = std::time::Instant::now();
+            if let Ok(mut r) = reply.try_borrow_mut() {
+                r.show(md::so_far(&text, at as usize));
+            }
+            // (some thirty times a second; a long one takes a while to lay out: less often then, and the window stays quick)
+            next.set(now + (t0.elapsed().as_micros() as i64 * 6).clamp(26_000, 200_000));
+            if at < all {
+                return glib::ControlFlow::Continue;
+            }
+            runs.set(false);
+            glib::ControlFlow::Break
+        });
+        self.clock.replace(Some(id));
+    }
+
+    /// The reply, for what it becomes.
+    pub fn done(self) -> Option<Reply> {
+        // (nothing flows into it any more)
+        if let Some(id) = self.clock.take().filter(|_| self.runs.get()) {
+            id.remove();
+        }
+        Rc::try_unwrap(self.reply).ok().map(RefCell::into_inner)
+    }
+}
+
+/// How many characters both begin with.
+fn common(a: &str, b: &str) -> usize {
+    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
+}
+
 impl Reply {
     pub fn new() -> Reply {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -799,7 +874,7 @@ pub(super) fn paused_text(gaps: &[String]) -> String {
     if rest.is_empty() {
         cause
     } else {
-        format!("{cause}\n\nStill to do:\n{}", rest.iter().map(|g| format!("- {g}")).collect::<Vec<_>>().join("\n"))
+        format!("{cause}\n\nStill to do:\n{}", rest.iter().map(|g| format!("- {}", crate::sentence(g))).collect::<Vec<_>>().join("\n"))
     }
 }
 
@@ -1215,6 +1290,10 @@ impl State {
         self.ui.transcript.append(w);
         let at = self.drawing.unwrap_or(self.saved.entries.len());
         self.drawn.push_back((w.clone().upcast(), at));
+        // (words that were being written are there already)
+        if self.drawing.is_none() && !self.behind && !w.has_css_class("bot-row") {
+            crate::glide::arrives(w);
+        }
         if !self.behind {
             self.ui.stack.set_visible_child_name("chat");
         }
@@ -1315,6 +1394,7 @@ impl State {
         self.lane();
         if let Some(l) = &self.lane {
             l.now.append(&live.row);
+            crate::glide::arrives(&live.row);
         }
         self.at_work.insert(id, live);
     }
@@ -1470,8 +1550,12 @@ impl State {
             Entry::Lead { text, .. } if chuck_tools::close_up(text).is_empty() => {}
             Entry::Lead { text, .. } => {
                 // (one that was seen being written stays where it is)
+                let new = self.grown.is_none() && self.drawing.is_none() && !self.behind;
                 let mut r = self.grown.take().unwrap_or_else(Reply::new);
                 r.show(&super::fold::as_words(text));
+                if new {
+                    crate::glide::arrives(&r.row);
+                }
                 if self.ui.transcript.last_child().as_ref() != Some(r.row.upcast_ref()) {
                     off_screen(self, r.row.upcast_ref());
                     self.append(&r.row);
@@ -1573,6 +1657,8 @@ impl State {
         self.earlier(from);
         self.draw_kept(from, all);
         if !self.behind {
+            self.glide.rest();
+            crate::glide::arrives(&self.ui.transcript);
             self.ui.stack.set_visible_child_name(if self.saved.entries.is_empty() { "welcome" } else { "chat" });
         }
     }

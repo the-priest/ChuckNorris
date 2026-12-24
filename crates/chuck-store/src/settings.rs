@@ -19,6 +19,8 @@ pub struct Settings {
     pub path: PathBuf,
     /// Set when the file existed but couldn't be read: a copy was kept.
     pub problem: Option<String>,
+    /// What was in the file then: only what is different from it is written.
+    was: Map<String, Value>,
 }
 
 pub fn config_dir() -> PathBuf {
@@ -90,6 +92,7 @@ impl Settings {
                 }
             }
         }
+        s.was = s.map.clone();
         if s.api_key().is_none() {
             if let Some(k) = std::fs::read_to_string(basilisk).ok().and_then(|r| parse(&r))
                 .and_then(|m| m.get("siliconflow_api_key").and_then(Value::as_str).map(str::to_string))
@@ -123,9 +126,19 @@ impl Settings {
         self.map.insert(key.into(), v);
     }
 
-    /// Save 0600, atomically: the file holds the API key.
+    /// Save 0600, atomically: the file holds the API key. Only what was changed here: another
+    /// window or a terminal may have changed something else in the meantime.
     pub fn save(&self) -> Result<(), SettingsError> {
-        let text = serde_json::to_string_pretty(&Value::Object(self.map.clone())).unwrap_or_else(|_| "{}".into());
+        let _held = crate::hold(&self.path);
+        let now = std::fs::read(&self.path).ok().and_then(|raw| parse(&String::from_utf8_lossy(&raw)));
+        let map = now.map_or_else(|| self.map.clone(), |mut m| {
+            m.retain(|k, _| self.map.contains_key(k) || !self.was.contains_key(k));
+            for (k, v) in self.map.iter().filter(|(k, v)| self.was.get(*k) != Some(v)) {
+                m.insert(k.clone(), v.clone());
+            }
+            m
+        });
+        let text = serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_else(|_| "{}".into());
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
             #[cfg(unix)]
@@ -166,6 +179,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn two_that_change_something_both_get_it() {
+        let d = dir("two");
+        let p = d.join("settings.json");
+        let load = || Settings::load_from(&p, &d.join("none.json"));
+        std::fs::write(&p, r#"{"look": "dark", "tts": true, "gone": 1, "theirs": [1]}"#).unwrap();
+        let (mut window, mut terminal) = (load(), load());
+        terminal.set("tts", false.into());
+        terminal.set("siliconflow_api_key", "sk-2".into());
+        terminal.save().unwrap();
+        // (the window was opened before that: it says of everything what it knew then)
+        window.set("tts", true.into());
+        window.set("look", "light".into());
+        window.map.remove("gone");
+        window.save().unwrap();
+        assert_eq!(Value::Object(load().map), serde_json::json!({"look": "light", "tts": false, "theirs": [1], "siliconflow_api_key": "sk-2"}));
+        // many at once
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let load = &load;
+                s.spawn(move || (0..6).for_each(|i| {
+                    let mut x = load();
+                    x.set(&format!("{t}-{i}"), i.into());
+                    x.save().unwrap();
+                }));
+            }
+        });
+        assert_eq!(load().map.len(), 4 + 24);
+        // the file is gone, or damaged since: all that was known is written
+        for harm in [None, Some("{\"look\": ")] {
+            let mut s = load();
+            let known = s.map.len();
+            match harm { Some(t) => std::fs::write(&p, t).unwrap(), None => std::fs::remove_file(&p).unwrap() }
+            s.set("look", "dark".into());
+            s.save().unwrap();
+            assert_eq!(load().map.len(), known);
+        }
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

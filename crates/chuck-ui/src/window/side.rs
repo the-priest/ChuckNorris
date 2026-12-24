@@ -116,7 +116,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     *st.marked.borrow_mut() = marks;
     if shown == 0 {
         let e = label(if q.trim().is_empty() { "No conversations yet." } else { "Nothing matches." }, &["panel-dim"]);
-        e.set_margin_start(8);
+        e.set_margin_start(10);
         e.set_margin_top(6);
         list.append(&e);
     }
@@ -746,16 +746,26 @@ fn last_check(d: &Device) -> Option<chuck_device::health::Report> {
     serde_json::from_slice(&std::fs::read(d.dir().join("check.json")).ok()?).ok()
 }
 
+/// What a check found, in few words: there is little room beside the button.
+fn found(bad: usize, warn: usize, when: &str) -> String {
+    let what = match (bad, warn) {
+        (0, 0) => "Nothing wrong".to_string(),
+        (0, n) => format!("{n} to look at"),
+        (n, 0) => format!("{n} to fix"),
+        (n, m) => format!("{n} to fix, {m} to look at"),
+    };
+    format!("{what}\nChecked {when}")
+}
+
 pub(super) fn refresh_devices(st: &State, shared: &Shared) {
+    use chuck_device::health::Level;
     let rows: Vec<_> = st.devices.iter().map(|d| {
         let what = if d.name == chuck_device::THIS { "Not checked yet".to_string() } else {
             format!("{} · {}", if d.about.is_empty() { d.os.label().to_string() } else { d.about.clone() }, d.via()) };
-        let last = st.health.get(&d.name).map(|r| (r.count(chuck_device::health::Level::Bad) == 0,
-                                                   format!("{} Checked {}.", r.verdict(), crate::when(&r.when))));
+        let last = st.health.get(&d.name).map(|r| (r.count(Level::Bad) == 0, found(r.count(Level::Bad), r.count(Level::Warn), &crate::when(&r.when))));
         (d.name.clone(), what, last)
     }).collect();
     let checking: Vec<String> = st.checks.iter().map(|c| c.0.clone()).collect();
-    use chuck_device::health::Level;
     st.ui.vitals.last(st.health.get(chuck_device::THIS).map(|r| (r.count(Level::Bad), r.count(Level::Warn))),
                       checking.iter().any(|c| c == chuck_device::THIS));
     let (w1, w2) = (Rc::downgrade(shared), Rc::downgrade(shared));

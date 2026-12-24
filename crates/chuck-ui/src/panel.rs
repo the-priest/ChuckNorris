@@ -278,7 +278,7 @@ impl Panel {
                 else { ("circle", "todo", "step-todo") };
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             row.append(&icon(mark, &["step-icon", look]));
-            row.append(&label(text, &["step-text", class]));
+            row.append(&label(&crate::sentence(text), &["step-text", class]));
             row.set_margin_top(5);
             self.plan.body.append(&row);
         }
@@ -530,7 +530,7 @@ impl Panel {
             let ok = proven(ev);
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             head.append(&icon(if ok { "check" } else { "circle" }, &["step-icon", if ok { "ok" } else { "todo" }]));
-            let t = label(text, &["step-text"]);
+            let t = label(&crate::sentence(text), &["step-text"]);
             t.set_hexpand(true);
             head.append(&t);
             let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
