@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.10.0
+
+- **What you changed stays.** You edit a file while Chuck works on it, or between two of its jobs: it hears what you changed and goes on from
+  there. It never writes over that unread. Neither does it replace a file that was there before and that it hasn't looked into.
+  In a follow-up job of the same conversation it knows how it left each file, also after a restart.
+- **A web page can't talk it into sending your things away.** After Chuck has read what somebody else wrote, anything that would send
+  something from your computer to a place you never mentioned waits for your yes, and says where it would go. That holds for `curl`, `scp`,
+  mail, `git push`, programs and scripts it wrote, and for long addresses that carry something along. What a page wants remembered for all
+  later jobs is asked about as well, if it opens a door. Places you named, your own network and "No limits" are never asked about.
+- **No made-up packages.** AIs invent names of packages, and somebody registers those with a program in them. Before something new is
+  installed from PyPI, npm, crates.io or RubyGems, Chuck asks there. A name that doesn't exist is never tried. One that came out days ago, or
+  is one letter off a well-known one, waits for your yes. What your project already uses isn't asked about.
+- **No keys in public.** A commit that holds a key, a password or an `.env` is told to the AI, which takes it out again. A push that would
+  publish one waits for your yes. Written, committed and pushed in one go, it isn't run at all.
+- Some servers put the whole reply where the thoughts belong, hand out a call in an older or simpler shape, or send the words in parts. Chuck
+  saw an empty reply there. Now it reads all of these.
+- `/devices` says "1 device", not "1 devices".
+
 ## 19.9.0
 
 - **What the AI wants to run is run, however it writes it.** On Arch, Chuck showed three code blocks (`skill network`, `pc`, `devices`) as

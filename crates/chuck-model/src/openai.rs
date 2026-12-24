@@ -361,13 +361,21 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
                 }
             }
         }
-        if let Some(c) = delta["content"].as_str().map(no_nul).filter(|c| !c.is_empty()) {
+        // (some send the words as parts: `[{"type": "text", "text": "…"}]`)
+        let words = match &delta["content"] {
+            Value::String(s) => Some(no_nul(s)),
+            Value::Array(v) => Some(no_nul(&v.iter().filter_map(|p| p["text"].as_str().or(p.as_str())).collect::<String>())),
+            _ => None,
+        };
+        if let Some(c) = words.filter(|c| !c.is_empty()) {
             said = Said::Words;
             sink.delta(&c);
             out.text.push_str(&c);
         }
         // function calls arrive in pieces, by index: the name once, the arguments a bit at a time
-        for (k, tc) in delta["tool_calls"].as_array().into_iter().flatten().enumerate() {
+        // (the oldest way has one `function_call`, and no list)
+        let one = delta["function_call"].is_object().then(|| json!({"index": 0, "function": delta["function_call"]}));
+        for (k, tc) in delta["tool_calls"].as_array().into_iter().flatten().chain(&one).enumerate() {
             let index = tc["index"].as_u64().map_or(k, |i| i as usize);
             let id = tc["id"].as_str().unwrap_or("");
             // (some give every call the index 0, and tell them apart by their ids only)
@@ -381,10 +389,13 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
                 }
             };
             // (and some say the name again with every piece)
-            if let Some(n) = tc["function"]["name"].as_str().filter(|n| *n != calls[i].0) {
+            let f = if tc["function"].is_object() { &tc["function"] } else { tc };
+            if let Some(n) = f["name"].as_str().filter(|n| *n != calls[i].0) {
                 calls[i].0.push_str(n);
             }
-            if let Some(a) = tc["function"]["arguments"].as_str() {
+            // (and some hand the arguments over as they are, not as text)
+            let whole = f["arguments"].is_object().then(|| f["arguments"].to_string());
+            if let Some(a) = f["arguments"].as_str().or(whole.as_deref()) {
                 calls[i].1.push_str(a);
                 sink.call(i, &calls[i].0, a);
             }

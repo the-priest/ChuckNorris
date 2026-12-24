@@ -27,6 +27,12 @@ pub struct Resume {
     /// The how-tos it works by, by name.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// The first thing it read that somebody else wrote.
+    #[serde(default)]
+    pub strangers: Option<String>,
+    /// The files it knows, and how they stood.
+    #[serde(default)]
+    pub files: Vec<(String, String)>,
     /// The Lead's conversation so far.
     pub convo: Vec<Value>,
     /// Where the task is in it (after any earlier turns of the chat).
@@ -106,6 +112,35 @@ pub fn clear_in(dir: &Path, folder: &Path, thread: &str) {
     let _ = std::fs::remove_file(path_in(dir, folder, thread));
 }
 
+/// What a conversation still knows when a job of it is over: the files it read or wrote, and how they stood.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Known {
+    #[serde(default)]
+    pub strangers: Option<String>,
+    #[serde(default)]
+    pub files: Vec<(String, String)>,
+}
+
+/// Where that is. (A conversation in the terminal has no name: it ends with its program.)
+pub fn known_in(dir: &Path, folder: &Path, thread: &str) -> PathBuf {
+    let t = if thread.is_empty() { format!("p{}", std::process::id()) } else { thread.to_string() };
+    let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    path_in(&dir.with_file_name(format!("{name}-known")), folder, &t)
+}
+
+pub(crate) fn keep_known(p: &Path, k: &Known) {
+    const MANY: usize = 200;
+    if let Ok(t) = serde_json::to_vec(k) {
+        let _ = chuck_store::write_whole(p, &t);
+    }
+    // (the oldest go)
+    let mut all: Vec<_> = p.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    if all.len() > MANY {
+        all.sort();
+        all[..all.len() - MANY].iter().for_each(|(_, p)| _ = std::fs::remove_file(p));
+    }
+}
+
 /// The paused job in `folder`, if there is one.
 pub fn load(folder: &Path) -> Option<Resume> {
     latest_in(&default_dir(), folder)
@@ -133,7 +168,7 @@ mod tests {
     #[test]
     fn each_conversation_keeps_its_own_paused_job() {
         let d = std::env::temp_dir().join(format!("chuck-resume-{}", std::process::id()));
-        let r = |ask: &str, thread: &str| Resume { ask: ask.into(), folder: "/".into(), thread: thread.into(), work: None, plan: vec![], skills: vec![], convo: vec![],
+        let r = |ask: &str, thread: &str| Resume { strangers: None, files: Default::default(), ask: ask.into(), folder: "/".into(), thread: thread.into(), work: None, plan: vec![], skills: vec![], convo: vec![],
             head: 1, gate: DoneGate::new(ask, chuck_core::Scale::Small), mutated: false, checkpoint: None, why: String::new(), gaps: vec![],
             spent_usd: 0.0, runs: 0, saved_at: 0.0 };
         save_in(&d, &r("one", "a1"));

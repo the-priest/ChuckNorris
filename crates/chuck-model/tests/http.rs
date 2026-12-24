@@ -100,6 +100,15 @@ fn handle(mut c: TcpStream, seen: Seen) {
         "notools" if v.get("tools").is_some() => {
             return plain(&mut c, "400 Bad Request", r#"{"message":"tools is not supported for this model"}"#)
         }
+        // every other shape in which a server hands out a call, or words
+        m if m.starts_with("odd:") => {
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            for d in serde_json::from_str::<Vec<Value>>(&m[4..]).unwrap() {
+                let _ = write!(c, "data: {}\n\n", json!({"choices": [{"delta": d}]}));
+            }
+            let _ = write!(c, "data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}));
+            return;
+        }
         "calls" => {
             assert!(v.get("tools").is_some() && v["tool_choice"] == "auto");
             let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
@@ -235,6 +244,28 @@ fn function_calls_come_back_whole_from_their_pieces() {
     assert_eq!(out.text, "Checking.");
     assert_eq!(out.calls, vec![("bash".to_string(), "{\"command\": \"ls -la\"}".to_string()),
                                ("read".to_string(), "{\"path\": \"a.rs\"}".to_string())]);
+}
+
+#[test]
+fn a_call_comes_through_in_whatever_shape_it_is_sent() {
+    let (base, _) = serve();
+    let m = client(&base, 5);
+    let ls = ("bash".to_string(), json!({"command": "ls"}));
+    for (n, pieces) in [
+        // not asked for any, and there they are all the same: read by its server out of the text
+        json!([{"tool_calls": [{"index": 0, "id": "a", "type": "function", "function": {"name": "bash", "arguments": "{\"command\": \"ls\"}"}}]}]),
+        json!([{"tool_calls": [{"index": 0, "function": {"name": "bash", "arguments": {"command": "ls"}}}]}]),
+        json!([{"tool_calls": [{"name": "bash", "arguments": {"command": "ls"}}]}]),
+        json!([{"tool_calls": [{"id": "x", "name": "bash", "arguments": "{\"command\": \"ls\"}"}]}]),
+        json!([{"function_call": {"name": "bash"}}, {"function_call": {"arguments": "{\"command\":"}}, {"function_call": {"arguments": " \"ls\"}"}}]),
+        json!([{"content": null, "tool_calls": [{"function": {"name": "bash", "arguments": "{\"command\": "}}]}, {"content": "", "tool_calls": [{"function": {"name": "bash", "arguments": "\"ls\"}"}}]}]),
+    ].iter().enumerate() {
+        let (r, _) = ask(&m, &format!("odd:{pieces}"), Reasoning::default());
+        let calls: Vec<(String, Value)> = r.unwrap().calls.into_iter().map(|(n, a)| (n, serde_json::from_str(&a).unwrap_or(Value::Null))).collect();
+        assert_eq!(calls, std::slice::from_ref(&ls), "{n}: {pieces}");
+    }
+    let (r, _) = ask(&m, &format!("odd:{}", json!([{"content": [{"type": "text", "text": "Hello"}]}, {"content": [{"type": "text", "text": " there"}, {"type": "image"}]}])), Reasoning::default());
+    assert_eq!(r.unwrap().text, "Hello there");
 }
 
 #[test]

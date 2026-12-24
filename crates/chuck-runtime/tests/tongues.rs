@@ -34,7 +34,7 @@ fn run_with(name: &str, ask: &str, history: Vec<(&str, String)>, native: bool, m
     let dir = tmp(name);
     let model = Arc::new(model.chunk(3));
     let (tx, rx) = channel();
-    let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: native, check_facts: name == "deed", ..RuntimeConfig::default() };
+    let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: native, check_facts: name == "deed", reasoning: chuck_model::Reasoning { budget: if name == "thinks" { 2048 } else { 0 }, ..Default::default() }, ..RuntimeConfig::default() };
     let rt = Runtime::new(model.clone(), cfg, Events(Some(tx)));
     let work = dir.join("Downloads");
     std::fs::create_dir_all(&work).unwrap();
@@ -252,4 +252,29 @@ fn a_deed_that_never_happened_is_no_answer() {
     assert!(r.told(1).contains("nothing you ran in this job changed anything"), "{}", r.told(1));
     assert_eq!(r.answer(), "I couldn't restart it: this account may not.");
     r.clean(&["I've restarted"]);
+}
+
+/// A server that files the reply under "thoughts" (its reader of thoughts is on, the thinking is off): that is the reply.
+#[test]
+fn a_reply_filed_under_thoughts_is_still_the_reply() {
+    let r = run("filed", "is my disk full?", &["@thought\nI'll look.\n```bash\necho FREE-$((40+2))\n```",
+        "@thought\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"bash\">\n<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">echo AGAIN-$((40+2))</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>",
+        "@thought\nYour disk is half empty.", "@thought\nYour disk is half empty."]);
+    assert!(r.told(0).contains("FREE-42") && r.told(1).contains("AGAIN-42"), "{}\n{}", r.told(0), r.told(1));
+    assert_eq!(r.answer(), "Your disk is half empty.");
+    r.clean(&["DSML", "```"]);
+}
+
+/// With thinking on, thoughts are thoughts: a block in them is a plan. Only a call in the AI's own format, with nothing said besides, is one.
+#[test]
+fn what_it_only_thinks_of_doing_isnt_done() {
+    // (it thinks at the start of a job, so each stands at the start of one)
+    let r = run("thinks", "look around", &["@thought\nShould I run this?\n```bash\necho PLANNED-$((40+2))\n```\nHm.", "All quiet."]);
+    assert!(!r.told(0).contains("PLANNED-42"), "{}", r.told(0));
+    r.clean(&["```", "Should I"]);
+    let r = run("thinks", "look around", &["@thought\nI will run it now.\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"bash\">\n<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">echo CALLED-$((40+2))</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>",
+        "All quiet."]);
+    assert!(r.told(0).contains("CALLED-42"), "{}", r.told(0));
+    assert_eq!(r.answer(), "All quiet.");
+    r.clean(&["DSML", "```", "I will run"]);
 }

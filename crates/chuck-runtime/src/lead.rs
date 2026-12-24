@@ -475,6 +475,7 @@ impl<'a> LeadRun<'a> {
         if said.is_empty() {
             return None;
         }
+        said.iter().for_each(|s| self.grants.lock().unwrap().guard.said(s));
         let shelf = crate::skills::Shelf::open(Some(&self.root));
         let room = crate::agent::room(self.ctx, &self.ctx.cfg.models.main);
         let more: Vec<String> = said.iter().filter(|s| !s.starts_with('/')).filter_map(|s| self.how_tos(&shelf, s, room)).collect();
@@ -512,6 +513,43 @@ impl<'a> LeadRun<'a> {
             None => format!("[A skill {} about this: `{}`. Unless it is a small thing, read it first, with your first look around: ```skill {}```]",
                 if plain { "is" } else { "may be" }, first.name, first.name),
         })
+    }
+
+    /// What it was just handed: whose words are they? (see [`crate::guard`])
+    fn reads(&mut self, acts: &[String], results: &[String]) {
+        let of = |tags: &[&str], a: &str| tags.iter().find_map(|t| a.strip_prefix(t).and_then(|r| r.strip_prefix(' '))).map(String::from);
+        let fetched = acts.iter().filter_map(|a| of(&["bash", "sh", "pc", "test"], a)).find_map(|c| crate::guard::out::fetched(&c))
+            // (what lies among the downloads came from somewhere)
+            .or_else(|| acts.iter().filter_map(|a| of(&["read", "look", "grep"], a)).find(|p| p.contains("/Downloads/") || chuck_sandbox::resolve(p, &self.root).is_some_and(|p| p.starts_with(crate::guard::downloads()))));
+        self.grants.lock().unwrap().guard.handed(results, fetched, &self.root);
+    }
+
+    /// What the user, or anybody else, did to the files it knows while it was thinking.
+    fn meanwhile(&mut self) -> Option<String> {
+        let v = self.grants.lock().unwrap().guard.files.theirs();
+        for (p, _) in v.iter().take(3) {
+            let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.ctx.events.emit(Event::Notice { id: self.id, text: format!("{n} was changed meanwhile, not by Chuck: it goes on from that") });
+        }
+        crate::guard::news(v, &self.root)
+    }
+
+    fn names(&self, v: &[PathBuf]) -> String {
+        let root = self.root.canonicalize().unwrap_or_else(|_| self.root.clone());
+        let mut s = v.iter().take(20).map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ");
+        if v.len() > 20 {
+            s.push_str(&format!(" and {} more", v.len() - 20));
+        }
+        s
+    }
+
+    /// What this conversation knows of files goes on to its next job.
+    pub(crate) fn keep_known(&self) {
+        let Some(d) = &self.ctx.cfg.resume_dir else { return };
+        let k = { let g = self.grants.lock().unwrap(); crate::resume::Known { strangers: g.guard.strangers.clone(), files: g.guard.files.kept() } };
+        if k.strangers.is_some() || !k.files.is_empty() {
+            crate::resume::keep_known(&crate::resume::known_in(d, &self.started_in, &self.thread), &k);
+        }
     }
 
     fn has_how_to(&self, name: &str) -> bool {
@@ -641,6 +679,9 @@ impl<'a> LeadRun<'a> {
             let with = fallback.as_ref().map(|l| format!("\"{l}\"")).unwrap_or_else(|| "its best choice".into());
             self.ctx.events.emit(Event::Notice { id: self.id, text: format!("no answer yet — the Lead goes on with \
                 {with}; your answer still reaches it") });
+        }
+        if let Some(a) = &answer {
+            self.grants.lock().unwrap().guard.said(picked(a, &options).map_or(a, |o| &o.label));
         }
         match answer {
             Some(a) => match picked(&a, &options) {
@@ -848,8 +889,9 @@ impl<'a> LeadRun<'a> {
         let (convo, head) = if self.last_msgs.len() >= 2 { (self.last_msgs.clone(), self.last_head) } else {
             (vec![serde_json::json!({"role": "system", "content": ""}), serde_json::json!({"role": "user", "content": self.first})], 1)
         };
+        let (strangers, files) = { let g = self.grants.lock().unwrap(); (g.guard.strangers.clone(), g.guard.files.kept()) };
         crate::resume::Resume {
-            skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
+            strangers, files, skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
             ask: gate.ask.clone(), folder: self.started_in.display().to_string(), thread: self.thread.clone(),
             work: (self.root != self.started_in).then(|| self.root.display().to_string()), convo, head, gate,
             mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
@@ -940,6 +982,21 @@ impl<'a> LeadRun<'a> {
     fn run_inner(&mut self, first: &str, history: &[(bool, String)]) -> Outcome {
         let ctx = self.ctx;
         let model = ctx.cfg.models.main.clone();
+        self.grants.lock().unwrap().guard.registry = ctx.cfg.registry.clone();
+        for t in history.iter().filter(|(user, _)| *user).map(|(_, t)| t.as_str()).chain([first, &prompts::instructions(None)]) {
+            self.grants.lock().unwrap().guard.said(t);
+        }
+        // what it knows from earlier in this conversation: is it still as it was?
+        let known = ctx.cfg.resume_dir.as_ref().filter(|_| self.resume.is_none() && !history.is_empty())
+            .and_then(|d| serde_json::from_slice::<crate::resume::Known>(&std::fs::read(crate::resume::known_in(d, &self.started_in, &self.thread)).ok()?).ok());
+        let other = known.map(|k| {
+            let mut g = self.grants.lock().unwrap();
+            g.guard.strangers = k.strangers;
+            g.guard.files.since_then(&k.files)
+        }).unwrap_or_default();
+        let first = &if other.is_empty() { first.to_string() } else {
+            format!("{first}\n\n[Since your last work in this conversation these were changed or taken away, not by you: {}. ```read``` them again before you touch them]", self.names(&other))
+        };
         let root = self.root.display().to_string();
         let memory = ctx.cfg.memory.as_ref().map(|m| m.block(first, &root)).unwrap_or_default();
         if let Some(work) = self.resume.as_ref().and_then(|r| r.work.clone()) {
@@ -1001,10 +1058,17 @@ impl<'a> LeadRun<'a> {
                 convo.msgs[0] = serde_json::json!({"role": "system", "content": system});
             }
             let rest: Vec<&String> = r.gaps.iter().skip(1).take(20).collect();
+            let other = {
+                let mut g = self.grants.lock().unwrap();
+                g.guard.said(&r.ask);
+                g.guard.strangers = r.strangers.clone();
+                g.guard.files.since_then(&r.files)
+            };
             let note = format!("[CONTINUING this job after a pause ({}). The budget is renewed. The criteria and \
-                every piece of evidence so far are kept; the folder is as it was left.{}\n{}Pick up exactly where you \
+                every piece of evidence so far are kept; {}.{}\n{}Pick up exactly where you \
                 stopped and carry on until the whole request is genuinely done.]",
                 r.why,
+                if other.is_empty() { "the files you know are as they were".to_string() } else { format!("these changed since, not by you, so ```read``` them again before you touch them: {}", self.names(&other)) },
                 if first.trim().is_empty() { String::new() } else { format!("\nThe user adds: {first}") },
                 if rest.is_empty() { String::new() } else { format!("Still missing then:\n- {}\n",
                     rest.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n- ")) });
@@ -1051,6 +1115,9 @@ impl<'a> LeadRun<'a> {
                 // (stopped, or cut off, before there is an answer to it: it is in what is carried on with)
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
                 self.autosave();
+            }
+            if let Some(s) = self.meanwhile() {
+                convo.user(&s);
             }
             let room = crate::agent::room(ctx, &model);
             if convo.crowded(room) {
@@ -1160,10 +1227,20 @@ impl<'a> LeadRun<'a> {
                                   outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars), hold: hold.clone() };
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
-                        return self.browse(call);
+                        return match exec.page_leaving(call.arg.trim(), &call.body, &self.held.web.url.clone(), so_far) {
+                            Ok(()) => self.browse(call),
+                            Err(e) => e,
+                        };
                     }
                     let before = (self.acted, std::mem::take(&mut self.looked));
+                    let changes = matches!(call.tag.as_str(), "undo" | "pull" | "draw" | "mail" | "calendar" | "skill");
+                    if changes {
+                        grants.lock().unwrap().guard.files.before();
+                    }
                     let line = self.hand(&exec, call);
+                    if changes {
+                        grants.lock().unwrap().guard.files.own(None);
+                    }
                     if self.acted > before.0 {
                         // it changed something: what was seen before that says nothing about it
                         so_far.changes += self.acted - before.0;
@@ -1202,6 +1279,7 @@ impl<'a> LeadRun<'a> {
                 self.looked |= got.looked || got.verified;
                 self.refused.extend(got.refused.iter().cloned());
                 fb.extend(got.feedback.iter().cloned());
+                self.reads(&got.actions, &got.feedback);
                 let calls = got.lead_calls.clone();
                 r.then(got);
                 let was = self.root.clone();
@@ -1213,7 +1291,9 @@ impl<'a> LeadRun<'a> {
                         "review" => self.review(call),
                         "team" => {
                             (self.used.1, self.opened) = (true, true);
-                            crate::scout::team(ctx, self.id, &self.root, call)
+                            let found = crate::scout::team(ctx, self.id, &self.root, call);
+                            self.reads(&[], std::slice::from_ref(&found));
+                            found
                         }
                         "done" => match self.done(call, &fb, Some(&exec)) {
                             Ok(o) => return o,

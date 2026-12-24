@@ -465,6 +465,27 @@ pub fn book(ctx: &Ctx, id: AgentId, usage: &Usage, usd: f64) {
     ctx.events.emit(Event::Usage { id, tokens: usage.prompt + usage.completion, usd, prompt: usage.prompt, cached: usage.cached });
 }
 
+/// The models that have once said nothing at all but "thoughts", with thinking off.
+static THINKERS: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+
+/// A reply that is empty, except for what its server filed under thoughts. Some file all of it there when thinking
+/// is off, and some the call at its end when it is on: then that is the reply. (None: it only thought.)
+fn misfiled(thoughts: &str, off: bool, model: &str, tags: &[&str]) -> Option<String> {
+    let t = chuck_tools::without_thoughts(thoughts);
+    if t.trim().is_empty() {
+        return None;
+    }
+    if !off {
+        // (in thoughts a block is a plan as often as a call; its own format for calls is a call)
+        return chuck_tools::from_first_call(&t).map(String::from);
+    }
+    let (read, _) = chuck_tools::normalize_calls(&t, tags);
+    let acts = !chuck_tools::tool_blocks(&read, tags).is_empty() || !chuck_tools::file_blocks(&read).is_empty();
+    // words alone: the first time it may have been a thought after all (it is asked again), the second time it is how this server does it
+    let again = !THINKERS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.to_string());
+    (acts || again).then(|| t.into_owned())
+}
+
 /// An earlier answer without calls that were written so that nothing ran (an older Chuck showed them as the answer):
 /// seeing them there, the model writes the next ones the same way.
 pub fn without_dead_calls(text: &str) -> String {
@@ -779,8 +800,13 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             (r, _) => r,
         };
         let out = match r {
-            Ok(o) => {
+            Ok(mut o) => {
                 outage = Duration::ZERO;
+                if o.text.trim().is_empty() && o.calls.is_empty() && !o.was_cut() {
+                    if let Some(t) = misfiled(&o.reasoning, req.reasoning.budget == 0, model, tags) {
+                        o.text = t;
+                    }
+                }
                 o
             }
             Err(ModelError::Stopped) => {

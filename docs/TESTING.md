@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 720 tests in 84 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 780 tests in 87 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -29,6 +29,7 @@ in the last column makes them go on for hours.
 | [`rough`](../crates/chuck/tests/rough.rs) | The terminal Chuck where nothing is right: its output goes to a full disk or to nobody, no home folder, almost no memory or files allowed, rubbish or pipes in place of its settings, words nobody would type. | What can be done is done, the rest is said in plain words, no crash, no waiting for ever | |
 | [`chaos`](../crates/chuck-runtime/tests/chaos.rs) | Whole jobs with an AI that answers anything, and a user who talks into it, stops it and comes back later. | The job ends by itself and says how | |
 | [`tongues`](../crates/chuck-tools/tests/tongues.rs), [whole jobs](../crates/chuck-runtime/tests/tongues.rs) | Commands written in 56 ways, those of every well-known model among them, with nasty contents, cut off at every letter, glued to words, and read while they are typed. Ways nobody has seen. An AI that gets it wrong again and again. | It runs, or the AI hears that it didn't. Half a command never runs. None of it is ever shown as an answer, not for a moment | |
+| [`guard`](../crates/chuck-runtime/tests/guard.rs), [`goes`](../crates/chuck-runtime/src/guard/goes.txt) | An AI that does whatever a web page tells it, and 190 commands of which it is known what they send away. Packages that don't exist, came out yesterday, or whose index is broken, angry or silent. Keys written, committed and pushed in one breath. A user who edits the same files in the same second. | Nothing leaves before the user has said yes, no key gets out, no edit is lost. And no question where there is no reason for one | |
 | [`skills`](../crates/chuck-runtime/tests/skills.rs) | Jobs with skills: broken ones, 800 at once, a project whose skill claims the user agreed to everything, archives that try to write elsewhere, a job so long that its beginning is dropped. | The skill is in every request to the end, none opens a door, a bad one is named, an ordinary sentence starts none | |
 | [`asks`](../crates/chuck-runtime/src/skills/asks.txt) | 1,341 things people ask, typed in a hurry, each with the skill that is right for it. More than 300 are everyday things that need none. | Every single one gets the right skill, and the everyday ones get none | |
 | [`skillful`](../crates/chuck-ui/tests/skillful.rs) | The Skills page and the list after `/`, by hand: search with typos, read, switch off and on, pick with the keys, send. | It does what it says, and what is sent has the skill with it | |
@@ -54,6 +55,8 @@ test:
 - `chuck help | head -3` ended in a crash report, and so did any job whose log was on a full disk.
 - A folder emptied in one step and deleted with `sudo` in the next wasn't kept.
 - BusyBox's `find -exec rm` and `xargs rm` use an `rm` of their own, so on Alpine nothing of that was kept.
+- `git commit && git push` in one command would have published a key that a push by itself was stopped for.
+- What you saved while a command of Chuck's was running was taken for its own work, and could be written over.
 - A question in a long conversation threw the view to the very top.
 - Some long replies took minutes to read, and the window would have stood still. Found by the first version of `tongues`.
 - Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.

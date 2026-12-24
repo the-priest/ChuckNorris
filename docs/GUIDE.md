@@ -61,7 +61,10 @@ Chuck starts with **full access**. It still asks before:
 - anything nothing could bring back, such as wiping a disk or running a script straight off the web;
 - reading your saved logins, or typing a password or key into a website;
 - reading your mail or calendar, once for a job;
-- setting up a job that will run later by itself.
+- setting up a job that will run later by itself;
+- sending something from your computer to a place you never mentioned, once Chuck has read what strangers wrote (a web page, a mail);
+- installing a package that is only days old, or whose name is one letter off a well-known one;
+- publishing a key or a password with `git push`.
 
 | Access | What it means |
 |---|---|

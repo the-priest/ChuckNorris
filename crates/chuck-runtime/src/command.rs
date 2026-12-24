@@ -80,6 +80,8 @@ pub struct Grants {
     /// What is younger than this, too.
     pub began: Began,
     pub(crate) how: Option<crate::root::Root>,
+    /// What it has read, and from whom (see [`crate::guard`]).
+    pub guard: crate::guard::Guard,
 }
 
 /// When the job began.
@@ -318,6 +320,9 @@ impl Exec<'_> {
                 return Ok(());
             }
         }
+        if res.agreed.as_deref() == Some(cmd) {
+            return Ok(()); // (they have just said yes to it)
+        }
         let always = if root { "every command of this job, also as administrator" } else { "every command of this job (not as administrator)" };
         if self.may(&Need { what: cmd, why, outside: &[], critical: false, always }, res)? == Grant::Always {
             let mut g = self.grants.lock().unwrap();
@@ -358,6 +363,10 @@ impl Exec<'_> {
             res.waiting += 1;
             return self.refuse(tag, &cmd, "first the cause", h.why.clone(), res);
         }
+        if let Err((short, told)) = self.first(&cmd, &place, res) {
+            return self.refuse(tag, &cmd, short, told, res);
+        }
+        let commits = self.before_commit(&cmd);
         let (wrap, looking) = match self.wrap_for(tag, &cmd, &place, res) {
             Ok(w) => w,
             Err((short, told)) => return self.refuse(tag, &cmd, &short, told, res),
@@ -401,6 +410,7 @@ impl Exec<'_> {
         } else {
             None
         };
+        self.grants.lock().unwrap().guard.files.before();
         let (mut r, whole) = self.run_cmd(&cmd, script, wrap, (real, keeper.as_ref()));
         // `test -z "$(git status --porcelain)"` fails without a word: what it compared
         if let Some((wrap, script)) = silent.filter(|_| !r.ok() && !r.timed_out && r.output.trim().is_empty()) {
@@ -409,6 +419,10 @@ impl Exec<'_> {
         }
         r.output = crate::make::hide(&self.env, r.output);
         let files_changed = watch && fingerprint(self.root) != before;
+        self.grants.lock().unwrap().guard.files.own(Some(&cmd));
+        if r.ok() {
+            self.seen_by(&cmd);
+        }
         let changed = files_changed || real && self.whole;
         res.last_exit = Some(r.exit);
         res.computer += u32::from(real);
@@ -431,6 +445,9 @@ impl Exec<'_> {
         }
         self.kernel.syscall(self.id, tag, &cmd, r.ms as f64, r.output.len(), false);
         self.weigh(tag, &cmd, linked, &r, whole, changed, files_changed, res);
+        if let Some(c) = commits {
+            self.after_commit(c, res);
+        }
         if let Some(k) = keeper {
             self.settle(&cmd, k, res);
         }
@@ -463,11 +480,30 @@ impl Exec<'_> {
             return Err(SUDO_ONLY.into());
         }
         let place = self.place("bash", cmd);
+        self.first(cmd, &place, res).map_err(|(_, told)| told)?;
         let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
         let real = matches!(place, Place::Computer(_));
         let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| cmd.to_string());
         let script = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { runs.into() };
         Ok((wrap, script))
+    }
+
+    /// What a careful person would look at before a command runs: does it send something away that nobody asked to
+    /// send, put a package here that nobody knows, publish a key, or write over what the user changed meanwhile?
+    fn first(&self, cmd: &str, place: &Place, res: &mut StepResult) -> Result<(), (&'static str, String)> {
+        res.agreed = self.command_leaving(cmd, res).map_err(|e| ("it sends something away: not approved", e))?.then(|| cmd.to_string());
+        if *place == Place::Look {
+            return Ok(());
+        }
+        self.unheard_of(cmd, res).map_err(|e| ("a package nobody knows", e))?;
+        self.before_push(cmd, res).map_err(|e| ("it would publish a secret", e))?;
+        for (p, _) in crate::takes::takes(cmd, self.root).into_iter().filter(|(_, how)| *how == chuck_store::kept::How::Changed) {
+            if let Some(d) = self.theirs(&p) {
+                let n = p.file_name().unwrap_or_default().to_string_lossy();
+                return Err(("somebody changed that file meanwhile", format!("[not run: it writes over {n}, and that was changed since you last saw it, not by you. What changed:\n{}\nTake that in, then run it again]", clip(&d, 4_000))));
+            }
+        }
+        Ok(())
     }
 
     /// The jail for a command in its place, after whatever has to be asked.

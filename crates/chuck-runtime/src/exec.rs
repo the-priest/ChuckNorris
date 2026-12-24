@@ -66,6 +66,8 @@ pub struct StepResult {
     pub refused: Vec<String>,
     /// Changes that wait for their cause (see `guess`).
     pub waiting: u32,
+    /// A command the user has just said yes to, for another reason.
+    pub(crate) agreed: Option<String>,
     /// Web calls of this reply, asked all at once.
     ready: Ready,
 }
@@ -565,7 +567,7 @@ impl<'a> Exec<'a> {
                     Some((t.tag.clone(), if a.is_empty() { t.body.trim().lines().next().unwrap_or("").trim() } else { a }.to_string()))
                 }
                 _ => None,
-            }).filter(|(_, w)| !w.is_empty()).collect();
+            }).filter(|(t, w)| !w.is_empty() && !(t == "fetch" && crate::guard::says_much(w))).collect();
             asks.sort();
             asks.dedup();
             asks.truncate(8);
@@ -693,13 +695,38 @@ impl<'a> Exec<'a> {
         if paper || b.tag == "edit" && crate::papers::editable(&b.path) {
             return self.paper(b, (&dir, &rel, kept), like.as_deref(), all, res);
         }
+        // (the user has it open, too)
+        let other = self.theirs(&dir.join(&rel));
+        if let Some(d) = other.as_ref().filter(|_| b.tag == "write") {
+            self.act(&b.tag, &b.path, false, "somebody changed it meanwhile");
+            res.feedback.push(format!("[NOTHING was written: {rel} was changed since you last saw it, not by you (the user, another conversation or a program did). What changed:\n{}\n\
+                Take that in, and write it again]", clip(d, 6_000)));
+            return;
+        }
+        // (nor is one it never looked into)
+        let unread = if b.tag == "write" && other.is_none() { self.unread(&dir.join(&rel)) } else { None };
+        if let Some(t) = unread.as_ref().filter(|u| !u.short && u.says != b.body).map(|u| &u.says) {
+            self.act(&b.tag, &b.path, false, "it was there already, unread");
+            res.feedback.push(format!("[NOTHING was written: {rel} was there before you started, and you haven't read it. It says:\n{t}\n\
+                If all of that is to go, write it again; else keep what isn't part of the job]"));
+            return;
+        }
         let r = match b.tag.as_str() {
             "write" => chuck_tools::write_file(&dir, &rel, &b.body),
             "append" => chuck_tools::append_file(&dir, &rel, &b.body),
             "edit" => chuck_tools::edit_file(&dir, &rel, &b.body),
             _ => return self.patch(&b.body, all, res),
         };
+        if r.is_ok() {
+            self.knows(&dir.join(&rel));
+        }
         self.written(b, r, (t0, kept), all, res);
+        if let Some(u) = unread.filter(|u| u.says.trim() != b.body.trim()) {
+            res.feedback.push(format!("[{rel} was there before you started, and you hadn't read it. It said:\n{}\nIf any of that belongs in it, put it back]", u.says.trim_end()));
+        }
+        if let Some(d) = other {
+            res.feedback.push(format!("[{rel} had been changed since you last saw it, not by you. That is still in it:\n{}]", clip(&d, 4_000)));
+        }
     }
 
     /// Where a file is about to be written, if it may be: (the folder, its
@@ -1038,6 +1065,7 @@ impl<'a> Exec<'a> {
         res.looked = false;
         res.changes += 1;
         let s = format!("patched {} file(s) (+{plus} −{minus}): {}", done.len(), names.join(", "));
+        done.iter().for_each(|ch| self.knows(&ch.path));
         self.kernel.syscall(self.id, "patch", &names.join(" "), 0.0, body.len(), false);
         self.changed(&seen);
         self.act("patch", &names.join(" "), true, &s);
@@ -1176,6 +1204,11 @@ impl<'a> Exec<'a> {
                     Ok(o) => (true, o),
                     Err(e) => (false, format!("{tag} failed: {e}")),
                 };
+                if ok && tag == "read" {
+                    if let Some(p) = outside.clone().or_else(|| chuck_tools::safe(self.root, target).ok()) {
+                        self.knows(&p);
+                    }
+                }
                 self.kernel.syscall(self.id, tag, arg, t0.elapsed().as_secs_f64() * 1000.0, text.len(), false);
                 res.looked |= ok;
                 if !ok && text.contains(chuck_tools::fs::NO_WORDS) {
@@ -1229,6 +1262,11 @@ impl<'a> Exec<'a> {
             "remember" | "forget" => {
                 let what = if arg.is_empty() { t.body.trim() } else { arg };
                 res.actions.push(format!("{tag} {what}"));
+                if let Err(e) = if tag == "remember" { self.planted(what, res) } else { Ok(()) } {
+                    self.act(tag, what, false, "not approved");
+                    res.feedback.push(e);
+                    return;
+                }
                 let (ok, summary, text) = memory_tool(self.memory, tag, what,
                                                       &self.root.display().to_string());
                 self.act(tag, what, ok, &summary);
@@ -1393,6 +1431,7 @@ impl<'a> Exec<'a> {
                     res.mutated = true;
                     res.looked = false;
                     res.changes += 1;
+                    self.knows(&ch.path);
                     done.push(ch.rel);
                 }
                 Err(e) => {
@@ -1474,6 +1513,7 @@ impl<'a> Exec<'a> {
         let t0 = Instant::now();
         self.events.emit(Event::Running { id: self.id, tool: "mcp".into(), cmd: shown.clone() });
         let stop = || self.kernel.should_stop(self.id) || self.stop.load(std::sync::atomic::Ordering::Relaxed);
+        self.grants.lock().unwrap().guard.files.before();
         let (ok, mut text) = match server.call_until(&tool.name, args, chuck_mcp::CALL_TIMEOUT, &stop) {
             Ok(r) => {
                 let mut text = if r.text.trim().is_empty() { "(no text)".to_string() } else { r.text };
@@ -1484,6 +1524,12 @@ impl<'a> Exec<'a> {
             }
             Err(e) => (false, e),
         };
+        {
+            let mut g = self.grants.lock().unwrap();
+            g.guard.files.own(None);
+            // (issues, messages, pages: what it hands over somebody else wrote)
+            g.guard.read(&target);
+        }
         let changed = print() != before;
         res.computer += u32::from(!tool.read_only);
         res.looked = tool.read_only && (res.looked || ok);
@@ -1523,6 +1569,11 @@ impl<'a> Exec<'a> {
             let e = format!("[{tag} refused: this folder is sandboxed offline (its access setting), so nothing in \
                 this job reaches the network]");
             self.act(tag, what, false, "offline folder");
+            res.feedback.push(e);
+            return;
+        }
+        if let Err(e) = if tag == "fetch" { self.address_leaving(&format!("fetch {what}"), what.split_whitespace().next().unwrap_or(""), res) } else { Ok(()) } {
+            self.act(tag, what, false, "it carries something along: not approved");
             res.feedback.push(e);
             return;
         }

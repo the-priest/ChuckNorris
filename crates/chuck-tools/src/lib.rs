@@ -20,7 +20,7 @@ pub mod sql;
 pub use chuck_office::scratch;
 
 pub use markers::{defang, refang};
-pub use foreign::{strange, without_thoughts, words_so_far, Strange};
+pub use foreign::{from_first_call, strange, without_thoughts, words_so_far, Strange};
 pub use native::normalize_calls;
 pub use blocks::{close_up, for_the_user, written_from, with_password, written_like, clean_head, edit_pairs, file_blocks, prose, native_tool_markup, tool_blocks, unclosed, unknown_calls, without_made_up_turns, FileBlock, ToolBlock};
 pub use snapshot::{changes_between, diff_between, ChangeKind, Snapshot};

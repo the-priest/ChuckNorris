@@ -913,6 +913,11 @@ pub(crate) fn regions(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// From the first foreign call in it on.
+pub fn from_first_call(text: &str) -> Option<&str> {
+    regions(text).iter().map(|r| r.0).min().map(|i| &text[i..])
+}
+
 /// The reply without what the AI only thought, where a server hands that out as part of it: `<think>…</think>`, all
 /// that stands before a lone `</think>`, gpt-oss's own channel. What is called in there was weighed, not called.
 pub fn without_thoughts(text: &str) -> std::borrow::Cow<'_, str> {

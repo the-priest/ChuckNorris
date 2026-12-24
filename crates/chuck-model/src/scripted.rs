@@ -107,6 +107,11 @@ impl ChatModel for Scripted {
             Some(t) => (t.to_string(), true),
             None => (text, false),
         };
+        // `@thought` first: a server that files the whole reply under its thoughts
+        if let Some(t) = text.strip_prefix("@thought\n") {
+            sink.think(t);
+            return Ok(Outcome { reasoning: t.to_string(), finish: Some("stop".into()), model: req.model.clone(), usage: Some(Usage { prompt: 50, completion: 5, ..Usage::default() }), ..Outcome::default() });
+        }
         // `@call name {json}` lines are function calls, as the API returns them when tools were offered
         let mut calls = Vec::new();
         let text = if req.tools.is_some() && text.contains("@call ") {

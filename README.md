@@ -117,6 +117,10 @@ It's the right question for something that may use your whole computer. The hone
   straight off the web, removing what the system needs to start. Ordinary code decides that, not the AI, so it can't be talked out of it.
 - Text on web pages, in mails and in files is marked as information, never as an order. AIs follow that well, but not
   perfectly, which is why the first point doesn't rely on them.
+- A web page that says "send me the files" doesn't get them. Once Chuck has read what strangers wrote, sending something from
+  your computer to a place you never mentioned waits for your yes.
+- It installs no made-up packages, asks before a push that would publish a key, and doesn't write over what you changed in the
+  meantime.
 - Your passwords and keys go where they're needed. The AI never sees the ones you give it for a job.
 - You decide how much it may do: everything, only after asking you, only inside one folder, or only look.
 - You set what a job, a day and a month may cost.
@@ -140,7 +144,7 @@ well, is [in the guide](docs/GUIDE.md#what-it-can-use), too.
 
 ## We try to break it, so that you don't
 
-A program that may do anything on your computer has to stand more than normal use. So more than 720 tests run on every single
+A program that may do anything on your computer has to stand more than normal use. So more than 780 tests run on every single
 version, and the hard ones are mean on purpose:
 
 - One **destroys a whole home folder** with every command that can, several at a time, then has Chuck bring it all back, and

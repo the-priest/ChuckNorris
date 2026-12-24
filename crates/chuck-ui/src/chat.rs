@@ -540,8 +540,11 @@ impl Listed {
     /// The file of the job that was paused in it, if one was.
     pub fn paused(&self) -> Option<PathBuf> {
         use chuck_runtime::resume;
-        let folder = if self.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&self.folder) };
-        (!self.id.is_empty()).then(|| resume::path_in(&resume::default_dir(), &folder, &self.id)).filter(|p| p.exists())
+        (!self.id.is_empty()).then(|| resume::path_in(&resume::default_dir(), &self.at(), &self.id)).filter(|p| p.exists())
+    }
+
+    fn at(&self) -> PathBuf {
+        if self.folder.is_empty() { chuck_sandbox::jail::home() } else { PathBuf::from(&self.folder) }
     }
 }
 
@@ -734,6 +737,8 @@ pub fn delete(l: &Listed) -> std::io::Result<Deleted> {
     if let Some((p, _)) = &job {
         std::fs::remove_file(p)?;
     }
+    // (which files it knew: nobody asks again)
+    let _ = std::fs::remove_file(chuck_runtime::resume::known_in(&chuck_runtime::resume::default_dir(), &l.at(), &l.id));
     Ok(Deleted { path: l.path.clone(), modified: l.modified, text, job })
 }
 
@@ -889,10 +894,13 @@ mod tests {
         tidy();
         assert!(!at.exists() && one.exists() && l.path.exists());
         // deleted, with the job that was paused in it, and brought back as it was
+        let known = chuck_runtime::resume::known_in(&chuck_runtime::resume::default_dir(), &folder, "one");
+        chuck_store::write_whole(&known, b"{}").unwrap();
         let l = known_by("one").unwrap();
         let job = chuck_runtime::resume::path_in(&chuck_runtime::resume::default_dir(), &folder, "one");
         chuck_store::write_whole(&job, b"{}").unwrap();
         let d = delete(&l).unwrap();
+        assert!(!known.exists(), "which files it knew goes with it");
         assert!(!one.exists() && !job.exists() && known_by("one").is_none() && d.back().is_ok() && job.exists() && one.exists());
         let l = list(10).into_iter().find(|l| l.title == "q").unwrap();
         let d = delete(&l).unwrap();

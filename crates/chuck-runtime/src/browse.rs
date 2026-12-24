@@ -139,6 +139,8 @@ pub struct Open {
     on_own: bool,
     /// What its page is called.
     title: String,
+    /// Where it is.
+    pub(crate) url: String,
 }
 
 /// What these lines do on a page, for the user: "filled in 5 fields, clicked 3 times".
@@ -244,6 +246,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
         Ok(r) => r,
         Err(e) => return format!("[browse {named}: {}]", failed(e)),
     };
+    open.url = r.final_url.clone();
     open.title = if r.title.is_empty() { r.final_url.split("://").last().unwrap_or("").to_string() } else { clip(r.title.trim(), 60) };
     let mut out = browser::report(&r, (crate::lead::page_size(ctx.cfg.context_chars) / 5).clamp(1500, 8000));
     if o.keep.is_some() && !r.kept && matches!(o.engine, Engine::Chromium(_)) {

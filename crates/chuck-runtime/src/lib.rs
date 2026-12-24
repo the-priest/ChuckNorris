@@ -13,6 +13,7 @@ pub mod events;
 pub mod exec;
 pub mod extras;
 pub mod facts;
+pub mod guard;
 pub mod guess;
 pub mod hands;
 mod hear;
@@ -137,6 +138,8 @@ pub struct RuntimeConfig {
     pub find_cause: bool,
     /// The how-to a job is plainly about is put before it without its asking (see [`skills`]).
     pub skills_auto: bool,
+    /// Where new packages are asked about (None: PyPI, npm, crates.io and RubyGems themselves; see [`guard`]).
+    pub registry: Option<String>,
 }
 
 pub fn default_store() -> PathBuf {
@@ -206,6 +209,7 @@ impl Default for RuntimeConfig {
             check_facts: false,
             find_cause: false,
             skills_auto: false,
+            registry: None,
         }
     }
 }
@@ -404,6 +408,7 @@ impl Runtime {
         run.first = first.clone();
         run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));
         let outcome = run.run(&first, &history);
+        run.keep_known();
         let status = match &outcome {
             Outcome::Done { .. } | Outcome::Answered { .. } => 0,
             _ => 1,
