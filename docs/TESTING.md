@@ -28,6 +28,7 @@ in the last column makes them go on for hours.
 | [`root`](../crates/chuck-runtime/tests/root.rs) | Jobs that need root, by every way there is: `sudo`, `doas` and `su`, with a password and without, a user who isn't allowed to; in loops, pipes, scripts and several at once. | It works, asks once, a wrong password is asked for again, and the password is in no file and in nothing the AI gets. Stop ends what runs as root too | `CHUCK_TEST_TIMES=20` |
 | [`rough`](../crates/chuck/tests/rough.rs) | The terminal Chuck where nothing is right: its output goes to a full disk or to nobody, no home folder, almost no memory or files allowed, rubbish or pipes in place of its settings, words nobody would type. | What can be done is done, the rest is said in plain words, no crash, no waiting for ever | |
 | [`chaos`](../crates/chuck-runtime/tests/chaos.rs) | Whole jobs with an AI that answers anything, and a user who talks into it, stops it and comes back later. | The job ends by itself and says how | |
+| [`tongues`](../crates/chuck-tools/tests/tongues.rs), [whole jobs](../crates/chuck-runtime/tests/tongues.rs) | Commands written in 56 ways, those of every well-known model among them, with nasty contents, cut off at every letter, glued to words, and read while they are typed. Ways nobody has seen. An AI that gets it wrong again and again. | It runs, or the AI hears that it didn't. Half a command never runs. None of it is ever shown as an answer, not for a moment | |
 | [`skills`](../crates/chuck-runtime/tests/skills.rs) | Jobs with skills: broken ones, 800 at once, a project whose skill claims the user agreed to everything, archives that try to write elsewhere, a job so long that its beginning is dropped. | The skill is in every request to the end, none opens a door, a bad one is named, an ordinary sentence starts none | |
 | [`asks`](../crates/chuck-runtime/src/skills/asks.txt) | 1,341 things people ask, typed in a hurry, each with the skill that is right for it. More than 300 are everyday things that need none. | Every single one gets the right skill, and the everyday ones get none | |
 | [`skillful`](../crates/chuck-ui/tests/skillful.rs) | The Skills page and the list after `/`, by hand: search with typos, read, switch off and on, pick with the keys, send. | It does what it says, and what is sent has the skill with it | |
@@ -54,6 +55,7 @@ test:
 - A folder emptied in one step and deleted with `sudo` in the next wasn't kept.
 - BusyBox's `find -exec rm` and `xargs rm` use an `rm` of their own, so on Alpine nothing of that was kept.
 - A question in a long conversation threw the view to the very top.
+- Some long replies took minutes to read, and the window would have stood still. Found by the first version of `tongues`.
 - Without bash, no command ran at all, and `sudo` in a loop or after `find -exec` was never asked about.
 - Stop didn't reach what ran as root.
 
@@ -61,6 +63,7 @@ test:
 
 - **How good the AI's work is.** They show that Chuck does its part. Judgement comes from the model.
 - **Real AI services.** No test has a key, so what a service does differently from its documentation shows only in use.
+  That is how 19.8.0 came to show commands as answers: the tests knew one spelling of DeepSeek's format, and the model used another.
 - **Your computer.** They run on Ubuntu, with a virtual screen and X11. Eleven other systems were tried from their container images,
   which has no real hardware, boot or services in it. Wayland, real graphics cards, printers, phones and
   sound cards are tried by hand at best, or not at all.

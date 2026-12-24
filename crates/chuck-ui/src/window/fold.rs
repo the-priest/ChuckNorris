@@ -82,12 +82,17 @@ pub(super) fn time(secs: u64) -> String {
     }
 }
 
+/// An answer as it is shown. One from before 19.9 may still hold commands nobody could read: they are no words.
+pub(super) fn as_words(text: &str) -> std::borrow::Cow<'_, str> {
+    if chuck_tools::native_tool_markup(text) { chuck_runtime::agent::without_dead_calls(text).into() } else { text.into() }
+}
+
 /// One part of folded work, as it is seen when that is opened.
 pub(super) fn part(e: &Entry) -> Option<gtk::Widget> {
     match e {
         Entry::Lead { text, .. } if chuck_tools::close_up(text).is_empty() => None,
         Entry::Lead { text, .. } => {
-            let b = render(text);
+            let b = render(&as_words(text));
             b.add_css_class("work-said");
             Some(b.upcast())
         }

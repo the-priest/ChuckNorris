@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "19.8.0"
+version = "19.9.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.88"
@@ -17,3 +17,17 @@ panic = "unwind"
 
 [profile.dev]
 debug = 1
+
+# (the readers are tried on hundreds of thousands of texts: with these built slowly the tests take minutes)
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.regex]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.serde_json]
+opt-level = 3

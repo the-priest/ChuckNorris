@@ -56,6 +56,8 @@ pub struct Convo {
     /// Where the task is: after the system prompt and any earlier turns of
     /// the conversation it continues. Nothing at or before it is trimmed.
     head: usize,
+    /// Tools are offered the other way than the settings say (as functions, or as text): the usual one doesn't work out.
+    pub(crate) other_way: bool,
 }
 
 /// What fits each model, in characters, learned from its refusals: the
@@ -203,12 +205,13 @@ impl Convo {
         let own = chuck_tools::defang;
         let mut msgs = vec![json!({"role": "system", "content": own(system)})];
         for (user, text) in history {
-            msgs.push(json!({"role": if *user { "user" } else { "assistant" }, "content": own(text)}));
+            let text = if *user { text.clone() } else { without_dead_calls(text) };
+            msgs.push(json!({"role": if *user { "user" } else { "assistant" }, "content": own(&text)}));
         }
         let first = own(first);
         msgs.push(json!({"role": "user", "content": first}));
         let head = msgs.len() - 1;
-        Convo { msgs, elided: 0, first, trimmed: 0, head }
+        Convo { msgs, elided: 0, first, trimmed: 0, head, other_way: false }
     }
 
     /// A conversation as it was saved (a paused job carrying on); `head`:
@@ -226,7 +229,7 @@ impl Convo {
                 first.truncate(at);
             }
         }
-        Convo { msgs, elided: 0, first, trimmed, head }
+        Convo { msgs, elided: 0, first, trimmed, head, other_way: false }
     }
 
     /// Where the task is (see `restore`).
@@ -240,6 +243,17 @@ impl Convo {
 
     pub fn assistant(&mut self, text: &str) {
         self.push("assistant", text);
+    }
+
+    /// Takes back everything from this reply on (the last message that says exactly that).
+    pub(crate) fn back_before(&mut self, reply: &str) {
+        if let Some(at) = self.msgs.iter().rposition(|m| m["role"] == "assistant" && m["content"].as_str() == Some(reply)).filter(|at| *at > self.head) {
+            self.msgs.truncate(at);
+        }
+    }
+
+    pub(crate) fn last_words(&self) -> String {
+        self.msgs.last().and_then(|m| m["content"].as_str()).unwrap_or("").to_string()
     }
 
     /// Turns alternate (a strict API refuses two of one side in a row, and
@@ -451,15 +465,16 @@ pub fn book(ctx: &Ctx, id: AgentId, usage: &Usage, usd: f64) {
     ctx.events.emit(Event::Usage { id, tokens: usage.prompt + usage.completion, usd, prompt: usage.prompt, cached: usage.cached });
 }
 
-/// The words of a reply still being written: no calls, and not the start of
-/// one (a line of backticks, a model's own call markup) either.
-fn words_so_far(text: &str, tags: &[&str]) -> String {
-    let cut = ["<｜", "<|", "<tool_call", "<function", "<invoke"].iter().filter_map(|m| text.find(m)).min().unwrap_or(text.len());
-    let mut p = chuck_tools::prose(&text[..cut], tags);
-    if let Some(at) = p.rfind('\n').map(|i| i + 1).or(Some(0)).filter(|&i| p[i..].starts_with('`') && !p[i..].contains(' ')) {
-        p.truncate(at);
+/// An earlier answer without calls that were written so that nothing ran (an older Chuck showed them as the answer):
+/// seeing them there, the model writes the next ones the same way.
+pub fn without_dead_calls(text: &str) -> String {
+    let tags = crate::exec::LEAD_TAGS;
+    let (read, n) = chuck_tools::normalize_calls(text, tags);
+    if n == 0 && !chuck_tools::native_tool_markup(text) {
+        return text.to_string();
     }
-    p
+    let said = chuck_tools::prose(&read, tags);
+    if said.trim().is_empty() { "[the tool calls of this reply were written wrong, and none of them ran]".into() } else { said }
 }
 
 /// A fenced ```write``` / ```append``` block still being written at the end
@@ -543,7 +558,7 @@ impl AgentSink<'_> {
             return;
         }
         self.typed_at = Some(std::time::Instant::now());
-        let words = words_so_far(&chuck_tools::for_the_user(&self.got, self.tags), self.tags);
+        let words = chuck_tools::words_so_far(&chuck_tools::for_the_user(&self.got, self.tags), self.tags);
         if words.len() > self.typed {
             self.typed = words.len();
             self.ctx.events.emit(Event::Typing { id: self.id, text: words });
@@ -694,7 +709,7 @@ pub fn think_with(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
 /// each: the agent's own, the full `max_tokens`).
 pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
                 reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<String, Halt> {
-    let tools = (ctx.cfg.native_tools && !tags.is_empty()).then(|| crate::schemas::tools(tags));
+    let tools = ((ctx.cfg.native_tools != convo.other_way) && !tags.is_empty()).then(|| crate::schemas::tools(tags));
     let mut msgs = convo.msgs.clone();
     let mut text = String::new();
     // how long the API has been unreachable (reset by any answer)
@@ -775,7 +790,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                     book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
                 }
                 // (what was already said was said: it stays, for you and for what comes after)
-                let said = words_so_far(&format!("{text}{}", sink.got), tags);
+                let said = chuck_tools::words_so_far(&format!("{text}{}", sink.got), tags);
                 if !tags.is_empty() && !said.trim().is_empty() {
                     ctx.events.emit(Event::Said { id, text: said.trim().to_string() });
                 }
@@ -835,7 +850,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         }
         let before = text.len();
         // (a command it only shows the user isn't one it runs; what it calls the other way always is)
-        text.push_str(&if out.was_cut() || round > 0 { out.text.clone() } else { chuck_tools::for_the_user(&out.text, tags) });
+        text.push_str(&if out.was_cut() || round > 0 { out.text.clone() } else { chuck_tools::for_the_user(&chuck_tools::without_thoughts(&out.text), tags) });
         // what it called, as the blocks they mean (one a text block already carries isn't run twice)
         let n = out.calls.len();
         for (i, (name, args)) in out.calls.iter().enumerate() {
@@ -871,7 +886,7 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         round += 1;
     }
     ctx.kernel.note(id, "acting");
-    Ok(text)
+    Ok(chuck_tools::without_thoughts(&text).into_owned())
 }
 
 #[cfg(test)]
@@ -881,7 +896,7 @@ mod tests {
     #[test]
     fn a_reply_shown_as_it_is_written_shows_no_calls() {
         let tags: &[&str] = &["bash", "read"];
-        let so_far = |t: &str| words_so_far(t, tags).trim().to_string();
+        let so_far = |t: &str| chuck_tools::words_so_far(t, tags).trim().to_string();
         assert_eq!(so_far("I'll look at the disk fir"), "I'll look at the disk fir");
         assert_eq!(so_far("I'll look first.\n``"), "I'll look first.");
         assert_eq!(so_far("I'll look first.\n```bas"), "I'll look first.");

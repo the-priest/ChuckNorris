@@ -1471,7 +1471,7 @@ impl State {
             Entry::Lead { text, .. } => {
                 // (one that was seen being written stays where it is)
                 let mut r = self.grown.take().unwrap_or_else(Reply::new);
-                r.show(text);
+                r.show(&super::fold::as_words(text));
                 if self.ui.transcript.last_child().as_ref() != Some(r.row.upcast_ref()) {
                     off_screen(self, r.row.upcast_ref());
                     self.append(&r.row);

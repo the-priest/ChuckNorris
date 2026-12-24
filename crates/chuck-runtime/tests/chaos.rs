@@ -62,8 +62,19 @@ fn call(d: &mut Dice) -> String {
         25 => format!("```grep {}```", d.of(&["print", "(", "[a-", "x a.py", "", "a|b src"])),
         26 => format!("```glob {}```", d.of(&["*", "**/*.rs", "[", "", "src/*"])),
         27 => format!("```{} {}```", d.of(&["map", "def", "refs", "find", "undo", "review", "think", "recall", "remember", "forget", "skill", "folder", "devices", "nonsense", "snag", "secret"]), d.of(&["", "print", "1", "a.py", "start", "x y z"])),
-        28 => format!("<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"{}\">\n<｜DSML｜parameter name=\"{}\" string=\"true\">{c}</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜tool_calls>", d.of(&["bash", "read", "nope"]), d.of(&["command", "path", "x"])),
-        29 => format!("<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"bash\">\n<｜DSML｜parameter name=\"command\" string=\"true\">{c}"),
+        28 => { // (the mark as each of DeepSeek's models and servers writes it)
+            let m = format!("{0}DSML{0}{1}", d.of(&["｜", "｜｜", "|", "||", "", "｜ "]), d.of(&["", " "]));
+            let list = d.of(&["tool_calls", "function_calls", "calls"]);
+            format!("<{m}{list}>\n<{m}invoke name=\"{}\">\n<{m}parameter name=\"{}\" string=\"true\">{c}</{m}parameter>\n</{m}invoke>\n</{m}{list}>", d.of(&["bash", "read", "nope"]), d.of(&["command", "path", "x"]))
+        }
+        29 => match d.roll(6) { // (cut off, the name below the backticks, formats nobody knows)
+            0 => format!("<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"bash\">\n<｜DSML｜parameter name=\"command\" string=\"true\">{c}"),
+            1 => format!("{w}\n\n```\nbash\n{c}\n```\n\n```\nskill network\n```"),
+            2 => format!("{w}\n<|do|>bash: {c}<|od|>"),
+            3 => format!("[bash] {c}"),
+            4 => format!("<run_command>{c}</run_command>"),
+            _ => format!("{w}\nfunctions.bash({{\"command\": \"{}\"}})<｜end▁of▁sentence｜>", c.replace(['\\', '"', '\n'], "")),
+        },
         30 => format!("<tool_call>\n{{\"name\": \"bash\", \"arguments\": {{\"command\": \"{}\"}}}}\n</tool_call>", c.replace(['\\', '"', '\n'], "")),
         31 => format!("```json\n{{\"tool\": \"read\", \"path\": \"{}\"}}\n```", f.replace(['"', '\\'], "")),
         32 => format!("```write report.docx\n---\ntitle: {w}\n---\n# A\n| a | b |\n|---|---|\n| 1 |\n```"),
@@ -177,6 +188,7 @@ fn one(seed: u64) -> Result<String, String> {
                 "done"
             }
             Outcome::Answered { text } if text.trim().is_empty() => return Err("an empty answer".into()),
+            Outcome::Answered { text } if ["DSML", "<|do|>", "<tool_call>", "functions.bash("].iter().any(|m| text.contains(m)) => return Err(format!("a call for an answer: {text}")),
             Outcome::Answered { .. } => "answered",
             Outcome::Paused { gaps } if gaps.iter().all(|g| g.trim().is_empty()) => return Err("paused, and doesn't say why".into()),
             Outcome::Paused { .. } => "paused",

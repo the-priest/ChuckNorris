@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.9.0
+
+- **What the AI wants to run is run, however it writes it.** On Arch, Chuck showed three code blocks (`skill network`, `pc`, `devices`) as
+  its answer; on Kali, lines like `<｜｜DSML｜｜ invoke name="bash">`. Both were commands, and none of them ran. DeepSeek V4.1 Flash writes
+  its commands in more than one way, and Chuck knew only the first of them.
+  - It reads 56 now: DeepSeek's in every spelling, Claude, GPT, Qwen, GLM, Kimi, MiniMax, Mistral, Llama, Gemma, Granite, Hermes, Cline and
+    others, JSON, Python and plain blocks with the tool's name on the line below. Also with half of it missing its marks, glued to the
+    sentence before, or with quotes and commas wrong.
+  - A way of writing it that nobody has seen yet is no answer either. The AI hears that nothing ran, and you never see it.
+  - When it gets it wrong twice, Chuck stops it, throws the broken replies away and tells it in plain words how it is done. After three it
+    is offered the other way of calling. After six the job ends and says why. The same goes for empty replies, and for "I'll do it now"
+    with nothing done.
+  - Nothing of a command flashes by while the reply is being written.
+  - An old conversation with such an answer in it goes on well: the AI doesn't copy it.
+- What the AI only thought (`<think>…</think>`, where a server hands it out with the answer) is neither shown nor run.
+- "I've restarted it", when nothing in the job changed anything, goes back to the AI.
+- A very long reply is read as quickly as a short one. Some took minutes.
+
 ## 19.8.0
 
 - **Skills are used by themselves now, and there are 169 of them.** Say "my speakers don't make any sound" or "is this contract fair?", and

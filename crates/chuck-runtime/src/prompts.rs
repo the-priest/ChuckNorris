@@ -2,7 +2,8 @@
 //! it can use. Short enough to be cheap, whole enough to need no guessing.
 
 pub const TOOLS: &str = "\
-Tools are fenced blocks in your reply; use as many per reply as you like, they run in order; results come back next turn.
+Tools are fenced blocks in your reply: three backticks with the tool's name directly behind them, on the same line. Any other way of calling one (tags, JSON, the name \
+on the next line) runs nothing. Use as many per reply as you like, they run in order; results come back next turn.
 LOOK
 ```read path``` or ```read path:120-400```   a file (paged), a folder's list; also PDFs, Word, Excel, PowerPoint, e-books, a mail (.eml), an SQLite database (its tables and first rows); pictures and films are shown to you
 ```look <file> [3-5]```   see a file as a person does: pictures, a PDF's or document's pages, slides

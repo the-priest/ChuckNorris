@@ -141,7 +141,7 @@ fn call(ctx: &Ctx, id: AgentId, root: &Path, tag: &str, what: &str, body: &str) 
 pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, steps: usize, thought: u32) -> (i32, String) {
     let model = ctx.cfg.models.main.clone();
     let mut convo = Convo::new(system, first);
-    let mut warned = false;
+    let (mut warned, mut odd_ones) = (false, 0);
     let steps = steps.max(1);
     for step in 0..steps {
         let last = step + 1 == steps;
@@ -161,11 +161,17 @@ pub fn scout(ctx: &Ctx, id: AgentId, root: &Path, system: &str, first: &str, ste
         convo.assistant(&reply);
         let calls = tool_blocks(&reply, TAGS);
         let writes = file_blocks(&reply);
+        // a call in a way nobody here knows yet (in the middle of a sentence it may be what the report is about)
+        let strange = calls.is_empty() && writes.is_empty() && chuck_tools::strange(&reply, TAGS).is_some_and(|s| if s.sure { odd_ones == 0 || s.words < 40 } else { odd_ones == 0 && s.words < 40 });
+        odd_ones += strange as u32;
+        if (warned || odd_ones > 3) && calls.is_empty() && writes.is_empty() && (strange || chuck_tools::native_tool_markup(&reply)) {
+            return (1, "(this helper wrote its calls in a way that can't run: it found nothing)".to_string());
+        }
         if calls.is_empty() && writes.is_empty() {
             // a call written so nothing could run is not the report
             let open = chuck_tools::unclosed(&reply, TAGS);
             let odd = chuck_tools::unknown_calls(&reply, TAGS);
-            if !warned && (!open.is_empty() || !odd.is_empty() || chuck_tools::native_tool_markup(&reply)) {
+            if !warned && (!open.is_empty() || !odd.is_empty() || chuck_tools::native_tool_markup(&reply) || strange) {
                 let mut fb: Vec<String> = open.iter().map(|o| format!("[NOT run: `{o}` was never closed with ```]"))
                     .chain(odd.iter().map(|b| format!("[NOT run: there is no tool `{}` here. The tools: {}]", b.tag, TAGS.join(", ")))).collect();
                 if fb.is_empty() {

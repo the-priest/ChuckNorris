@@ -157,14 +157,15 @@ fn same_file(a: &str, b: &str) -> bool {
 
 /// What an agent hears when it called a tool in its own native format.
 pub const NATIVE_CALLS: &str = concat!("[NOTHING RAN: that tool call was written in a function-call format this \
-    system doesn't read. ", native_how!());
+    system doesn't read. ", native_how!(), "]");
 
 /// How a call is written instead (the end of `NATIVE_CALLS`).
 macro_rules! native_how {
     () => { "Tools here are fenced blocks in your reply text — three backticks, the tool name, its argument, three \
-        backticks — e.g. ```search your query``` or\n```bash\nls -la\n```\nSend it again that way]" };
+        backticks — e.g. ```search your query``` or\n```bash\nls -la\n```\nSend it again that way" };
 }
 use native_how;
+pub(crate) const NATIVE_HOW: &str = native_how!();
 
 /// How an agent's commands are contained.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -547,7 +548,7 @@ impl<'a> Exec<'a> {
             res.feedback.push(if items.is_empty() { NATIVE_CALLS.into() } else {
                 format!("[the calls written as blocks ran, but part of that reply was a call in a function-call format \
                     this system doesn't read (or one missing what it needs, like a write with no content) — that part \
-                    did NOT run. {}", native_how!())
+                    did NOT run. {}]", native_how!())
             });
         }
         items.sort_by_key(|(s, _)| *s);

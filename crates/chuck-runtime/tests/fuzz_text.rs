@@ -26,6 +26,9 @@ impl Rng {
 
 /// The pieces model replies and tool outputs are made of — and the ones that break parsers.
 const PIECES: &[&str] = &[
+    "<｜｜DSML｜｜ calls>\n", "<｜｜DSML｜｜ invoke name=\"bash\">\n", "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">", "</｜｜DSML｜｜ parameter>", "</｜｜DSML｜｜ invoke>", "</｜｜DSML｜｜ calls>",
+    "<tool_call>", "</tool_call>", "{\"name\": \"bash\", ", "\"arguments\": {\"command\": \"ls\"}}", "<|channel|>commentary to=functions.bash", "<|message|>", "[TOOL_CALLS]", "<function=bash>",
+    "bash(command=\"ls\")", "```\npc\n", "```tool_code\n", "Action: bash\nAction Input: ", "<read_file>", "<｜end▁of▁sentence｜>", "<|do|>", "[bash] ",
     "```", "````", "~~~", "```bash\n", "```write a.js\n", "````write b.md\n", "```edit c.py\n", "```read x.rs:10-20```",
     "```test npm test for c1,c2```", "```team @ds-2 ", "```assign worker after t1\n", "```review t1 accept\n",
     "```patch\n", "```submit\n", "```criteria\n", "```plan\n", "\n", "\n\n", " ", "  ", "\t", "\r\n", "\r",
@@ -98,6 +101,12 @@ fn reply_parsers_take_anything() {
             let (once, _) = chuck_tools::normalize_calls(s, LEAD_TAGS);
             let _ = chuck_tools::normalize_calls(&once, LEAD_TAGS);
             let _ = chuck_tools::normalize_calls(s, TAGS);
+        });
+        survive("words_so_far / strange", seed, 2000, 30, |s| {
+            let _ = chuck_tools::words_so_far(s, LEAD_TAGS);
+            if let Some(x) = chuck_tools::strange(s, LEAD_TAGS) {
+                assert!(s.is_char_boundary(x.at));
+            }
         });
     }
 }

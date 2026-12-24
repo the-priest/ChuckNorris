@@ -14,6 +14,7 @@
 //! The same pass puts a block that is opened in the middle of a line, after
 //! some words, on a line of its own.
 
+use crate::foreign::code_ranges;
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -21,38 +22,9 @@ fn re(p: &str) -> regex::Regex {
     regex::Regex::new(p).expect("valid regex")
 }
 
-/// `<`, an optional `｜DSML｜` (either bar, any spacing), an optional `antml:`.
-const PRE: &str = r"(?:[|｜]\s*DSML\s*[|｜]\s*)?(?:antml:)?";
-
-fn invoke_rx() -> &'static regex::Regex {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    R.get_or_init(|| re(&format!(r#"(?s)<\s*{PRE}invoke\s+name\s*=\s*["']([^"']+)["']\s*>(.*?)<\s*/\s*{PRE}invoke\s*>"#)))
-}
-
-fn param_rx() -> &'static regex::Regex {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    R.get_or_init(|| re(&format!(r#"(?s)<\s*{PRE}parameter\s+name\s*=\s*["']([^"']+)["'][^>]*>(.*?)<\s*/\s*{PRE}parameter\s*>"#)))
-}
-
-fn wrapper_rx() -> &'static regex::Regex {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    R.get_or_init(|| re(&format!(r"<\s*/?\s*{PRE}function_calls\s*>|<｜tool▁calls▁(?:begin|end)｜>|</?tool_calls>")))
-}
-
-fn json_call_rx() -> &'static regex::Regex {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    R.get_or_init(|| re(r"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>"))
-}
-
-fn ds_token_rx() -> &'static regex::Regex {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    R.get_or_init(|| re(r"(?s)<｜tool▁call▁begin｜>\s*(?:function\s*<｜tool▁sep｜>\s*)?([\w.\-]+)\s*(?:<｜tool▁sep｜>)?\s*(?:```(?:json)?)?\s*(\{.*?\})\s*(?:```)?\s*<｜tool▁call▁end｜>"))
-}
-
 /// Which of `tags` a function name means.
-fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
-    let n = name.trim().to_ascii_lowercase();
-    let n = n.rsplit(['.', ':']).next().unwrap_or(&n).replace('-', "_");
+pub(crate) fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
+    let n = crate::foreign::bare(name);
     // files are written by any agent that can act (they are blocks of their own, not tags)
     let has = |t: &str| tags.contains(&t) || (matches!(t, "write" | "append" | "edit" | "patch") && tags.contains(&"bash"));
     if has(&n) {
@@ -60,19 +32,31 @@ fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
     }
     let alias: &[(&str, &[&str])] = &[
         ("bash", &["shell", "run", "execute", "exec", "terminal", "run_command", "run_shell", "command", "cmd",
-                   "bash_tool", "execute_command", "shell_command", "run_terminal_cmd"]),
+                   "bash_tool", "execute_command", "shell_command", "run_terminal_cmd", "execute_bash", "run_bash", "bash_command", "local_shell",
+                   "run_in_terminal", "shell_exec", "exec_command", "run_shell_command", "terminal_command", "execute_shell", "sh", "zsh", "console"]),
         ("test", &["run_tests", "run_test", "test_runner"]),
         ("read", &["read_file", "open", "view", "cat", "open_file", "view_file", "list_dir", "ls", "list_directory",
-                   "list_files", "read_files"]),
-        ("write", &["write_file", "create_file", "save_file", "create", "write_to_file"]),
+                   "list_files", "read_files", "readfile", "read_text_file", "file_read", "get_file", "get_file_contents", "fs_read", "view_source", "open_document"]),
+        ("write", &["write_file", "create_file", "save_file", "create", "write_to_file", "writefile", "file_write", "fs_write", "create_new_file",
+                    "new_file", "save"]),
+        ("append", &["append_file", "append_to_file", "file_append"]),
+        ("patch", &["apply_diff"]),
         ("edit", &["edit_file", "str_replace", "replace", "str_replace_editor", "apply_edit", "replace_in_file",
-                   "search_replace"]),
-        ("grep", &["grep_search", "search_code", "ripgrep", "rg", "code_search"]),
-        ("glob", &["find_files", "file_search", "list_glob"]),
-        ("search", &["web_search", "search_web", "websearch", "google", "search_internet", "internet_search"]),
-        ("fetch", &["fetch_url", "open_url", "browse_url", "get_url", "read_url", "web_fetch", "url_fetch"]),
+                   "search_replace", "multi_edit", "multiedit", "file_edit", "strreplace", "replace_string_in_file", "fs_edit", "edit_block", "update_file"]),
+        ("grep", &["grep_search", "search_code", "ripgrep", "rg", "code_search", "search_files", "search_file_content", "search_in_files", "find_in_files"]),
+        ("glob", &["find_files", "file_search", "list_glob", "find_file"]),
+        ("find", &["codebase_search", "semantic_search"]),
+        ("map", &["repo_map", "project_map", "list_symbols"]),
+        ("browse", &["browser", "navigate", "browser_navigate", "open_browser", "browser_open", "goto"]),
+        ("plan", &["todo_write", "todowrite", "update_plan", "write_todos", "update_todo_list", "todo", "todos", "set_plan"]),
+        ("skill", &["use_skill", "load_skill", "read_skill", "get_skill", "open_skill", "invoke_skill"]),
+        ("devices", &["list_devices", "get_devices"]),
+        ("search", &["web_search", "search_web", "websearch", "google", "search_internet", "internet_search", "web", "google_search", "browser_search",
+                     "brave_web_search", "tavily_search", "online_search"]),
+        ("fetch", &["fetch_url", "open_url", "browse_url", "get_url", "read_url", "web_fetch", "url_fetch", "webfetch", "fetch_webpage", "fetch_web_page", "read_webpage",
+                    "read_web_page", "open_page", "visit", "visit_page", "visit_webpage", "scrape", "scrape_url", "url_content"]),
         ("submit", &["submit_task", "finish", "complete", "task_complete", "submit_work"]),
-        ("done", &["finish", "complete", "task_complete", "job_done", "finish_job"]),
+        ("done", &["finish", "complete", "task_complete", "job_done", "finish_job", "attempt_completion", "final_answer", "submit"]),
         ("pc", &["system", "host", "computer_shell", "run_on_pc"]),
         ("screen", &["screenshot", "take_screenshot", "computer", "computer_use", "desktop"]),
         ("mail", &["email", "emails", "read_mail", "read_email", "gmail", "inbox", "search_email", "search_emails"]),
@@ -84,14 +68,14 @@ fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("images", &["image_search", "search_images", "find_images"]),
         ("draw", &["generate_image", "create_image", "image_generation"]),
         ("look", &["view_image", "look_at", "see_image", "read_image"]),
-        ("ask", &["ask_user", "ask_question", "ask_user_question"]),
-        ("team", &["helpers", "spawn_agents", "subagents", "agents", "parallel_research"]),
+        ("ask", &["ask_user", "ask_question", "ask_user_question", "askuserquestion", "ask_followup_question", "request_user_input", "clarify"]),
+        ("team", &["helpers", "spawn_agents", "subagents", "agents", "parallel_research", "task", "agent", "delegate", "spawn_agent"]),
     ];
     alias.iter().filter(|(t, names)| has(t) && names.contains(&n.as_str())).map(|(t, _)| t.to_string()).next()
 }
 
 /// A value as the text a block holds: strings as they are, lists as lines.
-fn text_of(v: &Value) -> String {
+pub(crate) fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Array(a) => a.iter().map(text_of).collect::<Vec<_>>().join("\n"),
@@ -100,27 +84,16 @@ fn text_of(v: &Value) -> String {
     }
 }
 
-/// A parameter's text; a JSON list (criteria, plan steps) becomes its lines.
-fn param_text(raw: &str) -> String {
-    let t = raw.trim();
-    if t.starts_with('[') {
-        if let Ok(v @ Value::Array(_)) = serde_json::from_str::<Value>(t) {
-            return text_of(&v);
-        }
-    }
-    raw.to_string()
-}
-
-struct Params(Vec<(String, String)>);
+pub(crate) struct Params(pub(crate) Vec<(String, String)>);
 
 impl Params {
-    fn get(&self, names: &[&str]) -> Option<String> {
+    pub(crate) fn get(&self, names: &[&str]) -> Option<String> {
         names.iter().find_map(|n| self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone()))
             .filter(|v| !v.trim().is_empty())
     }
 
     /// The one value there is, when there's only one.
-    fn only(&self) -> Option<String> {
+    pub(crate) fn only(&self) -> Option<String> {
         (self.0.len() == 1).then(|| self.0[0].1.clone()).filter(|v| !v.trim().is_empty())
     }
 }
@@ -139,8 +112,35 @@ fn password(p: &Params) -> String {
     }
 }
 
+/// A list written as JSON, as its lines (criteria, plan steps, questions).
+fn as_lines(tag: &str, body: &str, list: bool) -> String {
+    let dash = |s: &str| if matches!(tag, "criteria" | "plan" | "team" | "ask") && !s.trim_start().starts_with(['-', '*']) { format!("- {}", s.trim()) } else { s.to_string() };
+    let one = |v: &Value| match v {
+        // {"content": "write the tests", "status": "pending"}, {"criterion": …, "verify": …}
+        Value::Object(_) => {
+            let q = crate::foreign::params_of(v);
+            let what = q.get(&["content", "criterion", "step", "question", "title", "label", "text", "task", "description", "name"])?;
+            Some(match q.get(&["verify", "check", "command", "test"]).filter(|_| tag == "criteria") {
+                Some(c) => format!("- {} :: verify: {}", what.trim(), c.trim()),
+                None => dash(&what),
+            })
+        }
+        v => Some(dash(&text_of(v))),
+    };
+    if let Some((Value::Array(a), _)) = crate::foreign::json_at(body, true) {
+        return a.iter().filter_map(one).collect::<Vec<_>>().join("\n");
+    }
+    // (objects that were a list before: one on each line)
+    let objects: Option<Vec<Value>> = body.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str::<Value>(l).ok().filter(Value::is_object)).collect();
+    match objects.filter(|o| !o.is_empty()) {
+        Some(o) if tag != "mcp" => o.iter().filter_map(one).collect::<Vec<_>>().join("\n"),
+        _ if list => body.lines().map(|l| if l.trim().is_empty() { String::new() } else { dash(l) }).collect::<Vec<_>>().join("\n"),
+        _ => body.to_string(),
+    }
+}
+
 /// The block a call means, or None when it can't be made into one.
-fn block(tag: &str, p: &Params) -> Option<String> {
+pub(crate) fn block(tag: &str, p: &Params) -> Option<String> {
     let one = |arg: &str| format!("```{tag} {}```", arg.trim());
     let with_body = |arg: &str, body: &str| {
         let f = fence_for(body);
@@ -189,10 +189,32 @@ fn block(tag: &str, p: &Params) -> Option<String> {
         }
         "edit" => {
             let path = p.get(&["path", "file", "file_path", "filepath", "filename", "target_file"])?;
+            let pair = |o: &str, n: &str| format!("<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE", o.trim_end_matches('\n'), n.trim_end_matches('\n'));
+            // SEARCH/REPLACE already (`------- SEARCH`, `+++++++ REPLACE` too), or a list of changes
+            let many = p.get(&["diff", "edits", "changes", "blocks", "content", "body", "replacements"]).and_then(|d| {
+                if d.contains("SEARCH") && d.contains("REPLACE") {
+                    return Some(d.trim_matches('\n').lines().map(|l| {
+                        let w = l.trim_matches(|c| "<>-+ ".contains(c));
+                        match w {
+                            "SEARCH" if l.starts_with(['<', '-']) => "<<<<<<< SEARCH",
+                            "REPLACE" if l.starts_with(['>', '+']) => ">>>>>>> REPLACE",
+                            _ => l,
+                        }
+                    }).collect::<Vec<_>>().join("\n"));
+                }
+                let all: Option<Vec<String>> = d.lines().filter(|l| !l.trim().is_empty()).map(|l| {
+                    let q = crate::foreign::params_of(&serde_json::from_str::<Value>(l).ok()?);
+                    Some(pair(&q.get(&["old_string", "old_str", "old", "search", "old_text", "oldText"])?, &q.get(&["new_string", "new_str", "new", "replace", "new_text", "newText"]).unwrap_or_default()))
+                }).collect();
+                all.filter(|a| !a.is_empty()).map(|a| a.join("\n"))
+            });
+            if let Some(body) = many {
+                let f = fence_for(&body);
+                return Some(format!("{f}edit {}{}\n{body}\n{f}", path.trim(), password(p)));
+            }
             let old = p.get(&["old_string", "old_str", "old", "search", "find", "old_text", "original"])?;
             let new = p.get(&["new_string", "new_str", "new", "replace", "replacement", "new_text", "updated"]).unwrap_or_default();
-            let body = format!("<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE", old.trim_end_matches('\n'),
-                               new.trim_end_matches('\n'));
+            let body = pair(&old, &new);
             let f = fence_for(&body);
             Some(format!("{f}edit {}{}\n{body}\n{f}", path.trim(), password(p)))
         }
@@ -216,8 +238,13 @@ fn block(tag: &str, p: &Params) -> Option<String> {
             // the lead's tools and the rest: an argument line and a body
             let arg = p.get(&["arg", "args", "argument", "target", "device", "id", "task", "name", "query", "path", "url", "who"])
                 .unwrap_or_default();
-            let body = p.get(&["content", "body", "text", "lines", "criteria", "plan", "items", "steps", "message",
-                               "details", "brief", "summary", "question", "questions", "actions", "commands", "command"]).unwrap_or_default();
+            let body = p.get(&["content", "body", "text", "lines", "criteria", "plan", "items", "steps", "message", "todos", "tasks", "prompt",
+                               "details", "brief", "summary", "question", "questions", "actions", "commands", "command", "description", "options"]).unwrap_or_default();
+            // bg: {"action": "start", "name": "web", "command": "npm start"}
+            let arg = match p.get(&["action"]).filter(|a| tag == "bg" && !arg.trim().starts_with(a.trim())) { Some(a) => format!("{} {arg}", a.trim()), None => arg };
+            let list = ["criteria", "plan", "items", "steps", "questions", "todos", "tasks", "options"].iter().any(|k| p.get(&[k]).is_some_and(|v| v == body));
+            let body = as_lines(tag, &body, list);
+            let body = match p.get(&["options"]).filter(|_| tag == "ask" && !list) { Some(o) => format!("{}\n{}", body.trim_end(), as_lines(tag, &o, true)), None => body };
             if arg.trim().is_empty() && body.trim().is_empty() {
                 if matches!(tag, "map" | "devices" | "check" | "screen" | "mail" | "calendar") {
                     return Some(format!("```{tag}```")); // those that need nothing
@@ -229,31 +256,17 @@ fn block(tag: &str, p: &Params) -> Option<String> {
     }
 }
 
-fn params_of_json(v: &Value) -> Params {
-    let args = v.get("arguments").or_else(|| v.get("parameters")).or_else(|| v.get("args")).or_else(|| v.get("input"));
-    let args = match args {
-        // arguments sent as a JSON string
-        Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or(Value::String(s.clone())),
-        Some(a) => a.clone(),
-        None => Value::Null,
-    };
-    Params(match args {
-        Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), text_of(v))).collect(),
-        Value::Null => Vec::new(),
-        other => vec![("input".into(), text_of(&other))],
-    })
-}
-
 /// A function call the API returned (its name, its arguments as JSON
 /// text) as the block it means, when `tags` has the tool and the arguments
 /// are enough to run it.
 pub fn call_block(name: &str, args: &str, tags: &[&str]) -> Option<String> {
-    let v = serde_json::from_str::<Value>(args.trim()).unwrap_or_else(|_| {
-        // not JSON (a truncated call, or a bare string): the one value it gives
-        if args.trim().is_empty() { Value::Null } else { Value::String(args.to_string()) }
-    });
-    let params = params_of_json(&serde_json::json!({ "arguments": v }));
-    tag_for(name, tags).and_then(|t| block(&t, &params))
+    // not JSON (a truncated call, or a bare string): the one value it gives
+    let v = match crate::foreign::json_at(args, false) {
+        Some((v, _)) => v,
+        None if args.trim().is_empty() => Value::Null,
+        None => Value::String(args.to_string()),
+    };
+    crate::foreign::make(name, &crate::foreign::params_of(&v), tags)
 }
 
 /// A JSON string value read up to where the text stops: (the value so far,
@@ -349,54 +362,12 @@ fn one_off(a: &str, b: &str) -> bool {
 /// Rewrite every native call `tags` has a tool for as its fenced block;
 /// returns the new text and how many calls were rewritten.
 pub fn normalize_calls(text: &str, tags: &[&str]) -> (String, usize) {
-    let mut n = 0;
-    let mut out = text.to_string();
-    if out.contains("invoke") {
-        out = invoke_rx().replace_all(&out, |c: &regex::Captures| {
-            let params = Params(param_rx().captures_iter(&c[2]).map(|p| (p[1].to_string(), param_text(&p[2]))).collect());
-            match tag_for(&c[1], tags).and_then(|t| block(&t, &params)) {
-                Some(b) => {
-                    n += 1;
-                    format!("\n{b}\n")
-                }
-                None => c[0].to_string(),
-            }
-        }).into_owned();
-    }
-    if out.contains("<tool_call>") {
-        out = json_call_rx().replace_all(&out, |c: &regex::Captures| {
-            let Ok(v) = serde_json::from_str::<Value>(&c[1]) else { return c[0].to_string() };
-            let name = v.get("name").or_else(|| v.pointer("/function/name")).and_then(Value::as_str).unwrap_or("");
-            let params = params_of_json(v.get("function").unwrap_or(&v));
-            match tag_for(name, tags).and_then(|t| block(&t, &params)) {
-                Some(b) => {
-                    n += 1;
-                    format!("\n{b}\n")
-                }
-                None => c[0].to_string(),
-            }
-        }).into_owned();
-    }
-    if out.contains("tool▁call▁begin") {
-        out = ds_token_rx().replace_all(&out, |c: &regex::Captures| {
-            let args = serde_json::from_str::<Value>(&c[2]).unwrap_or(Value::Null);
-            let params = params_of_json(&serde_json::json!({ "arguments": args }));
-            match tag_for(&c[1], tags).and_then(|t| block(&t, &params)) {
-                Some(b) => {
-                    n += 1;
-                    format!("\n{b}\n")
-                }
-                None => c[0].to_string(),
-            }
-        }).into_owned();
-    }
-    if n > 0 {
-        // the wrappers around rewritten calls carry nothing
-        out = wrapper_rx().replace_all(&out, "").into_owned();
-    }
+    let (out, n) = crate::foreign::made_ours(text, tags);
     let (out, m) = tag_calls(&out, tags);
     let (out, k) = crate::blocks::rename_calls(&split_glued_openers(&out, tags), tags, |name| tag_for(name, tags));
-    (out, n + m + k)
+    let there = |p: &str| std::env::var_os("PATH").is_some_and(|d| std::env::split_paths(&d).any(|d| d.join(p).is_file()));
+    let (out, t) = crate::foreign::tools_as_commands(&out, tags, &there);
+    (out, n + m + k + t)
 }
 
 fn tag_open_rx() -> &'static regex::Regex {
@@ -409,53 +380,6 @@ fn attr_rx() -> &'static regex::Regex {
     R.get_or_init(|| re(r#"([A-Za-z_][\w\-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')"#))
 }
 
-/// Byte ranges of the text inside code: fenced blocks (fence lines
-/// included) and `inline code`.
-fn code_ranges(text: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut open: Option<(usize, usize)> = None; // (start, fence length)
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let t = line.trim_start();
-        let ticks = t.chars().take_while(|c| *c == '`').count();
-        match open {
-            Some((start, len)) => {
-                if ticks >= len && t.trim_end().chars().all(|c| c == '`') {
-                    out.push((start, at + line.len()));
-                    open = None;
-                }
-            }
-            None if ticks >= 3 => {
-                // a one-line block (```read x```) closes on its own line
-                if t[ticks..].contains(&"`".repeat(ticks)) {
-                    out.push((at, at + line.len()));
-                } else {
-                    open = Some((at, ticks));
-                }
-            }
-            None => {
-                let mut i = 0;
-                let b = line.as_bytes();
-                while i < b.len() {
-                    if b[i] == b'`' {
-                        if let Some(j) = line[i + 1..].find('`') {
-                            out.push((at + i, at + i + 1 + j + 1));
-                            i += j + 2;
-                            continue;
-                        }
-                    }
-                    i += 1;
-                }
-            }
-        }
-        at += line.len();
-    }
-    if let Some((start, _)) = open {
-        out.push((start, text.len()));
-    }
-    out
-}
-
 /// A body as a block holds it: blank edges off, one fence around it removed.
 fn unwrap_body(body: &str) -> String {
     let b = body.trim_matches('\n').trim_end();
@@ -466,6 +390,11 @@ fn unwrap_body(body: &str) -> String {
     b.to_string()
 }
 
+/// What the parts of a call are named, where each is a tag of its own.
+const PARTS: &[&str] = &["path", "file", "file_path", "file_text", "filename", "command", "cmd", "content", "diff", "query", "pattern", "regex", "url", "requires_approval", "start_line", "end_line",
+    "old_string", "new_string", "old_str", "new_str", "search", "replace", "result", "question", "options", "text", "recursive", "description", "timeout", "code", "file_pattern", "args",
+    "action", "explanation", "cwd", "follow_up", "line_count", "name", "arg", "body", "device", "task", "summary", "steps", "items", "criteria", "questions", "part"];
+
 /// `<read INTERFACES.md>`, `<read path="a.js"/>`, `<bash>npm test</bash>`,
 /// `<write path="a.js">…</write>`: a tag named for a tool the agent has,
 /// written outside code, made into its block. Text inside code (a file being
@@ -475,7 +404,7 @@ fn tag_calls(text: &str, tags: &[&str]) -> (String, usize) {
         return (text.to_string(), 0);
     }
     let code = code_ranges(text);
-    let in_code = |i: usize| code.iter().any(|(a, b)| i >= *a && i < *b);
+    let in_code = |i: usize| crate::foreign::inside(&code, i);
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     let mut n = 0;
@@ -502,6 +431,9 @@ fn tag_calls(text: &str, tags: &[&str]) -> (String, usize) {
         };
         let mut params: Vec<(String, String)> = attr_rx().captures_iter(attrs)
             .map(|a| (a[1].to_string(), a.get(2).or(a.get(3)).map_or("", |m| m.as_str()).to_string())).collect();
+        // <read_file><path>a.py</path></read_file>, as coding tools have them
+        let parts = if attrs.is_empty() { crate::foreign::children(&body).filter(|p| p.iter().all(|(k, _)| PARTS.contains(&k.as_str()))) } else { None };
+        let body = if let Some(p) = parts { params.extend(p); String::new() } else { body };
         let bare = if params.is_empty() { attrs.to_string() } else { String::new() };
         if bare.is_empty() && params.is_empty() && body.trim().is_empty() && !matches!(tag.as_str(), "map" | "devices" | "check" | "screen" | "mail" | "calendar") {
             continue; // `<read>` alone says nothing to run

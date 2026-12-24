@@ -318,7 +318,7 @@ pub(crate) fn halves(block: &str, there: &dyn Fn(&str) -> bool) -> (String, Stri
 /// Is what stands before a command said to the user, for them to run: "If you
 /// ever want to undo it:", "Run this on it and paste what it prints:"? What it
 /// says of itself ("I'll start it, so you can look") is no such thing.
-fn to_the_user(before: &str) -> bool {
+pub(crate) fn to_the_user(before: &str) -> bool {
     static R: OnceLock<[regex::Regex; 3]> = OnceLock::new();
     let [me, cue, undo] = R.get_or_init(|| [
         re(r"\b(?:I|(?i:my|we|let me|let['’]s|let us|ich|yo))\b"),
@@ -420,9 +420,11 @@ fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
         pos += l.len() + 1;
     }
     let mut i = 0;
+    // (so many backticks are never closed from here on: looked for once)
+    let mut never = usize::MAX;
     while i < lines.len() {
         let line = lines[i].trim_start();
-        let inside = skip.iter().any(|(a, b)| offs[i] >= *a && offs[i] < *b);
+        let inside = crate::foreign::inside(&skip, offs[i]);
         let ticks = line.len() - line.trim_start_matches('`').len();
         if ticks < 3 || inside {
             i += 1;
@@ -436,7 +438,11 @@ fn walk(text: &str, tags: &[&str]) -> (Vec<ToolBlock>, Vec<ToolBlock>) {
             let after = rest[tag_end..].trim();
             if ticks > 3 {
                 // (made with more of them so that it can hold others: nothing in it is a call)
-                i = (i + 1..lines.len()).find(|k| closes(lines[*k], ticks)).map_or(i + 1, |k| k + 1);
+                let end = if ticks >= never { None } else { (i + 1..lines.len()).find(|k| closes(lines[*k], ticks)) };
+                if end.is_none() {
+                    never = never.min(ticks);
+                }
+                i = end.map_or(i + 1, |k| k + 1);
                 continue;
             }
             if let Some(one) = after.strip_suffix("```") {
@@ -619,43 +625,9 @@ pub fn without_made_up_turns(text: &str) -> &str {
     text
 }
 
-/// Tool calls written in a model's own native format (`<invoke …>`,
-/// `<tool_call>`, `<function_calls>`, DeepSeek's `<｜tool▁calls▁begin｜>`):
-/// regions of it, outside fenced blocks. None of it runs here.
-fn native_regions(text: &str) -> Vec<(usize, usize)> {
-    static R: OnceLock<regex::Regex> = OnceLock::new();
-    let r = R.get_or_init(|| re(r"(?s)<function_calls>.*?(?:</function_calls>|\z)|<tool_call>.*?(?:</tool_call>|\z)|<｜tool▁calls▁begin｜>.*?(?:<｜tool▁calls▁end｜>|\z)|<｜tool▁call▁begin｜>.*?(?:<｜tool▁call▁end｜>|\z)|<(?:antml:)?invoke\s+name=.*?(?:</(?:antml:)?invoke>|\z)|</?(?:antml:)?parameter\b[^>]*>\
-|(?s)<\s*[|｜]\s*DSML\s*[|｜]\s*invoke.*?(?:<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*invoke\s*>|\z)|<\s*/?\s*[|｜]\s*DSML\s*[|｜][^>]*>"));
-    let fences = fenced_spans(text);
-    r.find_iter(text).map(|m| (m.start(), m.end()))
-        .filter(|(a, _)| !fences.iter().any(|(fa, fb)| a >= fa && a < fb)).collect()
-}
-
-/// Byte spans of fenced blocks (``` … ```), whatever their tag.
-fn fenced_spans(text: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut open: Option<usize> = None;
-    let mut pos = 0;
-    for l in text.split('\n') {
-        let t = l.trim();
-        if t.starts_with("```") {
-            match open {
-                None if !(t.len() > 6 && t.ends_with("```")) => open = Some(pos),
-                Some(a) if t.trim_matches('`').is_empty() => {
-                    out.push((a, pos + l.len()));
-                    open = None;
-                }
-                _ => {}
-            }
-        }
-        pos += l.len() + 1;
-    }
-    out
-}
-
 /// The reply tried to call a tool in its own native format.
 pub fn native_tool_markup(text: &str) -> bool {
-    !native_regions(text).is_empty()
+    !crate::foreign::regions(text).is_empty()
 }
 
 /// The reply with every tool and file block removed: what the user reads.
@@ -663,7 +635,7 @@ pub fn prose(text: &str, tags: &[&str]) -> String {
     let mut spans: Vec<(usize, usize)> = file_blocks(text).iter().map(|b| (b.start, b.end)).collect();
     spans.extend(tool_blocks(text, tags).iter().map(|b| (b.start, b.end)));
     spans.extend(unknown_calls(text, tags).iter().map(|b| (b.start, b.end)));
-    spans.extend(native_regions(text));
+    spans.extend(crate::foreign::regions(text));
     // a block that never closed is a call that didn't run, not words for the user: it and what follows
     if let Some((at, _)) = unclosed_at(text, tags).first() {
         spans.push((*at, text.len()));

@@ -364,7 +364,7 @@ impl LeadRun<'_> {
         let (_, waiting) = chuck_device::found::phones();
         let mut l: Vec<String> = all.iter().map(|d| format!("- {}", d.line())).collect();
         l.extend(waiting.iter().map(|(s, why)| format!("- {s}: plugged in, not ready: {why}")));
-        (true, format!("{} devices", all.len()), format!("DEVICES\n{}\nAnother one: the user runs `chuck connect`, which says how.", l.join("\n")))
+        (true, format!("{} device{}", all.len(), if all.len() == 1 { "" } else { "s" }), format!("DEVICES\n{}\nAnother one: the user runs `chuck connect`, which says how.", l.join("\n")))
     }
 
     fn on(&mut self, arg: &str, body: &str) -> (bool, String, String) {

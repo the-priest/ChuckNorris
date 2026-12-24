@@ -14,6 +14,8 @@ static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)```.*?(?:```|$)
 static TICKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").unwrap());
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+(?:[,.'’\u{a0}\u{202f} ]\d+)*").unwrap());
 static CLAIM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:I|I've|I’ve|I have) (?:just |now |also |already |successfully )?((?:created|saved|written|wrote|deleted|removed|installed|updated|fixed|changed|moved|renamed|checked|tested|ran|run|verified|looked (?:up|at|through)|opened|sent|downloaded|searched|scheduled|set up|cleaned up|configured|restarted)\b[^.!?\n]{0,60})").unwrap());
+/// Deeds, not looks: something would be different now.
+static DEED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[.!?:\n]\s*)(?:Done[.!:]?\s+|Okay,?\s+|All set[.!:]?\s+)?(?:I|I've|I’ve|I have) (?:just |now |also |successfully )*(?:deleted|removed|installed|updated|upgraded|fixed|changed|renamed|repaired|set up|cleaned up|configured|restarted|enabled|disabled|uninstalled|turned (?:on|off))\b[^.!?\n]{0,60}").unwrap());
 static NOWADAYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:latest|newest|most recent|current(?:ly)?|as of|right now|today|at the moment|these days)\b").unwrap());
 static GONE_BY_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:no|not|n't|without|missing|deleted|removed|gone|never|would|could|should|e\.g\.|example|create|if you)\b|n’t\b").unwrap());
 
@@ -168,6 +170,13 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
             }
         }
         return out;
+    }
+    if seen.answer && !seen.ask.to_lowercase().contains("did you") {
+        // it looked, and changed nothing
+        if let Some(c) = DEED.captures(answer) {
+            out.push(format!("you wrote \"{}\", but nothing you ran in this job changed anything: do it now with the tools and look that it worked, or say what is so (if it was \
+                              done earlier in the conversation, say that)", c[0].trim()));
+        }
     }
     if seen.used_web && seen.answer {
         let words = answer.split_whitespace().count();

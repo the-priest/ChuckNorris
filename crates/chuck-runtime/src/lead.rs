@@ -235,10 +235,63 @@ pub(crate) fn spoken(said: &str) -> String {
     format!("{USER_SPOKE} — this takes priority over your plan where it conflicts: {said}]")
 }
 
+/// A reply that is commands in a block without a name, and at most a word that they come: the first of them. Not
+/// where the user asked for something to read or to copy.
+fn only_commands(said: &str, ask: &str) -> Option<String> {
+    static WANTS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static HEAD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let wants = WANTS.get_or_init(|| regex::Regex::new(r"(?i)\b(?:commands?|code|scripts?|snippets?|examples?|one-?liners?|regex\w*|quer(?:y|ies)|functions?|config\w*|write|show me|print|give me|how (?:do|can|to|would)|what would|syntax|template)\b").expect("valid regex"));
+    let head = HEAD.get_or_init(|| regex::Regex::new(r"(?m)^\s*(`{3,}|~{3,})(?:console|terminal|shell-session|command|cmd|commands|run|exec|)[ \t]*\n\s*(\S[^\n]*)").expect("valid regex"));
+    let first = head.captures(said)?[2].trim().to_string();
+    let words = outside_blocks(said);
+    let few = words.split_whitespace().count() < 4 || promised(said) && words.split_whitespace().count() < 40;
+    (few && !wants.is_match(ask) && a_command(&first)).then(|| clip(&first, 120))
+}
+
+/// Does this line start with a program that is there to run?
+fn a_command(line: &str) -> bool {
+    let word = line.trim_start_matches("$ ").trim_start_matches("# ").split_whitespace().find(|w| *w != "sudo" && !w.contains('=')).unwrap_or("");
+    let named = !word.is_empty() && word.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-+/".contains(&c)) && !word.bytes().all(|c| c.is_ascii_digit());
+    named && (matches!(word, "cd" | "echo" | "export" | "for" | "if" | "while") || word.starts_with("./")
+        || std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(word).is_file())))
+}
+
+/// The words of a text without its blocks of code.
+fn outside_blocks(text: &str) -> String {
+    let mut open = 0;
+    text.lines().filter(|l| {
+        let t = l.trim();
+        let n = t.bytes().take_while(|c| *c == b'`').count();
+        if open > 0 {
+            if n >= open && t.len() == n {
+                open = 0;
+            }
+            return false;
+        }
+        if n >= 3 && !t[n..].contains("```") {
+            open = n;
+        }
+        n < 3
+    }).collect::<Vec<_>>().join("\n")
+}
+
+/// What an AI hears that wrote its calls wrong again (its own spelling isn't shown to it once more): `functions` if it may call them as such now.
+fn set_straight(n: u32, functions: bool) -> String {
+    let how = if functions { "Call the functions you are given now, or write the block below." } else { "There is exactly ONE way to call a tool here:" };
+    format!("[STOP. {n} replies in a row, and NOTHING you wrote has run. Those replies were thrown away, and the user has seen none of them. {how} \
+        A line with three backticks and the tool's name directly behind them, on that SAME line; then what it is to do; then a line with three backticks and nothing else:\n\n\
+        ```bash\nls -la\n```\n\n\
+        One line is enough for a tool that takes one: ```search your query```\n\n\
+        No tags in angle brackets, no JSON, no name on the line below the backticks, no words inside the block that aren't the command. \
+        Take the next step of the job now, written exactly like that]")
+}
+
 /// A reply that announces work instead of doing it ("Let me check…",
 /// "I'll start with:"), which would otherwise end the job as an answer.
 pub fn promised(said: &str) -> bool {
-    let t = said.trim();
+    // (what it says outside its blocks: a block after "I'll check the network first." doesn't make an answer of it)
+    let words = outside_blocks(said);
+    let t = words.trim();
     if t.ends_with(':') {
         return true;
     }
@@ -973,8 +1026,11 @@ impl<'a> LeadRun<'a> {
         let trouble = self.whole && crate::guess::broken(&ask);
         let mut diagnose = plan == 0 && !self.resumed && ctx.cfg.think_to_plan && in_trouble(&ask);
         let mut warned_term = false;
-        let mut nudged = false;
+        let mut nudged = 0u8;
         let mut gate_nudged = false;
+        // replies in a row in which nothing ran because of how it was written, the first of them, and how many looked
+        // like calls nobody here can read
+        let (mut wrong, mut wrong_from, mut odd) = (0u32, String::new(), 0u32);
         // fresh starts in a row with nothing new done since, what was done when the last one began, and what was tried
         let (mut fresh, mut done_then, mut tried) = (0u32, (0usize, 0u32), Vec::<String>::new());
         // what counts as getting somewhere: criteria met, and changes that stuck
@@ -1025,6 +1081,9 @@ impl<'a> LeadRun<'a> {
             let reply = chuck_tools::sql::asked(&chuck_tools::normalize_calls(&reply, LEAD_TAGS).0);
             let reply = chuck_tools::without_made_up_turns(&reply).to_string();
             convo.assistant(&reply);
+            if wrong == 0 || wrong_from.is_empty() {
+                wrong_from = convo.last_words();
+            }
             let mut reply = chuck_tools::refang(&reply);
             let said = chuck_tools::prose(&reply, LEAD_TAGS);
             // an answer with nothing to run in it is said once it stands: one that has to be put right first never was
@@ -1172,6 +1231,18 @@ impl<'a> LeadRun<'a> {
                 }
             }
             changes += r.changes + r.computer;
+            // a call in a way nobody here knows yet is no answer, unless the AI says it is one
+            // (in the middle of a sentence, or in a long text that comes a second time: it is about such things)
+            let odd_one = (!r.acted() && !r.malformed).then(|| chuck_tools::strange(&said, LEAD_TAGS)).flatten()
+                .filter(|s| if s.sure { odd == 0 || s.words < 40 } else { odd == 0 && s.words < 40 });
+            // (or nothing but commands, in a block without a tool's name, where nobody asked for commands to read)
+            let bare = (!r.acted() && !r.malformed && odd == 0 && !self.used.0).then(|| only_commands(&said, &ask)).flatten();
+            if let Some(l) = odd_one.map(|s| s.line).or(bare) {
+                (odd, r.malformed, unsaid) = (odd + 1, true, false);
+                crate::snag(&ctx.events, self.id, "lead", "call not read", &l);
+                fb.push(format!("[NOTHING RAN, and the user has seen none of it: `{l}` looks like a tool call, but not one that is read here. {} If you \
+                    were writing ABOUT it, for the user to read, send the answer again with that part in `backticks` or in a ```text block]", crate::exec::NATIVE_HOW));
+            }
             // something went wrong this turn (a check failed, a call missed or was refused): the next one thinks
             think_next = r.malformed || r.feedback.iter().any(|l| crate::exec::friction(l).is_some()
                 || l.contains("→ exit ") && !l.contains("→ exit 0")) || fb.iter().any(|l| l.contains("REFUSED"));
@@ -1185,16 +1256,47 @@ impl<'a> LeadRun<'a> {
             let mut notes: Vec<String> = Vec::new();
             let mut gave_up: Option<String> = None;
             if r.acted() {
-                nudged = false; // it works again: a later announcement gets its nudge too
+                nudged = 0; // it works again: a later announcement gets its nudge too
                 gate_nudged = false;
+                wrong = 0;
             } else {
                 if r.malformed {
                     // it meant to act: what it wrote is not an answer (the feedback says how to write it)
+                    wrong += 1;
+                    if wrong > 1 {
+                        // again: stopped, and set straight. Its broken replies go (it would write the next one like
+                        // them), and it hears in no uncertain words how it is done
+                        convo.back_before(&std::mem::take(&mut wrong_from));
+                        // (what was wrong with a block it nearly got right, it hears again; how it spelled a call, no)
+                        fb.retain(|f| !f.contains("NOTHING RAN"));
+                        if wrong == 3 {
+                            convo.other_way = !convo.other_way;
+                        }
+                        notes.push(set_straight(wrong, convo.other_way != ctx.cfg.native_tools));
+                        if wrong == 2 {
+                            ctx.events.emit(Event::Step { id: self.id, text: "The AI wrote its commands in a way that can't run. Chuck stopped it and set it straight".into() });
+                        }
+                        crate::snag(&ctx.events, self.id, "lead", "calls written wrong", &format!("{wrong} times in a row"));
+                    }
+                    if wrong > 5 {
+                        gave_up = Some(format!("the AI ({model}) wrote its commands in a way that can't run, {wrong} times in a row"));
+                    }
                 } else if said.trim().is_empty() {
-                    notes.push("[your reply was empty — answer the user, or carry on with the tools]".into());
-                } else if promised(&said) && !nudged && !self.scheduled {
+                    wrong += 1;
+                    if wrong == 3 {
+                        convo.other_way = !convo.other_way;
+                    }
+                    if wrong > 5 {
+                        gave_up = Some(format!("the AI ({model}) sent {wrong} empty replies in a row"));
+                    }
+                    notes.push("[your reply was empty: what you only think, nobody sees and nothing runs. Write it in the reply itself: the answer for the \
+                        user, or the tool blocks]".into());
+                } else if promised(&said) && nudged < 3 && !self.scheduled {
                     // "Let me look at the project first." with no tool: not an answer — don't stop there
-                    nudged = true;
+                    nudged += 1;
+                    if nudged == 3 {
+                        convo.other_way = !convo.other_way;
+                    }
                     notes.push("[you said what you'd do next but used no tool, so nothing happened. Do it now with the \
                         tools — without repeating what you already said (the user has read it). If that reply was \
                         your whole answer, say so in one line.]".into());
@@ -1288,7 +1390,7 @@ impl<'a> LeadRun<'a> {
                 // not done is not over: again, from what is known
                 ctx.events.emit(Event::Step { id: self.id, text: format!("Not finished: starting again with another approach ({})", clip(&why, 160)) });
                 self.fresh_start(&mut convo, &why, &tried, fresh);
-                (progress, nudged, gate_nudged, think_next) = (Progress::default(), false, false, true);
+                (progress, nudged, gate_nudged, think_next, wrong) = (Progress::default(), 0, false, true, 0);
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
                 self.autosave();
                 continue;
