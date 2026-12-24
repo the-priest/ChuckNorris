@@ -203,7 +203,7 @@ fn small(text: &str) -> gtk::Button {
 /// A window over Settings, with its text.
 fn sheet(title: &str, child: &impl IsA<gtk::Widget>, w: i32, h: i32) -> adw::Dialog {
     let view = adw::ToolbarView::new();
-    let head = adw::HeaderBar::new();
+    let head = crate::head();
     head.add_css_class("set-head");
     view.add_top_bar(&head);
     view.set_content(Some(child));

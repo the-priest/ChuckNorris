@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::time::{Duration, Instant};
 
 /// No reply is allowed to stream more than this (a runaway server).
-pub const MAX_STREAM_BYTES: usize = 64 << 20;
+pub const MAX_STREAM_BYTES: usize = 256 << 20;
 /// Tries at one call before its error is handed on.
 pub const ATTEMPTS: u32 = 3;
 

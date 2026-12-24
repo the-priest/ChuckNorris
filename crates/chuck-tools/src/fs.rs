@@ -5,7 +5,7 @@ use crate::blocks::{edit_pairs, edits, halves};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_FILE_BYTES: usize = 2 << 20;
+pub const MAX_FILE_BYTES: usize = 64 << 20;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum FsError {
@@ -182,7 +182,7 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
         return Err(FsError::Refused(format!("{rel} is a folder")));
     }
     if content.len() > MAX_FILE_BYTES {
-        return Err(FsError::Refused("file too large (2 MB cap)".into()));
+        return Err(FsError::Refused(format!("file too large ({} MB is the most)", MAX_FILE_BYTES >> 20)));
     }
     let (before, letters) = match read_text(&p) {
         Ok((t, l)) => (Some(t), l),

@@ -105,7 +105,8 @@ on the web.
 
 <img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was checked, and on the right its goals, each one ticked" width="100%">
 
-*While one job runs, press Ctrl+N and start the next. They don't wait for each other.*
+*While one job runs, press Ctrl+N and start the next. They don't wait for each other. For something really hard, tell it to
+think harder: the button beside the model's name goes from Off to Max.*
 
 ## Is it safe?
 
@@ -144,7 +145,7 @@ well, is [in the guide](docs/GUIDE.md#what-it-can-use), too.
 
 ## We try to break it, so that you don't
 
-A program that may do anything on your computer has to stand more than normal use. So more than 790 tests run on every single
+A program that may do anything on your computer has to stand more than normal use. So more than 800 tests run on every single
 version, and the hard ones are mean on purpose:
 
 - One **destroys a whole home folder** with every command that can, several at a time, then has Chuck bring it all back, and

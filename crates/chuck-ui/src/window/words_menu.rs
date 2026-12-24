@@ -13,7 +13,7 @@ pub(super) fn wire(shared: &Shared, over: &gtk::Overlay) {
     let (sh, inside, on) = (shared.clone(), stage.clone(), over.clone());
     press.connect_pressed(move |g, _, x, y| {
         // (between two paragraphs or two cells it's still that answer)
-        let Some(w) = inside.pick(x, y, gtk::PickFlags::DEFAULT).filter(|w| words_at(w).is_some() || sh.try_borrow().is_ok_and(|st| st.entry_of(w).is_some())) else { return };
+        let Some(w) = inside.pick(x, y, gtk::PickFlags::DEFAULT).filter(|w| words_at(w).is_some() || crate::viewer::about(w).is_some() || sh.try_borrow().is_ok_and(|st| st.entry_of(w).is_some())) else { return };
         let Some(p) = inside.compute_point(&on, &gtk::graphene::Point::new(x as f32, y as f32)) else { return };
         g.set_state(gtk::EventSequenceState::Claimed);
         let at = words_at(&w).and_then(|l| inside.compute_point(&l, &gtk::graphene::Point::new(x as f32, y as f32)).and_then(|p| link_under(&l, p.x(), p.y())));
@@ -130,6 +130,21 @@ fn show(shared: &Shared, w: &gtk::Widget, link: Option<String>, on: &gtk::Overla
         }
         _ => None,
     });
+    if let Some((b, about)) = crate::viewer::about(w) {
+        col.append(&line(&pop, "expand", "See it large", None, { let b = b.clone(); move || crate::viewer::show(&b) }));
+        col.append(&line(&pop, "copy", "Copy the picture", None, { let b = b.clone(); move || crate::viewer::copy(&b) }));
+        let (path, sh) = (about.path.clone(), shared.clone());
+        col.append(&line(&pop, "save", "Save it…", None, move || {
+            let (Some(name), win) = (path.file_name().map(|n| n.to_string_lossy().into_owned()), sh.borrow().ui.window.clone()) else { return };
+            let sh = sh.clone();
+            crate::media::save_as(&path, &name, win.upcast_ref(), move |r| sh.borrow().toast(&match r { Ok(to) => format!("Saved in {}", tilde(to.parent().unwrap_or(&to))), Err(e) => format!("It couldn't be saved: {e}") }));
+        }));
+        if let (Some(page), win) = (about.page.clone(), st.ui.window.clone()) {
+            col.append(&line(&pop, "globe", "Open the page it is from", None, move || crate::media::open_uri(&page, &win)));
+        }
+        let path = about.path.clone();
+        col.append(&line(&pop, "image", "Open in another program", None, move || launch(path.clone())));
+    }
     let code = l.as_ref().is_some_and(|l| l.has_css_class("code-body"));
     let table = table_at(w);
     let same = whole.as_ref().is_some_and(|(t, _)| !t.trim().contains('\n') || t.trim() == text.trim());

@@ -15,14 +15,20 @@ mod md;
 mod media;
 mod outlines;
 mod palette;
+mod pick;
 mod panel;
 mod sideways;
+mod unfold;
 mod style;
+mod viewer;
 mod vitals;
 mod window;
 mod words;
+mod wrap;
 
 pub use carried::lib as own_gtk;
+#[doc(hidden)]
+pub use unfold::Unfold;
 pub use window::Options;
 
 use adw::prelude::*;
@@ -120,6 +126,36 @@ pub(crate) fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stati
     });
 }
 
+/// A bar on top with the window's buttons where the desktop has them. Some want the program's picture and its menu
+/// there, too: Chuck says itself who it is, and once is enough.
+pub(crate) fn head() -> adw::HeaderBar {
+    let h = adw::HeaderBar::new();
+    if let Some(s) = gtk::Settings::default() {
+        s.bind_property("gtk-decoration-layout", &h, "decoration-layout").transform_to(|_, l: Option<String>| Some(l.map(|l| buttons_only(&l)))).sync_create().build();
+    }
+    h
+}
+
+fn buttons_only(layout: &str) -> String {
+    layout.split(':').map(|side| side.split(',').filter(|b| matches!(b.trim(), "minimize" | "maximize" | "close")).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(":")
+}
+
+/// Close a dialog, also one that is only just opening.
+pub(crate) fn shut(d: &adw::Dialog) {
+    use adw::prelude::*;
+    d.close();
+    // (one that only just began to open goes on opening)
+    let (d, tries) = (d.downgrade(), std::cell::Cell::new(0));
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(30), move || {
+        let there = d.upgrade().filter(|d| d.root().and_downcast::<adw::ApplicationWindow>().is_some_and(|w| w.visible_dialog().as_ref() == Some(d)));
+        tries.set(tries.get() + 1);
+        match there.filter(|_| tries.get() <= 20) {
+            Some(d) => { d.close(); gtk::glib::ControlFlow::Continue }
+            None => gtk::glib::ControlFlow::Break,
+        }
+    });
+}
+
 /// Right after what is happening now (a click, a key), before anything is drawn. Not when the window has nothing
 /// else to do: while a lot is drawn that comes late, and what was to be written down then would be out of order.
 pub(crate) fn next(f: impl FnOnce() + 'static) {
@@ -169,6 +205,14 @@ pub fn run(mut opts: Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn of_what_a_desktop_wants_on_top_the_buttons_stay() {
+        for (is, was) in [(":minimize,maximize,close", "icon:minimize,maximize,close"), (":close", "appmenu:close"), ("close,maximize:", "close,maximize:icon,menu"),
+                          ("close:", " icon,close:"), ("", ""), (":", "icon:menu"), ("minimize", "minimize")] {
+            assert_eq!(super::buttons_only(was), is, "{was}");
+        }
+    }
+
     #[test]
     fn a_line_begins_with_a_capital_and_a_name_stays() {
         for (s, is) in [("the disk has room: yes", "The disk has room: yes"), ("it's there", "It's there"), ("éteindre", "Éteindre"), ("", ""), ("parse('') returns []", "parse('') returns []"),

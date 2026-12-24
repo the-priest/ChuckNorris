@@ -83,7 +83,8 @@ fn see(ctx: &Ctx, lead: AgentId, png: &[u8], prompt: &str, about: &str) -> Resul
     let k = &ctx.kernel;
     let id = k.spawn(SpawnSpec::new("eyes", Role::Lead).parent(lead).caps(Caps::READ).brief("look at a screenshot"));
     ctx.events.emit(Event::AgentStarted { id, role: Role::Lead, name: "eyes".into(), model: model.clone(), task: None });
-    let b64 = chuck_device::reach::base64(png);
+    let png = chuck_device::smaller::for_a_model(png.to_vec()).ok_or("the picture is too large, or no picture")?;
+    let b64 = chuck_device::reach::base64(&png);
     let mut convo = Convo::new(prompt, "");
     convo.msgs[1]["content"] = json!([
         {"type": "text", "text": about},

@@ -91,12 +91,14 @@ pub struct RunArgs {
     pub verbose: bool,
     /// This job's access, whatever the folder's is (`--full`, `--no-limits`, `--ask`, `--look`).
     pub access: Option<Access>,
+    /// How hard it thinks this time (`--effort max`).
+    pub effort: Option<setup::Thinking>,
     pub images: Vec<PathBuf>,
     pub task: String,
 }
 
 pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> {
-    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, images: Vec::new(), task: String::new() };
+    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, effort: None, images: Vec::new(), task: String::new() };
     let mut words = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -110,6 +112,16 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
                 let v: f64 = args.get(i).and_then(|v| v.parse().ok()).filter(|v: &f64| v.is_finite() && *v > 0.0)
                     .ok_or("--max-usd needs a positive number")?;
                 a.max_usd = Some(v);
+            }
+            w if w == "--effort" || w.starts_with("--effort=") => {
+                let v = match w.split_once('=') {
+                    Some((_, v)) => v.to_string(),
+                    None => {
+                        i += 1;
+                        args.get(i).cloned().unwrap_or_default()
+                    }
+                };
+                a.effort = Some(setup::Thinking::parse(&v).ok_or("--effort and one of these: auto, off, low, medium, high, max")?);
             }
             "-i" | "--image" => {
                 i += 1;
@@ -143,6 +155,7 @@ struct Session {
     max_usd: Option<f64>,
     verbose: bool,
     access: Option<Access>,
+    effort: Option<setup::Thinking>,
     history: Vec<(String, String)>,
     /// Said to a job in the moment it ended well: what to do next.
     unheard: Option<String>,
@@ -176,7 +189,7 @@ impl Session {
         watch_signals();
         let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
-        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, history: Vec::new(), unheard: None, keys,
+        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, effort: a.effort, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
                   lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(), told: String::new(),
                   // somebody at the terminal: a server it starts is there for them to open
@@ -201,7 +214,10 @@ impl Session {
     }
 
     fn work(&mut self, ask: &str, images: Vec<PathBuf>, resume: Option<resume::Resume>, stop: Arc<AtomicBool>) -> Result<i32, String> {
-        let s = Settings::load();
+        let mut s = Settings::load();
+        if let Some(e) = self.effort {
+            setup::set_thinking(&mut s, e); // (for this job: nothing is saved)
+        }
         let setup::Setup { model, mut cfg, usd, notes } = setup::from_settings(&s, &self.folder, self.max_usd)?;
         for n in notes {
             eprintln!("chuck: {n}");
@@ -411,6 +427,7 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /cd DIR                  work in another folder (/cd ~ is the whole computer)
   /access full|no-limits|ask|look    what Chuck may do in this chat without asking
   /model [name]            the models on your account, or choose one
+  /effort [level]          how hard the AI thinks in this chat: auto, off, low, medium, high, max
   /undo                    put every file back as it was before the last job that changed one
   /skills [name]           the how-tos Chuck has, or what one says
   /NAME [what]             start one of them: /debugging the login test fails
@@ -483,6 +500,16 @@ pub fn chat_cmd(args: &[String]) -> i32 {
             }
             "/model" | "/models" => {
                 crate::connect::models_cmd((!rest.is_empty()).then_some(rest));
+                continue;
+            }
+            "/effort" | "/think" | "/thinking" => {
+                match setup::Thinking::parse(rest) {
+                    Some(e) => {
+                        se.effort = Some(e);
+                        eprintln!("From now on: {}. {}.", e.name(), e.what());
+                    }
+                    None => crate::connect::effort_list(se.effort),
+                }
                 continue;
             }
             "/access" => {
@@ -574,6 +601,11 @@ mod tests {
         let a = parse_run(&v(&["-C", "/tmp/p", "--max-usd", "0.5", "--full", "fix", "the", "test"]), false).unwrap();
         assert_eq!(a.dir, PathBuf::from("/tmp/p"));
         assert_eq!((a.max_usd, a.access), (Some(0.5), Some(Access::Full)));
+        let deep = |l: &[&str]| parse_run(&v(l), false).map(|a| a.effort.map(setup::Thinking::name));
+        assert_eq!(deep(&["--effort", "mid", "x"]).unwrap(), Some("Medium"));
+        assert_eq!(deep(&["--effort=MAX", "x"]).unwrap(), Some("Max"));
+        assert_eq!((deep(&["x"]).unwrap(), deep(&["--effort", "off", "x"]).unwrap()), (None, Some("Off")));
+        assert!(deep(&["--effort", "banana", "x"]).is_err() && deep(&["--effort"]).is_err());
         assert_eq!(a.task, "fix the test");
         assert!(parse_run(&v(&["--max-usd", "-1", "x"]), false).is_err());
         assert!(parse_run(&v(&["--bogus", "x"]), false).is_err());

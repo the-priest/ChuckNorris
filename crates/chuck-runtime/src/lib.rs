@@ -127,6 +127,9 @@ pub struct RuntimeConfig {
     /// With thinking off otherwise: think a job through at its start when it
     /// is one that gains from it (see `lead::worth_a_thought`).
     pub think_to_plan: bool,
+    /// Think before every step, not only the first and after a failure. (Always the same depth: a service that
+    /// remembers the conversation forgets it when that changes.)
+    pub think_each_step: bool,
     /// Tokens of thinking for a turn after something went wrong, even with
     /// thinking off otherwise (0: none).
     pub think_when_stuck: u32,
@@ -174,7 +177,7 @@ impl Default for RuntimeConfig {
             // and a reply cut mid-file continues as text. Function calls stay an option (Settings)
             native_tools: false,
             debug: false,
-            // a reply's ceiling, not its size (only what's written is billed): a big file fits in one
+            // a reply's ceiling, not its size (only what's written is billed). What is longer goes on over several (see `agent`)
             max_tokens: 32768,
             // no real cap: work ends when it's done, out of budget or stuck — never on a step count
             lead_steps: 1_000_000,
@@ -205,6 +208,7 @@ impl Default for RuntimeConfig {
             persist: false,
             image_model: None,
             think_to_plan: false,
+            think_each_step: false,
             think_when_stuck: 0,
             check_facts: false,
             find_cause: false,

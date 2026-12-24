@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The rows on the right that can be opened, with `what` on them.
-fn rows(what: &str) -> Vec<gtk::Expander> {
-    on_screen().map(|(_, on)| on).unwrap_or_default().into_iter().filter_map(|w| w.downcast::<gtk::Expander>().ok())
+fn rows(what: &str) -> Vec<chuck_ui::Unfold> {
+    on_screen().map(|(_, on)| on).unwrap_or_default().into_iter().filter_map(|w| w.downcast::<chuck_ui::Unfold>().ok())
         .filter(|e| e.has_css_class("panel-row") && words(e.upcast_ref()).contains(what)).collect()
 }
 
-fn printed(e: &gtk::Expander) -> gtk::Label {
+fn printed(e: &chuck_ui::Unfold) -> gtk::Label {
     let mut inside = Vec::new();
     hands::all(&e.child().expect("it has something in it"), &mut inside);
     if let Some(l) = e.child().and_downcast::<gtk::Label>() {
@@ -46,7 +46,7 @@ fn main() {
     let done = Rc::new(Cell::new(false));
     let (mut step, mut waited, d2, n2, stop) = (0, 0, done.clone(), now.clone(), home.join("demo/stop"));
     // (the row that was opened, what stood in it, how often it was looked at since)
-    let read: Rc<RefCell<Option<(gtk::Expander, String, usize)>>> = Rc::default();
+    let read: Rc<RefCell<Option<(chuck_ui::Unfold, String, usize)>>> = Rc::default();
     glib::timeout_add_local(Duration::from_millis(100), move || {
         waited += 1;
         *n2.lock().unwrap() = format!("step {step}");

@@ -22,7 +22,7 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     let q = st.ui.chats_search.text().to_string();
     let here = st.file.clone();
     let home = chuck_sandbox::jail::home();
-    let all: Vec<_> = chat::list(400).into_iter().filter(|l| l.matches(&q)).take(120).map(|l| {
+    let all: Vec<_> = listed(&q).map(|l| {
         let mark = marks.iter().find(|(f, _)| *f == l.path).map(|(_, m)| *m).or_else(|| l.paused().map(|_| Mark::Paused));
         (l, mark)
     }).collect();
@@ -164,6 +164,71 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         e.set_margin_top(6);
         list.append(&e);
     }
+}
+
+/// The conversations in the list, as they stand there.
+fn listed(words: &str) -> impl Iterator<Item = chat::Listed> + '_ {
+    chat::list(400).into_iter().filter(|l| l.matches(words)).take(120)
+}
+
+/// The one above the one that is open, or below it.
+pub(super) fn beside(shared: &Shared, down: bool) {
+    let next = {
+        let Ok(st) = shared.try_borrow() else { return };
+        let mut all: Vec<_> = listed(&st.ui.chats_search.text()).collect();
+        // (a new one, or one that isn't among those found, stands above them all)
+        let to = match (all.iter().position(|l| l.path == st.file), down) {
+            (None, true) => 0,
+            (Some(i), true) if i + 1 < all.len() => i + 1,
+            (Some(i), false) if i > 0 => i - 1,
+            _ => return,
+        };
+        if to >= all.len() {
+            return;
+        }
+        all.swap_remove(to)
+    };
+    open_chat(shared, &next);
+}
+
+/// Look for a conversation: the list is there, and what is typed goes into its field.
+pub(super) fn search(shared: &Shared) {
+    let Ok(ui) = shared.try_borrow().map(|st| (st.ui.chats_btn.clone(), st.ui.chats_search.clone())) else { return };
+    if ui.0.get_visible() {
+        ui.0.emit_clicked();
+    }
+    ui.1.grab_focus();
+}
+
+/// The keys in that field: Enter opens the first one found, the arrow down goes into the list, Esc back to what you were writing.
+pub(super) fn search_keys(shared: &Shared) {
+    let (field, list, input) = { let st = shared.borrow(); (st.ui.chats_search.clone(), st.ui.chats.clone(), st.ui.input.clone()) };
+    let first = move || std::iter::successors(list.first_child(), |w| w.next_sibling()).find_map(|w| w.first_child().and_downcast::<gtk::Button>());
+    let sh = shared.clone();
+    field.connect_activate(move |f| {
+        // (typed and sent faster than it is looked for)
+        let Some(l) = listed(&f.text()).next().filter(|_| !f.text().trim().is_empty()) else { return };
+        open_chat(&sh, &l);
+        f.set_text("");
+        let to = sh.try_borrow().map(|st| st.ui.input.clone());
+        if let Ok(i) = to {
+            i.grab_focus();
+        }
+    });
+    field.connect_stop_search(move |f| {
+        f.set_text("");
+        input.grab_focus();
+    });
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _, _| match first().filter(|_| key == gdk::Key::Down) {
+        Some(b) => {
+            b.grab_focus();
+            glib::Propagation::Stop
+        }
+        None => glib::Propagation::Proceed,
+    });
+    field.add_controller(keys);
 }
 
 /// What can be done with a conversation in the list, where it was clicked.

@@ -61,11 +61,11 @@ fn has(seen: &[String], what: &str) -> bool {
     seen.iter().any(|t| t.contains(what))
 }
 
-fn fold(chat: &gtk::Widget) -> Option<gtk::Expander> {
-    find(chat, &|w| w.downcast_ref::<gtk::Expander>().is_some_and(|e| e.label().is_some_and(|l| l.starts_with("Worked for")))).and_downcast()
+fn fold(chat: &gtk::Widget) -> Option<chuck_ui::Unfold> {
+    find(chat, &|w| w.downcast_ref::<chuck_ui::Unfold>().is_some_and(|e| e.label().is_some_and(|l| l.starts_with("Worked for")))).and_downcast()
 }
 
-fn top(w: &gtk::Expander, chat: &gtk::Widget) -> f64 {
+fn top(w: &chuck_ui::Unfold, chat: &gtk::Widget) -> f64 {
     w.compute_point(chat, &gtk::graphene::Point::zero()).unwrap().y() as f64
 }
 

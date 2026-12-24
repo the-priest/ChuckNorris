@@ -1,7 +1,6 @@
 //! Settings, a page for each thing: the AI, jobs, devices, the web, the
 //! voice, more tools.
 
-use chuck_runtime::setup::Thinking;
 use super::*;
 use chuck_device::{as_name, kit, reach, Registry, Trust, HOW};
 use chuck_model::PROVIDERS;
@@ -103,18 +102,14 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         _ => fill("", &[]),
     }
     model_group.add(&model);
-    let levels = [("When it helps", Thinking::Smart), ("Never", Thinking::Off), ("Every job, briefly", Thinking::Always(2048)),
-                  ("Every job", Thinking::Always(8192)), ("Every job, deeply", Thinking::Always(32768))];
-    let names: Vec<&str> = levels.iter().map(|(n, _)| *n).collect();
-    let rz = adw::ComboRow::builder().title("Thinks before working")
-        .subtitle("When it helps: plans real work, and quick things stay quick").model(&gtk::StringList::new(&names)).build();
-    let cur = chuck_runtime::setup::thinking(s);
-    let at = levels.iter().position(|(_, l)| match (l, cur) {
-        (Thinking::Always(l), Thinking::Always(c)) => *l >= c,
-        (l, c) => *l == c,
-    });
-    rz.set_selected(at.unwrap_or(0) as u32);
-    model_group.add(&rz);
+    // how hard it thinks, as under the message box
+    let effort = Rc::new(Cell::new(chuck_runtime::setup::thinking(s)));
+    let e2 = effort.clone();
+    let choice = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    choice.add_css_class("effort-row");
+    choice.append(&label("How hard it thinks", &["title"]));
+    choice.append(&menus::effort_pick(effort.get(), move |t| e2.set(t)));
+    model_group.add(&adw::PreferencesRow::builder().title("How hard it thinks: effort, thinking, reasoning").activatable(false).selectable(false).child(&choice).build());
     let stuck = adw::SwitchRow::builder().title("Think when something goes wrong")
         .subtitle("A failed step is thought through before the next one, even with thinking off")
         .active(s.map.get("think_when_stuck").and_then(|v| v.as_bool()) != Some(false)).build();
@@ -133,6 +128,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let more = adw::ExpanderRow::builder().title("For the curious").subtitle("Good as they are for DeepSeek V4.1 on SiliconFlow").build();
     let think = adw::SpinRow::with_range(0.0, 1800.0, 10.0);
     think.set_title("Longest one thought may take (seconds)");
+    think.set_subtitle("At 90, what suits the effort: High has 5 minutes, Max 15");
     think.set_value(s.num("max_think_seconds", 90.0, 0.0, 1800.0));
     let stall = adw::SpinRow::with_range(0.0, 1800.0, 10.0);
     stall.set_title("Give up on a silent connection after (seconds)");
@@ -202,7 +198,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
                 account::put(s, p.id, "model", m);
             }
         }
-        chuck_runtime::setup::set_thinking(s, levels[rz.selected() as usize].1);
+        chuck_runtime::setup::set_thinking(s, effort.get());
         s.set("think_when_stuck", stuck.is_active().into());
         s.set("check_facts", facts.is_active().into());
         s.set("find_cause", cause.is_active().into());
@@ -586,7 +582,7 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
     }
     let bar = |title: &str| {
         let v = adw::ToolbarView::new();
-        let h = adw::HeaderBar::new();
+        let h = crate::head();
         h.add_css_class("set-head");
         v.add_top_bar(&h);
         let p = adw::NavigationPage::builder().title(title).child(&v).build();

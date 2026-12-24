@@ -15,6 +15,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/skills" | "/skill" => |sh| settings_dialog(sh, "skills"),
         "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
         "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
+        "/effort" | "/think" | "/thinking" => |sh| pop({ let st = sh.borrow(); st.ui.effort_btn.clone() }),
         "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
         "/clear" | "/new" => |sh| sh.borrow_mut().new_chat(sh),
         _ => return None,
@@ -81,6 +82,18 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
             st.refresh_header();
             let (_, name, what) = menus::ACCESS.iter().find(|a| a.0 == to).expect("each has a name");
             st.add(card(name, "info-card", format!("{what}.{}", if st.running.is_some() { " This counts from the next job on." } else { "" })));
+            return Slash::Done;
+        }
+        "/effort" | "/think" | "/thinking" if !arg.is_empty() => {
+            let c = match setup::Thinking::parse(arg) {
+                Some(t) => {
+                    st.set_effort(t);
+                    card(&format!("Effort: {}", t.name()), "info-card",
+                         format!("{}.{}", t.what(), if st.running.is_some() { " This counts from the next job on." } else { "" }))
+                }
+                None => card("No such effort", "gap-card", format!("There is no effort called {}: auto, off, low, medium, high or max.", code(arg))),
+            };
+            st.add(c);
             return Slash::Done;
         }
         "/model" | "/models" if !arg.is_empty() => {

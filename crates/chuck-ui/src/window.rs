@@ -24,8 +24,10 @@ use crate::chat::{self, Entry, Saved};
 use crate::label;
 use crate::md::{self, Part};
 use crate::panel::Panel;
+use crate::unfold::Unfold;
 use adw::prelude::*;
 use attach::*;
+pub(crate) use attach::launch;
 pub(crate) use cards::drawn;
 use cards::*;
 use chuck_core::{AgentId, Kernel, ProcInfo, Role};
@@ -173,9 +175,13 @@ struct Ui {
     access_btn: gtk::MenuButton,
     access: gtk::Label,
     model_btn: gtk::MenuButton,
+    effort_btn: gtk::MenuButton,
+    effort: gtk::Label,
+    gauge: crate::pick::Gauge,
     model: gtk::Label,
     /// Shows the conversations when they are hidden: a dot says one wants you.
     chats_btn: gtk::ToggleButton,
+    hide_btn: gtk::Button,
     mic: gtk::Button,
     /// The box you type in, and the bar that is there instead while you talk with it.
     composer: gtk::Box,
@@ -189,11 +195,11 @@ struct Ui {
     chats: gtk::Box,
     chats_search: gtk::SearchEntry,
     /// The screenshots waiting to go with the next message, above the box you type in.
-    attach: gtk::Box,
+    attach: crate::wrap::Wrap,
 }
 
 struct Lane {
-    older: gtk::Expander,
+    older: Unfold,
     older_box: gtk::Box,
     /// The steps behind it: what they were, not what drew them.
     folded: Rc<RefCell<Vec<Entry>>>,
@@ -337,6 +343,10 @@ struct State {
     waiting: Vec<Waits>,
     /// Screenshots pasted for the next message.
     pasted: Vec<PathBuf>,
+    /// How many of them are still being read or written down.
+    coming: Rc<Cell<usize>>,
+    /// Those of the conversations that aren't open.
+    unsent_pics: HashMap<String, Vec<PathBuf>>,
     last_ps: Vec<ProcInfo>,
     /// What the buttons in the conversation do.
     go: Option<Rc<dyn Fn(Do)>>,
@@ -441,7 +451,18 @@ impl State {
 
     /// Say it over the window for a moment.
     fn toast(&self, text: &str) {
-        self.ui.toasts.add_toast(adw::Toast::builder().title(&*glib::markup_escape_text(text)).timeout(4).build());
+        // (what was said before it is old news: it makes room, instead of all of them standing in line)
+        thread_local!(static LAST: RefCell<Option<adw::Toast>> = const { RefCell::new(None) });
+        let title = glib::markup_escape_text(text);
+        if LAST.with_borrow(|l| l.as_ref().is_some_and(|l| l.title().is_some_and(|l| l == title))) {
+            return;
+        }
+        let t = adw::Toast::builder().title(&*title).timeout(4).build();
+        t.connect_dismissed(|t| LAST.with_borrow_mut(|l| if l.as_ref() == Some(t) { *l = None }));
+        if let Some(old) = LAST.with_borrow_mut(|l| l.replace(t.clone())) {
+            old.dismiss();
+        }
+        self.ui.toasts.add_toast(t);
     }
 
     /// The same, with something to click: `run`.
@@ -564,11 +585,14 @@ impl State {
         if access.no_limits() {
             self.ui.access_btn.add_css_class("chip-full");
         }
-        let thinks = matches!(setup::thinking(&s), setup::Thinking::Always(_));
+        let thinks = setup::thinking(&s);
+        self.ui.effort.set_label(thinks.name());
+        self.ui.gauge.set(menus::bars(thinks));
+        if matches!(thinks, setup::Thinking::Always(_)) { self.ui.effort_btn.add_css_class("chip-set") } else { self.ui.effort_btn.remove_css_class("chip-set") }
+        self.ui.effort_btn.set_tooltip_text(Some(&format!("How hard it thinks: {}. {}", thinks.name(), thinks.what())));
         let (model, tip) = match &self.ai {
             _ if self.opts.model.is_some() => ("DeepSeek-V4.1-Flash".to_string(), String::new()),
-            Some(Ok(ai)) => (format!("{}{}", short(&ai.model), if thinks { " · thinks" } else { "" }),
-                             format!("{} on {}", ai.model, ai.service)),
+            Some(Ok(ai)) => (short(&ai.model).to_string(), format!("{} on {}", ai.model, ai.service)),
             Some(Err(e)) => ("Not connected".into(), e.clone()),
             None => ("Connecting…".into(), String::new()),
         };
@@ -577,6 +601,16 @@ impl State {
         // (one that's there but didn't answer is a problem to read about, not a first run)
         self.ui.connect.set_visible(self.opts.model.is_none() && chuck_runtime::account::account(&s).is_err());
         self.refresh_meter();
+    }
+
+    /// This hard it thinks from the next job on.
+    fn set_effort(&mut self, t: setup::Thinking) {
+        let mut s = Settings::load();
+        if setup::thinking(&s) != t {
+            setup::set_thinking(&mut s, t);
+            let _ = s.save();
+        }
+        self.refresh_header();
     }
 
     fn refresh_meter(&self) {
@@ -825,8 +859,8 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         Event::Snag { .. } => {}
         Event::Writing { id, path, lines, tail, done } => {
             // the file as the model writes it: one card per file, its newest lines rolling in
-            let head_text = format!("{} {path} · {lines} line{}", if done { "Wrote" } else { "Writing" },
-                                    if lines == 1 { "" } else { "s" });
+            let head_text = format!("{} {path} · {} line{}", if done { "Wrote" } else { "Writing" },
+                                    chuck_runtime::words::thousands(&lines.to_string()), if lines == 1 { "" } else { "s" });
             // (the words before it stay above it, as they came)
             let same = st.writing.as_ref().is_some_and(|(w, p, _, _)| *w == id && *p == path);
             if !same {
@@ -1165,9 +1199,11 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         if models.main.is_empty() {
             models = chuck_core::Models::default();
         }
-        (m, chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true, skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
+        let mut cfg = chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true, skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
                                            browser: Some(setup::browser_pref(&settings)),
-                                           resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() })
+                                           resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() };
+        setup::think_as(&settings, &mut cfg);
+        (m, cfg)
     });
     if scripted.is_none() {
         if let Err(e) = chuck_runtime::account::account(&settings) {
@@ -1489,6 +1525,7 @@ fn open_palette(shared: &Shared, query: &str) {
         title: title.into(), group, keywords: keywords.into(), shortcut, run };
     let mut items = vec![
         it("New conversation", "Chat", "clear fresh reset", "Ctrl+N", with(|sh| sh.borrow_mut().new_chat(sh))),
+        it("Find a conversation", "Chat", "search history earlier old", "Ctrl+F", with(side::search)),
         it("Stop everything", "Chat", "cancel halt kill agents commands", "Esc", with(|sh| { let b = sh.borrow().ui.stop.clone(); b.emit_clicked(); })),
         it("Keep going: carry on the paused job", "Chat", "continue resume unfinished", "", run("/continue")),
         it("Give this conversation a name", "Chat", "rename title call", "", run("/rename")),
@@ -1507,11 +1544,13 @@ fn open_palette(shared: &Shared, query: &str) {
         it("Talk with Chuck, hands free", "Voice", "conversation voice speak listen call", "Ctrl+T", with(aloud::talk_clicked)),
         it("Say it instead of typing it", "Voice", "microphone listen speak dictate", "Ctrl+M", with(mic_clicked)),
         it("Read replies aloud, on or off", "Voice", "speaker speech tts mute", "", with(|sh| { let b = sh.borrow().ui.speaker.clone(); b.set_active(!b.is_active()); })),
-        it("Show or hide the side panel", "View", "plan checks commands right sidebar", "", with(|sh| { let b = sh.borrow().ui.side_btn.clone(); b.emit_clicked(); })),
+        it("Show or hide the side panel", "View", "plan checks commands right sidebar", "Shift+F9", with(|sh| { let b = sh.borrow().ui.side_btn.clone(); b.emit_clicked(); })),
         it("Bigger text", "View", "zoom size font larger", "Ctrl+Plus", with(|_| { crate::style::resize_text(Some(10)); })),
         it("Smaller text", "View", "zoom size font", "Ctrl+Minus", with(|_| { crate::style::resize_text(Some(-10)); })),
         it("Dark, light and colours", "View", "theme look appearance night accent", "", with(|sh| settings_dialog(sh, "look"))),
-        it("Choose the AI", "Settings", "model deepseek claude thinking", "", run("/model")),
+        it("All settings", "Settings", "preferences options configure", "Ctrl+,", with(|sh| settings_dialog(sh, "ai"))),
+        it("Choose the AI", "Settings", "model deepseek claude", "", run("/model")),
+        it("How hard it thinks", "Settings", "effort thinking reasoning auto off low mid medium high max deep", "", run("/effort")),
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),
         it("Voice", "Settings", "kokoro speech microphone", "", with(|sh| settings_dialog(sh, "voice"))),
@@ -1520,7 +1559,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("What was spent", "Settings", "cost money budget tokens", "", run("/cost")),
         it("Does everything Chuck needs work?", "Settings", "doctor diagnose", "", run("/doctor")),
         it("Update Chuck", "Settings", "upgrade version newest", "", run("/update")),
-        it("Every command and key", "Settings", "help keys slash", "", run("/help")),
+        it("Every command and key", "Settings", "help keys slash shortcuts", "F1", run("/help")),
     ];
     for k in skills::commands().iter() {
         let (sh, typed) = (sh.clone(), format!("/{} ", k.name));
@@ -1529,6 +1568,34 @@ fn open_palette(shared: &Shared, query: &str) {
     let win = sh.borrow().ui.window.clone();
     let sh = sh.clone();
     crate::palette::show(&win, items, query, move |said| start(&sh, said.into()));
+}
+
+/// What was copied goes into the box, wherever the keyboard was.
+fn paste_here(sh: &Shared) {
+    let input = sh.borrow().ui.input.clone();
+    input.grab_focus();
+    input.emit_paste_clipboard();
+}
+
+/// Close what stands over the window, if anything does.
+fn close_dialog(sh: &Shared) -> bool {
+    let d = sh.try_borrow().ok().and_then(|st| st.ui.window.visible_dialog());
+    d.inspect(crate::shut).is_some()
+}
+
+/// A key by itself, wherever in the window it is pressed: only while somebody talks with Chuck.
+fn plain_key(sh: &Shared, key: gdk::Key) -> glib::Propagation {
+    if key == gdk::Key::Escape && close_dialog(sh) {
+        return glib::Propagation::Stop;
+    }
+    if key == gdk::Key::Escape && aloud::escape(sh) {
+        return glib::Propagation::Stop;
+    }
+    if key == gdk::Key::space && sh.borrow().aloud.is_some() {
+        aloud::next_turn(sh);
+        return glib::Propagation::Stop;
+    }
+    glib::Propagation::Proceed
 }
 
 /// A chip under your thumb: what it says, and the menu it opens.
@@ -1548,6 +1615,37 @@ fn chip(icon: &str, up: bool) -> (gtk::MenuButton, gtk::Label) {
     // (what it is for is not said over the menu it opened)
     b.connect_active_notify(|b| b.set_has_tooltip(!b.is_active()));
     (b, l)
+}
+
+/// The words of a row are left out, the first of `words` first, for as long as it is too narrow for them: its
+/// pictures stay. (Looked at before anything of it is painted.)
+fn words_that_fit(row: &gtk::Box, words: Vec<gtk::Label>) {
+    row.connect_realize(move |row| {
+        let Some(clock) = row.frame_clock() else { return };
+        let (row, words) = (row.downgrade(), words.clone());
+        let was = Cell::new((0, 0));
+        clock.connect_layout(move |_| {
+            // (in a very narrow window none of them are there, whatever fits)
+            let Some(row) = row.upgrade().filter(|r| r.is_mapped() && r.root().is_some_and(|w| w.width() > 560)) else { return };
+            const GAP: i32 = 7;
+            let long = |l: &gtk::Label| (l.create_pango_layout(Some(&l.text())).pixel_size().0 + 2).min(230) + GAP;
+            let all: i32 = words.iter().map(&long).sum();
+            if was.replace((row.width(), all)) == (row.width(), all) {
+                return;
+            }
+            let shown: i32 = words.iter().filter(|l| l.get_visible()).map(&long).sum();
+            let mut need = row.measure(gtk::Orientation::Horizontal, -1).1 - shown + all;
+            for l in &words {
+                // (the last one, a long name, is cut before it goes)
+                let last = Some(l) == words.last();
+                let fits = need <= row.width() || last && need - row.width() < long(l) - 90;
+                l.set_visible(fits);
+                if !fits {
+                    need -= long(l);
+                }
+            }
+        });
+    });
 }
 
 fn head_button(icon: &str, tip: &str) -> gtk::Button {
@@ -1623,14 +1721,14 @@ pub fn build(app: &adw::Application, opts: Options) {
     let slot: Rc<RefCell<Option<Shared>>> = Rc::new(RefCell::new(None));
 
     // over the conversation: where Chuck works; what it cost, its voice, the right side
-    let header = adw::HeaderBar::new();
+    let header = crate::head();
     header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
-    let chats_btn = head_toggle("chats", "Show your conversations");
+    let chats_btn = head_toggle("chats", "Show your conversations (F9)");
     header.pack_start(&chats_btn);
     let (scope_btn, scope) = chip("computer", false);
     scope_btn.add_css_class("scope-chip");
     header.pack_start(&scope_btn);
-    let side_btn = head_toggle("panel", "The steps, the checks, the commands, the devices");
+    let side_btn = head_toggle("panel", "The steps, the checks, the commands, the devices (Shift+F9)");
     header.pack_end(&side_btn);
     let speaker = head_toggle("speaker", "Read replies aloud");
     speaker.add_css_class("speaking-on");
@@ -1765,7 +1863,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     input.buffer().connect_changed(move |b| h2.set_visible(b.char_count() == 0));
     let comp = gtk::Box::new(gtk::Orientation::Vertical, 4);
     comp.add_css_class("composer");
-    let attach = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let attach = crate::wrap::Wrap::new(8, false);
     attach.add_css_class("attach-row");
     attach.set_visible(false);
     comp.append(&attach);
@@ -1779,6 +1877,15 @@ pub fn build(app: &adw::Application, opts: Options) {
     row.append(&access_btn);
     let (model_btn, model) = chip("spark", true);
     row.append(&model_btn);
+    let (effort_btn, effort) = chip("spark", true);
+    let gauge = crate::pick::Gauge::new(None);
+    if let Some(line) = effort.parent().and_downcast::<gtk::Box>() {
+        if let Some(icon) = line.first_child() {
+            line.remove(&icon);
+        }
+        line.prepend(&gauge);
+    }
+    row.append(&effort_btn);
     let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     gap.set_hexpand(true);
     row.append(&gap);
@@ -1799,6 +1906,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     send.set_valign(gtk::Align::Center);
     row.append(&send);
     comp.append(&row);
+    // (what is said least of first: the model's name is the last to go)
+    let talk_word = talk_btn.child().and_then(|l| l.last_child()).and_downcast::<gtk::Label>().expect("it has its word");
+    words_that_fit(&row, vec![talk_word, access.clone(), effort.clone(), model.clone()]);
     let status = label("", &["statusbar"]);
     status.set_wrap(false);
     status.set_ellipsize(pango::EllipsizeMode::End);
@@ -1896,11 +2006,11 @@ pub fn build(app: &adw::Application, opts: Options) {
     fresh.root.set_margin_top(6);
     chats_box.append(&fresh.root);
     chats_box.append(&vitals.root);
-    let gear = side_row("settings", "Settings", "", "");
+    let gear = side_row("settings", "Settings", "Ctrl+,", "");
     gear.set_margin_top(4);
     gear.set_margin_bottom(8);
     chats_box.append(&gear);
-    let brand = adw::HeaderBar::new();
+    let brand = crate::head();
     brand.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     let who = gtk::Box::new(gtk::Orientation::Horizontal, 9);
     who.set_margin_start(4);
@@ -1909,7 +2019,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     name.set_wrap(false);
     who.append(&name);
     brand.pack_start(&who);
-    let hide_btn = head_button("chats", "Hide this side");
+    let hide_btn = head_button("chats", "Hide this side (F9)");
     brand.pack_end(&hide_btn);
     let pane = adw::ToolbarView::new();
     pane.add_css_class("sidebar-pane");
@@ -1934,6 +2044,16 @@ pub fn build(app: &adw::Application, opts: Options) {
         .sidebar_width_fraction(0.21).build();
     // (one button at a time: the one that hides it is on it)
     outer.bind_property("show-sidebar", &chats_btn, "visible").invert_boolean().sync_create().build();
+    // (a side that is put away stays where nobody sees it, the keyboard with it: that goes back to where one writes)
+    for (split, side) in [(&outer, pane.upcast_ref::<gtk::Widget>()), (&split, panel.root.upcast_ref())] {
+        let (side, input) = (side.clone(), input.clone());
+        split.connect_show_sidebar_notify(move |s| {
+            let at = s.root().and_downcast::<gtk::Window>().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
+            if !s.shows_sidebar() && at.is_some_and(|a| a.is_ancestor(&side)) {
+                input.grab_focus();
+            }
+        });
+    }
     let keep = |on: bool| {
         let mut s = Settings::load();
         s.set("chats_sidebar", on.into());
@@ -1961,8 +2081,11 @@ pub fn build(app: &adw::Application, opts: Options) {
             b.add_setter(s, "collapsed", Some(&true.to_value()));
         }
         if width == 560.0 {
-            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), meter_box.upcast_ref()] {
+            for w in [access.upcast_ref::<gtk::Widget>(), model.upcast_ref(), effort.upcast_ref(), meter_box.upcast_ref()] {
                 b.add_setter(w, "visible", Some(&false.to_value()));
+            }
+            for w in [&access_btn, &model_btn, &effort_btn] {
+                b.add_setter(w, "always-show-arrow", Some(&false.to_value()));
             }
             if let Some(word) = talk_btn.child().and_then(|l| l.last_child()) {
                 b.add_setter(&word, "visible", Some(&false.to_value()));
@@ -1978,7 +2101,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     }
 
     let toasts = adw::ToastOverlay::new();
-    toasts.set_child(Some(&outer));
+    let above = gtk::Overlay::builder().child(&outer).build();
+    above.add_css_class(crate::viewer::STAGE);
+    toasts.set_child(Some(&above));
     window.set_content(Some(&toasts));
 
     // where: asked for, else the project this was started in, else where you were last, else the whole computer
@@ -1990,7 +2115,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     INPUT.with(|i| i.replace(Some(input.clone())));
     show_where_the_keys_are(&window, &scroller);
     let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(),
-                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, chats_btn: chats_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
+                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
@@ -2003,7 +2128,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         ui, panel, opts: opts.clone(), folder: folder.clone(), saved: Saved::fresh(), file: PathBuf::new(), away: Vec::new(), behind: false, unseen: false,
         marked: RefCell::new(Vec::new()), listed: RefCell::new(Vec::new()), stage: clamp, glide, follow: stick, hold, new_panel, running: None, names: HashMap::new(),
         models: HashMap::new(), lane: None, drawn: VecDeque::new(), drawing: None, more: None, writing: None, live_cards: Vec::new(), typing: None, grown: None, held: Vec::new(), printed: HashMap::new(), changed: HashMap::new(), at_work: HashMap::new(), waiting: Vec::new(),
-        pasted: Vec::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
+        pasted: Vec::new(), coming: Rc::default(), unsent_pics: HashMap::new(), last_ps: Vec::new(), go: None, auto_cancel: Rc::new(Cell::new(false)), mcp,
         lsp: Arc::new(setup::lsp(&settings)),
         programs: HashMap::new(),
         daemons: chuck_daemon::Registry::load(&chuck_daemon::Registry::default_path()),
@@ -2064,15 +2189,19 @@ pub fn build(app: &adw::Application, opts: Options) {
             if send_said(&sh) {
                 return;
             }
-            if sh.borrow().putting_back {
-                // (it is about the files as they will be in a moment: it stays in the box, and goes by itself then)
+            let (back, coming) = { let st = sh.borrow(); (st.putting_back, st.coming.get() > 0) };
+            if back || coming {
+                // (it is about the files as they will be in a moment, or a picture is on its way: it stays in the box,
+                // and goes by itself then)
                 if waits.replace(true) {
                     return;
                 }
-                sh.borrow().toast("Chuck is putting files back. This is sent as soon as they are there");
+                if back {
+                    sh.borrow().toast("Chuck is putting files back. This is sent as soon as they are there");
+                }
                 let (sh, send, waits, id) = (sh.clone(), send.clone(), waits.clone(), sh.borrow().saved.id.clone());
                 glib::timeout_add_local(Duration::from_millis(40), move || {
-                    let (busy, here) = sh.try_borrow().map_or((true, true), |st| (st.putting_back, st.saved.id == id));
+                    let (busy, here) = sh.try_borrow().map_or((true, true), |st| (st.putting_back || st.coming.get() > 0, st.saved.id == id));
                     if busy && here {
                         return glib::ControlFlow::Continue;
                     }
@@ -2122,6 +2251,10 @@ pub fn build(app: &adw::Application, opts: Options) {
             return glib::Propagation::Stop;
         }
         if key == gdk::Key::Escape {
+            // (what is opening takes the keys only a moment later: it is meant all the same)
+            if close_dialog(&sh) {
+                return glib::Propagation::Stop;
+            }
             if !unsay(&sh) {
                 stop_job();
             }
@@ -2145,25 +2278,38 @@ pub fn build(app: &adw::Application, opts: Options) {
     let sh = shared.clone();
     input.connect_paste_clipboard(move |tv| {
         let cb = tv.clipboard();
-        if !cb.formats().contains_type(gdk::Texture::static_type()) {
-            return;
+        if more_than_words(&cb) {
+            tv.stop_signal_emission_by_name("paste-clipboard");
+            paste(&sh, &cb);
         }
-        tv.stop_signal_emission_by_name("paste-clipboard");
-        let sh = sh.clone();
-        cb.read_texture_async(None::<&gtk::gio::Cancellable>, move |r| match r {
-            Ok(Some(tex)) => attach_texture(&sh, &tex),
-            Ok(None) => {}
-            Err(e) => sh.borrow().ui.status.set_label(&chuck_runtime::words::unnumbered(&format!("Couldn't paste that picture: {e}"))),
-        });
     });
-    // files dropped on the box you type in: the same
-    let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+    // (GTK's own menu there offers to paste words only)
+    let menu = gtk::gio::Menu::new();
+    let item = gtk::gio::MenuItem::new(Some("Paste the picture"), Some("chuck.paste-picture"));
+    item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+    menu.append_item(&item);
+    input.set_extra_menu(Some(&menu));
+    let act = gtk::gio::SimpleAction::new("paste-picture", None);
+    let sh = shared.clone();
+    act.connect_activate(move |_, _| { let cb = sh.borrow().ui.input.clipboard(); paste(&sh, &cb); });
+    let only_picture = |cb: &gdk::Clipboard| more_than_words(cb) && !cb.formats().contains_type(String::static_type());
+    act.set_enabled(only_picture(&input.clipboard()));
+    let a2 = act.clone();
+    input.clipboard().connect_changed(move |cb| a2.set_enabled(only_picture(cb)));
+    let acts = gtk::gio::SimpleActionGroup::new();
+    acts.add_action(&act);
+    input.insert_action_group("chuck", Some(&acts));
+    // files and pictures dropped anywhere on the conversation: the same
+    let drop = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY);
+    drop.set_types(&[gdk::FileList::static_type(), gdk::Texture::static_type()]);
     let sh = shared.clone();
     drop.connect_drop(move |_, v, _, _| {
-        let Ok(files) = v.get::<gdk::FileList>() else { return false };
-        add_files(&sh, &files.files().iter().filter_map(|f| f.path()).collect::<Vec<_>>())
+        if let Ok(files) = v.get::<gdk::FileList>() {
+            return add_files(&sh, &files.files().iter().filter_map(|f| f.path()).collect::<Vec<_>>());
+        }
+        v.get::<gdk::Texture>().map(|t| attach_texture(&sh, &t)).is_ok()
     });
-    comp.add_controller(drop);
+    outer.content().unwrap_or_else(|| comp.clone().upcast()).add_controller(drop);
     let sh = shared.clone();
     clip.connect_clicked(move |_| {
         let (sh, win) = (sh.clone(), sh.borrow().ui.window.clone());
@@ -2174,21 +2320,44 @@ pub fn build(app: &adw::Application, opts: Options) {
                 add_files(&sh, &paths);
             });
     });
-    // anywhere in the window: Ctrl+M dictates, Ctrl+T talks, Ctrl+N starts afresh, Ctrl+P (or Ctrl+K) finds any command
+    // anywhere in the window: Ctrl+M dictates, Ctrl+T talks, Ctrl+N starts afresh, Ctrl+P (or Ctrl+K) finds any command;
+    // and what other programs have their keys for: Ctrl+comma, Ctrl+F, Ctrl+Q, F1, F9
     let sh = shared.clone();
     let win_keys = gtk::EventControllerKey::new();
+    side::search_keys(&shared);
     win_keys.connect_key_pressed(move |_, key, _, mods| {
         if !mods.contains(gdk::ModifierType::CONTROL_MASK) {
-            if key == gdk::Key::Escape && aloud::escape(&sh) {
-                return glib::Propagation::Stop;
+            match key {
+                gdk::Key::F1 => help::help(&sh),
+                gdk::Key::F9 => {
+                    let (show, hide, side) = { let st = sh.borrow(); (st.ui.chats_btn.clone(), st.ui.hide_btn.clone(), st.ui.side_btn.clone()) };
+                    match (mods.contains(gdk::ModifierType::SHIFT_MASK), show.get_visible()) {
+                        (true, _) => side.emit_clicked(),
+                        (_, true) => show.emit_clicked(),
+                        _ => hide.emit_clicked(),
+                    }
+                }
+                gdk::Key::Up | gdk::Key::Down if mods.contains(gdk::ModifierType::ALT_MASK) => side::beside(&sh, key == gdk::Key::Down),
+                gdk::Key::Insert if mods.contains(gdk::ModifierType::SHIFT_MASK) => paste_here(&sh),
+                _ if plain_key(&sh, key) == glib::Propagation::Stop => {}
+                // (whoever begins to type means the message, wherever the keyboard was)
+                _ => match key.to_unicode().filter(|c| !c.is_control() && *c != ' ' && !mods.contains(gdk::ModifierType::ALT_MASK) && !mods.contains(gdk::ModifierType::SUPER_MASK)) {
+                    Some(c) => {
+                        let input = sh.borrow().ui.input.clone();
+                        input.grab_focus();
+                        input.buffer().insert_interactive_at_cursor(c.encode_utf8(&mut [0; 4]), true);
+                    }
+                    None => return glib::Propagation::Proceed,
+                },
             }
-            if key == gdk::Key::space && sh.borrow().aloud.is_some() {
-                aloud::next_turn(&sh);
-                return glib::Propagation::Stop;
-            }
-            return glib::Propagation::Proceed;
+            return glib::Propagation::Stop;
         }
         match key.to_lower() {
+            gdk::Key::comma => settings_dialog(&sh, "ai"),
+            gdk::Key::f => side::search(&sh),
+            // (pressed while the keyboard is elsewhere: what was copied is meant for the message)
+            gdk::Key::v => paste_here(&sh),
+            gdk::Key::q => { let w = sh.borrow().ui.window.clone(); w.close(); }
             gdk::Key::m => mic_clicked(&sh),
             gdk::Key::t => aloud::talk_clicked(&sh),
             gdk::Key::n => sh.borrow_mut().new_chat(&sh),
@@ -2326,6 +2495,10 @@ pub fn build(app: &adw::Application, opts: Options) {
             }
         });
     }
+    // (without a graphics card the processor draws all of it: a wide soft shadow around a dialog takes it longer than the rest of the picture)
+    window.connect_map(|w| if w.native().and_then(|n| n.renderer()).is_some_and(|r| r.type_().name() == "GskCairoRenderer") {
+        w.add_css_class("drawn-by-hand");
+    });
     // (before it is there: the first words of a reopened conversation would be selected else)
     let first_word: gtk::Widget = if shared.borrow().ui.connect.get_visible() { first.key.clone().upcast() } else { input.clone().upcast() };
     gtk::prelude::GtkWindowExt::set_focus(&window, Some(&first_word));
@@ -2351,10 +2524,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         crate::next(|| setup::warm_up(&Settings::load()));
     }
     for p in &opts.attach {
-        match gdk::Texture::from_filename(p) {
-            Ok(tex) => attach_texture(&shared, &tex),
-            Err(e) => chuck_store::crashlog::record("attach", &format!("couldn't attach {}: {e}", p.display())),
-        }
+        attach_file(&shared, p.clone());
     }
     if let Some(text) = opts.send.clone() {
         let sh = shared.clone();
@@ -2471,7 +2641,7 @@ fn act(sh: &Shared, what: &str) {
         }
         ("unfold", _) => {
             fn all(w: &gtk::Widget) {
-                if let Some(e) = w.downcast_ref::<gtk::Expander>() {
+                if let Some(e) = w.downcast_ref::<Unfold>() {
                     e.set_expanded(true);
                 } else if let Some(b) = w.downcast_ref::<gtk::Button>().filter(|b| b.has_css_class("did")) {
                     b.emit_clicked();

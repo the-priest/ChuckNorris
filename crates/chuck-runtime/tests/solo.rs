@@ -477,3 +477,27 @@ fn the_answer_is_said_at_the_end_also_when_the_same_was_said_on_the_way() {
     assert_eq!(told(vec!["It is all right.\n```bash\necho 1\n```", "```bash\necho 2\n```", "It is all right."]),
                ["It is all right.", "[echo 1]", "[echo 2]", "It is all right."]);
 }
+
+/// "High" and "Max": it thinks before every step, always as deeply (another depth, and a service reads the whole
+/// conversation anew). Lower levels think first and after a setback, and "Off" never does by itself.
+#[test]
+fn how_hard_it_thinks() {
+    for (each, budget) in [(true, 32_768), (true, 16_384), (false, 8_192), (false, 0)] {
+        let dir = tmp(&format!("think-{each}-{budget}"));
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        let model = Arc::new(Scripted::new().replies(["```read a.txt```", "```think\nwhat else\n```\n```bash\nwc -l a.txt\n```", "```read a.txt```\n```bash\nls\n```", "One line."]));
+        let mut cfg = RuntimeConfig { store: dir.join(".s"), think_each_step: each, think_to_plan: false, think_when_stuck: 0, ..RuntimeConfig::default() };
+        cfg.reasoning.budget = budget;
+        let r = Runtime::new(model.clone(), cfg, Events::none()).run(Job::new("how many lines has a.txt?", &dir));
+        assert!(matches!(r.outcome, Outcome::Answered { .. }), "{:?}", r.outcome);
+        let depth: Vec<u32> = model.seen.lock().unwrap().iter().map(|r| r.reasoning.budget).collect();
+        assert_eq!(depth.len(), 4, "{depth:?}");
+        assert_eq!(depth[0], budget, "{depth:?}");
+        if each {
+            assert!(depth.iter().all(|d| *d == budget), "{depth:?}");
+        } else {
+            assert_eq!(depth[3], 0, "{depth:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

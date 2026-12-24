@@ -4,6 +4,7 @@
 
 use crate::label;
 use crate::md::escape;
+use crate::unfold::Unfold;
 use chuck_core::{AgentId, ProcInfo};
 use chuck_model::{fmt_tokens, fmt_usd};
 use gtk::prelude::*;
@@ -38,15 +39,15 @@ pub fn tail(s: &str, n: usize) -> String {
     format!("…{}", &s[at..])
 }
 
-fn clear(b: &gtk::Box) {
+pub(crate) fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
     }
 }
 
 /// The rows of a list that open.
-fn rows(b: &gtk::Box) -> impl Iterator<Item = gtk::Expander> {
-    std::iter::successors(b.first_child(), |w| w.next_sibling()).filter_map(|w| w.downcast::<gtk::Expander>().ok())
+fn rows(b: &gtk::Box) -> impl Iterator<Item = Unfold> {
+    std::iter::successors(b.first_child(), |w| w.next_sibling()).filter_map(|w| w.downcast::<Unfold>().ok())
 }
 
 /// What is in `b` made anew. What was opened in it to be read stays open.
@@ -55,8 +56,20 @@ fn anew(b: &gtk::Box, make: impl FnOnce()) {
     clear(b);
     make();
     for e in rows(b).filter(|e| open.contains(&e.widget_name())) {
-        e.set_expanded(true);
+        e.be(true);
     }
+}
+
+/// (its number, what it is, what checks it, what showed it)
+type Goal = (String, String, Option<String>, Vec<String>);
+
+/// How a goal stands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stands {
+    NotYet,
+    Reached,
+    /// It was reached, and then something changed.
+    Again,
 }
 
 fn icon(name: &str, classes: &[&str]) -> gtk::Image {
@@ -101,8 +114,11 @@ impl Section {
         head.add_css_class("sec-head");
         head.add_css_class("flat");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let chevron = crate::icons::image(if open { "down" } else { "right" });
+        let chevron = crate::icons::image("right");
         chevron.add_css_class("sec-chevron");
+        if open {
+            root.add_css_class("open");
+        }
         let t = label(title, &["sec-title"]);
         t.set_wrap(false);
         row.append(&t);
@@ -118,13 +134,15 @@ impl Section {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
         body.add_css_class("sec-body");
         let revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown)
-            .transition_duration(150).reveal_child(open).child(&body).build();
+            .transition_duration(190).reveal_child(open).child(&body).build();
         root.append(&revealer);
-        let r = revealer.clone();
+        let (r, all) = (revealer.clone(), root.downgrade());
         head.connect_clicked(move |_| {
             let open = !r.reveals_child();
             r.set_reveal_child(open);
-            crate::icons::show(&chevron, if open { "down" } else { "right" });
+            if let Some(all) = all.upgrade() {
+                if open { all.add_css_class("open") } else { all.remove_css_class("open") }
+            }
             on_toggle(name, open);
         });
         Section { root, summary, body, revealer }
@@ -151,17 +169,49 @@ impl Cmd {
     }
 }
 
+/// A goal, how it stands, and behind it how that is known.
+fn goal((id, text, verify, ev): &Goal, stands: Stands, news: bool) -> Unfold {
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let (pic, how) = match stands { Stands::Reached => ("check", "ok"), Stands::Again => ("check", "again"), Stands::NotYet => ("circle", "todo") };
+    let i = icon(pic, &["step-icon", how]);
+    if news {
+        i.add_css_class("just-now");
+    }
+    head.append(&i);
+    let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    words.append(&label(&crate::sentence(text), &["step-text"]));
+    if stands == Stands::Again {
+        words.append(&label("Something changed since: checked once more before it's done", &["goal-again"]));
+    }
+    words.set_hexpand(true);
+    head.append(&words);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.add_css_class("panel-detail");
+    if let Some(v) = verify {
+        body.append(&label("Checked with", &["panel-meta"]));
+        body.append(&mono(v));
+    }
+    if ev.is_empty() {
+        body.append(&label("Not checked yet", &["panel-dim"]));
+    } else {
+        body.append(&label("What showed it", &["panel-meta"]));
+    }
+    for e in ev.iter().rev().take(12) {
+        body.append(&mono(e));
+    }
+    expander(id, head.upcast_ref(), body.upcast_ref())
+}
+
 /// A date or a time: a line is broken before or after it, not inside.
 fn whole(s: &str) -> String {
     if s.chars().count() < 28 { s.replace(' ', "\u{a0}") } else { s.to_string() }
 }
 
 /// One row of a list that expands to show more. `of`: what tells it from the others.
-fn expander(of: &str, head: &gtk::Widget, child: &gtk::Widget) -> gtk::Expander {
-    let e = gtk::Expander::new(None);
+fn expander(of: &str, head: &gtk::Widget, child: &gtk::Widget) -> Unfold {
+    let e = Unfold::with(head, true);
     e.set_widget_name(of);
-    e.set_label_widget(Some(head));
-    e.set_child(Some(child));
+    e.set_child(child);
     e.add_css_class("panel-row");
     e
 }
@@ -185,7 +235,7 @@ pub struct Panel {
     commands: Section,
     running_box: gtk::Box,
     /// What is in there: whose command, since when, its row, how long it runs, what it printed.
-    running_rows: RefCell<Vec<(AgentId, Instant, gtk::Expander, gtk::Label, gtk::Label)>>,
+    running_rows: RefCell<Vec<(AgentId, Instant, Unfold, gtk::Label, gtk::Label)>>,
     read_on: RefCell<Vec<glib::GString>>,
     recent_box: gtk::Box,
     research: Section,
@@ -194,6 +244,10 @@ pub struct Panel {
     gate: Section,
     gate_unmet: gtk::Box,
     gate_criteria: gtk::Box,
+    goals: RefCell<Vec<Goal>>,
+    lacks: RefCell<Vec<chuck_runtime::words::Left>>,
+    /// What it shows of them now.
+    goals_shown: RefCell<Vec<(Goal, Stands)>>,
     spend: Section,
     pub checkpoints: Section,
     inbox: Section,
@@ -250,7 +304,7 @@ impl Panel {
         let root = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
         root.add_css_class("side-pane");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), read_on: Default::default(),
+                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), read_on: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -267,6 +321,9 @@ impl Panel {
         (self.searches, self.pages) = (0, 0);
         clear(&self.gate_unmet);
         clear(&self.gate_criteria);
+        self.goals.take();
+        self.lacks.take();
+        self.goals_shown.take();
     }
 
     /// Show where a job got to (a conversation opened again).
@@ -530,7 +587,7 @@ impl Panel {
             self.recent_dirty = false;
             // (what is over doesn't change: a row that is there stays, and with it what is marked in it)
             let there: Vec<_> = rows(&self.recent_box).collect();
-            let (mut still, mut last) = (Vec::new(), None::<gtk::Expander>);
+            let (mut still, mut last) = (Vec::new(), None::<Unfold>);
             let open = self.read_on.take();
             for c in self.recent.iter().take(30) {
                 let name = format!("{:?}", c.started);
@@ -568,44 +625,57 @@ impl Panel {
     /// Where the job stands: what still keeps it from being done.
     /// (Shown once there are criteria: a plain question has nothing to check.)
     pub fn set_gate(&self, phase: &str, unmet: &[String]) {
-        clear(&self.gate_unmet);
-        if phase == "done" {
-            return;
-        }
-        // (a criterion that isn't shown yet says so itself, above)
-        for u in chuck_runtime::words::still_open(unmet).iter().filter(|u| !u.ends_with(chuck_runtime::words::NOT_YET)).take(6) {
-            let l = label("", &["panel-warn"]);
-            l.set_markup(&crate::md::coded(&crate::sentence(u)));
-            self.gate_unmet.append(&l);
-        }
+        self.lacks.replace(if phase == "done" { Vec::new() } else { chuck_runtime::words::left(unmet) });
+        self.draw_goals();
     }
 
-    pub fn set_board(&self, criteria: &[(String, String, Option<String>, Vec<String>)]) {
+    pub fn set_board(&self, criteria: &[Goal]) {
         self.gate.root.set_visible(!criteria.is_empty());
-        let proven = |ev: &[String]| ev.iter().any(|e| e.contains("pass"));
-        let shown = criteria.iter().filter(|c| proven(&c.3)).count();
-        self.gate.summary.set_label(&if shown == criteria.len() { "All reached".to_string() } else { format!("{shown} of {} reached", criteria.len()) });
-        anew(&self.gate_criteria, || for (id, text, verify, ev) in criteria {
-            let ok = proven(ev);
-            let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            head.append(&icon(if ok { "check" } else { "circle" }, &["step-icon", if ok { "ok" } else { "todo" }]));
-            let t = label(&crate::sentence(text), &["step-text"]);
-            t.set_hexpand(true);
-            head.append(&t);
-            let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            body.add_css_class("panel-detail");
-            if let Some(v) = verify {
-                body.append(&label("Checked with", &["panel-meta"]));
-                body.append(&mono(v));
+        self.goals.replace(criteria.to_vec());
+        self.draw_goals();
+    }
+
+    fn draw_goals(&self) {
+        use chuck_runtime::words::Left;
+        let (goals, lacks) = (self.goals.borrow(), self.lacks.borrow());
+        let stands = |g: &Goal| {
+            let shown = g.3.iter().any(|e| e.contains("pass"));
+            let again = lacks.iter().any(|l| matches!(l, Left::Again(id, _) if *id == g.0));
+            if !shown { Stands::NotYet } else if again || lacks.contains(&Left::Unchecked) { Stands::Again } else { Stands::Reached }
+        };
+        let now: Vec<(Goal, Stands)> = goals.iter().map(|g| (g.clone(), stands(g))).collect();
+        let n = |s: Stands| now.iter().filter(|g| g.1 == s).count();
+        let (reached, again) = (n(Stands::Reached), n(Stands::Again));
+        self.gate.summary.set_label(&if reached == now.len() { "All reached".to_string() } else if reached + again == now.len() { "One more check".into() }
+                                     else { format!("{} of {} reached", reached + again, now.len()) });
+        let before = self.goals_shown.replace(now.clone());
+        if before != now {
+            anew(&self.gate_criteria, || for (g, s) in &now {
+                // (one that has just been reached says so)
+                let news = before.iter().find(|b| b.0.0 == g.0).is_some_and(|b| b.1 != *s) && *s == Stands::Reached;
+                self.gate_criteria.append(&goal(g, *s, news));
+            });
+        }
+        // what else there is to do, in a word each
+        clear(&self.gate_unmet);
+        let line = |pic: &str, how: &str, text: &str, more: Option<&str>| {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.append(&icon(pic, &["step-icon", how]));
+            let l = label("", &["goal-left"]);
+            l.set_markup(&crate::md::coded(text));
+            l.set_hexpand(true);
+            row.append(&l);
+            row.set_tooltip_text(more);
+            self.gate_unmet.append(&row);
+        };
+        for l in lacks.iter().filter(|l| matches!(l, Left::Fails(_) | Left::Other(_))).take(4) {
+            match l {
+                Left::Fails(cmd) => line("warn", "no", &format!("`{}` fails", one_line(cmd, 44)), Some(cmd)),
+                Left::Other(why) => line("pencil", "todo", &crate::sentence(why), None),
+                _ => {}
             }
-            if ev.is_empty() {
-                body.append(&label("Not checked yet", &["panel-dim"]));
-            }
-            for e in ev.iter().rev().take(12) {
-                body.append(&mono(e));
-            }
-            self.gate_criteria.append(&expander(id, head.upcast_ref(), body.upcast_ref()));
-        });
+        }
+        self.gate_unmet.set_visible(self.gate_unmet.first_child().is_some());
     }
 
     // ── spend ──

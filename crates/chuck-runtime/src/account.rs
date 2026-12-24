@@ -139,8 +139,14 @@ impl Account {
         // how long a silence is normal: a queue on SiliconFlow is worth asking again; others may think for
         // minutes without a word, and this computer may first have to load the model
         let quiet = if self.local() { 900.0 } else if self.provider.id == "siliconflow" { 90.0 } else { 300.0 };
+        // (Claude is told once for the whole job: it thinks by itself where it helps, and this is how hard)
+        let effort = match crate::setup::thinking(s) {
+            crate::setup::Thinking::Always(e) => e.key(),
+            crate::setup::Thinking::Off => "low",
+            crate::setup::Thinking::Smart => s.str("effort").unwrap_or("medium"),
+        };
         Tuning { stall: Duration::from_secs_f64(s.num("stall_seconds", quiet, 20.0, 1800.0)),
-                 effort: s.str("effort").unwrap_or("medium").to_string(), local_ctx: local_context(s) }
+                 effort: effort.to_string(), local_ctx: local_context(s) }
     }
 
     pub fn connect(&self, s: &Settings) -> Arc<dyn ChatModel> {

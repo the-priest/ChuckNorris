@@ -45,6 +45,7 @@ JOBS
     -C, --dir DIR              the folder to work in (else where you are; your home is the whole computer)
     --full, --ask, --look, --no-limits    this time, whatever chuck access says
     -i, --image FILE           show it a picture (again for more)
+    --effort LEVEL             how hard it thinks this time: auto, off, low, medium, high, max
     --max-usd N                the most this job may spend
     -v, --verbose              show every command's output
   chuck ask \"a question\"       an answer; nothing is changed
@@ -60,6 +61,7 @@ SKILLS (how-tos Chuck reads when a job needs one; many are built in)
 
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
+  chuck effort [LEVEL]         how hard the AI thinks: auto, off, low, medium, high, max (alone: what each means)
   chuck key [SERVICE]          save an API key
   chuck access [-C DIR]        what Chuck may do without asking; and then one of these to change it:
     full                       everything; it asks only before what nothing brings back (how it starts)
@@ -95,7 +97,7 @@ fn kind() -> &'static str {
 
 /// What HELP says about one command: its lines, and those that go on about it.
 fn help_for(verb: &str) -> Option<String> {
-    let verb = match verb { "model" => "models", "device" | "disconnect" => "devices", "skill" => "skills", "version" => return None, v => v };
+    let verb = match verb { "model" => "models", "device" | "disconnect" => "devices", "skill" => "skills", "think" | "thinking" => "effort", "version" => return None, v => v };
     let about = |l: &str| l.split("chuck ").skip(1).any(|r| r.split(|c: char| !c.is_ascii_lowercase()).next() == Some(verb));
     let mut o = String::new();
     let mut on = false;
@@ -454,6 +456,10 @@ fn main() {
             connect::models_cmd(word(1));
             0
         }
+        Some("effort" | "think" | "thinking") if args.len() <= 2 => {
+            connect::effort_cmd(args.get(1).map(String::as_str));
+            0
+        }
         Some("access") => {
             let dir = args.iter().position(|a| a == "-C" || a == "--dir").map(|i| {
                 let d = PathBuf::from(args.get(i + 1).unwrap_or_else(|| fail("-C needs a folder")));
@@ -563,7 +569,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "skills", "doctor", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "rewind", "kept", "skills", "doctor", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

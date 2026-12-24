@@ -156,6 +156,8 @@ pub(super) fn wire(shared: &Shared) {
     st.ui.access_btn.set_create_popup_func(move |b| b.set_popover(Some(&access_menu(&sh))));
     let sh = shared.clone();
     st.ui.model_btn.set_create_popup_func(move |b| b.set_popover(Some(&model_menu(&sh))));
+    let sh = shared.clone();
+    st.ui.effort_btn.set_create_popup_func(move |b| b.set_popover(Some(&effort_menu(&sh))));
 }
 
 fn scope_menu(shared: &Shared) -> gtk::Popover {
@@ -307,6 +309,74 @@ fn find_model(pop: &gtk::Popover, col: &gtk::Box, models: Vec<(String, gtk::Butt
     }
 }
 
+/// How many bars an effort has.
+pub(super) fn bars(t: Thinking) -> Option<u8> {
+    match t {
+        Thinking::Smart => None,
+        Thinking::Off => Some(0),
+        Thinking::Always(e) => Some(e as u8 + 1),
+    }
+}
+
+/// The efforts side by side, and under them what the chosen one means. `chosen` is told of another one.
+pub(super) fn effort_pick(now: Thinking, chosen: impl Fn(Thinking) + 'static) -> gtk::Box {
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let faces = setup::LEVELS.iter().map(|(t, name, _)| {
+        let face = gtk::Box::new(gtk::Orientation::Vertical, 5);
+        face.append(&crate::pick::Gauge::new(bars(*t)));
+        let l = label(name, &["pick-name"]);
+        l.set_xalign(0.5);
+        l.set_wrap(false);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        face.append(&l);
+        (face.upcast(), *name)
+    }).collect();
+    let at = setup::LEVELS.iter().position(|l| l.0 == now).unwrap_or(0);
+    let pick = crate::pick::Pick::new(faces, at);
+    // (all of them stand there, one is seen: what is under them never moves)
+    let says = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).transition_duration(180).build();
+    for (i, (_, _, what)) in setup::LEVELS.iter().enumerate() {
+        let l = label(what, &["menu-sub"]);
+        l.set_max_width_chars(46);
+        l.set_valign(gtk::Align::Start);
+        l.set_margin_start(6);
+        l.set_margin_end(6);
+        says.add_named(&l, Some(&i.to_string()));
+    }
+    says.set_visible_child_name(&at.to_string());
+    let s = says.clone();
+    pick.connect_chosen(move |i| {
+        s.set_visible_child_name(&i.to_string());
+        chosen(setup::LEVELS[i].0);
+    });
+    col.append(&pick);
+    col.append(&says);
+    col
+}
+
+/// How hard it thinks: it stays open, to try them, and what is chosen counts at once.
+fn effort_menu(shared: &Shared) -> gtk::Popover {
+    let (pop, col) = menu();
+    let head = label("How hard it thinks", &["menu-head"]);
+    col.append(&head);
+    let sh = shared.clone();
+    let all = effort_pick(setup::thinking(&Settings::load()), move |t| later(&sh, move |st, _| st.set_effort(t)));
+    all.set_margin_start(6);
+    all.set_margin_end(6);
+    all.set_margin_bottom(6);
+    all.set_size_request(388.min(shared.borrow().ui.window.width() - 60), -1);
+    col.append(&all);
+    if shared.borrow().running.is_some() {
+        let l = label("What it is doing now goes on as it began: this counts from the next job on.", &["menu-foot"]);
+        l.set_max_width_chars(46);
+        col.append(&l);
+    }
+    if let Some(p) = all.first_child().and_downcast::<crate::pick::Pick>() {
+        pop.connect_map(move |_| p.focus());
+    }
+    pop
+}
+
 fn model_menu(shared: &Shared) -> gtk::Popover {
     let (pop, col) = menu();
     let mut models = Vec::new();
@@ -359,27 +429,6 @@ fn model_menu(shared: &Shared) -> gtk::Popover {
             l.set_margin_end(12);
             col.append(&l);
         }
-    }
-    let now = setup::thinking(&s);
-    col.append(&label("Thinking", &["menu-head"]));
-    for (t, name, what) in [
-        (Thinking::Smart, "When it helps", "Plans real work. Quick things stay quick"),
-        (Thinking::Always(8192), "Every job", "Slower. For hard work, whatever the question"),
-        (Thinking::Off, "Straight to work", "Fastest. Thinks only when something goes wrong"),
-    ] {
-        let on = std::mem::discriminant(&t) == std::mem::discriminant(&now);
-        let sh = shared.clone();
-        col.append(&row(name, what, on, &pop, move || {
-            later(&sh, move |st, _| {
-                let mut s = Settings::load();
-                // (a depth set in Settings stays as it is)
-                if !on {
-                    setup::set_thinking(&mut s, t);
-                    let _ = s.save();
-                }
-                st.refresh_header();
-            });
-        }));
     }
     let sh = shared.clone();
     col.append(&row("Another service or key…", "", false, &pop, move || {

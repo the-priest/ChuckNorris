@@ -261,36 +261,74 @@ pub fn tally(tool: &str, printed: &str) -> String {
 /// How a goal nothing has shown to be reached is spoken of.
 pub const NOT_YET: &str = "not there yet";
 
-/// What a job still lacks, for a person: once each, without how the tools
-/// call it.
-pub fn still_open(gaps: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+/// 50005 as it is read: 50,005.
+pub fn thousands(digits: &str) -> String {
+    let n = digits.len();
+    digits.chars().enumerate().flat_map(|(i, c)| (i > 0 && (n - i).is_multiple_of(3)).then_some(',').into_iter().chain([c])).collect()
+}
+
+/// One thing a job still lacks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Left {
+    /// The goal of this number: nothing has shown it to be reached.
+    NotYet(String, String),
+    /// This command passed, or is to pass, for the goal of this number: it has to once more, as something changed.
+    Again(String, String),
+    /// Something changed since anything was checked.
+    Unchecked,
+    /// This command fails.
+    Fails(String),
+    Other(String),
+}
+
+/// What a job still lacks: once each.
+pub fn left(gaps: &[String]) -> Vec<Left> {
+    let mut out: Vec<Left> = Vec::new();
     let mut unshown: Vec<&str> = Vec::new();
     for g in gaps {
         let id = g.split([' ', '\'']).next().unwrap_or("");
         let is_id = id.len() > 1 && id.starts_with('c') && id[1..].chars().all(|c| c.is_ascii_digit());
-        let said = if g.contains("reviewed and accepted") || g.contains("acceptance criteria were written") {
+        let one = if g.contains("reviewed and accepted") || g.contains("acceptance criteria were written") {
             continue
         } else if let Some((_, text)) = g.split_once(" has no evidence: ").filter(|_| is_id) {
             unshown.push(id);
-            format!("{}: {NOT_YET}", text.trim().trim_end_matches('.'))
+            Left::NotYet(id.into(), text.trim().trim_end_matches('.').into())
         } else if is_id && g.contains("'s verification ") {
             if unshown.contains(&id) {
                 continue; // the same thing, said once
             }
-            let cmd = g.split('`').nth(1).unwrap_or("its check");
-            format!("`{cmd}` hasn't passed since the last change")
+            Left::Again(id.into(), g.split('`').nth(1).unwrap_or("its check").into())
         } else if g.starts_with("nothing was verified after the last change") {
-            "It hasn't been checked again since the last change".to_string()
+            Left::Unchecked
         } else if let Some(cmd) = g.strip_prefix("verification is failing: ") {
             // (of the same command it was said already, or is about to be)
             let known = |x: &String| x.split('`').nth(1).is_some_and(|c| c.trim_end_matches('…') == cmd.trim_end_matches('…') || c.ends_with('…') && cmd.starts_with(c.trim_end_matches('…')));
             if gaps.iter().filter(|x| x.contains("'s verification ")).any(known) {
                 continue;
             }
-            format!("`{cmd}` fails")
+            Left::Fails(cmd.into())
+        } else if let Some((file, _)) = g.split_once(" is only half written") {
+            Left::Other(format!("{file} is still being written"))
         } else {
-            g.to_string()
+            Left::Other(g.clone())
+        };
+        if !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out
+}
+
+/// The same for a person, without how the tools call it.
+pub fn still_open(gaps: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in left(gaps) {
+        let said = match l {
+            Left::NotYet(_, text) => format!("{text}: {NOT_YET}"),
+            Left::Again(_, cmd) => format!("`{cmd}` hasn't passed since the last change"),
+            Left::Unchecked => "It hasn't been checked again since the last change".into(),
+            Left::Fails(cmd) => format!("`{cmd}` fails"),
+            Left::Other(g) => g,
         };
         if !out.contains(&said) {
             out.push(said);
@@ -393,14 +431,20 @@ mod tests {
     }
 
     #[test]
+    fn long_numbers_are_read_easily() {
+        assert_eq!(["", "7", "999", "1000", "50005", "1234567"].map(thousands), ["", "7", "999", "1,000", "50,005", "1,234,567"]);
+    }
+
+    #[test]
     fn what_is_open_is_said_once_and_plainly() {
         let g = ["c1 has no evidence: the disk has room again".to_string(),
                  "c1's verification `df -h /` hasn't passed since the last change".into(),
                  "c2's verification `pytest -q` hasn't passed since the last change".into(),
                  "nothing was verified after the last change: run the tests again".into(), "the current version hasn't been reviewed and accepted".into(),
-                 "verification is failing: pytest -q".into(), "verification is failing: cargo test".into()];
+                 "verification is failing: pytest -q".into(), "verification is failing: cargo test".into(),
+                 chuck_core::Unmet::HalfAFile("src/game.js".into()).describe()];
         assert_eq!(still_open(&g), ["the disk has room again: not there yet", "`pytest -q` hasn't passed since the last change",
-                                    "It hasn't been checked again since the last change", "`cargo test` fails"]);
+                                    "It hasn't been checked again since the last change", "`cargo test` fails", "src/game.js is still being written"]);
         // (a long one is cut shorter there than here)
         let long = "x".repeat(200);
         let g = [format!("c1's verification `{}…` hasn't passed since the last change", &long[..69]), format!("verification is failing: {}…", &long[..79])];

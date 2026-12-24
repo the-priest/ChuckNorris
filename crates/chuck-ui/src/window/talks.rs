@@ -114,6 +114,11 @@ impl State {
             return; // nothing was said in it: what is typed comes along
         }
         self.ui.input.buffer().set_text("");
+        let pics = std::mem::take(&mut self.pasted);
+        if !pics.is_empty() {
+            super::attach::clear_attach(self);
+            self.unsent_pics.insert(t.saved.id.clone(), pics);
+        }
         self.away.push(t);
         let idle: Vec<usize> = (0..self.away.len()).filter(|i| self.away[*i].running.is_none() && self.away[*i].later.is_empty() && !self.away[*i].unsaved).collect();
         if idle.len() > IDLE {
@@ -147,6 +152,10 @@ impl State {
             self.panel.restore(&self.saved.progress);
         }
         self.fill_box();
+        if let Some(pics) = self.unsent_pics.remove(&self.saved.id) {
+            let sh = shared.clone();
+            crate::next(move || pics.into_iter().for_each(|p| super::attach::attach_file(&sh, p)));
+        }
         self.show(shared);
         true
     }

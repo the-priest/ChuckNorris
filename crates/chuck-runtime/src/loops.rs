@@ -42,10 +42,16 @@ pub fn text(s: &str) -> Option<Circle> {
 /// The same for a reply: words and files by one measure, a shell block still
 /// being written by a shorter one.
 pub fn reply(s: &str) -> Option<Circle> {
+    // (a shell block is never as long as that; a file may be far longer, and it is looked at every few words)
+    let mut near = s.len().saturating_sub(200_000);
+    while !s.is_char_boundary(near) {
+        near += 1;
+    }
+    let (all, s) = (s, &s[near..]);
     let open = ["```bash", "```sh\n", "```pc"].iter().filter_map(|f| s.rfind(f)).max()
         .map(|at| at + s[at..].find('\n').unwrap_or(s.len() - at))
         .filter(|&at| !s[at..].contains("```") && !s[at..].contains("<<"));
-    open.and_then(|from| circle(&s[from..], &COMMANDS).map(|c| Circle { at: from + c.at, ..c })).or_else(|| text(s))
+    open.and_then(|from| circle(&s[from..], &COMMANDS).map(|c| Circle { at: near + from + c.at, ..c })).or_else(|| text(all))
 }
 
 /// The same for a function call's arguments, as far as they have come.

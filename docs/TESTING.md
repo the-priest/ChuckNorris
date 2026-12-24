@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 800 tests in 94 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 800 tests in 98 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -43,6 +43,9 @@ in the last column makes them go on for hours.
 | [`pressing`](../crates/chuck-ui/tests/pressing.rs), [`reading`](../crates/chuck-ui/tests/reading.rs) | The other mouse button over a link, a word, code, a table, the gap between two paragraphs, your own message, a conversation in the list. And somebody who opens a running command to read along, while the job goes on around it. | Each menu offers what fits and does what it says, down to what is in the clipboard. What is open stays open, and is the same row; the list keeps its rows, and the keyboard its place. *It found:* a command opened to read along was shut again within a second | |
 | [`hard_places`](../crates/chuck-ui/tests/hard_places.rs) | The window with no home folder, one that is a file, one nobody can write to, no place for temporary files, no programs at all, 96 file handles, a language from right to left, its folder gone while it works, and settings full of nonsense. | It opens, a job gets its answer, Settings open at every page, it closes; where nothing can be kept it asks before a conversation is lost. *It found:* an invisible NUL in the settings crashed the window as it opened | `CHUCK_PLACE_SETTINGS=100` |
 | [`cut_short`](../crates/chuck-voice/tests/cut_short.rs) | The voice is being set up, and the window closes: as Python begins, and when its pip is already at work. Then half the files are damaged. | Nothing goes on working, and the next set-up makes all of it whole. *It found:* Python's pip worked on by itself; a half-installed voice counted as installed, for good | |
+| [`huge`](../crates/chuck-runtime/tests/huge.rs) | An AI writes a file of 50,000 lines, and a code base of 400 files, in one go, as a block, as a function call and in DeepSeek's own marks. Its service cuts every reply off after a few thousand lines, in the middle of a word, and the line breaks now and then. One job is stopped in the middle of a file and carried on later. | What is on the disk is what it wrote, to the last letter, in seconds, and half a file is never "done" | |
+| [`pictures`](../crates/chuck-ui/tests/pictures.rs) | Pictures of every shape are opened, zoomed far too near, thrown about, copied and left again; screenshots are pasted from everywhere, eight at once and one too many; some files are damaged or gone. | Each opens as what it is, what was pasted is sent, and nothing sticks out of the window | |
+| [`keys`](../crates/chuck-ui/tests/keys.rs), [`effort`](../crates/chuck-ui/tests/effort.rs) | Chuck without a mouse: every key on the help page. And how hard it thinks, set by button, key, mouse, command and in Settings. | Each key does what the page says and none reaches through an open dialog; all five say the same, and the next job goes by it | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 
 The browser tests drive a real Chromium on pages made to be difficult, and the documents are opened again with

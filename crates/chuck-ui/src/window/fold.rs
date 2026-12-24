@@ -136,23 +136,22 @@ impl State {
         col.add_css_class("lane");
         let steps = t.way.iter().filter(|i| matches!(self.saved.entries.get(**i), Some(Entry::Did { .. }))).count();
         let what = match steps { 0 => String::new(), 1 => " · 1 step".into(), n => format!(" · {n} steps") };
-        let e = gtk::Expander::new(Some(&format!("Worked for {}{what}", time(t.secs))));
+        let e = Unfold::new(&format!("Worked for {}{what}", time(t.secs)));
         e.add_css_class("lane-older");
         let inner = gtk::Box::new(gtk::Orientation::Vertical, 1);
         inner.add_css_class("work-in");
-        e.set_child(Some(&inner));
+        e.set_child(&inner);
         if let Some(go) = self.go.clone() {
             let way = Rc::new(t.way.clone());
             // (drawn when it's opened: most never are)
+            let i2 = inner.clone();
             e.connect_expanded_notify(move |x| {
                 stay(x);
-                while let Some(c) = inner.first_child() {
-                    inner.remove(&c);
-                }
-                if x.is_expanded() {
-                    go(Do::Open(inner.clone(), way.clone()));
+                if x.is_expanded() && i2.first_child().is_none() {
+                    go(Do::Open(i2.clone(), way.clone()));
                 }
             });
+            e.connect_shut(move |_| crate::panel::clear(&inner));
         }
         col.append(&e);
         // what you were to know stays in sight

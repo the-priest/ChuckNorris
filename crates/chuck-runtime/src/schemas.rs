@@ -47,7 +47,7 @@ fn one(tag: &str) -> Option<Value> {
                      json!({"path": s("relative path"), "content": s("the complete file"),
                             "from": s("instead of content: a file one of your commands made, whose text it is"),
                             "password": s("locks the Office file or PDF with it")}), &["path"]),
-        "append" => f("append", "Add to the end of a file (a big file: write the first part, then append the rest).",
+        "append" => f("append", "Add to the end of a file (a very big file: write it, and append what is still missing).",
                       json!({"path": s("relative path"), "content": s("what to add")}), &["path", "content"]),
         "edit" => f("edit", "Replace an exact, unique piece of a file. (A .pdf, or cells of an .xlsx: old_string empty, new_string the lines that say what to do.)",
                     json!({"path": s("relative path"), "old_string": s("the current lines, exactly"),

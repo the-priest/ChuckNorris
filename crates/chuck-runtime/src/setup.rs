@@ -5,7 +5,7 @@
 use crate::account::{account, get, Account};
 use crate::RuntimeConfig;
 use chuck_core::{Models, Quota};
-use chuck_model::{fmt_usd, ChatModel, ModelError, Reasoning, Tuning};
+use chuck_model::{fmt_usd, ChatModel, Effort, ModelError, Reasoning, Tuning};
 use chuck_sandbox::Access;
 use chuck_store::{Ledger, Settings, Spend};
 use std::path::Path;
@@ -138,23 +138,70 @@ pub enum Thinking {
     /// When it pays: to plan real work, and when something went wrong.
     Smart,
     Off,
-    /// At the start of every job and after something fails, up to so many tokens.
-    Always(u32),
+    /// Always, this deep: at the start of every job and after something fails; from High on before every step.
+    Always(Effort),
+}
+
+/// Every choice there is: what it's called, and what it means.
+pub const LEVELS: [(Thinking, &str, &str); 6] = [
+    (Thinking::Smart, "Auto", "Thinks real work through, and again after a mistake. Quick things stay quick"),
+    (Thinking::Off, "Off", "Straight to work, the fastest. Only a mistake makes it stop and think"),
+    (Thinking::Always(Effort::Low), "Low", "A short thought before each job, and after a setback"),
+    (Thinking::Always(Effort::Medium), "Medium", "Thinks each job through before it begins, and after a setback"),
+    (Thinking::Always(Effort::High), "High", "Thinks before every step. Slower, and better at hard work"),
+    (Thinking::Always(Effort::Max), "Max", "As deep as the AI can go, before every step. For the hardest work there is"),
+];
+
+impl Thinking {
+    pub fn name(self) -> &'static str {
+        LEVELS.iter().find(|l| l.0 == self).map_or("Auto", |l| l.1)
+    }
+
+    /// What it means, in a sentence.
+    pub fn what(self) -> &'static str {
+        LEVELS.iter().find(|l| l.0 == self).map_or("", |l| l.2)
+    }
+
+    /// As people say it: "mid", "MAX", "when it helps", "none".
+    pub fn parse(s: &str) -> Option<Thinking> {
+        let w = s.trim().to_lowercase();
+        Some(match w.as_str() {
+            "auto" | "automatic" | "smart" | "default" | "when it helps" => Thinking::Smart,
+            "off" | "none" | "no" | "never" | "0" | "zero" => Thinking::Off,
+            w => Thinking::Always(Effort::parse(w)?),
+        })
+    }
 }
 
 pub fn thinking(s: &Settings) -> Thinking {
     match s.map.get("reasoning_budget").and_then(|v| v.as_f64()) {
         None => Thinking::Smart,
         Some(v) if v < 1.0 => Thinking::Off,
-        Some(v) => Thinking::Always(v.min(32768.0) as u32),
+        Some(v) => Thinking::Always(Effort::of(v.min(32768.0) as u32)),
     }
+}
+
+/// How hard, how long and when a job thinks, as the settings have it.
+pub fn think_as(s: &Settings, cfg: &mut RuntimeConfig) {
+    let deep = match thinking(s) { Thinking::Always(e) => Some(e), _ => None };
+    // (a deeper thought takes longer: the clock everybody starts with gives it the time, one somebody set is kept)
+    let clock = match (s.num("max_think_seconds", 90.0, 0.0, 1800.0) as u32, deep) {
+        (90, Some(Effort::High)) => 300,
+        (90, Some(Effort::Max)) => 900,
+        (n, _) => n,
+    };
+    cfg.reasoning = Reasoning { budget: deep.map_or(0, Effort::tokens), max_think_secs: clock };
+    cfg.think_each_step = deep >= Some(Effort::High);
+    cfg.think_to_plan = thinking(s) == Thinking::Smart;
+    // no thinking keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
+    cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
 }
 
 pub fn set_thinking(s: &mut Settings, t: Thinking) {
     match t {
         Thinking::Smart => { s.map.remove("reasoning_budget"); }
         Thinking::Off => s.set("reasoning_budget", 0.into()),
-        Thinking::Always(n) => s.set("reasoning_budget", n.into()),
+        Thinking::Always(e) => s.set("reasoning_budget", e.tokens().into()),
     }
 }
 
@@ -310,13 +357,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.debug = s.map.get("debug").and_then(|v| v.as_bool()).unwrap_or(false);
     // what gets in the agents' way is written down (always: it costs nothing), for it to be fixed
     chuck_store::snags::set_path(Some(chuck_store::snags::default_path()));
-    cfg.reasoning = Reasoning {
-        budget: match thinking(s) { Thinking::Always(n) => n, _ => 0 },
-        max_think_secs: s.num("max_think_seconds", 90.0, 0.0, 1800.0) as u32,
-    };
-    cfg.think_to_plan = thinking(s) == Thinking::Smart;
-    // no thinking keeps Chuck quick; when something went wrong, a moment's thought is what gets it unstuck
-    cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
+    think_as(s, &mut cfg);
     cfg.check_facts = s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false);
     cfg.find_cause = s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false);
     cfg.skills_auto = s.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false);
@@ -362,6 +403,27 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every level by its own name and as people say it, kept in the settings and found there again.
+    #[test]
+    fn how_hard_it_thinks_is_said_and_kept() {
+        let mut s = Settings::default();
+        assert_eq!(thinking(&s), Thinking::Smart);
+        for (level, name, what) in LEVELS {
+            assert!(!what.is_empty() && !what.ends_with('.'));
+            assert_eq!(Thinking::parse(name), Some(level), "{name}");
+            assert_eq!(Thinking::parse(&format!(" {} ", name.to_uppercase())), Some(level));
+            set_thinking(&mut s, level);
+            assert_eq!((thinking(&s), level.name(), level.what()), (level, name, what));
+        }
+        for (said, is) in [("mid", "Medium"), ("maximum", "Max"), ("none", "Off"), ("automatic", "Auto")] {
+            assert_eq!(Thinking::parse(said).map(Thinking::name), Some(is), "{said}");
+        }
+        assert!(["", "7", "loud", "high high"].iter().all(|w| Thinking::parse(w).is_none()));
+        // (a number somebody wrote there before there were levels)
+        s.set("reasoning_budget", 12_000.into());
+        assert!(matches!(thinking(&s), Thinking::Always(_)));
+    }
 
     #[test]
     fn the_accounts_model_list_is_asked_for_once_an_hour_not_once_a_job() {

@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// Files bigger than this aren't source anyone reads.
-pub const MAX_FILE_BYTES: u64 = 2 << 20;
+pub const MAX_FILE_BYTES: u64 = 16 << 20;
 const SKIP_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "ico", "svg", "pdf", "zip", "gz", "xz", "zst", "tar",
     "so", "o", "a", "bin", "pyc", "lock", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "wav", "ogg", "onnx", "wasm",
     "db", "sqlite", "jar", "class", "exe", "dll"];

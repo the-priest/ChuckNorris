@@ -57,7 +57,22 @@ fn thumb(path: &Path, w: i32, h: i32) -> gtk::Widget {
     }
 }
 
-/// The pictures, side by side; a click opens the page each came from.
+/// Keep a copy of a picture where you say. `then` hears where it is now, or why not (nothing when you changed your mind).
+pub(crate) fn save_as(from: &Path, name: &str, win: &gtk::Window, then: impl FnOnce(Result<PathBuf, String>) + 'static) {
+    let dialog = gtk::FileDialog::builder().title("Save the picture").initial_name(name).modal(true).build();
+    if let Some(d) = glib::user_special_dir(glib::UserDirectory::Pictures).filter(|d| d.is_dir()) {
+        dialog.set_initial_folder(Some(&gio::File::for_path(d)));
+    }
+    let from = from.to_path_buf();
+    dialog.save(Some(win), gio::Cancellable::NONE, move |to| {
+        let Some(p) = to.ok().and_then(|f| f.path()) else { return };
+        // (over itself it would be emptied)
+        let same = std::fs::canonicalize(&p).is_ok_and(|a| std::fs::canonicalize(&from).is_ok_and(|b| a == b));
+        then(if same { Ok(p) } else { std::fs::copy(&from, &p).map(|_| p).map_err(|e| chuck_runtime::words::unnumbered(&e.to_string())) });
+    });
+}
+
+/// The pictures, side by side; a click shows one as large as the screen.
 pub fn gallery(body: &gtk::Box, items: &[Picture]) {
     let one = items.len() == 1;
     let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).homogeneous(true).halign(if one { gtk::Align::Start } else { gtk::Align::Fill })
@@ -68,19 +83,18 @@ pub fn gallery(body: &gtk::Box, items: &[Picture]) {
         btn.add_css_class("flat");
         btn.add_css_class("thumb-btn");
         btn.set_child(Some(&if items.len() == 1 { whole(Path::new(&it.path), 420, 320) } else { thumb(Path::new(&it.path), 190, 140) }));
-        // a picture Chuck drew opens itself: there is no page it came from
+        // a picture Chuck drew has no page it came from
         let own = it.page.is_empty() || it.page.starts_with('/');
-        let page = if own { gio::File::for_path(if it.page.is_empty() { &it.path } else { &it.page }).uri().to_string() } else { it.page.clone() };
-        btn.set_tooltip_text(Some(&if own { "Open it".to_string() } else { format!("Open {page}") }));
-        btn.connect_clicked(move |b| open_uri(&page, b));
+        let said = if own {
+            Path::new(if it.page.is_empty() { &it.path } else { &it.page }).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        } else if it.title.is_empty() { chuck_web::domain(&it.page) } else {
+            format!("{} · {}", it.title, chuck_web::domain(&it.page)) };
+        crate::viewer::opens(&btn, crate::viewer::About { path: if own && !it.page.is_empty() { &it.page } else { &it.path }.into(), title: said.clone(), page: (!own).then(|| it.page.clone()) });
         if one {
             btn.set_halign(gtk::Align::Start);
         }
         cell.append(&btn);
-        cell.append(&caption(&if own {
-            Path::new(if it.page.is_empty() { &it.path } else { &it.page }).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        } else if it.title.is_empty() { chuck_web::domain(&it.page) } else {
-            format!("{} · {}", it.title, chuck_web::domain(&it.page)) }));
+        cell.append(&caption(&said));
         flow.insert(&cell, -1);
     }
     body.append(&flow);

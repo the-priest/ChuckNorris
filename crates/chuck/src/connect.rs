@@ -149,6 +149,27 @@ pub fn key_cmd(arg: Option<&str>) {
 }
 
 /// `chuck models [name | auto]`: what there is, and which one is used.
+/// `chuck effort [LEVEL]`: how hard the AI thinks.
+pub fn effort_cmd(arg: Option<&str>) {
+    if let Some(w) = arg {
+        let t = setup::Thinking::parse(w).unwrap_or_else(|| fail(&format!("there is no effort called {w}: auto, off, low, medium, high or max")));
+        let mut s = Settings::load();
+        setup::set_thinking(&mut s, t);
+        save(&s);
+    }
+    effort_list(None);
+}
+
+/// Every effort there is, and the one it is now.
+pub fn effort_list(now: Option<setup::Thinking>) {
+    let now = now.unwrap_or_else(|| setup::thinking(&Settings::load()));
+    let st = crate::look::style();
+    let l: Vec<(String, String)> = setup::LEVELS.iter()
+        .map(|(t, name, what)| (if *t == now { st.bold(name) } else { name.to_string() }, format!("{what}{}", if *t == now { st.dim("  (now)") } else { String::new() })))
+        .collect();
+    println!("{}", crate::look::rows(&l, crate::look::wide()));
+}
+
 pub fn models_cmd(arg: Option<&str>) {
     let mut s = Settings::load();
     let a = account::account(&s).unwrap_or_else(|e| fail(&e));

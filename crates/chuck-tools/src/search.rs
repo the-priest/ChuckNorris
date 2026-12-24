@@ -75,6 +75,8 @@ fn paper(p: &Path) -> bool {
 
 /// The largest document that is searched along with a folder.
 const PAPER_BYTES: u64 = 60 << 20;
+/// Bigger text is looked through when it is asked for by name.
+const BIG: u64 = 16 << 20;
 
 /// One file's matching lines (all of them: the caller keeps the first few).
 fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> Vec<String> {
@@ -352,7 +354,7 @@ fn grep_rows(root: &Path, base: &Path, wanted: &dyn Fn(&Path) -> bool, pattern: 
         if paper(e.path()) {
             return e.metadata().is_ok_and(|m| m.is_file() && m.len() <= PAPER_BYTES);
         }
-        let small = e.metadata().is_ok_and(|m| m.len() <= crate::fs::MAX_FILE_BYTES as u64);
+        let small = e.metadata().is_ok_and(|m| m.len() <= BIG);
         if !small && e.metadata().is_ok_and(|m| m.is_file()) {
             big.push(e.path().strip_prefix(root).unwrap_or(e.path()).display().to_string());
         }
@@ -360,7 +362,7 @@ fn grep_rows(root: &Path, base: &Path, wanted: &dyn Fn(&Path) -> bool, pattern: 
     }).map(|e| e.into_path()).collect();
     // never "no matches" about a file that wasn't looked in
     let unread = if big.is_empty() { String::new() } else {
-        format!("\n[not searched, over {} MB: {}{} — name one to search it]", crate::fs::MAX_FILE_BYTES >> 20, big[..big.len().min(5)].join(", "),
+        format!("\n[not searched, over {} MB: {}{} — name one to search it]", BIG >> 20, big[..big.len().min(5)].join(", "),
                 if big.len() > 5 { format!(" and {} more", big.len() - 5) } else { String::new() })
     };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16).min(files.len().max(1));
@@ -518,14 +520,14 @@ mod tests {
     fn a_big_file_is_searched_when_named_and_never_silently_skipped() {
         let d = std::env::temp_dir().join(format!("chuck-bigsearch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        let mut b = b"caf\xe9 line\n".repeat(300_000);
+        let mut b = b"caf\xe9 line\n".repeat(1_800_000);
         b.extend(b"the needle\n");
         std::fs::write(d.join("big.log"), b).unwrap();
         std::fs::write(d.join("a.txt"), "hay\n").unwrap();
-        assert_eq!(grep(&d, "needle", "big.log", 80).unwrap(), "big.log:300001:the needle");
+        assert_eq!(grep(&d, "needle", "big.log", 80).unwrap(), "big.log:1800001:the needle");
         let all = grep(&d, "needle", "", 80).unwrap();
-        assert!(all.starts_with("no matches") && all.contains("not searched, over 2 MB: big.log"), "{all}");
-        assert!(grep(&d, "line", "big.log", 3).unwrap().ends_with("… 299997 more matches (narrow the pattern or the path)"));
+        assert!(all.starts_with("no matches") && all.contains("not searched, over 16 MB: big.log"), "{all}");
+        assert!(grep(&d, "line", "big.log", 3).unwrap().ends_with("… 1799997 more matches (narrow the pattern or the path)"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

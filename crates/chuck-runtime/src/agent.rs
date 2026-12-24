@@ -94,6 +94,28 @@ pub fn picture(path: &std::path::Path) -> String {
     format!("{}{p}{}", PIC.0, PIC.1)
 }
 
+/// A picture's file as it is sent: small enough for any service. (It goes along with every reply: made once.)
+fn sendable(path: &str) -> Option<std::sync::Arc<Vec<u8>>> {
+    type Made = (String, Option<std::time::SystemTime>, u64, std::sync::Arc<Vec<u8>>);
+    static MADE: std::sync::Mutex<Vec<Made>> = std::sync::Mutex::new(Vec::new());
+    let m = std::fs::metadata(path).ok()?;
+    let made = |all: &Vec<Made>| all.iter().find(|x| x.0 == path && x.1 == m.modified().ok() && x.2 == m.len()).map(|x| x.3.clone());
+    if let Some(b) = made(&MADE.lock().unwrap_or_else(|e| e.into_inner())) {
+        return Some(b);
+    }
+    // (200 MB is no picture anybody looks at)
+    let b = std::sync::Arc::new(chuck_device::smaller::for_a_model(std::fs::read(path).ok().filter(|b| b.len() < 200_000_000)?)?);
+    if b.len() as u64 != m.len() {
+        let mut all = MADE.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|x| x.0 != path);
+        if all.len() >= PICS {
+            all.remove(0);
+        }
+        all.push((path.to_string(), m.modified().ok(), m.len(), b.clone()));
+    }
+    Some(b)
+}
+
 pub fn has_picture(text: &str) -> bool {
     text.contains(PIC.0)
 }
@@ -120,7 +142,8 @@ fn with_pictures(msgs: &[Value], model: &str) -> (Vec<Value>, bool) {
             rest = &after[end + PIC.1.len()..];
             n += 1;
             let known = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(path));
-            let data = (n > from && known).then(|| std::fs::read(path).ok()).flatten().filter(|b| b.len() < 8_000_000);
+            let old = n <= from || !known;
+            let data = (!old).then(|| sendable(path)).flatten();
             let kind = data.as_ref().and_then(|b| match &b[..] {
                 [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
                 [0xff, 0xd8, ..] => Some("image/jpeg"),
@@ -136,7 +159,9 @@ fn with_pictures(msgs: &[Value], model: &str) -> (Vec<Value>, bool) {
                     }
                     parts.push(json!({"type": "image_url", "image_url": {"url": format!("data:{kind};base64,{}", chuck_device::reach::base64(&b))}}));
                 }
-                _ => words.push_str("(a picture, no longer shown)"),
+                _ if old => words.push_str("(a picture, no longer shown)"),
+                _ => words.push_str(&format!("(this picture couldn't be shown to you: {}. Look at it another way, or say so; don't guess what is on it)",
+                    if std::path::Path::new(path).is_file() { "it is too large, or no picture" } else { "it isn't there any more" })),
             }
         }
         words.push_str(rest);
@@ -325,6 +350,28 @@ impl Convo {
         saved
     }
 
+    /// Big files written a reply ago are on the disk, too: of those, all but the newest go down to their ends.
+    pub(crate) fn shelve(&mut self, soft: usize) {
+        let newest = self.msgs.iter().rposition(|m| m["role"] == "assistant").unwrap_or(0);
+        for i in self.head + 1..newest {
+            if self.chars() <= soft {
+                return;
+            }
+            let m = &mut self.msgs[i];
+            let text = m["content"].as_str().unwrap_or("");
+            if m["role"] == "assistant" && text.len() > 24_000 && !text.contains(ELIDED) {
+                let short = format!("{}\n[{ELIDED}: what it wrote is on disk]", squeeze(text, 6_000));
+                self.elided += text.len() - short.len();
+                m["content"] = Value::String(short);
+            }
+        }
+        // (one that alone fills the conversation: its beginning, and its end to go on from)
+        let text = self.msgs[newest]["content"].as_str().unwrap_or("");
+        if newest > self.head && text.len() > 120_000 && self.chars() > soft / 5 * 9 {
+            self.msgs[newest]["content"] = Value::String(format!("{}\n[all of it is on disk]", squeeze(text, 60_000)));
+        }
+    }
+
     /// Let go of the turns `a..b`; what the user said in them joins the task.
     pub(crate) fn drop(&mut self, a: usize, b: usize) {
         for m in self.msgs.drain(a..b) {
@@ -343,6 +390,7 @@ impl Convo {
     /// still too big on its own, keep its head and tail.
     pub fn fit(&mut self, max_chars: usize) {
         self.compact(max_chars / 2);
+        self.shelve(max_chars / 2);
         // pairs after the task go, oldest first (the roles keep alternating)
         let (a, b) = (self.head + 1, self.head + 3);
         if self.chars() > max_chars {
@@ -713,6 +761,17 @@ fn add_to_ask(msgs: &mut Vec<Value>, note: &str) {
     }
 }
 
+/// So much of a file is written to the disk before it goes on: a file may be far longer than any reply, and none of it
+/// is lost whatever happens next.
+const MUCH: usize = 60_000;
+/// The file went on past the reply's end (what the agent is told; the next reply may be a long one, too).
+pub(crate) const GOES_ON: &str = "[YOUR REPLY REACHED ITS LENGTH LIMIT in the middle of ";
+
+/// What a reply that ended in the middle of a file is so far, to be written to the disk.
+fn on_disk(text: &str, tags: &[&str]) -> Option<String> {
+    torn::so_far(text, tags).map(|(_, whole)| whole)
+}
+
 /// One model call, scheduled and metered by the kernel. A reply that was cut, by its limit or because the line broke,
 /// goes on where it was; a call that was cut is written again. Half of one is never run (see [`chuck_tools::torn`]).
 pub fn think(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo) -> Result<String, Halt> {
@@ -779,8 +838,11 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
         if mute > 0 {
             req.reasoning.budget = 0; // (it was all thought away)
         }
-        // a continuation gets the full budget: the reply was cut, so it IS a long one
-        req.max_tokens = if first { max_tokens.unwrap_or(ctx.cfg.max_tokens) } else { ctx.cfg.max_tokens };
+        // a continuation gets the full budget: the reply was cut, so it IS a long one (and one in the middle of a
+        // file as much as the model's service allows)
+        let long = in_a_file || convo.msgs.last().and_then(|m| m["content"].as_str()).is_some_and(|t| t.contains(GOES_ON));
+        let full = if long { ctx.cfg.max_tokens.saturating_mul(4) } else { ctx.cfg.max_tokens };
+        req.max_tokens = if first { max_tokens.unwrap_or(full) } else { full };
         // the text of a file goes on as text (a cut function call can't be continued as one)
         req.tools = if in_a_file { None } else { tools.clone() };
         req.unstick = circles > 0;
@@ -871,6 +933,11 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
                 BLIND.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.to_string());
                 continue;
             }
+            // (a long file's text is nothing to lose: it is written as far as it came, whatever went wrong)
+            Err(_) if in_a_file && text.len() > 4_000 && on_disk(&text, tags).is_some() => {
+                text = on_disk(&text, tags).unwrap_or_default();
+                break;
+            }
             // past what this model holds: remembered, the conversation shortened, asked again
             Err(ModelError::TooLong(_)) if shorter < 6 => {
                 shorter += 1;
@@ -947,6 +1014,13 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             None => torn::torn(&text, tags),
         };
         in_a_file = matches!(at, Torn::Body { .. });
+        let most = if out.broke() { broke == 8 } else { round == 2 };
+        if in_a_file && (most || !out.broke() && text.len() > MUCH) {
+            if let Some(whole) = on_disk(&text, tags) {
+                text = whole;
+                break;
+            }
+        }
         let lost = match at {
             Torn::End { at } => {
                 text.truncate(at);
@@ -963,12 +1037,11 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
             let (read, _) = chuck_tools::normalize_calls(&chuck_tools::without_thoughts(&text), tags);
             !chuck_tools::tool_blocks(&read, tags).is_empty() || !chuck_tools::file_blocks(&read).is_empty()
         };
-        let enough = if out.broke() { broke == 8 } else { round == 2 };
-        if ready || enough {
+        if ready || most {
             if let Some(what) = lost {
                 text.push_str(&format!("\n{}\n", torn::lost(&what)));
             }
-            if enough && !ready {
+            if most && !ready {
                 let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
                 crate::snag(&ctx.events, id, &who, "reply cut", if out.broke() { "the connection broke in the middle of its reply nine times" } else {
                     "a reply ran past the length limit three times: what it wrote was cut short" });

@@ -44,6 +44,57 @@ impl Default for Reasoning {
     }
 }
 
+/// How deep a thought may go. Services call it effort, and each has its own
+/// words for it (DeepSeek: low, high, max); a budget of tokens says the same
+/// to those that count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+impl Effort {
+    pub const ALL: [Effort; 4] = [Effort::Low, Effort::Medium, Effort::High, Effort::Max];
+
+    /// The tokens a thought of this depth may take.
+    pub const fn tokens(self) -> u32 {
+        match self {
+            Effort::Low => 2048,
+            Effort::Medium => 8192,
+            Effort::High => 16_384,
+            Effort::Max => 32_768,
+        }
+    }
+
+    /// How deep a budget of so many tokens goes.
+    pub fn of(budget: u32) -> Effort {
+        Effort::ALL.into_iter().find(|e| budget <= e.tokens()).unwrap_or(Effort::Max)
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Max => "max",
+        }
+    }
+
+    /// As people say it: "mid", "HIGH", "x-high", "maximum".
+    pub fn parse(s: &str) -> Option<Effort> {
+        let w: String = s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+        Some(match w.as_str() {
+            "low" | "lo" | "small" | "little" | "brief" | "short" | "light" | "minimal" | "min" => Effort::Low,
+            "medium" | "med" | "mid" | "middle" | "normal" | "standard" => Effort::Medium,
+            "high" | "hi" | "deep" | "hard" | "big" => Effort::High,
+            "max" | "maximum" | "highest" | "xhigh" | "extrahigh" | "ultra" | "deepest" | "full" => Effort::Max,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ChatRequest {
     pub model: String,

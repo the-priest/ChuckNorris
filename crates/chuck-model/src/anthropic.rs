@@ -77,7 +77,7 @@ impl Anthropic {
         let mut p = json!({
             "model": req.model,
             // what it thinks counts too, so a short answer still needs room
-            "max_tokens": req.max_tokens.max(16_000),
+            "max_tokens": req.max_tokens.clamp(16_000, 64_000),
             "stream": true,
             "messages": messages,
         });

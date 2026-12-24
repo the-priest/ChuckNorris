@@ -30,6 +30,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ]),
     ("Chuck", &[
         ("Which AI thinks", "Or say its name at once: /model deepseek-v4.1", "/model", "/model"),
+        ("How hard it thinks", "Auto, off, low, medium, high or max: /effort max", "/effort", "/effort"),
         ("Your key", "The service Chuck thinks with", "/connect", "/connect"),
         ("Skills: how-tos it reads", "Start one yourself: / and its name, then what it's about, like /debugging the login test fails", "/skills", "/skills"),
         ("What it may do without asking", "Or say it at once: /access full, /access ask, /access look", "/access", "/access"),
@@ -43,6 +44,8 @@ const COMMANDS: &[(&str, &[Row])] = &[
 const KEYS: &[(&str, &[&str])] = &[
     ("Find anything", &["Ctrl+K"]),
     ("A new conversation", &["Ctrl+N"]),
+    ("Find a conversation", &["Ctrl+F"]),
+    ("The conversation above, or below", &["Alt+↑", "Alt+↓"]),
     ("Write down what you say", &["Ctrl+M"]),
     ("A hands-free talk", &["Ctrl+T"]),
     ("Send, or start a new line", &["Enter", "Shift+Enter"]),
@@ -50,6 +53,9 @@ const KEYS: &[(&str, &[&str])] = &[
     ("Paste a picture or a file", &["Ctrl+V"]),
     ("Bigger text, smaller, as it was", &["Ctrl +", "Ctrl −", "Ctrl 0"]),
     ("Stop everything", &["Esc"]),
+    ("Hide or show the left side, the right side", &["F9", "Shift+F9"]),
+    ("Settings, this list", &["Ctrl+,", "F1"]),
+    ("Close Chuck", &["Ctrl+Q"]),
 ];
 
 /// (command, what it does), for the list that comes up while one is typed.
@@ -92,7 +98,7 @@ pub(super) fn help(shared: &Shared) {
     }
     page.add(&group);
     let view = adw::ToolbarView::new();
-    let head = adw::HeaderBar::new();
+    let head = crate::head();
     head.add_css_class("set-head");
     view.add_top_bar(&head);
     view.set_content(Some(&page));

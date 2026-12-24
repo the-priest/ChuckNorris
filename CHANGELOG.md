@@ -1,5 +1,31 @@
 # Changelog
 
+## 19.13.0
+
+- **How hard it thinks is yours to choose:** Auto, Off, Low, Medium, High or Max, at the button beside the model's name,
+  with `/effort max`, in Settings › AI, with `chuck effort` or for one job with `--effort`. High and Max think before every
+  single step. Each service is asked in the way it understands, and a level it doesn't know becomes the next one it does.
+- **Fifty thousand lines in one go, and more.** A file can be far longer than any reply of an AI: Chuck saves what there is
+  of it, has the AI go on from the very next line, and doesn't call the job done before the file is whole. Before, it
+  gave up after about 10,000 lines, and at 2 MB a file. A job stopped in the middle of a file carries on there.
+- **Click a picture and it fills the window:** go nearer with the wheel, drag it, the arrow keys go to the next one, and it can
+  be copied and saved. Those you paste, those Chuck finds, makes or looks at.
+- **Paste a screenshot from anywhere, with the keyboard anywhere in the window**, up to eight, also from file managers and
+  browsers; or drop them. One over 8 MB was silently left out before the AI saw it. Now it gets a smaller one.
+- **The goals on the right are calm and clear.** Each is not reached yet, reached, or to be checked once more because something
+  changed since. The commands behind it are one click away; they used to stand there in orange, as if something were wrong.
+- A test that *searches* for words like "TODO" was taken for unfinished code, and kept a job from being done.
+- **Only one Chuck in the title bar.** Some desktops (KDE among them) put the program's icon there, beside Chuck's own.
+- Everything that opens now slides open, and its arrow turns. What marks your choice glides from one to the next.
+- What was changed in a file was shown four lines high as soon as the conversation was longer than the window.
+- Keys you know from other programs: Ctrl+, for Settings, Ctrl+F to search, F1 for help, F9 and Shift+F9 for the two sides,
+  Alt+↑ and Alt+↓ for the conversation above and below, Ctrl+Q to close. Typing goes into the message box, wherever the
+  keyboard is. After Ctrl+K and Esc the keyboard is where it was.
+- Notices replace each other and no longer queue up. Dialogs open three times as smoothly without a graphics card.
+- In a narrow window the row under the message box leaves out words, one after the other, and never sticks out.
+- 800 skills in one project load three times as fast. (On GitHub's slow machine this took too long, which is why 19.12.1 has
+  no release of its own.)
+
 ## 19.12.1
 
 - **Closing the window while the voice is being set up leaves nothing working.** The program that sets it up ended with

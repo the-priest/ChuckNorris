@@ -586,13 +586,16 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
         let pic = gtk::Picture::for_filename(p);
         pic.set_content_fit(gtk::ContentFit::Contain);
         pic.set_can_shrink(true);
-        pic.set_halign(gtk::Align::Start);
         // as wide as the card allows, never taller than this
         let h = (b.size.1 as f64 * 620.0 / b.size.0.max(1) as f64).clamp(120.0, 320.0);
         pic.set_size_request(-1, h as i32);
-        pic.set_tooltip_text(Some(p));
         pic.add_css_class("page-shot");
-        body.append(&pic);
+        let open = gtk::Button::builder().child(&pic).halign(gtk::Align::Start).build();
+        open.add_css_class("flat");
+        open.add_css_class("thumb-btn");
+        let web = b.url.starts_with("http").then(|| b.url.clone());
+        crate::viewer::opens(&open, crate::viewer::About { path: p.into(), title: if b.title.is_empty() { b.url.clone() } else { b.title.clone() }, page: web });
+        body.append(&open);
     }
     if let Some(l) = &b.look {
         body.append(&label(&chuck_tools::close_up(l), &["card-why"]));
@@ -604,9 +607,8 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
             l.set_selectable(true);
             inner.append(&l);
         }
-        let e = gtk::Expander::new(Some(&title));
-        e.set_child(Some(&inner));
-        e.set_expanded(false);
+        let e = Unfold::new(&title);
+        e.set_child(&inner);
         e
     };
     for (name, items) in [("JS errors", &b.errors), ("Failed requests", &b.failed), ("Warnings", &b.warnings),
@@ -622,6 +624,9 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
 fn came_and_went(result: &str) -> String {
     let number = |w: &str| w.len() > 1 && w.chars().skip(1).all(|c| c.is_ascii_digit());
     result.split(' ').map(|w| {
+        let long;
+        let w = if number(w) && w.len() > 4 { long = format!("{}{}", w.chars().next().unwrap_or('+'), chuck_runtime::words::thousands(&w.chars().skip(1).collect::<String>())); long.as_str() } else { w };
+        let number = |w: &str| w.len() > 1 && w.chars().skip(1).all(|c| c.is_ascii_digit() || c == ',');
         let kind = match w.chars().next() { Some('+') if number(w) => crate::code::Kind::Came, Some('−' | '-') if number(w) => crate::code::Kind::Went, _ => return crate::md::escape(&crate::shown(w)) };
         let c = crate::style::code_colour(kind);
         format!("<span foreground=\"#{:02x}{:02x}{:02x}\">{w}</span>", c.0 >> 8, c.1 >> 8, c.2 >> 8)
@@ -670,7 +675,8 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         b.add_css_class("did");
         col.append(&b);
         // (what it printed is drawn the first time it's opened: most never are)
-        let r = gtk::Revealer::builder().transition_duration(140).build();
+        more.add_css_class("unfold-arrow");
+        let r = gtk::Revealer::builder().transition_duration(190).build();
         col.append(&r);
         let (tool, of, out) = (tool.to_string(), arg.to_string(), out.trim_end().to_string());
         b.connect_clicked(move |b| {
@@ -680,7 +686,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
                 r.set_child(Some(&printed(&tool, &of, &out)));
             }
             r.set_reveal_child(open);
-            crate::icons::show(&more, if open { "down" } else { "right" });
+            if open { b.add_css_class("open") } else { b.remove_css_class("open") }
         });
     }
     if !ok {
@@ -709,7 +715,7 @@ fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
     let sc = gtk::ScrolledWindow::builder().child(&code).propagate_natural_height(true).max_content_height(380).build();
     sc.add_css_class("did-diff");
     sc.set_overflow(gtk::Overflow::Hidden);
-    sc.upcast()
+    crate::wrap::AsTall::new(&sc).upcast()
 }
 
 /// A line of the lane: something done, or a note among the steps.
@@ -771,7 +777,7 @@ impl AtWork {
             p.remove(&self.row);
             // (steps with nothing among them leave no gap where they would be)
             if let Some(lane) = p.parent().filter(|_| p.first_child().is_none()) {
-                let any = std::iter::successors(lane.first_child(), |c| c.next_sibling()).any(|c| if c.is::<gtk::Expander>() { c.is_visible() } else { c.first_child().is_some() });
+                let any = std::iter::successors(lane.first_child(), |c| c.next_sibling()).any(|c| if c.is::<Unfold>() { c.is_visible() } else { c.first_child().is_some() });
                 lane.set_visible(any);
             }
         }
@@ -960,8 +966,8 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     frame.add_css_class("cmd-block");
     body.append(&frame);
     if lines > 12 || chars > 900 {
-        frame.append(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
-            .max_content_height(230).child(&cmd).build());
+        frame.append(&crate::wrap::AsTall::new(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true)
+            .max_content_height(230).child(&cmd).build()));
         body.append(&label(&format!("It's a long one ({}): scroll to see all of it.", if lines > 1 { format!("{lines} lines") } else { format!("{chars} characters") }),
                            &["card-why"]));
     } else {
@@ -1245,9 +1251,9 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
         for f in &fine {
             inner.append(&row(f));
         }
-        let e = gtk::Expander::new(Some(&if bad + warn == 0 { "What was checked".to_string() } else { format!("The rest ({})", fine.len()) }));
+        let e = Unfold::new(&if bad + warn == 0 { "What was checked".to_string() } else { format!("The rest ({})", fine.len()) });
         e.add_css_class("lane-older");
-        e.set_child(Some(&inner));
+        e.set_child(&inner);
         e.set_expanded(bad + warn == 0);
         body.append(&e);
     }
@@ -1412,21 +1418,21 @@ impl State {
             let root = gtk::Box::new(gtk::Orientation::Vertical, 1);
             root.add_css_class("lane");
             let older_box = gtk::Box::new(gtk::Orientation::Vertical, 1);
-            let older = gtk::Expander::new(Some(""));
+            let older = Unfold::new("");
             older.add_css_class("lane-older");
-            older.set_child(Some(&older_box));
+            older.set_child(&older_box);
             older.set_visible(false);
             let folded: Rc<RefCell<Vec<Entry>>> = Rc::default();
             let (steps, into) = (folded.clone(), older_box.clone());
             older.connect_expanded_notify(move |x| {
                 stay(x);
-                while let Some(c) = into.first_child() {
-                    into.remove(&c);
-                }
                 if x.is_expanded() {
+                    crate::panel::clear(&into);
                     steps.borrow().iter().filter_map(step_row).for_each(|w| into.append(&w));
                 }
             });
+            let into = older_box.clone();
+            older.connect_shut(move |_| crate::panel::clear(&into));
             root.append(&older);
             let recent = gtk::Box::new(gtk::Orientation::Vertical, 1);
             root.append(&recent);
@@ -1453,7 +1459,7 @@ impl State {
                 }
                 lane.folded.borrow_mut().push(was);
                 let n = lane.folded.borrow().len();
-                lane.older.set_label(Some(&format!("{n} earlier step{}", if n == 1 { "" } else { "s" })));
+                lane.older.set_label(&format!("{n} earlier step{}", if n == 1 { "" } else { "s" }));
                 lane.older.set_visible(true);
             }
         }
@@ -1509,25 +1515,7 @@ impl State {
 
     pub(super) fn draw(&mut self, e: &Entry) {
         match e {
-            Entry::Pasted { paths } => {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                row.add_css_class("user-row");
-                row.set_halign(gtk::Align::End);
-                for p in paths {
-                    let pic = gtk::Picture::for_filename(p);
-                    pic.set_content_fit(gtk::ContentFit::Cover);
-                    pic.set_size_request(180, 112);
-                    pic.add_css_class("pasted-shot");
-                    pic.set_tooltip_text(Some(p));
-                    let b = gtk::Button::builder().child(&pic).build();
-                    b.add_css_class("flat");
-                    b.add_css_class("pasted-btn");
-                    let path = PathBuf::from(p);
-                    b.connect_clicked(move |_| launch(path.clone()));
-                    row.append(&b);
-                }
-                self.append(&row);
-            }
+            Entry::Pasted { paths } => self.append(&super::attach::sent(paths)),
             Entry::User { text } if chuck_tools::close_up(text).trim().is_empty() => {}
             Entry::User { text } | Entry::Steer { text } => {
                 let steer = matches!(e, Entry::Steer { .. });

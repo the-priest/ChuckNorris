@@ -115,10 +115,16 @@ the services and which of their models to start with, and `pricing` what they co
 refuses is left out from then on. Outages are waited out. `scripted` stands in for a model in tests.
 
 Chuck is tuned for DeepSeek V4.1 on SiliconFlow: the start of the prompt never changes, so nearly all of
-it is read from the cache. Its thinking is used where it pays (*When it helps*, in Settings › AI): the first step of
-a job that needs a plan, after something failed, and when the model asks for it with `think`. In a tool loop
-it is off, because there it costs most of the time. How thinking is switched differs per service, and
-`openai.rs` knows each one's way (`Dial`).
+it is read from the cache. How hard it thinks is a setting (`setup::Thinking`, six levels). At *Auto* it thinks where
+that pays: at the first step of a job that needs a plan, after something failed, and when the model asks for it with
+`think`; in a tool loop it doesn't, because there it costs most of the time. At *High* and *Max* it thinks before every
+step, always equally deep: a service that is asked for another depth reads the whole conversation anew, at the full price.
+How this is asked for differs per service, and `openai.rs` knows each one's way (`Dial`); a level a service doesn't know
+becomes the next one it does.
+
+A reply has a limit, a file hasn't. When a reply ends in the middle of a file, what there is of it is on the disk
+already (`agent::on_disk`), its text leaves the conversation (`shelve`), and the model is told the last lines and goes on
+from the next one (`torn::goes_on`, `rest_of`). Until the file is whole, the job can't be done.
 
 ## Finding out (`chuck-runtime::facts`, `guess`, `chuck-web`)
 

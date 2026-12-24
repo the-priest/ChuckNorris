@@ -116,6 +116,8 @@ pub struct LeadRun<'a> {
     asked_plan: bool,
     /// How often a finish waited for what its own reply hadn't seen yet.
     held_back: u8,
+    /// How often it called a job done with a file only half written.
+    half_done: u8,
     /// What its answer says was held against what it saw (once a job).
     doubted: bool,
     /// Did anything run or get read in this job; was the web asked?
@@ -322,7 +324,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
+                  images: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -723,6 +725,9 @@ impl<'a> LeadRun<'a> {
         if let Some(more) = self.goes_on() {
             return Err(more);
         }
+        if let Some(more) = self.half_written() {
+            return Err(more);
+        }
         let bare = self.gate.lock().unwrap().criteria.is_empty();
         if bare && (self.whole || !self.mutated || self.gaps_now().is_empty()) {
             return self.unseen(fb).map_or_else(|| self.finish_free(&summary, fb), Err);
@@ -760,6 +765,24 @@ impl<'a> LeadRun<'a> {
         match g.declare_done(Role::Lead) {
             Ok(()) => Ok(Outcome::Done { summary }),
             Err(gaps) => Err(format!("[done REFUSED by the gate:\n- {}]", list(&gaps))),
+        }
+    }
+
+    /// A file it was in the middle of when its reply came to its limit, and how it goes on: that is no end of a job.
+    /// (One it took away again is none; and when it says so a third time, the file ends there.)
+    fn half_written(&mut self) -> Option<String> {
+        let path = self.gate.lock().unwrap().half.clone()?;
+        match Exec::rest_of(&self.root, &path).filter(|_| self.half_done < 2) {
+            Some(how) => {
+                self.half_done += 1;
+                let sure = if self.half_done == 2 { "\n[If its last line really is the end of the file: ```done``` once more]" } else { "" };
+                Some(format!("[done REFUSED: {path} is only half written]\n{how}{sure}"))
+            }
+            None => {
+                self.half_done = 0;
+                self.gate.lock().unwrap().half = None;
+                None
+            }
         }
     }
 
@@ -1084,7 +1107,9 @@ impl<'a> LeadRun<'a> {
                 if first.trim().is_empty() { String::new() } else { format!("\nThe user adds: {first}") },
                 if rest.is_empty() { String::new() } else { format!("Still missing then:\n- {}\n",
                     rest.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n- ")) });
-            convo.user(&note);
+            // (in the middle of a file: where that is)
+            let half = self.gate.lock().unwrap().half.clone().and_then(|p| Exec::rest_of(&self.root, &p));
+            convo.user(&half.map_or_else(|| note.clone(), |h| format!("{note}\n{h}")));
         }
         let ask = self.gate.lock().unwrap().ask.clone();
         self.checkpoint_soon(&format!("before \"{}\"", clip(&ask, 60)));
@@ -1132,6 +1157,7 @@ impl<'a> LeadRun<'a> {
                 convo.user(&s);
             }
             let room = crate::agent::room(ctx, &model);
+            convo.shelve(room / 2);
             if convo.crowded(room) {
                 self.hand_over(&mut convo, &model);
             }
@@ -1140,6 +1166,8 @@ impl<'a> LeadRun<'a> {
                 convo.user(&s);
             }
             let budget = match (self.think_hard, think_next) {
+                // (always the same depth: with another one a service reads the whole conversation anew, at full price)
+                _ if ctx.cfg.think_each_step => ctx.cfg.reasoning.budget,
                 (n, _) if n > 0 => std::mem::take(&mut self.think_hard),
                 (_, false) => 0,
                 _ if first_turn => plan,

@@ -9,18 +9,18 @@ description = "Chuck's window"
 [dependencies]
 adw = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
-chuck-code = { version = "19.12.1", path = "../chuck-code" }
-chuck-daemon = { version = "19.12.1", path = "../chuck-daemon" }
-chuck-device = { version = "19.12.1", path = "../chuck-device" }
-chuck-core = { version = "19.12.1", path = "../chuck-core" }
-chuck-model = { version = "19.12.1", path = "../chuck-model" }
-chuck-runtime = { version = "19.12.1", path = "../chuck-runtime" }
-chuck-sandbox = { version = "19.12.1", path = "../chuck-sandbox" }
-chuck-store = { version = "19.12.1", path = "../chuck-store" }
-chuck-mcp = { version = "19.12.1", path = "../chuck-mcp" }
-chuck-voice = { version = "19.12.1", path = "../chuck-voice" }
-chuck-web = { version = "19.12.1", path = "../chuck-web" }
-chuck-tools = { version = "19.12.1", path = "../chuck-tools" }
+chuck-code = { version = "19.13.0", path = "../chuck-code" }
+chuck-daemon = { version = "19.13.0", path = "../chuck-daemon" }
+chuck-device = { version = "19.13.0", path = "../chuck-device" }
+chuck-core = { version = "19.13.0", path = "../chuck-core" }
+chuck-model = { version = "19.13.0", path = "../chuck-model" }
+chuck-runtime = { version = "19.13.0", path = "../chuck-runtime" }
+chuck-sandbox = { version = "19.13.0", path = "../chuck-sandbox" }
+chuck-store = { version = "19.13.0", path = "../chuck-store" }
+chuck-mcp = { version = "19.13.0", path = "../chuck-mcp" }
+chuck-voice = { version = "19.13.0", path = "../chuck-voice" }
+chuck-web = { version = "19.13.0", path = "../chuck-web" }
+chuck-tools = { version = "19.13.0", path = "../chuck-tools" }
 regex = "1.13.1"
 libc = "0.2.191"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -86,6 +86,14 @@ name = "hard_places"
 harness = false
 
 [[test]]
+name = "keys"
+harness = false
+
+[[test]]
+name = "effort"
+harness = false
+
+[[test]]
 name = "names"
 harness = false
 
@@ -103,4 +111,8 @@ harness = false
 
 [[test]]
 name = "same"
+harness = false
+
+[[test]]
+name = "pictures"
 harness = false

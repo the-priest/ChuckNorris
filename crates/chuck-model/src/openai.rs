@@ -5,7 +5,7 @@
 
 use crate::net::{self, each_line, no_nul, Reply, Said, StreamErr};
 use crate::pricing::Usage;
-use crate::{ChatModel, ChatRequest, Drawn, ModelError, Notice, Outcome, Sink};
+use crate::{ChatModel, ChatRequest, Drawn, Effort, ModelError, Notice, Outcome, Sink};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,8 +29,10 @@ enum Dial {
     SiliconFlow,
     /// `thinking: {type}`, `reasoning_effort` (low, high, max).
     DeepSeek,
-    /// `reasoning: {enabled | max_tokens}`.
+    /// `reasoning: {enabled | effort | max_tokens}`.
     OpenRouter,
+    /// `reasoning_effort` alone. True: "none" turns thinking off there.
+    Effort(bool),
     /// A server of one's own (vLLM, SGLang, llama.cpp): what the model's chat template reads.
     Template,
     /// It can't be told, or needs no telling.
@@ -44,7 +46,8 @@ pub struct OpenAi {
     /// It switches thinking on and off as SiliconFlow does.
     siliconflow: bool,
     no_stream_opts: AtomicBool,
-    no_think_opts: Mutex<HashSet<String>>,
+    /// Options about thinking that a model's server refused: (model, option), and for efforts (model, the word).
+    no_think_opts: Mutex<HashSet<(String, &'static str)>>,
     /// Models whose server refused `tools`: asked without them since.
     no_tools: Mutex<HashSet<String>>,
     /// Models that choose their own temperature.
@@ -92,7 +95,11 @@ impl OpenAi {
             Dial::DeepSeek
         } else if on("openrouter.ai") {
             Dial::OpenRouter
-        } else if ["openai.com", "googleapis.com", "groq.com", "mistral.ai", "x.ai", "anthropic.com"].iter().any(|d| on(d)) {
+        } else if on("deepinfra.com") || self.base.contains(":11434") {
+            Dial::Effort(true) // (Ollama too: what a template reads, it doesn't pass on)
+        } else if ["openai.com", "googleapis.com", "groq.com", "x.ai"].iter().any(|d| on(d)) {
+            Dial::Effort(false)
+        } else if ["mistral.ai", "anthropic.com"].iter().any(|d| on(d)) {
             Dial::None
         } else if ["deepseek", "qwen", "glm", "kimi", "minimax"].iter().any(|m| model.to_lowercase().contains(m)) {
             Dial::Template
@@ -101,9 +108,75 @@ impl OpenAi {
         }
     }
 
+    /// The word for a thought this deep: the first of those that mean it which the model's server hasn't refused.
+    fn effort_word(&self, model: &str, budget: u32, dial: Dial) -> Option<&'static str> {
+        let deepseek = model.to_lowercase().contains("deepseek");
+        // (DeepSeek knows three: its middle one is "high")
+        let words: &[&'static str] = match (Effort::of(budget), dial) {
+            (Effort::Low, _) => &["low"],
+            (Effort::Medium, _) if deepseek || dial == Dial::DeepSeek => &["high"],
+            (Effort::Medium, _) => &["medium", "high"],
+            (Effort::High, _) => &["high"],
+            (Effort::Max, Dial::Effort(false)) => &["xhigh", "high"],
+            (Effort::Max, _) => &["max", "xhigh", "high"],
+        };
+        let refused = self.no_think_opts.lock().unwrap();
+        words.iter().find(|w| !refused.contains(&(model.to_string(), **w))).copied()
+    }
+
+    /// Whether, and how much, to think, in this service's own words.
+    fn say_how_to_think(&self, p: &mut Value, model: &str, budget: u32) {
+        let takes = |o: &'static str| !self.no_think_opts.lock().unwrap().contains(&(model.to_string(), o));
+        let dial = self.dial(model);
+        let word = (budget > 0).then(|| self.effort_word(model, budget, dial)).flatten();
+        match dial {
+            Dial::SiliconFlow => {
+                if takes("enable_thinking") {
+                    p["enable_thinking"] = json!(budget > 0);
+                }
+                if budget > 0 && takes("thinking_budget") {
+                    p["thinking_budget"] = json!(budget.clamp(128, 32_768));
+                }
+                // (how deep its DeepSeek goes by itself is "high": only the other two need saying)
+                let ds = model.to_lowercase().contains("deepseek-v4");
+                if let Some(w) = word.filter(|w| ds && *w != "high") {
+                    p["reasoning_effort"] = json!(w);
+                }
+            }
+            Dial::DeepSeek if takes("thinking") => {
+                p["thinking"] = json!({"type": if budget > 0 { "enabled" } else { "disabled" }});
+                if let Some(w) = word {
+                    p["reasoning_effort"] = json!(w);
+                }
+            }
+            Dial::OpenRouter if takes("reasoning") => p["reasoning"] = match word {
+                None if budget == 0 => json!({"enabled": false}),
+                // (its other models are told in tokens, which it turns into what each of them knows)
+                Some(w) if model.to_lowercase().contains("deepseek") => json!({"effort": w}),
+                _ => json!({"max_tokens": budget.max(1024)}),
+            },
+            Dial::Effort(off) => {
+                let none = (off && budget == 0 && takes("none")).then_some("none");
+                if let Some(w) = word.or(none) {
+                    p["reasoning_effort"] = json!(w);
+                }
+            }
+            // (templates read one name or the other, and take both when they agree)
+            Dial::Template if takes("chat_template_kwargs") => {
+                p["chat_template_kwargs"] = json!({"thinking": budget > 0, "enable_thinking": budget > 0});
+                if let Some(w) = word.filter(|_| Effort::of(budget) >= Effort::High) {
+                    p["chat_template_kwargs"]["reasoning_effort"] = json!(w);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn payload(&self, req: &ChatRequest, think_on: bool) -> Value {
         let has = |set: &Mutex<HashSet<String>>| set.lock().unwrap().contains(&req.model);
-        let max = req.max_tokens.clamp(256, 32768)
+        let budget = if think_on { req.reasoning.budget } else { 0 };
+        // what it thinks counts as reply: the reply keeps its room beside it
+        let max = req.max_tokens.saturating_add(budget).clamp(256, 131_072)
             .min(self.max_cap.lock().unwrap().get(&req.model).copied().unwrap_or(u32::MAX));
         // OpenAI's own current models call the reply's limit by its new name and take no temperature
         let openai = host(&self.base) == "api.openai.com";
@@ -122,23 +195,7 @@ impl OpenAi {
             p["tools"] = t.clone();
             p["tool_choice"] = json!("auto");
         }
-        if !has(&self.no_think_opts) {
-            let budget = if think_on { req.reasoning.budget } else { 0 };
-            match self.dial(&req.model) {
-                Dial::SiliconFlow if budget == 0 => p["enable_thinking"] = json!(false),
-                Dial::SiliconFlow => p["thinking_budget"] = json!(budget.max(128)),
-                Dial::DeepSeek if budget == 0 => p["thinking"] = json!({"type": "disabled"}),
-                Dial::DeepSeek => {
-                    p["thinking"] = json!({"type": "enabled"});
-                    p["reasoning_effort"] = json!(match budget { 0..=2048 => "low", 2049..=8192 => "high", _ => "max" });
-                }
-                Dial::OpenRouter if budget == 0 => p["reasoning"] = json!({"enabled": false}),
-                Dial::OpenRouter => p["reasoning"] = json!({"max_tokens": budget.max(1024)}),
-                // (templates read one name or the other, and take both when they agree)
-                Dial::Template => p["chat_template_kwargs"] = json!({"thinking": budget > 0, "enable_thinking": budget > 0}),
-                Dial::None => {}
-            }
-        }
+        self.say_how_to_think(&mut p, &req.model, budget);
         // DeepSeek runs at the settings it was trained and measured with, thinking or not: cooler, it tends to go
         // round in circles (the same line, or the same command, hundreds of times)
         if p.get("temperature").is_some() && req.model.to_lowercase().contains("deepseek") {
@@ -185,21 +242,50 @@ impl OpenAi {
         if asked > 4096 && (["max_tokens", "max_new_tokens", "max_completion_tokens"].iter().any(|w| low.contains(w))
             || net::too_long(low))
         {
-            self.max_cap.lock().unwrap().insert(model.clone(), asked / 2);
+            // (many say how many they take)
+            let less = if net::too_long(low) { asked / 2 } else { most_named(low, asked).unwrap_or(asked / 2) };
+            self.max_cap.lock().unwrap().insert(model.clone(), less);
             sink.notice(Notice::Retrying { attempt: 0, why: format!("the API takes fewer than {asked} reply tokens: \
-                asking for {}", asked / 2) });
+                asking for {less}") });
             return true;
         }
         if sent.get("tools").is_some() && (low.contains("tool") || low.contains("function")) {
             return drop(&self.no_tools, "tools");
         }
-        if ["thinking_budget", "enable_thinking", "thinking", "reasoning", "chat_template_kwargs"].iter().any(|k| sent.get(k).is_some())
-            && ["thinking", "reasoning", "chat_template"].iter().any(|w| low.contains(w))
-        {
-            return drop(&self.no_think_opts, "thinking");
+        // how deep to think: the word it doesn't know is not said to it again, the next best one is. (Also when it says
+        // nothing about what it didn't like: this is the option not every server has heard of)
+        let word = [&sent["reasoning_effort"], &sent["reasoning"]["effort"], &sent["chat_template_kwargs"]["reasoning_effort"]]
+            .into_iter().find_map(Value::as_str);
+        let refuse = |o: &'static str| self.no_think_opts.lock().unwrap().insert((model.clone(), o));
+        let about = ["thinking", "reasoning", "effort", "chat_template"].iter().any(|w| low.contains(w));
+        let vague = !about && low.len() < 400 && (low.contains("param") || low.contains("invalid"));
+        if let Some(w) = word.filter(|_| about || vague) {
+            let known = ["none", "low", "medium", "high", "xhigh", "max"].into_iter().find(|k| *k == w);
+            let other = ["enable_thinking", "thinking_budget"].iter().any(|o| low.contains(o));
+            if known.is_some_and(refuse) && !other {
+                return true;
+            }
         }
-        false
+        if !about {
+            return false;
+        }
+        // (one option by its name, or all there are)
+        const OPTS: [&str; 5] = ["thinking_budget", "enable_thinking", "chat_template_kwargs", "reasoning", "thinking"];
+        let there: Vec<&'static str> = OPTS.into_iter().filter(|o| sent.get(o).is_some()).collect();
+        let named: Vec<&'static str> = there.iter().filter(|o| o.contains('_') && low.contains(**o)).copied().collect();
+        let gone = if named.is_empty() { there } else { named };
+        if gone.is_empty() {
+            return false;
+        }
+        gone.into_iter().for_each(|o| { refuse(o); });
+        sink.notice(Notice::OptionDropped("thinking"));
+        true
     }
+}
+
+/// The most a refusal says it takes: the largest number in it that is less than what was asked for.
+fn most_named(low: &str, asked: u32) -> Option<u32> {
+    low.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<u32>().ok()).filter(|n| (1024..asked).contains(n)).max()
 }
 
 impl ChatModel for OpenAi {
@@ -216,7 +302,7 @@ impl ChatModel for OpenAi {
                 },
                 |status, body, sink| matches!(status, 400 | 422)
                     && self.adapt(&sent.borrow(), &req.model, &body.to_lowercase(), sink),
-                |resp, sink| stream(resp, req, sink, think_on && self.dial(&req.model) != Dial::None, self.stall, &cut));
+                |resp, sink| stream(resp, req, sink, think_on && !matches!(self.dial(&req.model), Dial::None | Dial::Effort(false)), self.stall, &cut));
             match cut.get() {
                 Some(secs) if think_on => sink.notice(Notice::ThinkCut { secs }),
                 _ => return r,
@@ -372,7 +458,9 @@ fn stream(resp: Reply, req: &ChatRequest, sink: &mut dyn Sink, may_cut: bool, st
                 let secs = think_t0.get_or_insert_with(Instant::now).elapsed().as_secs();
                 let rb = &req.reasoning;
                 if (rb.max_think_secs > 0 && secs >= rb.max_think_secs as u64)
-                    || (rb.budget > 0 && out.reasoning.len() > rb.budget as usize * 6)
+                    // (as deep as it goes: only the clock ends it)
+                    || (rb.budget > 0 && rb.budget < Effort::Max.tokens()
+                        && out.reasoning.len() > rb.budget.max(Effort::Medium.tokens()) as usize * 6)
                 {
                     cut.set(Some(secs));
                     return Err(ModelError::Stopped);
@@ -493,9 +581,66 @@ mod tests {
         assert_eq!(ask("https://api.deepseek.com/v1", "deepseek-flash", 0, true)["thinking"], json!({"type": "disabled"}));
         let p = ask("https://api.deepseek.com/v1", "deepseek-flash", 6144, true);
         assert!(p["thinking"]["type"] == json!("enabled") && p["reasoning_effort"] == json!("high"), "{p}");
+        // every level, as each service calls it
+        let at = |base: &str, model: &str, path: &str| Effort::ALL.map(|e| {
+            let p = ask(base, model, e.tokens(), true);
+            p.pointer(path).map_or("-".into(), |v| v.as_str().map_or(v.to_string(), String::from))
+        });
+        assert_eq!(at("https://api.deepseek.com/v1", "deepseek-flash", "/reasoning_effort"), ["low", "high", "high", "max"]);
+        let sf = "https://api.siliconflow.com/v1";
+        assert_eq!(at(sf, v41, "/thinking_budget"), ["2048", "8192", "16384", "32768"]);
+        assert_eq!(at(sf, v41, "/enable_thinking"), ["true"; 4]);
+        assert_eq!(at(sf, v41, "/reasoning_effort"), ["low", "-", "-", "max"]);
+        assert_eq!(at(sf, "Qwen/Qwen3-32B", "/reasoning_effort"), ["-"; 4]);
+        assert_eq!(at("https://api.deepinfra.com/v1/openai", v41, "/reasoning_effort"), ["low", "high", "high", "max"]);
+        assert_eq!(at("https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash", "/reasoning/effort"), ["low", "high", "high", "max"]);
+        assert_eq!(at("https://openrouter.ai/api/v1", "z-ai/glm-5", "/reasoning/max_tokens"), ["2048", "8192", "16384", "32768"]);
+        assert_eq!(at("https://api.openai.com/v1", "gpt-6", "/reasoning_effort"), ["low", "medium", "high", "xhigh"]);
+        assert_eq!(at("http://localhost:11434/v1", "deepseek-v4:32b", "/reasoning_effort"), ["low", "high", "high", "max"]);
+        assert_eq!(at("http://192.168.1.4:8000/v1", v41, "/chat_template_kwargs/reasoning_effort"), ["-", "-", "high", "max"]);
+        assert_eq!(ask("http://localhost:11434/v1", "deepseek-v4:32b", 0, true)["reasoning_effort"], json!("none"));
+        assert!(ask("https://api.openai.com/v1", "gpt-6", 0, true).get("reasoning_effort").is_none());
+        // the answer keeps its room beside the thought
+        assert!(ask(sf, v41, 32_768, true)["max_tokens"].as_u64() >= ask(sf, v41, 0, true)["max_tokens"].as_u64().map(|n| n + 32_768));
         assert_eq!(ask("https://openrouter.ai/api/v1", "deepseek/deepseek-v4.1-flash", 0, true)["reasoning"], json!({"enabled": false}));
         assert_eq!(ask("http://192.168.1.4:8000/v1", v41, 0, true)["chat_template_kwargs"], json!({"thinking": false, "enable_thinking": false}));
         let p = ask("http://192.168.1.4:8000/v1", "llama-4", 0, true);
         assert!(["thinking", "reasoning", "chat_template_kwargs", "enable_thinking"].iter().all(|k| p.get(k).is_none()), "{p}");
+    }
+
+    /// What a server doesn't take is left out, word by word, and nothing more than that.
+    #[test]
+    fn an_effort_nobody_knows_there_becomes_the_next_best() {
+        struct Quiet;
+        impl Sink for Quiet {
+            fn think(&mut self, _: &str) {}
+        }
+        let mut req = ChatRequest::new("deepseek-ai/DeepSeek-V4.1-Flash", vec![json!({"role": "user", "content": "hi"})]);
+        req.reasoning.budget = Effort::Max.tokens();
+        // (what the server says; what is left to say to it afterwards)
+        let after = |base: &str, model: &str, says: &[&str]| {
+            let ai = OpenAi::new(base, "k", Duration::from_secs(5));
+            let mut req = req.clone();
+            req.model = model.into();
+            for s in says {
+                let sent = ai.payload(&req, true);
+                assert!(ai.adapt(&sent, &req.model, &s.to_lowercase(), &mut Quiet), "{s}: {sent}");
+            }
+            ai.payload(&req, true)
+        };
+        let p = after("https://api.openai.com/v1", "gpt-5.1", &["Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model."]);
+        assert_eq!(p["reasoning_effort"], json!("high"), "{p}");
+        let p = after("https://api.openai.com/v1", "gpt-4.1", &["Unrecognized request argument supplied: reasoning_effort"; 2]);
+        assert!(p.get("reasoning_effort").is_none(), "{p}");
+        let sf = "https://api.siliconflow.com/v1";
+        let p = after(sf, &req.model, &["{\"code\":20015,\"message\":\"The parameter is invalid. Please check again.\"}"; 2]);
+        assert!(p.get("reasoning_effort").is_none() && p["thinking_budget"] == json!(32768) && p["enable_thinking"] == json!(true), "{p}");
+        let p = after(sf, "deepseek-ai/DeepSeek-R1", &["Value error, current model does not support parameter `enable_thinking`."]);
+        assert!(p.get("enable_thinking").is_none() && p["thinking_budget"] == json!(32768), "{p}");
+        let p = after("https://api.deepseek.com/v1", "deepseek-flash", &["thinking is not supported here"; 4]);
+        assert!(p.get("thinking").is_none() && p.get("reasoning_effort").is_none(), "{p}");
+        // how much fits is taken from what it says
+        let p = after(sf, &req.model, &["max_tokens must be less than or equal to 36000"]);
+        assert_eq!(p["max_tokens"], json!(36000), "{p}");
     }
 }

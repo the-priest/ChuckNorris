@@ -113,7 +113,7 @@ fn main() {
         match d.roll(20) {
             0..=8 => {
                 // something that can be pressed; what is on top of everything twice as often
-                let can: Vec<&gtk::Widget> = on.iter().filter(|w| w.is::<gtk::Button>() || w.is::<gtk::MenuButton>() || w.is::<gtk::ListBoxRow>() || w.is::<gtk::Switch>() || w.is::<gtk::Expander>())
+                let can: Vec<&gtk::Widget> = on.iter().filter(|w| w.is::<gtk::Button>() || w.is::<gtk::MenuButton>() || w.is::<gtk::ListBoxRow>() || w.is::<gtk::Switch>() || w.is::<chuck_ui::Unfold>())
                     .filter(|w| !w.is::<gtk::LinkButton>() && { let t = words(w).to_lowercase(); !NOT.iter().any(|n| t.contains(n)) }).collect();
                 if can.is_empty() {
                     return glib::ControlFlow::Continue;
@@ -125,7 +125,7 @@ fn main() {
                     b.emit_clicked();
                 } else if let Some(m) = w.downcast_ref::<gtk::MenuButton>() {
                     m.popup();
-                } else if let Some(e) = w.downcast_ref::<gtk::Expander>() {
+                } else if let Some(e) = w.downcast_ref::<chuck_ui::Unfold>() {
                     e.set_expanded(!e.is_expanded());
                 } else {
                     w.activate();

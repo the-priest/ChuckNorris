@@ -71,7 +71,7 @@ pub fn rank<K: AsRef<str>>(items: &[(String, &str, K)], query: &str) -> Vec<usiz
 
 /// The picture beside a command.
 fn icon(i: &Item) -> &'static str {
-    let named = [("New conv", "new"), ("Stop", "stop"), ("Keep going", "play"), ("Save", "page"), ("Check this", "pulse"), ("Fix", "wrench"), ("Connect a phone", "phone"), ("What Chuck may", "shield"),
+    let named = [("New conv", "new"), ("Find a conv", "search"), ("Give this", "pencil"), ("All settings", "settings"), ("Stop", "stop"), ("Keep going", "play"), ("Save", "page"), ("Check this", "pulse"), ("Fix", "wrench"), ("Connect a phone", "phone"), ("What Chuck may", "shield"),
                  ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
                  ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
                  ("What was spent", "list"), ("Does everything", "check"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
@@ -201,7 +201,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
     entry.add_controller(keys);
     // (Esc closes it, whatever was typed)
     let d = dialog.clone();
-    entry.connect_stop_search(move |_| { d.close(); });
+    entry.connect_stop_search(move |_| crate::shut(d.upcast_ref()));
     dialog.present(Some(parent));
     entry.set_text(query);
     entry.grab_focus();

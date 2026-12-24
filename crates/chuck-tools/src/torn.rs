@@ -146,6 +146,56 @@ fn without_lines<'a>(so_far: &str, more: &'a str) -> &'a str {
     &more[best..]
 }
 
+/// The file whose text a reply broke off in, with what arrived of it as a whole block (up to its last whole line), and
+/// everything before it: that can be written to the disk, and the file goes on from there. (its place, the reply)
+pub fn so_far(text: &str, tags: &[&str]) -> Option<(String, String)> {
+    let Torn::Body { at } = torn(text, tags) else { return None };
+    let (tag, path, body) = open_file(text, at, tags)?;
+    let whole = &body[..body.rfind('\n')? + 1];
+    if whole.trim().is_empty() || path.is_empty() {
+        return None;
+    }
+    // (a ``` in it can't be what ends it)
+    let fence = if whole.contains("```") { "````" } else { "```" };
+    Some((path.clone(), format!("{}\n{fence}{tag} {path}\n{whole}{fence}\n{}{path}{}\n", text[..at].trim_end(), ON.0, ON.1)))
+}
+
+/// `write` or `append`, the file's place, what arrived of its text.
+fn open_file(text: &str, at: usize, tags: &[&str]) -> Option<(&'static str, String, String)> {
+    let kind = |name: &str| match crate::native::tag_for(name, tags).as_deref() { Some("write") => Some("write"), Some("append") => Some("append"), _ => None };
+    if let Some((start, name, inner)) = foreign::open_place(text, tags).filter(|p| p.0 == at) {
+        let (tag, inside) = (kind(name.as_deref()?)?, &text[inner.max(start)..]);
+        // (its arguments as JSON)
+        if let Some(i) = inside.find('{').filter(|i| inside[..*i].chars().filter(|c| c.is_alphanumeric()).count() < 40 && !inside[..*i].contains("path")) {
+            let open = crate::native::partial_block(tag, &inside[i..], tags)?;
+            let (head, body) = open.split_once('\n')?;
+            return Some((tag, head.split_once(' ')?.1.trim().to_string(), body.to_string()));
+        }
+        static PARTS: std::sync::OnceLock<[regex::Regex; 2]> = std::sync::OnceLock::new();
+        let [path, body] = PARTS.get_or_init(|| [r#"(?:name="?|<)(?:path|file_path|filepath|filename|file)"?[^>\n]*>\s*([^<\n]+?)\s*<"#,
+            r#"(?:name="?|<)(?:content|contents|text|body|file_content|code)"?[^>\n]*>\n?"#].map(|p| regex::Regex::new(p).expect("a fixed pattern")));
+        let place = path.captures(inside)?;
+        let from = body.find_at(inside, place.get(1)?.end())?.end();
+        return Some((tag, place[1].to_string(), inside[from..].to_string()));
+    }
+    let (_, head, from) = foreign::open_fence(text)?;
+    let (tag, path) = head.trim().split_once(char::is_whitespace)?;
+    Some((kind(tag)?, path.trim().to_string(), text[from?..].to_string()))
+}
+
+const ON: (&str, &str) = ("⟦goes on: ", "⟧");
+
+/// The file that is only written so far, when a reply ended in the middle of one.
+pub fn goes_on(text: &str) -> Option<&str> {
+    let i = text.rfind(ON.0)? + ON.0.len();
+    text[i..].split_once(ON.1).filter(|(_, rest)| rest.trim().is_empty()).map(|(p, _)| p)
+}
+
+/// The rest of a file, without the lines at its beginning that the file ends with already.
+pub fn rest_of<'a>(so_far: &str, more: &'a str) -> &'a str {
+    without_lines(so_far, more)
+}
+
 const LOST: (&str, &str) = ("⟦broke off here: ", "⟧");
 
 /// Left where a call was that never arrived whole.
@@ -160,7 +210,7 @@ pub fn was_lost(text: &str) -> Option<&str> {
 }
 
 pub(crate) fn without_lost(text: &str) -> std::borrow::Cow<'_, str> {
-    match text.rfind(LOST.0) {
+    match text.rfind(LOST.0).or_else(|| text.rfind(ON.0)) {
         Some(i) => match text[i..].find(LOST.1) {
             Some(j) => format!("{}{}", &text[..i], &text[i + j + LOST.1.len()..]).into(),
             None => text.into(),

@@ -20,6 +20,27 @@ pub fn split(text: &str) -> (BTreeMap<String, String>, String) {
     (out, lines[end + 1..].join("\n").trim().to_string())
 }
 
+/// As much of a text as `split` needs for its values: up to the end of what stands on top, or all of it where nothing
+/// does. (There can be hundreds, with books in them.)
+pub fn head(text: &str) -> &str {
+    if text.contains('\r') && text.replace("\r\n", "").contains('\r') {
+        return text; // (lines that end the way they did on old Macs)
+    }
+    let (mut at, mut inside) = (0, false);
+    for l in text.split_inclusive('\n') {
+        let line = if at == 0 { l.trim_start_matches('\u{feff}') } else { l };
+        at += l.len();
+        match line.trim_end() {
+            "---" | "..." if inside => return &text[..at],
+            "---" => inside = true,
+            "" => {}
+            _ if inside => {}
+            _ => break,
+        }
+    }
+    text
+}
+
 fn indent(l: &str) -> usize {
     l.len() - l.trim_start().len()
 }
@@ -116,6 +137,22 @@ mod tests {
 
     fn at(t: &str, k: &str) -> String {
         split(t).0.get(k).cloned().unwrap_or_else(|| "(nothing)".into())
+    }
+
+    #[test]
+    fn its_head_says_as_much_as_all_of_it() {
+        let lines = ["---", "---  ", "...", "", "  ", "name: a", "description: >", "  more: of it", "\u{feff}", "\u{feff}---", "# Words", "--- not it", " ---", "a: b\r", "---\r", "c: d\re: f"];
+        let mut dice = 7u64;
+        for _ in 0..20_000 {
+            let mut text = String::new();
+            for _ in 0..9 {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                text += lines[(dice >> 33) as usize % lines.len()];
+                text += if dice >> 60 == 0 { "" } else { "\n" };
+            }
+            assert_eq!(split(head(&text)).0, split(&text).0, "{text:?}");
+        }
+        assert_eq!(head("---\nname: a\n---\nand a whole book"), "---\nname: a\n---\n");
     }
 
     #[test]

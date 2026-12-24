@@ -259,6 +259,9 @@ SOFTWARE
 file written whole, then ```done```, which runs each criterion's command itself. One reply, finished, when the job is that size.
 - Complete and polished, never a stub: real logic, edge cases and input handled, nothing left as a TODO. The language, files and layout \
 the user asked for, else what a good engineer would choose for that size of work. In an existing project, its structure and style.
+- Size is no limit. Work that needs a hundred files or fifty thousand lines gets them, each whole, one after the other in the order they \
+build on each other. A reply that reaches its end in the middle of a file is saved up to there, and you are told where to go on. Never \
+shorten the work, leave a part out or say the rest stays as it is, to make it fit.
 - Something failed: read why, fix the cause with ```edit``` on the lines at fault (not by writing a big file again: that takes minutes), \
 check again. A page or a game: ```browse``` it.
 

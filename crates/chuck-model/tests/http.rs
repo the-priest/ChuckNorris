@@ -313,7 +313,7 @@ fn a_reply_ceiling_the_server_refuses_is_halved_and_remembered() {
     assert_eq!(m.chat(&req, &mut Collect::default()).unwrap().text, "the answer");
     m.chat(&req, &mut Collect::default()).unwrap();
     let s = seen.lock().unwrap();
-    assert_eq!(s.iter().map(|v| v["max_tokens"].as_u64().unwrap()).collect::<Vec<_>>(), vec![32768, 16384, 16384]);
+    assert_eq!(s.iter().map(|v| v["max_tokens"].as_u64().unwrap()).collect::<Vec<_>>(), vec![34816, 16384, 16384]);
 }
 
 #[test]

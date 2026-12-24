@@ -539,7 +539,8 @@ impl<'a> Exec<'a> {
         }
         if let Some(what) = chuck_tools::torn::was_lost(reply) {
             res.feedback.push(format!("[NOT run: your reply broke off in the middle of {}, so it never arrived whole and none of it was done. Not your \
-                mistake: write it again if it is still needed]", if what == "a call" { "a call".into() } else { format!("a `{what}` call") }));
+                mistake: write it again if it is still needed{}]", if what == "a call" { "a call".into() } else { format!("a `{what}` call") },
+                if matches!(what, "write" | "append") { ". A long file goes in a block, ```write <its path>``` and then its text: of that every line that arrives is kept" } else { "" }));
         }
         for b in chuck_tools::unknown_calls(reply, tags) {
             res.malformed = true;
@@ -632,6 +633,7 @@ impl<'a> Exec<'a> {
             }
         }
         look_at_made(&mut res, &mut now);
+        res.feedback.extend(self.half(reply));
         if held > 0 {
             res.feedback.push(if fails >= FAILS_IN_A_ROW {
                 format!("[{FAILS_IN_A_ROW} commands failed in a row, so this reply's other {held} weren't run. Read the \
@@ -646,6 +648,28 @@ impl<'a> Exec<'a> {
                 changed between: not run again. Their result is above — act on it]"));
         }
         res
+    }
+
+    /// A reply that ended in the middle of a file: what is there of it, and how it goes on.
+    fn half(&self, reply: &str) -> Option<String> {
+        let path = chuck_tools::torn::goes_on(reply)?;
+        let there = chuck_tools::read_keep(&self.root.join(path)).ok()?;
+        // (it wasn't let write it)
+        let end = |mut ls: std::iter::Rev<std::str::Lines>| ls.find(|l| !l.trim().is_empty()).map(str::to_string);
+        end(file_blocks(reply).last()?.body.lines().rev()).filter(|l| Some(l) == end(there.lines().rev()).as_ref())?;
+        self.gate.lock().unwrap().half = Some(path.to_string());
+        Exec::rest_of(self.root, path)
+    }
+
+    /// Where a half written file ends, and how it goes on from there.
+    pub(crate) fn rest_of(root: &Path, path: &str) -> Option<String> {
+        let there = chuck_tools::read_keep(&root.join(path)).ok()?;
+        // (as they are, with the empty ones)
+        let mut said = 0;
+        let last: Vec<String> = there.lines().rev().take(20).take_while(|l| { said += usize::from(!l.trim().is_empty()); said < 5 }).map(|l| clip(l, 300)).collect();
+        Some(format!("{}{path}. Everything up to there is saved: {} lines, and the last of them are\n{}\nThe file isn't finished. Go on with its very next line in \
+            ```append {path}```: nothing of what is there again, nothing left out, and don't begin the file anew. It may get as long as it needs to, over as \
+            many replies as it takes.]", crate::agent::GOES_ON, there.lines().count(), last.into_iter().rev().collect::<Vec<_>>().join("\n")))
     }
 
     fn file(&self, b: &chuck_tools::FileBlock, all: &[CriterionId], res: &mut StepResult) {
@@ -715,7 +739,13 @@ impl<'a> Exec<'a> {
                 If all of that is to go, write it again; else keep what isn't part of the job]"));
             return;
         }
+        // (in the middle of a file: what comes next is its rest, whatever it calls it, without what is there already)
+        let going_on = self.gate.lock().unwrap().half.as_ref().is_some_and(|h| self.root.join(h) == self.root.join(&b.path));
+        let there = if going_on && matches!(b.tag.as_str(), "write" | "append") { chuck_tools::read_keep(&dir.join(&rel)).ok() } else { None };
+        let start = |t: &str| t.lines().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string());
+        let rest = there.as_deref().filter(|t| b.tag == "append" || start(t) != start(&b.body)).map(|t| chuck_tools::torn::rest_of(t, &b.body));
         let r = match b.tag.as_str() {
+            "write" | "append" if rest.is_some() => chuck_tools::append_file(&dir, &rel, rest.unwrap_or_default()),
             "write" => chuck_tools::write_file(&dir, &rel, &b.body),
             "append" => chuck_tools::append_file(&dir, &rel, &b.body),
             "edit" => chuck_tools::edit_file(&dir, &rel, &b.body),
@@ -723,6 +753,9 @@ impl<'a> Exec<'a> {
         };
         if r.is_ok() {
             self.knows(&dir.join(&rel));
+            if going_on {
+                self.gate.lock().unwrap().half = None;
+            }
         }
         self.written(b, r, (t0, kept), all, res);
         if let Some(u) = unread.filter(|u| u.says.trim() != b.body.trim()) {

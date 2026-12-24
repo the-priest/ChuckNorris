@@ -129,7 +129,11 @@ fn read(p: &Path, most: usize) -> Option<String> {
 
 impl Skill {
     fn made(name: &str, text: &str, from: From, file: Option<PathBuf>) -> Result<Skill, String> {
-        let (top, body) = front::split(&risk::visible(text));
+        let (top, body) = match front::split(&risk::visible(front::head(text))) {
+            // (nothing on top, or nothing in it: then its text says it)
+            (top, _) if top.is_empty() => front::split(&risk::visible(text)),
+            both => both,
+        };
         let get = |k: &str| top.get(k).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let name = [get("name"), slug(&get("name")), slug(name)].into_iter().find(|n| valid(n)).ok_or("it has no name")?;
         // (one without anything on top: its first line says what it's for)

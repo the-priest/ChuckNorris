@@ -11,6 +11,7 @@
 //!                                      Paused(gaps) ◄─ budget gone ─      Done
 //! ```
 
+use std::sync::OnceLock;
 use crate::evidence::{clip, Criterion, CriterionId, Evidence, EvidenceKind, Verdict};
 use crate::types::{AgentId, Role};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,8 @@ pub enum Unmet {
     NotReviewed,
     Rejected(Vec<String>),
     NotTheLead(Role),
+    /// A file whose text ran past the length of a reply, and was never gone on with.
+    HalfAFile(String),
 }
 
 impl Unmet {
@@ -100,6 +103,7 @@ impl Unmet {
             Unmet::NotReviewed => "the current version hasn't been reviewed and accepted".into(),
             Unmet::Rejected(d) => format!("rejected by the lead: {}", clip(&d.join("; "), 200)),
             Unmet::NotTheLead(r) => format!("a {} can't declare the job done; submit it to the lead", r.label()),
+            Unmet::HalfAFile(p) => format!("{p} is only half written: your reply reached its length limit in the middle of it. Go on with ```append {p}```"),
         }
     }
 }
@@ -112,9 +116,29 @@ pub struct Flag {
     pub why: &'static str,
 }
 
+/// A line that looks for such marks (a check of the project's own, a linter), or tells of them, isn't one.
+fn about_marks(line: &str) -> bool {
+    static R: OnceLock<[regex::Regex; 3]> = OnceLock::new();
+    const MARK: &str = r"(?:TODO|FIXME|XXX|HACK|WIP|TBD|(?i:not[ _]implemented|unimplemented|NotImplementedError|lorem ipsum|placeholder|stub|your code here))";
+    let [quoted, listed, asks] = R.get_or_init(|| [
+        // in quotes, on its own but for the beginning of a statement
+        format!(r#"['"`/](?:[^'"`/\n]*[("' ])?({MARK})['"`/:)]"#),
+        format!(r"{MARK}\b[^\w\n]{{0,6}}(?:[,/|]|\bor\b|\band\b|\bnor\b)[^\w\n]{{0,6}}{MARK}\b"),
+        // what asks whether a text holds it
+        format!(r"(?i:\b(?:grep|rg|ag|includes|test|match|matches|matchAll|search|indexOf|contains|findall|find|count|assert\w*|expect|re\.compile|RegExp|Regex)\b)[^\n]*['\x22`/][^\n]*{MARK}|{MARK}['\x22`]\s+(?:not\s+)?in\b|{MARK}[^\n]*/[a-z]*\.(?:test|exec)\("),
+    ].map(|p| regex::Regex::new(&p).expect("a fixed pattern")));
+    let mut kinds: Vec<&str> = quoted.captures_iter(line).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
+    // (nothing but the mark in quotes, and a comma: one of a list of them)
+    let alone = line.trim().trim_end_matches(',').trim();
+    let item = alone.len() < 40 && kinds.len() == 1 && alone.starts_with(['\'', '"', '`']) && alone.ends_with(['\'', '"', '`']);
+    kinds.sort_unstable();
+    kinds.dedup();
+    kinds.len() > 1 || item || listed.is_match(line) || asks.is_match(line)
+}
+
 /// Unfinished-code markers in ADDED lines of a unified diff.
 pub fn scan_diff(patch: &str) -> Vec<Flag> {
-    let rules: &[(&str, &'static str)] = &[
+    const RULES: &[(&str, &str)] = &[
         // in a comment only: a Tetris piece drawn as "XXX" or a to-do app's <h1>TODO</h1> is the work itself
         (r"(?://|#|/\*|<!--|^\s*\*|^\s*--)[^\n]*?\b(TODO|FIXME|XXX|HACK)\b", "a TODO/FIXME left in"),
         (r"\b(unimplemented|todo)!\s*\(", "unimplemented!/todo!() in shipped code"),
@@ -126,8 +150,8 @@ pub fn scan_diff(patch: &str) -> Vec<Flag> {
         (r"(?i)//\s*\.\.\.\s*(rest|remaining)", "elided code ('... rest')"),
         (r"(?i)#\s*\.\.\.\s*(rest|remaining)", "elided code ('... rest')"),
     ];
-    let compiled: Vec<(regex::Regex, &'static str)> = rules.iter()
-        .filter_map(|(p, w)| regex::Regex::new(p).ok().map(|r| (r, *w))).collect();
+    static SET: OnceLock<regex::RegexSet> = OnceLock::new();
+    let set = SET.get_or_init(|| regex::RegexSet::new(RULES.iter().map(|r| r.0)).expect("fixed patterns"));
     let mut out = Vec::new();
     let mut file = String::new();
     for ln in patch.lines() {
@@ -136,11 +160,8 @@ pub fn scan_diff(patch: &str) -> Vec<Flag> {
             continue;
         }
         let Some(added) = ln.strip_prefix('+') else { continue };
-        for (re, why) in &compiled {
-            if re.is_match(added) {
-                out.push(Flag { file: file.clone(), line: clip(added.trim(), 120), why });
-                break;
-            }
+        if let Some(i) = set.matches(added).iter().next().filter(|_| !about_marks(added)) {
+            out.push(Flag { file: file.clone(), line: clip(added.trim(), 120), why: RULES[i].1 });
         }
     }
     out
@@ -183,6 +204,9 @@ pub struct DoneGate {
     /// leave behind themselves (a cache, a report) is no change of the work.
     #[serde(skip)]
     pub settling: bool,
+    /// The file it is in the middle of, when one is longer than a reply can be.
+    #[serde(default)]
+    pub half: Option<String>,
 }
 
 /// A unified diff split per file: (file, section), in order.
@@ -218,7 +242,7 @@ impl DoneGate {
         DoneGate {
             ask: ask.into(), scale, phase: Phase::Intake, criteria: Vec::new(),
             criteria_accepted: false, plan: Vec::new(), plan_done: Vec::new(), evidence: Vec::new(), seq: 0,
-            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false, free: false, settling: false,
+            last_mutation: 0, lines_changed: 0, accepted_justifications: Vec::new(), observed: None, solo: false, free: false, settling: false, half: None,
         }
     }
 
@@ -439,9 +463,12 @@ impl DoneGate {
 
     /// Everything that stands between this job and "done" — before review.
     pub fn check_work(&self) -> Vec<Unmet> {
-        let mut out = Vec::new();
+        let mut out: Vec<Unmet> = self.half.iter().cloned().map(Unmet::HalfAFile).collect();
         if self.criteria.is_empty() {
-            return if self.loose() { Vec::new() } else { vec![Unmet::NoCriteria] };
+            if !self.loose() {
+                out.push(Unmet::NoCriteria);
+            }
+            return out;
         }
         if !self.criteria_accepted {
             out.push(Unmet::CriteriaNotAccepted);
@@ -663,11 +690,19 @@ mod tests {
     fn todo_words_count_only_in_comments() {
         let flagged = |line: &str| !scan_diff(&format!("+++ b/x\n+{line}\n")).is_empty();
         for l in ["// TODO: handle errors", "# FIXME later", "/* XXX */", "<!-- TODO: footer -->", "  * HACK around it",
-                  "x = 1  # TODO", "let y = 2; // HACK", "-- TODO in sql", "todo!()", "raise NotImplementedError"] {
+                  "x = 1  # TODO", "let y = 2; // HACK", "-- TODO in sql", "todo!()", "raise NotImplementedError",
+                  "throw new Error('not implemented');", "return \"Not implemented yet\"", "raise Exception(\"not implemented\")", "<p>Lorem ipsum dolor sit amet, consetetur</p>",
+                  "const text = 'Lorem ipsum dolor sit amet';", "// TODO: search for the word", "x(); // TODO test it", "# TODO: find out why", "    pass  # stub",
+                  "  // your code here"] {
             assert!(flagged(l), "{l}");
         }
         for l in [r#"const T = ["XXX", " X "];"#, "<h1>TODO</h1>", r#"title: "My TODO list""#, "let mode = HACK_MODE;",
-                  "XXX.push(row)", r#"label.textContent = "TODO";"#] {
+                  "XXX.push(row)", r#"label.textContent = "TODO";"#,
+                  // what looks for them (the first: a user's own project)
+                  r#"for (const bad of ['TODO', 'FIXME', 'XXX', 'throw new Error("not implemented', 'placeholder', 'lorem ipsum']) {"#,
+                  "  'not implemented',", "\"lorem ipsum\",", "const MARKS = /TODO|FIXME|not implemented/;", "if grep -rnE '(//|#) ?(TODO|FIXME)' src; then",
+                  "if (/lorem ipsum/i.test(html)) fail('sample text');", "assert \"not implemented\" not in out", "expect(page).not.toContain('Lorem ipsum');",
+                  "// no TODO, FIXME or HACK may be left in it", "# neither TODO nor FIXME", "assert!(!src.contains(\"not implemented\"));"] {
             assert!(!flagged(l), "{l}");
         }
     }

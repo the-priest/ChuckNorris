@@ -16,6 +16,7 @@ mod letters;
 pub mod look;
 pub mod reach;
 pub mod screen;
+pub mod smaller;
 
 pub use reach::{Hands, Root};
 

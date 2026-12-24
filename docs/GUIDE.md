@@ -212,11 +212,38 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 | Enter · Shift+Enter | send · new line |
 | Esc | stop everything |
 | Ctrl+K | find any command |
-| Ctrl+N | a new conversation |
+| Ctrl+N · Ctrl+F | a new conversation · find an earlier one |
+| Alt+↑ · Alt+↓ | the conversation above, or below |
 | Ctrl+M | dictate: what you say is written into the box |
 | Ctrl+T | a hands-free talk: say it, hear the answer, go on |
 | Ctrl and + · − · 0 | bigger text · smaller · as it was |
-| Ctrl+V | paste a picture |
+| Ctrl+V | paste a picture, wherever the keyboard is |
+| Ctrl+, · F1 | settings · every command and key |
+| F9 · Shift+F9 | hide or show the left side · the right side |
+| Ctrl+Q | close Chuck |
+
+### Pictures
+
+Copy a screenshot, and Ctrl+V puts it with your next message: from any screenshot tool, browser or file manager, up to eight.
+You can drop them on the window, too. One that is too big for the AI is made smaller for it by itself.
+
+Click any picture in a conversation and it fills the window. The wheel or + and − go nearer, dragging moves it, ← and → go
+to the next one, 0 fits it in again, 1 shows it at its real size, Ctrl+C copies it, Ctrl+S saves it, and Esc closes it.
+
+### How hard it thinks
+
+The button beside the model's name (or `/effort`) has six steps. More thinking makes better work of hard things. It also
+takes longer and costs more.
+
+| | |
+|---|---|
+| **Auto** | thinks real work through, and again after a mistake; quick things stay quick. Leave it here if you aren't sure |
+| **Off** | goes straight to work, the quickest; only a mistake makes it stop and think |
+| **Low** · **Medium** | think each job through before it begins, and after a setback; Medium takes four times the room for it |
+| **High** · **Max** | think before every single step, Max as deeply as the AI can |
+
+Every service has its own way to ask for this, and some know fewer steps. DeepSeek itself knows low, high and max, so there
+Medium is sent as high. What a service doesn't know, Chuck notices and leaves out.
 
 ### Every command
 
@@ -225,6 +252,7 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 | `/check [device]` · `/fix [device] [what]` | what's wrong and what's fine · repair it |
 | `/devices` | connect a phone or another PC |
 | `/access [full, ask or look]` · `/model [name]` · `/connect` | what it may do · which AI thinks · your key |
+| `/effort [auto, off, low, medium, high or max]` | how hard it thinks |
 | `/folder [path]` | the folder it works in |
 | `/continue [what to add]` | carry on a job that stopped early |
 | `/diff` · `/undo` | every change of the last job · put it all back |
@@ -257,7 +285,8 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck "free up some disk space"` | do it |
 | `chuck chat` | a conversation, one thing after another |
 | `chuck ask "what changed in GTK 4.16?"` | an answer; nothing is changed |
-| `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--no-limits`, `-v`) |
+| `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
+| `chuck effort [LEVEL]` | how hard it thinks, from now on |
 | `chuck continue` · `chuck rewind` | carry on a job · put a folder back |
 | `chuck kept` | what it deleted or wrote over elsewhere: bring it back |
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |
