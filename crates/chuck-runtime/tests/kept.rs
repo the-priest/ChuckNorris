@@ -507,7 +507,8 @@ fn mayhem(h: &Path) {
             }
             done.push(bash(&one.join("\n")));
         }
-        let (asked, heard) = job(h, Access::Full, Some(vec![]), done.clone());
+        // (`rm -rf ./*` is asked about, and here the answer is yes: also what somebody agreed to comes back)
+        let (asked, heard) = job(h, Access::Full, Some(vec!["yes"; 9]), done.clone());
         for k in since(&old) {
             let r = kept::back(&k.id).unwrap();
             assert!(r.1.is_empty(), "seed {seed}: {r:?}\n{}", done.join("\n"));
@@ -515,6 +516,6 @@ fn mayhem(h: &Path) {
         // (an empty folder that went by itself isn't kept)
         let was: Picture = was.iter().filter(|(p, t)| !matches!(t, Thing::Folder(_)) || was.iter().any(|(q, t)| !matches!(t, Thing::Folder(_)) && q.starts_with(p))).map(|(p, t)| (p.clone(), t.clone())).collect();
         let l = lost(&was, &look(h), &[".cache"]);
-        assert!(l.is_empty() && asked.is_empty(), "seed {seed}: {l:#?} {asked:?}\n{}\n{heard}", done.join("\n"));
+        assert!(l.is_empty() && asked.iter().all(|a| a.contains("&& rm -rf ./* ;")), "seed {seed}: {l:#?} {asked:?}\n{}\n{heard}", done.join("\n"));
     }
 }

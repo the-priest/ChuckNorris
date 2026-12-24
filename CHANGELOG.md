@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.17.1
+
+- 19.17.0 as it was meant to come out: a test still said no where Chuck now asks (`rm -rf ./*`). It says yes, and checks that what somebody agreed
+  to delete comes back too.
+
 ## 19.17.0
 
 - **Is my AI good enough for this?** `chuck bench`, or `/bench` in the window: the AI you have set up does twelve small jobs, each with one right end.
