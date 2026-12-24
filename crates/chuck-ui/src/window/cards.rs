@@ -1731,7 +1731,7 @@ impl State {
                 self.lane = None;
             }
             Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
-            Entry::Worked { .. } => {}
+            Entry::Worked { .. } | Entry::Before { .. } => {}
             Entry::Card { kind, class, text, opens } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });

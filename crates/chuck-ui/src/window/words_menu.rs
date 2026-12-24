@@ -165,6 +165,13 @@ fn show(shared: &Shared, w: &gtk::Widget, link: Option<String>, on: &gtk::Overla
     }
     if let Some((go, text)) = again {
         col.append(&line(&pop, "pencil", "Change it and send it again", None, move || go(Do::Again(text.clone()))));
+        if let Some(at) = st.entry_of(w).filter(|_| st.running.is_none()) {
+            let sh = shared.clone();
+            col.append(&line(&pop, "history", "Go back to before this…", None, move || {
+                let sh = sh.clone();
+                crate::next(move || back::ask(&sh, at));
+            }));
+        }
     }
     if let Some(read) = read {
         col.append(&line(&pop, "speaker", "Read it aloud", None, move || read.emit_clicked()));

@@ -170,24 +170,109 @@ pub fn effort_list(now: Option<setup::Thinking>) {
     println!("{}", crate::look::rows(&l, crate::look::wide()));
 }
 
+/// The one of `chat` meant by `w` ("" for auto). Err: which ones it could be (None: there is no such).
+fn named_model(chat: &[String], w: &str) -> Result<String, Option<String>> {
+    if w == "auto" {
+        return Ok(String::new());
+    }
+    let w = w.to_lowercase();
+    let mut hit: Vec<&String> = chat.iter().filter(|m| m.to_lowercase() == w).collect();
+    if hit.is_empty() {
+        hit = chat.iter().filter(|m| m.to_lowercase().contains(&w)).collect();
+    }
+    match hit[..] {
+        [] => Err(None),
+        [m] => Ok(m.clone()),
+        _ => Err(Some(format!("which one? {}", hit.iter().take(12).map(|m| m.as_str()).collect::<Vec<_>>().join(", ")))),
+    }
+}
+
+/// Is this about the second AI? (`chuck second opinion on my letter` is a job.)
+pub fn is_second(args: &[String]) -> bool {
+    match args {
+        [] => true,
+        [w] | [w, _] => pick(w).is_some() || ["off", "none", "no", "remove", "for"].contains(&w.as_str()),
+        _ => false,
+    }
+}
+
+/// `chuck second [SERVICE [MODEL] | off | for advice|outages|both]`: another AI, for when the first can't answer or gets stuck.
+pub fn second_cmd(args: &[String]) {
+    let mut s = Settings::load();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words[..] {
+        [] => {}
+        ["off" | "none" | "no" | "remove"] => {
+            s.map.remove("second_service");
+            s.map.remove("second_model");
+            save(&s);
+        }
+        ["for", what] => {
+            let (goes, tells) = match what {
+                "both" | "all" => (true, true),
+                "advice" => (false, true),
+                "outages" | "outage" => (true, false),
+                _ => fail("chuck second for advice, for outages, or for both"),
+            };
+            for (k, on) in [("second_goes_on", goes), ("second_advises", tells)] {
+                if on { s.map.remove(k); } else { s.set(k, false.into()); }
+            }
+            save(&s);
+        }
+        [who] | [who, _] => {
+            let p = pick(who).unwrap_or_else(|| fail(&format!("I don't know `{who}`: {}", names())));
+            if let Err(e) = account_of(&s, p) {
+                if !p.needs_key() {
+                    fail(&e);
+                }
+                eprintln!("Make a key at {} (sign up there first if you haven't)", p.keys);
+                let k = secret("paste it here (it won't show) > ").unwrap_or_default();
+                if k.trim().is_empty() {
+                    fail("No key given: nothing was changed.");
+                }
+                put(&mut s, p.id, "key", &k);
+            }
+            let a = account_of(&s, p).unwrap_or_else(|e| fail(&e));
+            eprintln!("Asking {}…", p.name);
+            let live = a.check(&s).unwrap_or_else(|e| fail(&e));
+            let model = words.get(1).map_or(String::new(), |w| named_model(&chuck_core::models::for_chat(&live), w)
+                .unwrap_or_else(|e| fail(&e.unwrap_or_else(|| format!("no model called {w} on your {} account", p.name)))));
+            s.set("second_service", p.id.into());
+            if model.is_empty() { s.map.remove("second_model"); } else { s.set("second_model", model.into()); }
+            if let Err(e) = setup::second(&s) {
+                fail(&e);
+            }
+            save(&s);
+        }
+        _ => fail("chuck second [SERVICE [MODEL] | off | for advice | for outages | for both]"),
+    }
+    let st = crate::look::style();
+    match setup::second(&s) {
+        Err(e) => crate::look::say(&format!("{} {e}", st.warn("!"))),
+        Ok(None) => crate::look::say("There is no second AI. One can take over while the first can't answer, and give advice when the first gets stuck: chuck second SERVICE [MODEL]"),
+        Ok(Some(two)) => {
+            let used = match two.ready() {
+                Ok(r) => format!("{} at {}{}", r.models.main, two.name, Some(&two.base).filter(|b| !chuck_model::is_near(b)).and_then(|_| chuck_model::price_words(&r.models.main)).map(|p| st.dim(&format!("  {p}"))).unwrap_or_default()),
+                Err(e) => format!("{}  {}", two.name, st.warn(&e)),
+            };
+            let does = match (two.goes_on, two.advises) {
+                (true, true) => "takes over while the first can't answer, and gives advice when the first gets stuck",
+                (true, false) => "takes over while the first can't answer",
+                (false, true) => "gives advice when the first gets stuck",
+                _ => "nothing (chuck second for both)",
+            };
+            println!("{}", crate::look::rows(&[("The second AI".into(), used), ("What it does".into(), does.into())], crate::look::wide()));
+        }
+    }
+}
+
 pub fn models_cmd(arg: Option<&str>) {
     let mut s = Settings::load();
     let a = account::account(&s).unwrap_or_else(|e| fail(&e));
     let live = a.check(&s).unwrap_or_else(|e| fail(&e));
     let chat = chuck_core::models::for_chat(&live);
     if let Some(w) = arg {
-        let to = if w == "auto" { String::new() } else {
-            let w = w.to_lowercase();
-            let mut hit: Vec<&String> = chat.iter().filter(|m| m.to_lowercase() == w).collect();
-            if hit.is_empty() {
-                hit = chat.iter().filter(|m| m.to_lowercase().contains(&w)).collect();
-            }
-            match hit[..] {
-                [] => fail(&format!("no model called {w} on your {} account: `chuck models` lists them", a.provider.name)),
-                [m] => m.clone(),
-                _ => fail(&format!("which one? {}", hit.iter().take(12).map(|m| m.as_str()).collect::<Vec<_>>().join(", "))),
-            }
-        };
+        let to = named_model(&chat, w).unwrap_or_else(|e| fail(&e.unwrap_or_else(|| format!("no model called {w} on your {} account: `chuck models` lists them", a.provider.name))));
         put(&mut s, a.provider.id, "model", &to);
         save(&s);
     }
@@ -196,7 +281,7 @@ pub fn models_cmd(arg: Option<&str>) {
     let notes = setup::settle(&mut m, &a, &live).unwrap_or_else(|e| fail(&e));
     let st = crate::look::style();
     crate::look::say(&format!("{}  {}\n", st.bold(a.provider.name), st.dim(&a.base)));
-    let price = match chuck_model::price_for(&m.main) { Some((i, _, o)) if i + o > 0.0 => format!(" · ${i:.2} in, ${o:.2} out per million tokens"), _ => String::new() };
+    let price = a.price(&m.main).map(|p| format!(" · {p}")).unwrap_or_default();
     let sees = if chuck_model::sees_images(&m.main) { "the same one" } else if m.vision.is_empty() { "nothing here can" } else { &m.vision };
     println!("{}", crate::look::rows(&[
         ("Does the work".into(), format!("{}  {}", m.main, st.dim(&format!("{}{price}", if auto { "chosen by Chuck" } else { "your choice (`chuck models auto`: Chuck chooses)" })))),

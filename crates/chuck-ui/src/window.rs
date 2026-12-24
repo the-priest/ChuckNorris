@@ -6,6 +6,7 @@
 
 mod attach;
 mod aloud;
+mod back;
 mod cards;
 mod fold;
 mod fresh;
@@ -18,6 +19,7 @@ mod servers;
 mod skills;
 mod slash;
 mod talks;
+mod two;
 mod voice;
 mod welcome;
 mod words_menu;
@@ -181,6 +183,8 @@ struct Ui {
     fresh: fresh::Fresh,
     /// What is said over the window for a moment, with something to click.
     toasts: adw::ToastOverlay,
+    /// The same over the conversation alone: what you type in stays free.
+    toasts_here: adw::ToastOverlay,
     /// Where Chuck works, what it may do, which model thinks.
     scope_btn: gtk::MenuButton,
     scope: gtk::Label,
@@ -463,6 +467,11 @@ impl State {
         chuck_sandbox::whole_computer(&self.folder)
     }
 
+    /// Is a job of another conversation working in this folder?
+    fn worked_in(&self, folder: &Path) -> bool {
+        self.away.iter().any(|t| t.running.is_some() && (t.folder == folder || t.saved.progress.work.as_deref() == folder.to_str()))
+    }
+
     /// The project the last job worked in: the folder chosen, or the one the
     /// job opened itself. None: the computer at large.
     fn project(&self) -> Option<PathBuf> {
@@ -492,14 +501,21 @@ impl State {
         if let Some(old) = LAST.with_borrow_mut(|l| l.replace(t.clone())) {
             old.dismiss();
         }
-        self.ui.toasts.add_toast(t);
+        self.toasts().add_toast(t);
+    }
+
+    /// Where it is said: above the message box, in the middle of the conversation; on the first screen, and over a
+    /// picture that fills the window, at the foot of it.
+    fn toasts(&self) -> &adw::ToastOverlay {
+        let large = self.ui.toasts.child().is_some_and(|c| crate::viewer::is_open(&c));
+        if large || self.ui.stack.visible_child_name().as_deref() == Some("welcome") { &self.ui.toasts } else { &self.ui.toasts_here }
     }
 
     /// The same, with something to click: `run`.
     fn toast_with(&self, text: &str, button: &str, secs: u32, run: impl Fn() + 'static) -> adw::Toast {
         let t = adw::Toast::builder().title(&*glib::markup_escape_text(text)).button_label(button).timeout(secs).build();
         t.connect_button_clicked(move |_| run());
-        self.ui.toasts.add_toast(t.clone());
+        self.toasts().add_toast(t.clone());
         t
     }
 
@@ -972,6 +988,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     let worked = (!chuck_sandbox::whole_computer(&report.folder)).then(|| report.folder.clone());
     st.saved.progress.work = worked.as_ref().filter(|w| **w != st.folder).map(|w| w.display().to_string());
     let took = st.running.as_ref().map_or(0, |r| r.started.elapsed().as_secs());
+    let mut before = report.checkpoint.clone().and_then(|sha| st.project().map(|p| Entry::Before { folder: p.display().to_string(), sha }));
     if !kind.is_empty() {
         let head = format!("{kind} · {} · {}", fold::time(took), fmt_usd(report.usd));
         // the summary is on the card: the same words right above it would be there twice
@@ -986,6 +1003,10 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
         if report.checkpoint.is_some() {
             text.push_str("\n\n`/diff` shows every change, `/undo` puts it all back.");
         }
+        // (the card stays the last word)
+        if let Some(b) = before.take() {
+            st.record(b);
+        }
         if report.resume.is_some() {
             st.add(Entry::Paused { head, text });
         } else {
@@ -996,6 +1017,9 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     }
     if matches!(report.outcome, Outcome::Done { .. } | Outcome::Answered { .. }) {
         st.turn_over(took, report.usd);
+    }
+    if let Some(b) = before {
+        st.record(b);
     }
     if st.paused_here(false).is_none() {
         st.settle_paused();
@@ -1484,13 +1508,16 @@ fn tick(shared: &Shared) {
     if st.running.is_none() && st.ticks % 20 != 1 {
         return; // nothing is being spent
     }
+    show_numbers(&mut st);
+}
+
+/// The commands and the spending, in the panel.
+fn show_numbers(st: &mut State) {
     let spend = chuck_store::Spend::at(&chuck_store::Spend::default_path());
     let s = Settings::load();
-    let now = chuck_sandbox::now_secs();
     let ps = st.last_ps.clone();
     let cache = (st.prompt > 0).then(|| st.cached as f64 / st.prompt as f64);
-    st.panel.set_spend(&ps, spend.today(now), spend.month(now), s.num("budget_day_usd", 0.0, 0.0, 1e5),
-                       s.num("budget_month_usd", 0.0, 0.0, 1e6), cache);
+    st.panel.set_spend(&ps, &spend, s.num("budget_day_usd", 0.0, 0.0, 1e5), s.num("budget_month_usd", 0.0, 0.0, 1e6), cache);
     st.panel.tick();
 }
 
@@ -1640,6 +1667,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("Choose the AI", "Settings", "model deepseek claude", "", run("/model")),
         it("How hard it thinks", "Settings", "effort thinking reasoning auto off low mid medium high max deep", "", run("/effort")),
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
+        it("A second AI: takes over, gives advice", "Settings", "fallback backup stronger other model stand in", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),
         it("Voice", "Settings", "kokoro speech microphone", "", with(|sh| settings_dialog(sh, "voice"))),
         it("Skills: which there are, and more of them", "Settings", "how-to add github", "", with(|sh| settings_dialog(sh, "skills"))),
@@ -2057,7 +2085,9 @@ pub fn build(app: &adw::Application, opts: Options) {
     bottom.append(&talk.root);
     let bclamp = adw::Clamp::builder().maximum_size(808).tightening_threshold(808).child(&bottom).build();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    column.append(&stack);
+    let toasts_here = adw::ToastOverlay::new();
+    toasts_here.set_child(Some(&stack));
+    column.append(&toasts_here);
     let foot = crate::motion::Soft::new(&bclamp);
     column.append(&foot);
     // on the first screen what you type is in the middle; in a conversation it's at the foot
@@ -2089,7 +2119,12 @@ pub fn build(app: &adw::Application, opts: Options) {
     let open = Rc::new(RefCell::new(opts.open.clone().unwrap_or_else(panel_open_from_settings)));
     let o2 = open.clone();
     let remember = opts.open.is_none();
+    let of = Rc::downgrade(&slot);
     let on_toggle: Rc<dyn Fn(&'static str, bool)> = Rc::new(move |name, is_open| {
+        // (what is only drawn while it can be seen is drawn at once, not when it is looked at next)
+        if let Some(sh) = of.upgrade().filter(|_| is_open).and_then(|s| s.borrow().clone()) {
+            crate::next(move || show_numbers(&mut sh.borrow_mut()));
+        }
         let mut o = o2.borrow_mut();
         o.retain(|x| x != name);
         if is_open {
@@ -2242,6 +2277,10 @@ pub fn build(app: &adw::Application, opts: Options) {
     let above = gtk::Overlay::builder().child(&outer).build();
     above.add_css_class(crate::viewer::STAGE);
     toasts.set_child(Some(&above));
+    // (one that was said on the first screen makes room for the message box when that comes down)
+    let lifts = |s: &gtk::Stack, t: &adw::ToastOverlay| if s.visible_child_name().as_deref() == Some("chat") { t.add_css_class("over-talk") } else { t.remove_css_class("over-talk") };
+    lifts(&stack, &toasts);
+    stack.connect_visible_child_name_notify(glib::clone!(#[weak] toasts, move |s| lifts(s, &toasts)));
     let whole = crate::motion::Soft::new(&toasts);
     whole.add_css_class("melts");
     window.set_content(Some(&whole));
@@ -2255,7 +2294,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     INPUT.with(|i| i.replace(Some(input.clone())));
     show_where_the_keys_are(&window, &scroller);
     let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), stop_room, talk_view,
-                  status, meter, belt, vitals, fresh, toasts, scope_btn, scope, access_btn, access, plan: plan_btn.clone(), plan_word, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
+                  status, meter, belt, vitals, fresh, toasts, toasts_here, scope_btn, scope, access_btn, access, plan: plan_btn.clone(), plan_word, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
                   speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them

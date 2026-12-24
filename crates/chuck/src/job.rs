@@ -521,6 +521,7 @@ Just say what you want. While Chuck works, type to tell it more; Ctrl-C or /stop
   /model [name]            the models on your account, or choose one
   /plan [what]             plan it first: how it would be done, and nothing is changed until you say yes
   /effort [level]          how hard the AI thinks in this chat: auto, off, low, medium, high, max
+  /cost                    what was spent, day by day; /cost day 2 stops at $2 a day
   /diff                    what the last job that changed a project changed in it
   /undo                    put every file back as it was before the last job that changed one
   /skills [name]           the how-tos Chuck has, or what one says
@@ -612,6 +613,12 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
                         eprintln!("From now on: {}. {}.", e.name(), e.what());
                     }
                     None => crate::connect::effort_list(se.effort),
+                }
+                continue;
+            }
+            "/cost" => {
+                if let Err(e) = crate::cost::cmd(&list(rest)) {
+                    eprintln!("chuck: {e}");
                 }
                 continue;
             }

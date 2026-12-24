@@ -185,10 +185,20 @@ impl State {
 
     /// What was said and done as far as entry `at`, as a conversation of its own to go on in. This one stays as it is.
     pub(super) fn branch(&mut self, at: usize, shared: &Shared) {
+        self.branch_to(Some(at), shared);
+        self.toast(&format!("Go on here. The first one stays as it is: this is “{}”", self.saved.name));
+        self.ui.input.grab_focus();
+    }
+
+    /// (None: nothing of it, only the folder.)
+    pub(super) fn branch_to(&mut self, at: Option<usize>, shared: &Shared) {
         self.save();
-        let taken: Vec<String> = chat::list(400).into_iter().map(|l| l.title).collect();
-        let mut new = self.saved.until(at);
-        new.name = chat::another(&self.saved.title(), &taken);
+        let mut new = Saved { folder: self.saved.folder.clone(), plan_first: self.saved.plan_first, ..Saved::fresh() };
+        if let Some(at) = at {
+            let taken: Vec<String> = chat::list(400).into_iter().map(|l| l.title).collect();
+            new = self.saved.until(at);
+            new.name = chat::another(&self.saved.title(), &taken);
+        }
         self.step_aside();
         (self.saved, self.kept) = (new, chat::Kept::default());
         self.file = chat::file_for(&self.folder, &self.saved);
@@ -198,7 +208,6 @@ impl State {
         self.panel.restore(&self.saved.progress);
         self.show(shared);
         refresh_chats(self, shared);
-        self.toast(&format!("Go on here. The first one stays as it is: this is “{}”", self.saved.name));
         self.ui.input.grab_focus();
     }
 

@@ -259,7 +259,7 @@ fn one(t: &Task, model: Arc<dyn ChatModel>, cfg: &RuntimeConfig, usd: f64, dir: 
     let cfg = RuntimeConfig {
         access: chuck_sandbox::Access::Guarded, memory: None, mcp: None, web: None, browser: None, checkpoints: None, resume_dir: None, audit: None, persist: false,
         store: dir.with_extension("store"), outage_wait: Duration::from_secs(20), cmd_timeout: Duration::from_secs(60),
-        job_quota: chuck_core::Quota { usd: Some(usd), seconds: Some(LONGEST), ..cfg.job_quota }, ..cfg.clone()
+        job_quota: chuck_core::Quota { usd: Some(usd), seconds: Some(LONGEST), ..cfg.job_quota }, second: None, ..cfg.clone()
     };
     let (tx, rx) = std::sync::mpsc::channel();
     let mut job = Job::new(t.ask, dir);

@@ -200,7 +200,7 @@ impl LeadRun<'_> {
             return Err(format!("[not done: to {what} needs the user's yes, and nobody is here to give it. They can say yes for good: Settings › Jobs › Read my mail and calendar \
                 (or `chuck access mail on`). Tell them, and do what can be done without it]"));
         };
-        let near = chuck_model::is_near(self.ctx.model.base());
+        let near = chuck_model::is_near(self.ctx.model.base()) && self.ctx.cfg.second.as_ref().is_none_or(|s| chuck_model::is_near(&s.base));
         let why = if near { "to do this job; it stays on this computer. Yes holds for this job, and Settings can allow it for good" }
                   else { "to do this job; what it reads goes to your AI service like the rest of the job. Yes holds for this job, and Settings can allow it for good" };
         match ask(&Need { what, why, outside: &[], critical: false, always: "" }) {

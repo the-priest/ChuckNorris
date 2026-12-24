@@ -301,6 +301,11 @@ fn seen(b: &gtk::Button, on: &gtk::Widget) -> Option<graphene::Rect> {
 /// The class of the overlay in the window that it is shown on.
 pub const STAGE: &str = "stage";
 
+/// Is one shown on this?
+pub fn is_open(stage: &gtk::Widget) -> bool {
+    stage.has_css_class(STAGE) && stage.first_child().is_some_and(|under| under.next_sibling().is_some())
+}
+
 fn stage(w: &impl IsA<gtk::Widget>) -> Option<gtk::Overlay> {
     let mut at = w.as_ref().parent();
     while let Some(x) = at {

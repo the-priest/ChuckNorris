@@ -42,6 +42,8 @@ pub enum Entry {
     Videos { query: String, items: Vec<Video> },
     /// The end of a turn: how long it took to the answer above, and what it cost.
     Worked { secs: u64, usd: f64 },
+    /// What was asked changed this folder: the point that has it as it was before.
+    Before { folder: String, sha: String },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -216,7 +218,7 @@ pub fn markdown(s: &Saved) -> String {
                 }
                 out.push('\n');
             }
-            Entry::Worked { .. } => {}
+            Entry::Worked { .. } | Entry::Before { .. } => {}
             Entry::Browser(b) => {
                 out.push_str(&format!("> **BROWSER** {} ({}×{}, {} JS error{})\n", b.url, b.size.0, b.size.1, b.errors.len(),
                                       if b.errors.len() == 1 { "" } else { "s" }));
@@ -241,7 +243,9 @@ impl Saved {
 
     /// As far as entry `at`: what was said and done up to there, for a conversation of its own.
     pub fn until(&self, at: usize) -> Saved {
-        let entries = &self.entries[..(at + 1).min(self.entries.len())];
+        // (with what belongs to that answer: how long it took, and what was there before)
+        let more = self.entries.iter().skip(at + 1).take_while(|e| matches!(e, Entry::Worked { .. } | Entry::Before { .. })).count();
+        let entries = &self.entries[..(at + 1 + more).min(self.entries.len())];
         let turn = |before: usize, text: &str| self.history[..before].iter().rposition(|(who, t)| who == "user" && !text.trim().is_empty() && t.trim_start().starts_with(text.trim()));
         let said = |e: &Entry| if let Entry::User { text } = e { Some(text.clone()) } else { None };
         // what the AI is told of: less what was asked after it (the last time those words were said is the last time they are there)
@@ -318,7 +322,7 @@ impl Saved {
     pub fn empty(&self) -> bool {
         self.name.trim().is_empty() && !self.entries.iter().any(|e| match e {
             Entry::User { text } => !text.starts_with('/'),
-            Entry::Card { .. } | Entry::Note { .. } | Entry::Pasted { .. } | Entry::Worked { .. } => false,
+            Entry::Card { .. } | Entry::Note { .. } | Entry::Pasted { .. } | Entry::Worked { .. } | Entry::Before { .. } => false,
             _ => true,
         })
     }

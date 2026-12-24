@@ -120,6 +120,13 @@ pub fn local_stamp(fmt: &str) -> String {
     stamp_at(now as i64, fmt)
 }
 
+/// "Tue 22 Dec", in English wherever this computer is.
+pub fn day(at: i64) -> String {
+    let of = |f: &str| stamp_at(at, f).parse::<usize>().unwrap_or(0);
+    format!("{} {} {}", ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][of("%w") % 7], of("%d"),
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(of("%m") + 11) % 12])
+}
+
 pub fn stamp_at(secs: i64, fmt: &str) -> String {
     let t = secs as _;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };

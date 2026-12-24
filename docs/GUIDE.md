@@ -275,6 +275,19 @@ Right-click an answer and take "Go on from here in a new conversation" (or say `
 one knows all that was said up to there and nothing after it, and the first one stays as it is. The files are the same for
 both: what one of them changes, the other finds changed.
 
+### Back to before a message
+
+Right-click something you asked and take "Go back to before this…". A new conversation ends right before it, and what you asked
+is in the message box again, to be said differently. If Chuck changed files after it, you are asked whether they go back as
+well. The old conversation stays, and so does the state the files were in: it is the newest point under **Go back to**, on the right.
+
+### What it costs
+
+**Spending**, on the right, has today, this month and a bar for each of the last 14 days; Settings › Jobs › Spending has 30 of
+them, and the limits: for one job, a day, a month. Chuck stops at them and says so. In a terminal it is `chuck cost`, and
+`chuck cost day 2` for a limit of $2 a day. What is shown is worked out from the tokens your service reports and its list
+prices: the bill of the service is what counts.
+
 ### Files, by name
 
 Type `@` and the files of the folder you work in come up, the last ones you changed first. A few letters of the name are
@@ -325,6 +338,18 @@ in the next.
 
 Say something while it thinks, and it hears that at once: its thought so far is kept, and it goes on with what you said in mind. Saying
 *stop* stops it, as Esc does.
+
+### A second AI
+
+Settings › AI › A second AI. It can be another service, another model of the same one, or a model on this computer. Until it is needed, it is
+told nothing and costs nothing. Then it reads what the job has read, so choose one you trust as much as the first.
+
+- **It takes over while the first can't answer**: its service is down, the account is empty, the key is no longer good. The job goes on in the
+  same conversation, and you are told why and what to do. The first is tried again every few minutes and gets the work back as soon as it answers.
+- **It gives advice when the first gets stuck.** It looks at the job for itself, without the first one's assumptions, and says what it thinks the
+  cause is and what it would do. The first then starts over with that. Reviews of the work (`review`) are done by it, too.
+
+Each of the two can be turned off. In a terminal: `chuck second openrouter claude`, `chuck second for advice`, `chuck second off`.
 
 ### Is the AI good enough?
 
@@ -387,6 +412,8 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
 | `chuck --plan "move the shop to PostgreSQL"` | how it would do it, and only on your yes it does (`/plan` in a conversation) |
 | `chuck effort [LEVEL]` | how hard it thinks, from now on |
+| `chuck cost`, `chuck cost day 2` | what was spent, day by day; to stop at $2 a day (or `month`, `job`, and `off`) |
+| `chuck second [SERVICE [MODEL]]` | a second AI, for when the first can't answer or gets stuck (`chuck second off`: none) |
 | `chuck continue` | carry on a job |
 | `chuck diff` · `chuck rewind` | what the last job changed in a folder · put it back |
 | `chuck kept` | what it deleted or wrote over elsewhere: bring it back |

@@ -210,8 +210,9 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
             let machine = ["dconf", "GSettings", "portal", "theme", "Vulkan", "EGL", "GLX", "accessibility", "a11y", "ibus", "Locale not supported", "session bus", "D-Bus", "DBus", "dbus", "DBUS", "settings schema", "Failed to launch handler"];
             // GTK's own: a menu whose place is beside the screen, what it draws again before it's laid out, its cursor, and a window
             // that is dragged with nobody to manage it (GTK does that itself then, and loses count of what is pressed). And a tooltip
-            // that asks one of GTK's own menus, as text fields have, for its place when it's closed (`mouse` looks after Chuck's)
-            let gtks = ["gdk_monitor_get_geometry", "GDK_IS_SURFACE (surface)' failed", "without a current allocation", "unexpected blinking", "Broken accounting of active state"].iter().any(|m| said.contains(m));
+            // that asks one of GTK's own menus, as text fields have, for its place when it's closed (`mouse` looks after Chuck's).
+            // And its file chooser: a home without bookmarks, and a drive that doesn't say how much room it has
+            let gtks = ["gdk_monitor_get_geometry", "GDK_IS_SURFACE (surface)' failed", "without a current allocation", "unexpected blinking", "Broken accounting of active state", "gtk-3.0/bookmarks", "Failed to measure available space"].iter().any(|m| said.contains(m));
             if !gtks && !machine.iter().any(|m| said.contains(m)) {
                 let at = n2.lock().unwrap().clone();
                 eprintln!("{level:?} after {at}: {said}");

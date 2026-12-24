@@ -257,8 +257,9 @@ fn the_oldest_kind_answers_on_one_line_held_open() {
     let (at, _) = site(move |q, s| {
         if q.path == "/sse" && q.method == "GET" {
             stream(s, "");
-            let _ = write!(s, ": hello\n\nevent: endpoint\ndata: /messages?session=9\n\n");
+            // (known before it is told where to write to: it does so at once)
             *l2.lock().unwrap() = s.try_clone().ok();
+            let _ = write!(s, ": hello\n\nevent: endpoint\ndata: /messages?session=9\n\n");
             std::thread::sleep(Duration::from_secs(30));
             return;
         }
@@ -529,4 +530,29 @@ fn who_signs_people_in_has_to_be_who_it_says() {
     };
     m.sign_in("far", &Hands { show: &show, typed: &|| ended.lock().unwrap().take(), stop: &|| false }).unwrap();
     assert_eq!(m.status()[0].state, State::Running);
+}
+
+/// It hangs up after each answer without saying so beforehand, as many small servers do: no message is ever sent down a line it is just closing.
+#[test]
+fn a_server_that_hangs_up_unannounced_is_heard_every_time() {
+    let d = tmp("hangs-up");
+    let (at, seen) = site(|q, s| {
+        let v = q.json();
+        let r = match q.asks().as_str() {
+            "server/discover" => return js(s, "404 Not Found", "", json!({})),
+            "initialize" => ok(&v["id"], json!({"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "curt", "version": "1"}})),
+            "tools/list" => ok(&v["id"], json!({"tools": [{"name": "echo"}]})),
+            "tools/call" => ok(&v["id"], text("said")),
+            _ => json!({}),
+        };
+        let b = r.to_string();
+        let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{b}", b.len());
+        std::thread::sleep(Duration::from_millis(30));
+    });
+    let s = reach(&at, &d).unwrap();
+    for n in 0..40 {
+        assert_eq!(s.call("echo", json!({"n": n}), T).map(|r| r.text).map_err(|e| e.to_string()), Ok("said".to_string()), "call {n}");
+    }
+    assert_eq!(seen.lock().unwrap().iter().filter(|q| q.asks() == "tools/call").count(), 40, "and each is asked once");
+    s.stop();
 }

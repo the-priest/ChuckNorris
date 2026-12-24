@@ -1,5 +1,28 @@
 # Changelog
 
+## 19.21.0
+
+- **A second AI**, if you like: Settings › AI › A second AI, or `chuck second openrouter` in a terminal. Another service, another model of the same one, or one on this computer.
+  It takes over in the middle of a job while the first can't answer: the service is down, the account is empty, the key is no longer good. You are told which and what to do, and
+  the first gets the work back when it answers again. Until now such a job waited, or ended.
+- And when the first gets stuck, the second is asked: it looks at the job for itself and says what it takes for the cause, and the first starts over with that. Reviews of the work
+  are done by it, too. Until one of these happens it is told nothing and costs nothing.
+- Settings shows what the chosen model costs, and the name of the one Chuck chose in full.
+- `chuck models` no longer shows a price for a model that runs on your own computer.
+- **Go back to before a message.** Right-click something you asked, then "Go back to before this…": what you asked is in the message box again, to be said differently, in a conversation that
+  ends right before it. If Chuck changed files after it, you choose whether they go back, too. The conversation you came from stays as it is, and so does the state the files were in.
+- **What it cost, day by day.** A bar for each day under Settings › Jobs › Spending (30 days) and in the panel on the right (14); point at one to see the day. In a terminal `chuck cost`,
+  or `/cost` in a chat. `chuck cost day 2` stops at $2 a day, `month` and `job` work the same, `off` takes a limit away.
+- "Spending" and "Commands" on the right stayed empty for up to ten seconds when you opened them while Chuck had nothing to do.
+- The little notices that come up for a moment stand above the message box now, not on its buttons.
+- **An AI that got stuck and started over had forgotten you.** What you said while it worked, your answers to its questions, a picture you gave and all that was said before the
+  job were gone, and only the request itself was left. It has all of it now, and what you said no to as well.
+- **A check can't be talked into passing.** `pytest || true` and `make test || echo failed` counted as passed whatever the tests said, and so did `curl …; kill $server` and
+  `make test; echo done`: only the last word of such a line was looked at. The first two are run without their excuse now, and the others end as the check itself did.
+- A goal with a name like `Parser::new` in it was cut off at the colons, and its check with it.
+- "These will be deleted: … Shall I?" listed the files as if they were answers to choose from. It is a question now.
+- A tool server on the web that closes the line after each answer was sometimes "cut off" in the middle of a job.
+
 ## 19.20.0
 
 - **Your services, as tools for Chuck.** Settings › Tools › Tool servers: choose one of the well-known ones (Notion, Todoist, Canva, Calendly, GitLab, Stripe and

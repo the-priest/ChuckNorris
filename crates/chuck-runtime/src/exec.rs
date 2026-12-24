@@ -319,7 +319,7 @@ pub fn proves_nothing(cmd: &str) -> bool {
     !segs.is_empty() && segs.iter().all(|s| {
         let mut w = s.split_whitespace();
         match w.next() {
-            Some("true" | ":" | "echo" | "printf" | "sleep" | "pwd" | "date" | "whoami") => true,
+            Some("true" | ":" | "echo" | "printf" | "sleep" | "pwd" | "date" | "whoami" | "cd" | "set") => true,
             Some("exit") => matches!(w.next(), None | Some("0")),
             _ => false,
         }
@@ -340,7 +340,11 @@ pub fn parse_criteria(body: &str) -> Vec<(String, Option<String>)> {
         if l.is_empty() || l.to_lowercase().starts_with("criteria") {
             return None;
         }
-        Some(match l.split_once("::") {
+        // (`Parser::new works :: verify: cargo test`: the name in it isn't where the check begins)
+        static CHECK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let check = CHECK.get_or_init(|| regex::Regex::new(r"::\s*verify\b|\s::\s|::\s").expect("valid regex"));
+        let at = check.find_iter(l).max_by_key(|m| (m.as_str().ends_with("verify"), m.as_str().starts_with(char::is_whitespace), m.start()));
+        Some(match at.map(|m| (&l[..m.start()], l[m.start()..].trim_start().trim_start_matches(':'))) {
             Some((t, v)) => {
                 let v = v.trim();
                 let v = v.strip_prefix("verify:").or_else(|| v.strip_prefix("verify")).unwrap_or(v).trim();
@@ -1344,9 +1348,22 @@ impl<'a> Exec<'a> {
                 res.feedback.push("[snag noted — carry on]".into());
             }
             "criteria" => {
-                // verify commands as the gate compares them (no redundant `cd <folder> &&`)
-                let items: Vec<(String, Option<String>)> = parse_criteria(&t.body).into_iter()
-                    .map(|(c, v)| (c, v.map(|v| as_checked(&v, self.root)))).collect();
+                // verify commands as the gate compares them (no redundant `cd <folder> &&`), and such as can fail
+                let mut notes = Vec::new();
+                let items: Vec<(String, Option<String>)> = parse_criteria(&t.body).into_iter().map(|(c, v)| {
+                    let v = v.map(|v| match crate::proof::honest(&v) {
+                        Some((is, out)) => {
+                            notes.push(format!("\"{}\" is checked with `{is}`: with `{out}` after it, it would say yes whatever happens", clip(&c, 80)));
+                            is
+                        }
+                        None => v,
+                    });
+                    let hollow = v.as_deref().filter(|v| proves_nothing(v)).map(str::to_string);
+                    if let Some(v) = &hollow {
+                        notes.push(format!("`{v}` can't fail, so it doesn't check \"{}\": link something that can with `for cN`", clip(&c, 80)));
+                    }
+                    (c, v.filter(|_| hollow.is_none()).map(|v| as_checked(&v, self.root)))
+                }).collect();
                 if items.is_empty() {
                     res.feedback.push("[criteria: none given — one per line: `- <criterion> :: verify: <command>`]".into());
                     return;
@@ -1361,6 +1378,7 @@ impl<'a> Exec<'a> {
                     .map(|(c, ev)| (c.id.to_string(), c.text, c.verify, ev)).collect() });
                 self.act("criteria", "", true, &list.join(" · "));
                 res.feedback.push(format!("[criteria accepted — link evidence with `for cN`:\n{}]", list.join("\n")));
+                res.feedback.extend(notes.into_iter().map(|n| format!("[{n}]")));
             }
             other => res.lead_calls.push(LeadCall { tag: other.into(), arg: arg.into(), body: t.body.clone() }),
         }
@@ -1960,6 +1978,15 @@ mod tests {
         let c = parse_criteria("- parser takes empty input :: verify: `pytest -q tests/p.py`\n- docs updated\n");
         assert_eq!(c, vec![("parser takes empty input".into(), Some("pytest -q tests/p.py".into())),
                            ("docs updated".into(), None)]);
+        // a name with `::` in it isn't where the check begins
+        for (line, text, check) in [
+            ("- Parser::new takes \"\" :: verify: cargo test parser::new", "Parser::new takes \"\"", Some("cargo test parser::new")),
+            ("std::fmt works for it", "std::fmt works for it", None), ("a::b is gone :: ! grep -rq a::b src", "a::b is gone", Some("! grep -rq a::b src")),
+            ("it builds ::verify: make", "it builds", Some("make")), ("it builds:: make", "it builds", Some("make")), ("it builds :: make x :: y", "it builds :: make x", Some("y")),
+            ("c++ std::sort::it::", "c++ std::sort::it::", None),
+        ] {
+            assert_eq!(parse_criteria(line), vec![(text.to_string(), check.map(str::to_string))], "{line}");
+        }
     }
 
     #[test]
@@ -1976,10 +2003,10 @@ mod tests {
 
     #[test]
     fn hollow_verifications() {
-        for c in ["true", "echo ok", "echo done && exit 0", ":", "sleep 1; echo passed"] {
+        for c in ["true", "echo ok", "echo done && exit 0", ":", "sleep 1; echo passed", "cd build && echo ok", "set -e; echo fine"] {
             assert!(proves_nothing(c), "{c}");
         }
-        for c in ["pytest -q", "cargo test", "echo x | grep -q x", "test -f out.txt", "true && make check"] {
+        for c in ["pytest -q", "cargo test", "echo x | grep -q x", "test -f out.txt", "true && make check", "cd build && ctest"] {
             assert!(!proves_nothing(c), "{c}");
         }
     }

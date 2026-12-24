@@ -113,8 +113,8 @@ pub struct LeadRun<'a> {
     pub saved: bool,
     /// The conversation it is part of (`Job::thread`).
     pub thread: String,
-    /// Pictures the user gave with the request.
-    pub images: Vec<PathBuf>,
+    /// What the user gave and said beside the request itself: pictures, words while it worked, answers to its questions.
+    pub(crate) words: Vec<String>,
     asked_plan: bool,
     /// How often a finish waited for what its own reply hadn't seen yet.
     held_back: u8,
@@ -139,6 +139,8 @@ pub struct LeadRun<'a> {
     last_said: String,
     /// Something was done after them.
     done_since: bool,
+    /// How often another AI was asked in this job.
+    pub(crate) opinions: u32,
 }
 
 /// Forget lines typed before a question is shown: they don't answer it.
@@ -203,7 +205,8 @@ pub fn parse_ask(text: &str) -> (String, Vec<Choice>) {
         for mark in ["(recommended)", "[recommended]", "(Recommended)", "[Recommended]", "(RECOMMENDED)"] {
             s = s.replace(mark, "");
         }
-        let (label, why) = match s.split_once("::").or_else(|| s.split_once(" — ")).or_else(|| s.split_once(" -- ")) {
+        // (`std::sort` is a name)
+        let (label, why) = match s.split_once(" :: ").or_else(|| s.split_once(":: ")).or_else(|| s.split_once(" — ")).or_else(|| s.split_once(" -- ")) {
             Some((l, w)) => (l, w),
             None => (s.as_str(), ""),
         };
@@ -213,7 +216,9 @@ pub fn parse_ask(text: &str) -> (String, Vec<Choice>) {
         }
         options.push(Choice { label, why: why.trim().to_string(), recommended });
     }
-    if options.len() < 2 {
+    // (a list of what will be done, and then "Shall I?": those are no ways to choose from)
+    let last = text.trim_end().lines().last().unwrap_or("");
+    if options.len() < 2 || item(last).is_none() && yes_or_no(last) {
         return (text.trim().to_string(), Vec::new());
     }
     // One pick at most: the first marked.
@@ -225,6 +230,13 @@ pub fn parse_ask(text: &str) -> (String, Vec<Choice>) {
         seen |= o.recommended;
     }
     (question.join(" "), options)
+}
+
+/// A question a yes answers.
+fn yes_or_no(line: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(r"(?i)^\W*(?:(?:so|then|and)[, ]+)?(?:(?:shall|should|may|can|could) i\b|(?:do|would) you (?:want|like) me to\b|(?:is|are) (?:that|this|it|these|those|you)\b)|\b(?:ok(?:ay)?|go ahead|proceed|continue|agreed?|alright|all right|sounds? good|sure|yes or no)\s*\?\W*$").expect("valid regex"));
+    line.contains('?') && r.is_match(line) && !line.contains(" or ")
 }
 
 /// Which option an answer names: its number, or its label (in any case).
@@ -328,7 +340,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
-                  images: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false }
+                  words: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -484,6 +496,7 @@ impl<'a> LeadRun<'a> {
             return None;
         }
         said.iter().for_each(|s| self.grants.lock().unwrap().guard.said(s));
+        self.words.extend(said.iter().cloned());
         let shelf = crate::skills::Shelf::open(Some(&self.root));
         let room = crate::agent::room(self.ctx, &self.ctx.cfg.models.main);
         let more: Vec<String> = said.iter().filter(|s| !s.starts_with('/')).filter_map(|s| self.how_tos(&shelf, s, room)).collect();
@@ -680,7 +693,7 @@ impl<'a> LeadRun<'a> {
         }
         // What the Lead does when nobody answers: its own pick, else the first.
         let fallback = options.iter().find(|o| o.recommended).or(options.first()).map(|o| o.label.clone());
-        self.ctx.events.emit(Event::Ask { id: self.id, question, options: options.clone() });
+        self.ctx.events.emit(Event::Ask { id: self.id, question: question.clone(), options: options.clone() });
         let go_on = match &fallback {
             Some(l) => format!("go with \"{l}\" if it can be undone, else with the most careful choice; say so in a line, and go on"),
             None => "make the most reasonable choice, say which, and go on".into(),
@@ -701,10 +714,11 @@ impl<'a> LeadRun<'a> {
             self.grants.lock().unwrap().guard.said(picked(a, &options).map_or(a, |o| &o.label));
         }
         match answer {
-            Some(a) => match picked(&a, &options) {
-                Some(o) => format!("[the user picked: {}]", o.label),
-                None => format!("[the user answered: {a}]"),
-            },
+            Some(a) => {
+                let said = picked(&a, &options).map_or(a.trim(), |o| &o.label).to_string();
+                self.words.push(format!("asked \"{}\", they said: {said}", clip(&question, 300)));
+                if picked(&a, &options).is_some() { format!("[the user picked: {said}]") } else { format!("[the user answered: {said}]") }
+            }
             None => format!("[no answer in {}: {go_on} — the user can still steer]",
                 if wait.as_secs() >= 120 { format!("{} minutes", wait.as_secs() / 60) } else {
                     format!("{} seconds", wait.as_secs()) }),
@@ -956,7 +970,7 @@ impl<'a> LeadRun<'a> {
             planning: self.planning, strangers, files, skills: self.skills.iter().map(|(n, _)| n.clone()).filter(|n| !n.contains(' ')).collect(),
             ask: gate.ask.clone(), folder: self.started_in.display().to_string(), thread: self.thread.clone(),
             work: (self.root != self.started_in).then(|| self.root.display().to_string()), convo, head, gate,
-            mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
+            said: self.words.clone(), mutated: self.mutated, checkpoint: self.first_checkpoint.clone(), why: why.to_string(), gaps: gaps.to_vec(),
             plan: self.held.plan.clone(), spent_usd: self.before.0 + usd, runs: self.before.1, saved_at: chuck_sandbox::now_secs() as f64,
         }
     }
@@ -981,10 +995,35 @@ impl<'a> LeadRun<'a> {
     /// Stuck, or given up in words: the job isn't over. A clean conversation
     /// with the request, what is really done, what is missing and what was
     /// tried — a model going in circles is freed by losing the circle.
-    fn fresh_start(&self, convo: &mut Convo, why: &str, tried: &[String], n: u32) {
+    fn fresh_start(&self, convo: &mut Convo, why: &str, tried: &[String], n: u32, advice: Option<&str>) {
+        let known = self.so_far(tried);
+        let (ask, known) = known.split_at(self.gate.lock().unwrap().ask.len());
+        let mut s = format!("{ask}\n\n[FRESH START {n}. You are in the middle of this job and got stuck ({why}). The work so far is \
+            kept; the conversation was cleared so you can think again.\n{known}");
+        if let Some(a) = advice {
+            s.push_str(&format!("\nAnother AI has looked at it with fresh eyes. It knows less of the job than you and can be wrong, so check what it says; but it isn't caught in \
+                what you were caught in:\n<advice>\n{a}\n</advice>\n"));
+        }
+        s.push_str("\nDon't repeat that. Look at how things are now, find the real cause (search the web for the exact error if there is \
+            one, and read what answers it), say it in a line `Cause: …`, and take a DIFFERENT approach. If it truly can't be done without the user — a decision, a login, something they must \
+            plug in — ```ask``` them for exactly that.]");
+        // (what was said in this conversation before the job stays: "the same for the other one" is about that)
+        convo.start_over(&s);
+    }
+
+    /// The request, what is really done, what is missing and what was tried.
+    pub(crate) fn so_far(&self, tried: &[String]) -> String {
         let g = self.gate.lock().unwrap();
-        let mut s = format!("{}\n\n[FRESH START {n}. You are in the middle of this job and got stuck ({why}). The work so far is \
-            kept; the conversation was cleared so you can think again.\n", g.ask);
+        let mut s = format!("{}\n", g.ask);
+        if !self.words.is_empty() {
+            s.push_str(&format!("\nWhat the user gave you with that and said since, oldest first (the newest counts most):\n{}\n",
+                self.words.iter().map(|w| format!("- {}", w.replace('\n', "\n  "))).collect::<Vec<_>>().join("\n")));
+        }
+        if !self.refused.is_empty() {
+            let mut no: Vec<&str> = self.refused.iter().map(String::as_str).collect();
+            no.dedup();
+            s.push_str(&format!("\nWhat they said no to (don't ask for it again):\n{}\n", no.iter().rev().take(8).map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n")));
+        }
         if !g.criteria.is_empty() {
             s.push_str("\nThe criteria (set, don't send them again) and what they still need:\n");
             for c in &g.criteria {
@@ -1011,15 +1050,7 @@ impl<'a> LeadRun<'a> {
         if !tried.is_empty() {
             s.push_str(&format!("\nWhat was tried last, and didn't finish it:\n{}\n", tried.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")));
         }
-        s.push_str("\nDon't repeat that. Look at how things are now, find the real cause (search the web for the exact error if there is \
-            one, and read what answers it), say it in a line `Cause: …`, and take a DIFFERENT approach. If it truly can't be done without the user — a decision, a login, something they must \
-            plug in — ```ask``` them for exactly that.]");
-        drop(g);
-        let system = convo.msgs.first().cloned();
-        *convo = Convo::with_history("", &[], &s);
-        if let Some(sys) = system {
-            convo.msgs[0] = sys;
-        }
+        s
     }
 
     /// The Lead's whole run.
@@ -1274,7 +1305,7 @@ impl<'a> LeadRun<'a> {
                     },
                 }
             }
-            let doubted = self.doubted;
+            let (doubted, words) = (self.doubted, self.words.len());
             let hold = if ctx.cfg.find_cause { self.guesses.hold(&reply) } else { None };
             // a reply that opens a project and goes on writes the rest there: it runs in parts, one after each ```folder```
             let mut r = StepResult::default();
@@ -1574,7 +1605,8 @@ impl<'a> LeadRun<'a> {
                 }
                 // not done is not over: again, from what is known
                 ctx.events.emit(Event::Step { id: self.id, text: format!("Not finished: starting again with another approach ({})", clip(&why, 160)) });
-                self.fresh_start(&mut convo, &why, &tried, fresh);
+                let advice = self.opinion(&why, &tried);
+                self.fresh_start(&mut convo, &why, &tried, fresh, advice.as_deref());
                 (progress, nudged, gate_nudged, think_next, wrong) = (Progress::default(), 0, false, true, 0);
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
                 self.autosave();
@@ -1595,6 +1627,10 @@ impl<'a> LeadRun<'a> {
             }
             // (what stood before the circle was done)
             notes.extend(told.filter(|t| !notes.contains(t)));
+            // what they answered is theirs: it outlasts the results it came with (see `Convo::drop`)
+            if let Some(answers) = self.words.get(words..).filter(|w| !w.is_empty()) {
+                notes.push(format!("{USER_SPOKE}: {}]", answers.join(" / ")));
+            }
             if !fb.is_empty() {
                 notes.insert(0, crate::agent::tool_results(&crate::make::hide(&self.keys, fb.join("\n\n"))));
             }
@@ -1776,6 +1812,17 @@ mod tests {
         // a hyphen inside a label is not the separator
         let (_, o) = parse_ask("- single-file page :: one file\n- multi-file app :: split by job");
         assert_eq!(o[0].label, "single-file page");
+        // nor are the colons of a name
+        let (_, o) = parse_ask("Which one?\n- std::sort :: comes with it\n- boost::sort::pdqsort — faster\n- my::own");
+        assert_eq!(o.iter().map(|c| (c.label.as_str(), c.why.as_str())).collect::<Vec<_>>(), [("std::sort", "comes with it"), ("boost::sort::pdqsort", "faster"), ("my::own", "")]);
+        // a list of what is to happen, and then whether it may
+        for end in ["Shall I delete them?", "OK?", "Do you want me to go on?", "These go for good. Is that okay?", "So, should I?"] {
+            let (q, o) = parse_ask(&format!("I'd delete:\n- old.zip\n- older.zip\n{end}"));
+            assert!(o.is_empty() && q.contains("- old.zip\n- older.zip") && q.ends_with(end), "{q}");
+        }
+        for end in ["Which do you want?", "Shall I take the first or the second?", ""] {
+            assert_eq!(parse_ask(&format!("Two ways:\n- one\n- two\n{end}")).1.len(), 2, "{end}");
+        }
     }
 
     #[test]

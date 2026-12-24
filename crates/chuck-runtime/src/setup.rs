@@ -2,7 +2,8 @@
 //! budgets, the folder's access, the ledgers — the same for `chuck run` and
 //! the window, so the two can never disagree.
 
-use crate::account::{account, get, Account};
+use crate::account::{account, account_of, get, put, Account};
+use crate::backup::{Ready, Second};
 use crate::RuntimeConfig;
 use chuck_core::{Models, Quota};
 use chuck_model::{fmt_usd, ChatModel, Effort, ModelError, Reasoning, Tuning};
@@ -310,6 +311,57 @@ pub fn lsp(s: &Settings) -> chuck_code::Manager {
     m
 }
 
+/// How long a conversation with `main` may be, in letters. (`silent`: it isn't asked itself.)
+fn holds(s: &Settings, account: &Account, client: &Arc<dyn ChatModel>, main: &str, silent: bool) -> usize {
+    let usual = if main.to_lowercase().contains("deepseek-v4") && !account.local() {
+        // a million tokens, and what is sent again costs next to nothing: it remembers the whole job
+        1_200_000
+    } else {
+        RuntimeConfig::default().context_chars
+    };
+    let said = if silent || s.map.contains_key("local_context") || !chuck_model::is_near(&account.base) { None } else { client.window(main) };
+    match said {
+        // (it says itself how much it holds)
+        Some(n) => (n as usize / 2 * 3).min(1_200_000),
+        // half its context for what it reads, the rest for what it writes (about three characters to a token)
+        None if account.local() => usual.min(crate::account::local_context(s) as usize / 2 * 3),
+        None => usual,
+    }
+}
+
+/// The user's second AI, as the settings name it: `second_service`, and `second_model` ("" for the best there);
+/// `second_goes_on` and `second_advises` say what it is for (both, unless turned off). Err: chosen, and why it can't be.
+pub fn second(s: &Settings) -> Result<Option<Second>, String> {
+    let Some(p) = s.str("second_service").and_then(chuck_model::provider) else { return Ok(None) };
+    let on = |k: &str| s.map.get(k).and_then(|v| v.as_bool()) != Some(false);
+    let first = account(s)?;
+    let its = account_of(s, p)?;
+    let mut one = s.clone();
+    one.set("provider", p.id.into());
+    if let Some(m) = s.str("second_model").map(str::trim).filter(|m| !m.is_empty()) {
+        put(&mut one, p.id, "model", m);
+    }
+    if first.tag() == its.tag() && models(&one) == models(s) {
+        return Err(format!("the second AI is the same as the first: choose another service, or another model of {}", p.name));
+    }
+    let (base, name) = (its.base.clone(), its.name().to_string());
+    let open = Box::new(move || {
+        let client = its.connect(&one);
+        let mut m = models(&one);
+        let (live, silent) = match live_models(&its, &client) {
+            Ok(l) => (l, false),
+            Err(e) if its.local() || matches!(e, ModelError::Unauthorized) => return Err(its.explain(&e)),
+            Err(_) => (Vec::new(), true),
+        };
+        settle(&mut m, &its, &live)?;
+        let chars = holds(&one, &its, &client, &m.main, silent);
+        Ok(Ready { model: client, models: m, chars })
+    });
+    let mut two = Second::new(first.name(), &name, &base, open);
+    (two.goes_on, two.advises) = (on("second_goes_on"), on("second_advises"));
+    Ok(Some(two))
+}
+
 /// Build a job's setup for `folder`. `max_usd`: a cap for this job (else
 /// the setting). Err: it can't start (no key, over a limit…).
 pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Result<Setup, String> {
@@ -317,11 +369,17 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     if let Some(p) = &s.problem {
         notes.push(p.clone());
     }
-    let (account, model) = shared_client(s)?;
-    let mut cfg = RuntimeConfig { models: models(s), ..RuntimeConfig::default() };
-    let mut silent = false;
+    let (account, mut model) = shared_client(s)?;
+    let two = second(s).unwrap_or_else(|e| {
+        notes.push(format!("no second AI this time: {e}"));
+        None
+    });
+    let mut cfg = RuntimeConfig { models: models(s), second: two.map(Arc::new), ..RuntimeConfig::default() };
+    // (it can begin with the second, when the first is away already)
+    let covered = cfg.second.as_ref().is_some_and(|x| x.goes_on);
+    let (mut silent, mut stood_in) = (false, None);
     let live = match live_models(&account, &model) {
-        Ok(l) if l.is_empty() && account.provider.id == "ollama" =>
+        Ok(l) if l.is_empty() && account.provider.id == "ollama" && !covered =>
             return Err("Ollama is running but has no model yet: run `ollama pull qwen3` (or any other), then try again".into()),
         Ok(l) => l,
         // busy with something else, or slow: it does without the list
@@ -330,25 +388,28 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
             Vec::new()
         }
         // nothing on this computer answers: said now, not after hours of waiting for it
-        Err(e) if account.local() || matches!(e, ModelError::Unauthorized) => return Err(account.explain(&e)),
-        Err(_) => Vec::new(),
+        Err(e) if (account.local() || matches!(e, ModelError::Unauthorized)) && !covered => return Err(account.explain(&e)),
+        Err(_) => {
+            silent = true;
+            Vec::new()
+        }
     };
-    notes.extend(settle(&mut cfg.models, &account, &live)?);
+    match settle(&mut cfg.models, &account, &live) {
+        Ok(n) => notes.extend(n),
+        // (nobody knows what models it has: the second does this job from its beginning)
+        Err(e) => match cfg.second.take().filter(|x| x.goes_on && live.is_empty()).map(|x| x.ready().map(|r| (r, x))) {
+            Some(Ok((r, x))) => {
+                notes.push(format!("{} isn't answering: {} at {} does this job", x.first, r.models.main, x.name));
+                (model, cfg.models, stood_in) = (r.model.clone(), r.models.clone(), Some(r.chars));
+            }
+            Some(Err(_)) if silent && account.local() => return Err(account.explain(&ModelError::Timeout)),
+            _ => return Err(e),
+        }
+    }
     if let Some(v) = account.from_env.filter(|_| s.str("provider").is_none()) {
         notes.push(format!("using {} with the key in {v} (`chuck setup` to choose another)", account.provider.name));
     }
-    if cfg.models.main.to_lowercase().contains("deepseek-v4") && !account.local() {
-        // a million tokens, and what is sent again costs next to nothing: it remembers the whole job
-        cfg.context_chars = 1_200_000;
-    }
-    let said = if silent || s.map.contains_key("local_context") || !chuck_model::is_near(&account.base) { None } else { model.window(&cfg.models.main) };
-    if let Some(n) = said {
-        // (it says itself how much it holds)
-        cfg.context_chars = (n as usize / 2 * 3).min(1_200_000);
-    } else if account.local() {
-        // half its context for what it reads, the rest for what it writes (about three characters to a token)
-        cfg.context_chars = cfg.context_chars.min(crate::account::local_context(s) as usize / 2 * 3);
-    }
+    cfg.context_chars = stood_in.unwrap_or_else(|| holds(s, &account, &model, &cfg.models.main, silent));
     // the tools as functions the API parses (off: every call written as a fenced block)
     cfg.native_tools = s.map.get("native_tools").and_then(|v| v.as_bool()).unwrap_or(false);
     cfg.debug = s.map.get("debug").and_then(|v| v.as_bool()).unwrap_or(false);

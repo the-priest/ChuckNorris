@@ -124,6 +124,19 @@ pub fn account_of(s: &Settings, p: &'static Provider) -> Result<Account, String>
 }
 
 impl Account {
+    /// What it is called in a sentence. (One of the user's own: where it is.)
+    pub fn name(&self) -> &str {
+        match self.provider.id {
+            "custom" => self.base.split("://").last().and_then(|b| b.split('/').next()).unwrap_or(&self.base),
+            _ => self.provider.name.split(" (").next().unwrap_or(self.provider.name),
+        }
+    }
+
+    /// What a model there costs, in words. (None: nothing, or it isn't known.)
+    pub fn price(&self, model: &str) -> Option<String> {
+        if chuck_model::is_near(&self.base) { None } else { chuck_model::price_words(model) }
+    }
+
     /// The computer it runs on is this one.
     pub fn local(&self) -> bool {
         is_local(&self.base)

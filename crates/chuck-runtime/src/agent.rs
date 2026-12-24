@@ -275,6 +275,14 @@ impl Convo {
         self.push("assistant", text);
     }
 
+    /// The same conversation up to the task, which is told anew: what came of it so far is in what it is told.
+    pub(crate) fn start_over(&mut self, task: &str) {
+        let task = chuck_tools::defang(task);
+        self.msgs.truncate(self.head);
+        self.msgs.push(json!({"role": "user", "content": task}));
+        (self.first, self.trimmed, self.elided, self.other_way) = (task, 0, 0, false);
+    }
+
     /// Takes back everything from this reply on (the last message that says exactly that).
     pub(crate) fn back_before(&mut self, reply: &str) {
         if let Some(at) = self.msgs.iter().rposition(|m| m["role"] == "assistant" && m["content"].as_str() == Some(reply)).filter(|at| *at > self.head) {
@@ -472,6 +480,9 @@ struct AgentSink<'a> {
     /// How much of its words has been shown, and when.
     typed: usize,
     typed_at: Option<std::time::Instant>,
+    /// There is another AI to go on with: this one isn't waited for as long. Why it was given up.
+    other: bool,
+    given_up: Option<String>,
 }
 
 /// Its thoughts about one step, over as many calls as they take.
@@ -549,9 +560,8 @@ pub fn within_limits(ctx: &Ctx, id: AgentId) -> Result<(), String> {
 /// What a call cost, wherever it counts: the job, the day and month, the window.
 /// What it cost. A model on a machine of the user's own costs nothing, whatever its name costs elsewhere. One without a
 /// known price is counted as [`chuck_model::UNKNOWN`], and that is said once: or no spending limit would ever hold it.
-fn dollars(ctx: &Ctx, id: AgentId, usage: &Usage, model: &str) -> f64 {
+fn dollars(ctx: &Ctx, id: AgentId, base: &str, usage: &Usage, model: &str) -> f64 {
     static SAID: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
-    let base = ctx.model.base();
     if !base.is_empty() && chuck_model::is_near(base) {
         return 0.0;
     }
@@ -798,6 +808,12 @@ impl Sink for AgentSink<'_> {
             Notice::Retrying { attempt, why } => {
                 // (it begins its thought anew)
                 self.mind.watch = Watch::default();
+                // (too many requests: a moment is all it takes)
+                let busy = why == ModelError::RateLimited.why();
+                if self.other && !busy && (attempt >= 2 || self.t0.elapsed() > Duration::from_secs(60)) {
+                    self.given_up = Some(why);
+                    return;
+                }
                 format!("Trying again ({attempt}): {why}")
             }
             Notice::OptionDropped(o) => format!("The AI's service doesn't take `{o}`: sent without it"),
@@ -807,7 +823,7 @@ impl Sink for AgentSink<'_> {
         self.ctx.events.emit(Event::Notice { id: self.id, text });
     }
     fn should_stop(&self) -> bool {
-        self.stuck.is_some() || self.lost.is_some() || self.wrote == 0 && self.heard.is_some_and(|h| h()) || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
+        self.stuck.is_some() || self.lost.is_some() || self.given_up.is_some() || self.wrote == 0 && self.heard.is_some_and(|h| h()) || self.ctx.stop.load(Ordering::Relaxed) || self.ctx.kernel.should_stop(self.id)
     }
 }
 
@@ -883,10 +899,23 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
     let mut filtered = false;
     // how often the conversation was found too long for this model
     let mut shorter = 0;
+    let first_model = model;
     // how often it went round in circles, and how often a reply was used up before it said a word
     let (mut circles, mut mute) = (0, 0);
     loop {
         within_limits(ctx, id).map_err(Halt::Killed)?;
+        // who answers just now: the first, or the one that goes on for it
+        let stand_in = ctx.cfg.second.as_ref().and_then(|s| s.now());
+        let its_name = stand_in.as_ref().map(|r| crate::backup::Second::instead(r, &ctx.cfg.models, first_model));
+        let (client, model) = (stand_in.as_ref().map_or(&ctx.model, |r| &r.model), its_name.as_deref().unwrap_or(first_model));
+        if let Some(r) = &stand_in {
+            let most = FITS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(model).copied()).unwrap_or(usize::MAX).min(r.chars);
+            if msgs.iter().map(|m| m["content"].as_str().map_or(0, str::len)).sum::<usize>() > most {
+                let mut c = Convo::restore(std::mem::take(&mut msgs), convo.head());
+                c.fit(most);
+                msgs = c.msgs;
+            }
+        }
         loop {
             if ctx.stop.load(Ordering::Relaxed) {
                 return Err(Halt::Stopped);
@@ -933,19 +962,40 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
         let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, mind, lost: None, heard,
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
                                    live: None, live_at: None, fenced_write: false,
-                                   tags: if first { tags } else { &[] }, typed: 0, typed_at: None };
-        let r = chuck_model::chat_interruptible(&ctx.model, &req, &mut sink);
+                                   tags: if first { tags } else { &[] }, typed: 0, typed_at: None,
+                                   other: stand_in.is_none() && ctx.cfg.second.as_ref().is_some_and(|s| s.goes_on), given_up: None };
+        let r = chuck_model::chat_interruptible(client, &req, &mut sink);
         if sink.live.is_some() {
             sink.live_file(true); // the file as the reply left it
         }
         ctx.kernel.release(id);
         let ended = |r: &Result<chuck_model::Outcome, ModelError>| matches!(r, Err(ModelError::Stopped)) && !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id);
         let lost = sink.lost.take().filter(|_| ended(&r));
+        let r = match sink.given_up.take() {
+            Some(why) if ended(&r) => Err(ModelError::Network(why)),
+            _ => r,
+        };
+        // it can't answer: another AI goes on for it, when there is one
+        if let (Err(e), Some(other)) = (&r, ctx.cfg.second.as_ref().filter(|_| lost.is_none() && sink.stuck.is_none())) {
+            let a_moment = matches!(e, ModelError::RateLimited) && outage < Duration::from_secs(30).min(ctx.cfg.outage_wait / 2);
+            if stand_in.is_none() {
+                if let Some(said) = if a_moment { None } else { other.take_over(e) } {
+                    sink.mind.watch = Watch::default();
+                    ctx.events.emit(Event::Typing { id, text: String::new() });
+                    ctx.events.emit(Event::Notice { id, text: said });
+                    continue;
+                }
+            } else if (e.transient() || crate::backup::hard(e)) && other.failed(e) && !e.transient() {
+                continue;
+            }
+        } else if let Some(said) = ctx.cfg.second.as_ref().filter(|_| r.is_ok() && stand_in.is_none()).and_then(|s| s.back()) {
+            ctx.events.emit(Event::Step { id, text: said });
+        }
         // they spoke to it while it was thinking: heard now, and not when the thought is over
         if lost.is_none() && ended(&r) && sink.stuck.is_none() && sink.wrote == 0 && heard.is_some_and(|h| h()) {
             let usage = sink.so_far(&req);
             if usage.completion > 0 {
-                book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+                book(ctx, id, &usage, dollars(ctx, id, client.base(), &usage, &req.model));
             }
             let mut so_far = std::mem::take(&mut sink.mind.before);
             so_far.push_str("\n\n");
@@ -955,7 +1005,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
         // its thoughts went round in circles, or stopped making sense: it goes on from where they still did
         if let Some(l) = &lost {
             let usage = sink.so_far(&req);
-            book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+            book(ctx, id, &usage, dollars(ctx, id, client.base(), &usage, &req.model));
             sink.mind.turn(Some(l), keep);
             let who = ctx.kernel.ps(true).into_iter().find(|p| p.pid == id).map(|p| p.name).unwrap_or_default();
             let (why, says) = match l {
@@ -992,7 +1042,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
                     pattern).]");
                 if kept.trim().is_empty() && circles < 2 {
                     circles += 1;
-                    book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+                    book(ctx, id, &usage, dollars(ctx, id, client.base(), &usage, &req.model));
                     ctx.events.emit(Event::Step { id, text: "The AI got stuck repeating itself: stopped, and asked again".into() });
                     ctx.events.emit(Event::Typing { id, text: String::new() });
                     add_to_ask(&mut msgs, &note);
@@ -1018,7 +1068,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
                 // (what was already written is paid for, all the same)
                 let usage = sink.so_far(&req);
                 if usage.completion > 0 {
-                    book(ctx, id, &usage, dollars(ctx, id, &usage, &req.model));
+                    book(ctx, id, &usage, dollars(ctx, id, client.base(), &usage, &req.model));
                 }
                 // (what was already said was said: it stays, for you and for what comes after)
                 let said = chuck_tools::words_so_far(&format!("{text}{}", sink.got), tags);
@@ -1031,9 +1081,12 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
             }
             // the network or the API is down: a long job waits it out rather than giving up
             Err(e) if e.transient() && outage < ctx.cfg.outage_wait => {
+                // (it begins its thought anew)
+                sink.mind.watch = Watch::default();
                 let pause = Duration::from_secs(match outage.as_secs() { 0..=59 => 15, 60..=599 => 60, _ => 300 })
                     .min((ctx.cfg.outage_wait / 10).max(Duration::from_millis(100)));
-                ctx.events.emit(Event::Notice { id, text: format!("The AI's service isn't answering: {}. Trying again in {:.0} s; \
+                let other = ctx.cfg.second.as_ref().filter(|s| s.goes_on).and_then(|s| s.no_use()).map(|w| format!(", and {w}")).unwrap_or_default();
+                ctx.events.emit(Event::Notice { id, text: format!("The AI's service isn't answering: {}{other}. Trying again in {:.0} s; \
                     the job waits for it (Stop ends it)", chuck_core::evidence::clip(&e.why(), 120), pause.as_secs_f64()) });
                 ctx.kernel.note(id, "waiting for the API");
                 let until = std::time::Instant::now() + pause;
@@ -1076,10 +1129,13 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
                 filtered = true;
                 continue;
             }
-            Err(e) => return Err(Halt::Model(e.to_string())),
+            Err(e) => {
+                let other = ctx.cfg.second.as_ref().filter(|s| s.goes_on).and_then(|s| s.no_use()).map(|w| format!(" ({w})")).unwrap_or_default();
+                return Err(Halt::Model(format!("{e}{other}")));
+            }
         };
         let usage = out.usage.unwrap_or_else(|| Usage::estimate(req.sent_chars(), out.text.len()));
-        let usd = dollars(ctx, id, &usage, &out.model);
+        let usd = dollars(ctx, id, client.base(), &usage, &out.model);
         book(ctx, id, &usage, usd);
         if out.was_cut() && out.text.trim().is_empty() && out.calls.is_empty() {
             // a thought longer than one reply, or one the line broke off in the middle of: it goes on in the next

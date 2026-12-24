@@ -5,6 +5,7 @@
 #[macro_use]
 mod out;
 mod connect;
+mod cost;
 mod devices;
 mod edit;
 mod job;
@@ -78,6 +79,8 @@ TOOL SERVERS (MCP: more tools for Chuck, such as your calendar, issues or databa
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
   chuck effort [LEVEL]         how hard the AI thinks: auto, off, low, medium, high, max (alone: what each means)
+  chuck second [SERVICE [MODEL] | off]    another AI that takes over while the first can't answer, and is asked when it is stuck
+  chuck second for [advice | outages | both]    only one of these, or both
   chuck key [SERVICE]          save an API key
   chuck access [-C DIR]        what Chuck may do without asking; and then one of these to change it:
     full                       everything; it asks only before what nothing brings back (how it starts)
@@ -88,6 +91,8 @@ SETTINGS (the window has the same ones)
   chuck voice [install|say …]  speaking and listening
   chuck doctor                 check everything Chuck itself depends on
   chuck bench [--max-usd N]    try your AI out: twelve small jobs with one right end each (costs a few cents)
+  chuck cost                   what was spent, day by day
+    chuck cost day 2           stop at $2 a day (or job, or month); chuck cost day off takes that away
   chuck update                 get the newest version
   chuck version                which one this is
 
@@ -525,6 +530,10 @@ fn main() {
             connect::effort_cmd(args.get(1).map(String::as_str));
             0
         }
+        Some("second") if connect::is_second(&args[1..]) => {
+            connect::second_cmd(&args[1..]);
+            0
+        }
         Some("access") => {
             let dir = args.iter().position(|a| a == "-C" || a == "--dir").map(|i| {
                 let d = PathBuf::from(args.get(i + 1).unwrap_or_else(|| fail("-C needs a folder")));
@@ -563,6 +572,7 @@ fn main() {
         Some("skills" | "skill") => skills::cmd(&args[1..]),
         Some("mcp") => mcp::cmd(&args[1..]),
         Some("bench") => job::bench(&args[1..]),
+        Some("cost") if args.get(1).is_none_or(|a| args.len() < 4 && cost::limit(a).is_some()) => cost::cmd(&args[1..]).map_or_else(|e| fail(&e), |()| 0),
         Some("doctor") => {
             let folder = std::env::current_dir().ok();
             let mcp = chuck_mcp::Manager::new(chuck_mcp::config_path());
@@ -639,7 +649,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");

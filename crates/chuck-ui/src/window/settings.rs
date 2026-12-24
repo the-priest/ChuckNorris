@@ -10,7 +10,7 @@ fn page(title: &str, name: &str, icon: &str) -> adw::PreferencesPage {
     adw::PreferencesPage::builder().title(title).name(name).icon_name(icon).build()
 }
 
-fn side_button(text: &str) -> gtk::Button {
+pub(super) fn side_button(text: &str) -> gtk::Button {
     let b = gtk::Button::with_label(text);
     b.add_css_class("pill-sm");
     b.set_valign(gtk::Align::Center);
@@ -18,7 +18,7 @@ fn side_button(text: &str) -> gtk::Button {
 }
 
 /// Puts a page's values into the settings when the dialog closes.
-type Save = Box<dyn Fn(&mut Settings)>;
+pub(super) type Save = Box<dyn Fn(&mut Settings)>;
 /// Fills the list of models: the one chosen, and those there are.
 type Fill = Rc<dyn Fn(&str, &[String])>;
 
@@ -75,23 +75,12 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     base.connect_changed(move |k| if !f2.get() { account::put(&mut e2.borrow_mut(), PROVIDERS[w2.selected() as usize].id, "base", &k.text()) });
 
     let model_group = adw::PreferencesGroup::builder().title("Model").build();
-    let model = adw::ComboRow::builder().title("Does the work").enable_search(true).build();
-    model.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), gtk::Expression::NONE, "string")));
-    let known: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let model = two::Pick::new("Does the work");
     let fill: Fill = {
-        let (model, known, edited, which) = (model.clone(), known.clone(), edited.clone(), which.clone());
+        let (model, edited, which) = (model.clone(), edited.clone(), which.clone());
         Rc::new(move |best: &str, live: &[String]| {
-            let picked = account::get(&edited.borrow(), PROVIDERS[which.selected() as usize].id, "model").unwrap_or_default();
-            let mut l = vec![String::new()];
-            if !picked.is_empty() && !live.contains(&picked) {
-                l.push(picked.clone());
-            }
-            l.extend(live.iter().cloned());
-            let shown: Vec<String> = l.iter().map(|m| if !m.is_empty() { m.clone() } else if best.is_empty() { "Chuck chooses the best".into() }
-                                                  else { format!("Chuck chooses ({})", short(best)) }).collect();
-            model.set_model(Some(&gtk::StringList::new(&shown.iter().map(String::as_str).collect::<Vec<_>>())));
-            model.set_selected(l.iter().position(|m| *m == picked).unwrap_or(0) as u32);
-            *known.borrow_mut() = l;
+            let (e, p) = (edited.borrow(), &PROVIDERS[which.selected() as usize]);
+            model.fill(account::account_of(&e, p).ok(), &account::get(&e, p.id, "model").unwrap_or_default(), best, live);
         })
     };
     match shared.borrow().ai.clone() {
@@ -101,7 +90,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         }
         _ => fill("", &[]),
     }
-    model_group.add(&model);
+    model_group.add(&model.row);
     // how hard it thinks, as under the message box
     let effort = Rc::new(Cell::new(chuck_runtime::setup::thinking(s)));
     let e2 = effort.clone();
@@ -123,6 +112,9 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         .active(s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false)).build();
     model_group.add(&cause);
     page.add(&model_group);
+    let (second, keep_second, look_again) = two::second_group(s, &edited, &which);
+    page.add(&second);
+    which.connect_selected_notify(move |_| look_again());
 
     let fine = adw::PreferencesGroup::builder().title("Fine tuning").build();
     let more = adw::ExpanderRow::builder().title("For the curious").subtitle("Good as they are for DeepSeek V4.1 on SiliconFlow").build();
@@ -189,10 +181,11 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
             s.set("provider", p.id.into());
         }
         if account::chosen(s).is_some_and(|c| c.id == p.id) {
-            if let Some(m) = known.borrow().get(model.selected() as usize) {
-                account::put(s, p.id, "model", m);
+            if let Some(m) = model.chosen() {
+                account::put(s, p.id, "model", &m);
             }
         }
+        keep_second(s);
         chuck_runtime::setup::set_thinking(s, effort.get());
         s.set("think_when_stuck", stuck.is_active().into());
         s.set("check_facts", facts.is_active().into());
@@ -270,7 +263,16 @@ fn jobs_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     on.add(&cmd_min);
     page.add(&on);
 
-    let budget = adw::PreferencesGroup::builder().title("Spending").description("0 means no limit. Only you can raise them.").build();
+    let budget = adw::PreferencesGroup::builder().title("Spending").description("A limit of 0 means none. Only you can raise them.").build();
+    let days = chuck_store::Spend::at(&chuck_store::Spend::default_path()).last(30, chuck_sandbox::now_secs());
+    if days.iter().any(|d| d.1 > 0.0) {
+        let b = crate::bars::bars(days, 64);
+        b.set_margin_top(14);
+        b.set_margin_bottom(12);
+        b.set_margin_start(14);
+        b.set_margin_end(14);
+        budget.add(&adw::PreferencesRow::builder().child(&b).activatable(false).focusable(false).build());
+    }
     let cap = adw::SpinRow::with_range(0.05, 1000.0, 0.25);
     cap.set_title("One job ($)");
     cap.set_digits(2);

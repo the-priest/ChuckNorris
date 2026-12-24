@@ -397,6 +397,7 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .chat-title { color: @body; font-size: 13.5px; }
 .chat-current .chat-title { color: @ink; font-weight: 600; }
 .chat-dot { min-width: 8px; min-height: 8px; border-radius: 4px; }
+.spend-bars { color: @accent; }
 .dot-works { background-color: @accent_color; animation: breathe 1.6s ease-in-out infinite alternate; }
 .dot-asks { background-color: @warn; }
 .dot-new { background-color: @good; }
@@ -429,6 +430,7 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .fresh-name { color: @ink; font-size: 13.5px; font-weight: 600; }
 .fresh-sub { color: @mute; font-size: 12px; }
 toast button { border-radius: 9px; }
+.over-talk > toast { margin-bottom: 142px; }
 toast { background-color: @surface3; color: @ink; border-radius: 13px; border: 1px solid @line2; box-shadow: 0 10px 30px @shade; }
 .vitals { border-radius: 12px; padding: 10px 12px; background-color: alpha(@ink, 0.045); box-shadow: none; border: none; font-weight: 400; }
 .vitals:hover { background-color: alpha(@ink, 0.08); }

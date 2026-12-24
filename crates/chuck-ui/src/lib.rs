@@ -3,6 +3,7 @@
 
 #![allow(clippy::type_complexity)] // callbacks: `Rc<dyn Fn(…)>`
 
+mod bars;
 mod carried;
 mod chat;
 mod code;

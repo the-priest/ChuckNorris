@@ -17,7 +17,7 @@ pub mod pricing;
 pub mod provider;
 mod scripted;
 
-pub use pricing::{fmt_tokens, fmt_usd, price_for, sees_images, Usage, UNKNOWN};
+pub use pricing::{fmt_tokens, fmt_usd, price_for, price_words, sees_images, Usage, UNKNOWN};
 pub use anthropic::Anthropic;
 pub use ollama::Ollama;
 pub use openai::OpenAi;

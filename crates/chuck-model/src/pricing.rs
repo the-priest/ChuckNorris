@@ -83,6 +83,11 @@ pub fn price_for(model: &str) -> Option<Price> {
         .max_by_key(|(k, _)| k.len()).map(|(_, p)| *p)
 }
 
+/// "$0.14 in, $0.28 out per million tokens" (None: free, or nobody told Chuck).
+pub fn price_words(model: &str) -> Option<String> {
+    price_for(model).filter(|(i, _, o)| i + o > 0.0).map(|(i, _, o)| format!("${i:.2} in, ${o:.2} out per million tokens"))
+}
+
 /// Models that read images natively.
 pub fn sees_images(model: &str) -> bool {
     let m = model.trim().to_lowercase();

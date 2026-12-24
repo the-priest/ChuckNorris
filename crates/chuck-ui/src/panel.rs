@@ -251,6 +251,8 @@ pub struct Panel {
     /// What it shows of them now.
     goals_shown: RefCell<Vec<(Goal, Stands)>>,
     spend: Section,
+    /// The bars of the last days, and what they show.
+    spend_days: (gtk::Box, RefCell<Vec<(i64, f64)>>),
     pub checkpoints: Section,
     inbox: Section,
     daemons: Section,
@@ -309,7 +311,7 @@ impl Panel {
         let root = crate::wrap::AsWide::new(&root);
         root.add_css_class("a-talk");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), inbox_shown: Default::default(), read_on: Default::default(),
+                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, spend_days: (gtk::Box::builder().margin_top(8).build(), Default::default()), checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), inbox_shown: Default::default(), read_on: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -685,8 +687,9 @@ impl Panel {
 
     // ── spend ──
 
-    pub fn set_spend(&self, ps: &[ProcInfo], today: f64, month: f64, day_limit: f64, month_limit: f64,
-                     cache: Option<f64>) {
+    pub fn set_spend(&self, ps: &[ProcInfo], of: &chuck_store::Spend, day_limit: f64, month_limit: f64, cache: Option<f64>) {
+        let now = chuck_sandbox::now_secs();
+        let (today, month) = (of.today(now), of.month(now));
         let job_usd: f64 = ps.iter().filter(|p| p.ppid.is_none()).map(|p| p.usd).sum::<f64>().max(0.0);
         let job_tok: u64 = ps.iter().filter(|p| p.ppid.is_none()).map(|p| p.tokens).sum();
         let lim = |x: f64, l: f64| if l > 0.0 { format!("{} of {}", money(x), money(l)) } else { money(x) };
@@ -698,9 +701,18 @@ impl Panel {
         self.spend.body.append(&label(&format!("This job: {} ({} tokens)", money(job_usd), fmt_tokens(job_tok)), &["panel-text"]));
         self.spend.body.append(&label(&format!("Today: {}", lim(today, day_limit)), &["panel-text"]));
         self.spend.body.append(&label(&format!("This month: {}", lim(month, month_limit)), &["panel-text"]));
-        if let Some(c) = cache {
+        if let Some(c) = cache.filter(|c| *c >= 0.01) {
             self.spend.body.append(&label(&format!("{:.0}% of what was sent cost the lower, cached price.", c * 100.0), &["panel-meta"]));
         }
+        // (they stay while the pointer is in them)
+        let (at, shown) = &self.spend_days;
+        let days = of.last(14, now);
+        if *shown.borrow() != days && !at.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+            clear(at);
+            at.append(&crate::bars::bars(days.clone(), 44));
+            shown.replace(days);
+        }
+        self.spend.body.append(at);
     }
 
     // ── inbox, reminders, memory, checkpoints ──

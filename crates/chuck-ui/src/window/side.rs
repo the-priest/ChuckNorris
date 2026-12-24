@@ -460,7 +460,7 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         return;
     }
     let Some(folder) = st.project() else { return };
-    if st.away.iter().any(|t| t.running.is_some() && (t.folder == folder || t.saved.progress.work.as_deref() == folder.to_str())) {
+    if st.worked_in(&folder) {
         st.add(Entry::Card { kind: "Not now".into(), class: "gap-card".into(), text: "Another conversation is working in this folder: putting \
             files back would take its changes with it. Stop it first, or wait until it's done.".into(), opens: vec![] });
         return;
@@ -469,11 +469,16 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
         st.toast("Chuck is putting files back: one moment");
         return;
     }
-    let sha = sha.to_string();
-    files_back(&mut st, shared, move || {
-        let r = chuck_store::Shadow::new(&folder, &chuck_store::checkpoint::default_store()).and_then(|s| Ok((s.restore(&sha)?.1, s.lost_said(&sha))));
+    let one = [(folder, sha.to_string())];
+    files_back(&mut st, shared, move || restored(&one));
+}
+
+/// Folders as they were at a point of theirs, and what to say of it: the card's title, kind and words.
+pub(super) fn restored(all: &[(PathBuf, String)]) -> (&'static str, &'static str, String) {
+    let each: Vec<_> = all.iter().map(|(folder, sha)| {
+        let r = chuck_store::Shadow::new(folder, &chuck_store::checkpoint::default_store()).and_then(|s| Ok((s.restore(sha)?.1, s.lost_said(sha))));
         let (kind, class, mut text, lost) = match r {
-            Ok((changed, lost)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(&folder)), lost),
+            Ok((changed, lost)) if changed.is_empty() => ("Nothing to put back", "info-card", format!("`{}` is already as it was then.", tilde(folder)), lost),
             Ok((changed, lost)) => {
                 let mut names: Vec<String> = changed.iter().take(8).map(|f| format!("- `{f}`")).collect();
                 if changed.len() > 8 {
@@ -481,7 +486,7 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
                 }
                 ("Put back", "info-card", format!("{} in `{}`:\n\n{}\n\nWant it back after all? The newest point under **Go back to**, on the right, has \
                     everything as it was a moment ago.", if changed.len() == 1 { "One file".to_string() } else { format!("{} files", changed.len()) },
-                    tilde(&folder), names.join("\n")), lost)
+                    tilde(folder), names.join("\n")), lost)
             }
             Err(e) => ("Couldn't put it back", "gap-card", e.to_string(), None),
         };
@@ -489,11 +494,14 @@ pub(super) fn rewind(shared: &Shared, sha: &str) {
             text = format!("{text}\n\n{l}");
         }
         (kind, class, text)
-    });
+    }).collect();
+    // (the worst of them is the title)
+    let (kind, class, _) = *each.iter().map(|(k, c, _)| (*k, *c, match *k { "Nothing to put back" => 2, "Put back" => 1, _ => 0 })).collect::<Vec<_>>().iter().min_by_key(|e| e.2).unwrap_or(&("Nothing to put back", "info-card", 0));
+    (kind, class, each.into_iter().map(|e| e.2).collect::<Vec<_>>().join("\n\n"))
 }
 
 /// Files being put back, away from the window; then the card that says what came of it (its title, kind and text).
-fn files_back(st: &mut State, shared: &Shared, f: impl FnOnce() -> (&'static str, &'static str, String) + Send + 'static) {
+pub(super) fn files_back(st: &mut State, shared: &Shared, f: impl FnOnce() -> (&'static str, &'static str, String) + Send + 'static) {
     st.putting_back = true;
     refresh_checkpoints(st, shared);
     let (tx, rx) = channel();

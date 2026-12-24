@@ -161,7 +161,7 @@ pub(super) fn attach_file(shared: &Shared, path: PathBuf) {
     attach(shared, path, None, None);
 }
 
-fn attach(shared: &Shared, path: PathBuf, tex: Option<&gdk::Texture>, name: Option<String>) {
+pub(super) fn attach(shared: &Shared, path: PathBuf, tex: Option<&gdk::Texture>, name: Option<String>) {
     let mut st = shared.borrow_mut();
     if st.pasted.contains(&path) {
         return;

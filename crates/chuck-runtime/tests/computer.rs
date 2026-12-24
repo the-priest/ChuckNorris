@@ -276,6 +276,50 @@ fn stuck_it_starts_over_with_another_approach_and_what_it_did_is_kept() {
     assert!(std::fs::read_dir(home().join(".resume-stuck")).unwrap().next().is_none(), "a finished job leaves nothing to resume");
 }
 
+/// Starting over forgets the circle, not the user: what was said before the job, while it ran, and in answer to it stays.
+#[test]
+fn starting_over_it_still_knows_what_the_user_said() {
+    let dir = home().join("Documents/again");
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = Arc::new(Scripted::new().respond(|req| {
+        let last = said(req);
+        let task = req.messages.iter().rev().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str()).find(|t| t.contains("FRESH START")).map(String::from);
+        match task {
+            Some(_) if last.contains("FRESH START") => "```write out.txt\nblue\n```\n```test grep -q blue out.txt```\n```done\nIt is blue.\n```".into(),
+            Some(_) => "?".into(),
+            None if last.contains("the user answered") => "I'm afraid this can't be done.".into(),
+            None if last.contains("the other one") => "```criteria\n- out.txt is there :: verify: test -s out.txt\n```\n```ask\nWhich colour?\n```".into(),
+            None => "I'm afraid this can't be done.".into(),
+        }
+    }));
+    let (tx, answers) = std::sync::mpsc::channel();
+    let (say, steer) = std::sync::mpsc::channel();
+    let (events, rx) = std::sync::mpsc::channel();
+    let user = std::thread::spawn(move || {
+        for e in rx {
+            if let Event::Ask { .. } = e {
+                say.send("and no umlauts in it".to_string()).unwrap();
+                tx.send("blue, please".to_string()).unwrap();
+            }
+        }
+    });
+    let c = RuntimeConfig { persist: true, ..cfg("again") };
+    let mut job = Job::new("now the same for the other one", &dir);
+    job.history = vec![("user".into(), "paint my house green".into()), ("assistant".into(), "The house is green.".into())];
+    (job.answers, job.steer) = (Some(answers), Some(steer));
+    let r = Runtime::new(model.clone(), c, Events(Some(events))).run(job);
+    user.join().unwrap();
+    assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?}", r.outcome);
+    let seen = model.seen.lock().unwrap();
+    // (its answer outlasts the results it came with, when the conversation gets too long)
+    let answered = seen.iter().map(said).find(|t| t.contains("the user answered")).unwrap();
+    assert!(answered.rsplit("</tool_result>").next().unwrap().contains("[the user, while you work: asked \"Which colour?\", they said: blue, please]"), "{answered}");
+    let again = seen.iter().find(|s| said(s).contains("FRESH START 1")).unwrap();
+    let all: Vec<&str> = again.messages.iter().skip(1).filter_map(|m| m["content"].as_str()).collect();
+    assert!(all.len() == 3 && all[0].contains("paint my house green") && all[1].contains("The house is green"), "{all:#?}");
+    assert!(all[2].starts_with("now the same for the other one") && all[2].contains("they said: blue, please") && all[2].contains("- and no umlauts in it"), "{}", all[2]);
+}
+
 #[test]
 fn helpers_look_into_things_at_the_same_time() {
     let model = Arc::new(Scripted::new().respond(|req| {

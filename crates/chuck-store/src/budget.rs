@@ -95,6 +95,16 @@ impl Spend {
         self.book().days.iter().filter(|(d, _)| d.starts_with(&m)).map(|(_, v)| v).sum::<f64>().max(0.0)
     }
 
+    /// The last `n` days, today last: (some time on that day, what was spent).
+    pub fn last(&self, n: usize, at: i64) -> Vec<(i64, f64)> {
+        self.reload();
+        // (from the middle of the day: where the clock is put forward or back, no day is left out or there twice)
+        let hour: i64 = crate::ledger::stamp_at(at, "%H").parse().unwrap_or(12);
+        let noon = at + (12 - hour) * 3600;
+        let b = self.book();
+        (0..n as i64).rev().map(|i| noon - i * 86_400).map(|t| (t, b.days.get(&day_of(t)).copied().unwrap_or(0.0))).collect()
+    }
+
     /// A limit reached (with the user's allowances on top), or None. A
     /// limit of 0 means none.
     pub fn over(&self, day_limit: f64, month_limit: f64) -> Option<Over> {
@@ -160,6 +170,22 @@ impl Spend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_days_one_by_one() {
+        let d = std::env::temp_dir().join(format!("chuck-spend-days-{}", std::process::id()));
+        let s = Spend::at(&d.join("spend.json"));
+        let now = 1_800_000_000; // (a day in January)
+        for (ago, usd) in [(0, 0.5), (1, 0.25), (1, 0.25), (6, 2.0), (7, 9.0)] {
+            s.add_at(usd, now - ago * 86_400);
+        }
+        let l = s.last(7, now);
+        assert_eq!(l.iter().map(|x| x.1).collect::<Vec<_>>(), [2.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5]);
+        // over a whole year, with both changes of the clock, each day is there once
+        let days: std::collections::BTreeSet<String> = s.last(380, now).iter().map(|x| day_of(x.0)).collect();
+        assert_eq!((days.len(), days.iter().next_back().cloned()), (380, Some(day_of(now))));
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn jobs_at_once_all_get_booked() {

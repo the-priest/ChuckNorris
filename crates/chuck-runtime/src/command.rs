@@ -362,6 +362,19 @@ impl Exec<'_> {
             }
             p
         };
+        // a verification's exit status must be the check's own (a criterion's verify command is one whichever tool runs it)
+        let own = |c: &str| {
+            let checked = as_checked(c, self.root);
+            self.gate.lock().unwrap().criteria.iter().any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
+        };
+        let cmd = match crate::proof::honest(&cmd).filter(|(c, _)| tag == "test" || own(c)) {
+            Some((is, out)) => {
+                res.feedback.push(format!("[a check, so it ran as `{}`: with `{out}` it would have said yes whatever happened. (For what must NOT be there: `! grep …`)]", clip(&is, 300)));
+                is
+            }
+            None => cmd,
+        };
+        let verifies = tag == "test" || own(&cmd);
         let access = self.sandbox.access;
         let place = self.place(tag, &cmd);
         if let Some(h) = self.hold.as_ref().filter(|_| matches!(place, Place::Computer(_)) && crate::guess::alters(&cmd)) {
@@ -384,6 +397,7 @@ impl Exec<'_> {
         let real = matches!(place, Place::Computer(_));
         // (a window it opens is the user's: it stays)
         let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(&cmd) } else { cmd.clone() });
+        let runs = if verifies { crate::proof::as_it_ended(&runs).unwrap_or(runs) } else { runs };
         let script = if real && root_word(&cmd).is_some() {
             match self.as_root(&runs) {
                 Ok(s) => s,
@@ -401,14 +415,7 @@ impl Exec<'_> {
         let (t_start, clock) = (now_secs(), std::time::SystemTime::now());
         let started = chuck_store::ledger::local_stamp("%Y-%m-%dT%H:%M:%S%z");
         self.events.emit(Event::Running { id: self.id, tool: tag.into(), cmd: chuck_tools::sql::shown(&cmd) });
-        // a verification's exit status must be the whole pipeline's: `make test | tail` can't pass a
-        // failure (a criterion's own verify command is a verification whichever tool runs it)
-        let verifies = tag == "test" || {
-            let checked = as_checked(&cmd, self.root);
-            self.gate.lock().unwrap().criteria.iter()
-                .any(|c| c.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))
-        };
-        // (not every shell can)
+        // (the whole pipeline's: `make test | tail` can't pass a failure. Not every shell can)
         let script = if verifies { Script { text: format!("(set -o pipefail) 2>/dev/null && set -o pipefail\n{}", script.text), ..script } } else { script };
         let silent = (verifies && only_asks(&cmd)).then(|| (wrap.clone(), Script::from(format!("set -x\n{}", script.text))));
         // what it takes away where Undo doesn't reach is kept (in a jail it reaches nothing of the kind)

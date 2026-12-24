@@ -24,9 +24,11 @@ pub mod musing;
 pub mod mail;
 mod make;
 pub mod apps;
+pub mod backup;
 pub mod bench;
 pub mod papers;
 pub mod plan;
+mod proof;
 pub mod programs;
 pub mod prompts;
 pub mod resume;
@@ -127,6 +129,8 @@ pub struct RuntimeConfig {
     /// Stuck, or given up in words, a job starts over from what is known
     /// with another approach, instead of pausing.
     pub persist: bool,
+    /// Another AI, to go on with when the first can't answer and to ask when it is stuck.
+    pub second: Option<Arc<backup::Second>>,
     /// The model that draws (None: the best the account lists).
     pub image_model: Option<String>,
     /// With thinking off otherwise: think a job through at its start when it
@@ -211,6 +215,7 @@ impl Default for RuntimeConfig {
             browser: None,
             resume_dir: None,
             persist: false,
+            second: None,
             image_model: None,
             think_to_plan: false,
             think_each_step: false,
@@ -408,9 +413,8 @@ impl Runtime {
         }
         let resumed = job.resume.clone();
         // carrying on: the user's words are only what they add now (and what they pasted)
-        let first = if job.images.is_empty() { job.ask.clone() } else {
-            format!("{}\n\n{}", job.ask, browse::pasted(&ctx, lead, &job.images))
-        };
+        let pasted = if job.images.is_empty() { String::new() } else { browse::pasted(&ctx, lead, &job.images) };
+        let first = format!("{}\n\n{pasted}", job.ask).trim_end().to_string();
         let first = if job.spoken { format!("{first}\n\n{SPOKEN}") } else { first };
         let first = if job.planning { format!("{first}\n\n{}", plan::NOTE) } else { first };
         let history = if resumed.is_some() { Vec::new() } else { turns(&job.history) };
@@ -423,6 +427,8 @@ impl Runtime {
         run.programs = job.programs;
         run.resume = job.resume;
         run.first = first.clone();
+        // (starting over, it is told these again)
+        run.words.extend(resumed.iter().flat_map(|r| r.said.iter().cloned().chain(Some(job.ask.clone()))).chain(Some(pasted)).filter(|w| !w.trim().is_empty()));
         run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));
         let outcome = run.run(&first, &history);
         run.keep_known();

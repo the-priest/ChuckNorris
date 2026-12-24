@@ -187,7 +187,7 @@ fn main() {
             // what you said yourself comes back into the box
             19 => offered().is_empty() && { press(said("what about the buses").upcast_ref(), 5.0, 5.0); true },
             20 => !offered().is_empty() && {
-                assert_eq!(names(), ["Copy", "Change it and send it again"]);
+                assert_eq!(names(), ["Copy", "Change it and send it again", "Go back to before this…"]);
                 pick("Change it and send it again");
                 true
             },

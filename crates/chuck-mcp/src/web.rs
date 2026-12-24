@@ -129,6 +129,9 @@ impl Web {
         let secure = url.starts_with("https://");
         let mut c = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).https_only(secure)
             .timeout_connect(Some(Duration::from_secs(20))).timeout_per_read(Some(patience))
+            // (a line kept open may be closed over there in the very moment it is used again, and then nobody knows whether
+            // what was asked was done: each message has one of its own)
+            .max_idle_connections(0)
             .user_agent(concat!("chuck/", env!("CARGO_PKG_VERSION")))
             .tls_config(ureq::tls::TlsConfig::builder().root_certs(net::roots()).build());
         if near {

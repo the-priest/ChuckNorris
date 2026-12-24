@@ -36,6 +36,7 @@ Three ideas hold it together:
 |---|---|
 | `lead` | the job itself: turns, what is sent back, being stuck, pausing |
 | `exec`, `command` | carrying out a reply; where a command runs and what is asked first |
+| `proof` | what the end of a check says about it: `pytest \|\| true` is run without its excuse, `…; kill $server` ends as the check did |
 | `agent` | a model call, and the conversation kept within the model's context |
 | `loops` | finds a reply, a thought or a call that repeats itself, and where it began to |
 | `musing` | reads along while the model thinks, and says when a thought is lost: in circles, counting, or no language any more |
@@ -49,6 +50,7 @@ Three ideas hold it together:
 | `hear` | what is said in a recording or film: heard once through `chuck-voice`, kept, handed back as text or saved as subtitles |
 | `mail` | the user's mail and calendar: asked for once, found and read through `chuck-mail`, answered with a draft in their own program |
 | `second` | earlier conversations (`recall`), a second look (`review`), going back (`undo`), notes to itself when the conversation is full |
+| `backup` | the user's second AI: takes over while the first can't answer, gives the work back, and is asked when the first is stuck (`second::opinion`) |
 | `scout` | an agent that only looks: helpers of a `team`, and watchers |
 | `make` | pictures (`draw`), keys it uses and never sees (`secret`), time to think (`think`) |
 | `extras`, `daemon` | pictures and videos shown, reminders, scheduled jobs |
@@ -177,7 +179,7 @@ A file with a password is opened into a place only the job reads, worked on ther
 | Crate | What |
 |---|---|
 | `chuck` | the command: window, jobs and chat in a terminal, setup, devices, `watch`; `md` draws Markdown in a terminal |
-| `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once; `fold`: work that is over becomes one line), `panel` (what a job is doing), `style` (colours and rules for every look), `md` (Markdown to parts), `words` (text as it is drawn: inline code, changed lines), `code` (colours, and a diff as it is read), `fonts` (the typefaces it brings), `vitals`, `palette`; `window/aloud`: the hands-free talk |
+| `chuck-ui` | the window: `window/` (conversation, cards, menus, settings; `talks`: several conversations at once; `back`: to before a message; `fold`: work that is over becomes one line), `panel` (what a job is doing), `style` (colours and rules for every look), `md` (Markdown to parts), `words` (text as it is drawn: inline code, changed lines), `code` (colours, and a diff as it is read), `fonts` (the typefaces it brings), `vitals`, `palette`; `window/aloud`: the hands-free talk |
 | `chuck-core` | the kernel (a model call is a process with a quota), the gate, evidence, formulas read from TeX (`tex`: drawn by the window's `formula`, in letters in a terminal, in words aloud). No I/O |
 | `chuck-tools` | reading a reply into calls, files, edits that survive wrong indentation, commands, the folder snapshot, text files in old encodings (`letters`), a long log told by its kinds of lines (`kinds`) and a long table by its columns (`columns`), a database asked with the program that knows it (`sql`) |
 | `chuck-office` | Word, Excel, PowerPoint and PDF: written from Markdown or rows of cells (`docx`, `xlsx`, `pptx`, `html` for the browser to print), read back as text (`read`), changed in place (`edit`), formulas worked out (`formula`). `pdf` takes a PDF apart (a damaged or protected one too), fills in its form, puts words and pictures on its pages, moves pages, and adds the change at the end of the file, or writes it anew when something was taken out. `see` calls the few programs that draw pages and open scans, old formats and films |

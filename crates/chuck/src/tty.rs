@@ -187,7 +187,7 @@ enum To {
     Answer,
 }
 
-const COMMANDS: [&str; 16] = ["/access", "/cd", "/check", "/continue", "/devices", "/diff", "/effort", "/fix", "/help", "/model", "/new", "/plan", "/quit", "/skills", "/stop", "/undo"];
+const COMMANDS: [&str; 17] = ["/access", "/cd", "/check", "/continue", "/cost", "/devices", "/diff", "/effort", "/fix", "/help", "/model", "/new", "/plan", "/quit", "/skills", "/stop", "/undo"];
 
 /// What goes on while Chuck works, above the line being typed.
 struct Live {
