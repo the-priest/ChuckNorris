@@ -21,7 +21,7 @@ A folder somebody sent you can have git start a program as soon as anybody looks
 
 **An answer could stay unseen** when the AI wrote it only into the note that ends a job. It is there now.
 
-(19.22.0 itself never came out: it didn't pass its tests on GitHub.)
+(19.22.0 and 19.22.1 never came out: one of the tests was too impatient for GitHub's slow machine.)
 
 What it can't promise: the voice was measured, and a program that writes down what it hears understood it almost word for word, but no jury of people listened to it. It is best in English.
 

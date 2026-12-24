@@ -97,6 +97,11 @@ impl Report {
     }
 }
 
+/// So many whole ones: "1 day", "5 days".
+fn many(n: f64, what: &str) -> String {
+    format!("{n:.0} {what}{}", if n.round() == 1.0 { "" } else { "s" })
+}
+
 fn gb(kb: f64) -> String {
     if kb >= 1048576.0 * 1000.0 { format!("{:.1} TB", kb / 1048576.0 / 1024.0) } else if kb >= 1048576.0 { format!("{:.0} GB", kb / 1048576.0) }
     else { format!("{:.0} MB", kb / 1024.0) }
@@ -232,7 +237,7 @@ pub fn judge(name: &str, text: &str) -> Result<Report, String> {
     }
     if let Some(v) = one("patched").filter(|v| n(v, 1) > 0.0) {
         let d = n(&v, 1);
-        say(if d > 60.0 { Warn } else { Good }, "Windows updates".into(), format!("last one {d:.0} days ago"), "run Windows Update");
+        say(if d > 60.0 { Warn } else { Good }, "Windows updates".into(), format!("last one {} ago", many(d, "day")), "run Windows Update");
     }
     if let Some(v) = one("lock") {
         say(Warn, "The package manager is locked".into(), format!("{} was left behind", s(&v, 1)), "make sure no package manager runs, then remove the lock file");
@@ -296,7 +301,7 @@ pub fn judge(name: &str, text: &str) -> Result<Report, String> {
     }
     if let Some(v) = one("defender") {
         let on = s(&v, 1).eq_ignore_ascii_case("true");
-        say(if !on { Bad } else if n(&v, 2) > 7.0 { Warn } else { Good }, "Antivirus".into(), if on { format!("Defender is on, definitions {} days old", s(&v, 2)) } else { "Defender's live protection is off".into() },
+        say(if !on { Bad } else if n(&v, 2) > 7.0 { Warn } else { Good }, "Antivirus".into(), if on { format!("Defender is on, definitions {} old", many(n(&v, 2), "day")) } else { "Defender's live protection is off".into() },
             "turn on real-time protection and update the definitions");
     }
     for v in of("threat") {
@@ -337,7 +342,7 @@ pub fn judge(name: &str, text: &str) -> Result<Report, String> {
     }
     if let Some(v) = one("uptime") {
         let d = n(&v, 1) / 86400.0;
-        say(if d > 60.0 { Warn } else { Info }, "Running since".into(), if d < 1.0 { format!("{:.0} hours", n(&v, 1) / 3600.0) } else { format!("{d:.0} days") }, "restart it: updates to the system only take effect then");
+        say(if d > 60.0 { Warn } else { Info }, "Running since".into(), if d < 1.0 { many(n(&v, 1) / 3600.0, "hour") } else { many(d, "day") }, "restart it: updates to the system only take effect then");
     }
     f.sort_by_key(|x| x.level);
     let what = [one("os").map(|v| s(&v, 1)), one("model").map(|v| s(&v, 1))].into_iter().flatten().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" on ");

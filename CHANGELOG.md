@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.22.2
+
+- "1 day" and "1 hour" in a health check, and "1 file" where it is one.
+
 ## 19.22.1
 
 - **A folder that has git start a program is asked about.** A folder somebody sent you can name a program in its own `.git/config`, and `git status` starts it: looking at the folder is enough. Chuck

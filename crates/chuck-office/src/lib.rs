@@ -88,7 +88,7 @@ pub fn say(path: &Path) -> Option<Result<String, String>> {
         "doc" | "xls" | "ppt" | "rtf" | "dot" | "xlt" | "pps" | "wps" | "wpd" | "pages" => see::old_text(path, &e),
         "zip" | "jar" | "apk" | "whl" | "xpi" | "cbz" => std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| zip::list(&b)).map(|l| {
             let sum: u64 = l.iter().map(|x| x.1).sum();
-            format!("{} files, {} KB unpacked (unzip it to use them)\n{}", l.len(), sum.div_ceil(1024), l.iter().map(|(n, s)| format!("{s:>10}  {n}")).collect::<Vec<_>>().join("\n"))
+            format!("{}, {} KB unpacked (unzip it to use {})\n{}", match l.len() { 1 => "1 file".to_string(), n => format!("{n} files") }, sum.div_ceil(1024), if l.len() == 1 { "it" } else { "them" }, l.iter().map(|(n, s)| format!("{s:>10}  {n}")).collect::<Vec<_>>().join("\n"))
         }),
         _ => return None,
     })

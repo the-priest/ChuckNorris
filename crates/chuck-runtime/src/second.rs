@@ -232,7 +232,7 @@ impl LeadRun<'_> {
             Ok((changed, how)) => {
                 self.mutated = true;
                 self.gate.lock().unwrap().record(id, Vec::new(), EvidenceKind::Diff { files: changed.clone(), added: 0, removed: 0, patch: String::new() }, true);
-                (true, format!("{} files back", changed.len()), format!("[undo: {} put back to {how}: {}]", if changed.len() == 1 { "1 file".into() } else { format!("{} files", changed.len()) },
+                (true, format!("{} back", crate::mail::many(changed.len(), "file")), format!("[undo: {} put back to {how}: {}]", if changed.len() == 1 { "1 file".into() } else { format!("{} files", changed.len()) },
                                                                         clip(&changed.join(", "), 1500)))
             }
         }
