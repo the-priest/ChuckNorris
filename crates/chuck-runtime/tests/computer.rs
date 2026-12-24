@@ -273,9 +273,7 @@ fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
     use chuck_device::{Registry, Trust};
     let phone = Registry::load().all().into_iter().find(|d| d.name.contains("pixel")).expect("the phone");
     for (trust, asks) in [(Trust::Same, 0), (Trust::Full, 0), (Trust::Ask, 1)] {
-        let mut reg = Registry::load();
-        reg.put(chuck_device::Device { trust, ..phone.clone() });
-        reg.save().unwrap();
+        Registry::change(|r| r.put(chuck_device::Device { trust, ..phone.clone() })).unwrap();
         let model = Arc::new(Scripted::new().replies(["```on phone\nsettings put system font_scale 1.3\n```", "Bigger."]));
         let c = RuntimeConfig { access: Access::Full, ..cfg("trust") };
         let (_, asked, _) = run(c, &model, "bigger letters on mum's phone", Some(vec!["y"]));

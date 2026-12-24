@@ -127,7 +127,8 @@ fn main() {
             });
         }
         let t = since.elapsed();
-        assert!(t < Duration::from_secs(25), "step {step} never came: {way} on the way, mark {}, box at {:?} (first {})", mark_is_right(), with("composer").map(|c| top(&c)), first.get());
+        assert!(t < Duration::from_secs(25), "step {step} never came: {way} on the way, at most {}, mark {}, box at {:?} (first {}), at work {}, it says {:?}", far.borrow(), mark_is_right(), with("composer").map(|c| top(&c)), first.get(),
+            with("stopbtn").is_some(), everything().iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).filter(|l| l.is_mapped()).map(|l| l.text()).collect::<Vec<_>>());
         *n2.lock().unwrap() = format!("step {step}");
         let quiet = way == 0.0 && mark_is_right() && with("composer").is_some();
         let at = || with("composer").map_or(-1.0, |c| top(&c));
@@ -142,7 +143,7 @@ fn main() {
                 true
             },
             // it is at the foot at once for whoever clicks: only what is painted comes after
-            1 => at() > first.get() + 100.0 && far_and_back(100.0) && with("stopbtn").is_none() && { key(gdk::Key::n, CTRL); true },
+            1 => at() > first.get() + 100.0 && with("stopbtn").is_none() && far_and_back(100.0) && { key(gdk::Key::n, CTRL); true },
             2 => (at() - first.get()).abs() < 30.0 && far_and_back(100.0) && { key(gdk::Key::Down, ALT); true },
             // from one to the next before the last has come, up and down
             3 => { key(gdk::Key::Down, ALT); true },
@@ -156,7 +157,7 @@ fn main() {
             10 => t > Duration::from_millis(400) && { key(gdk::Key::F9, gdk::ModifierType::empty()); true },
             11 => with("chat-current").is_some() && far_and_back(0.0) && t > Duration::from_millis(500) && { key(gdk::Key::comma, CTRL); true },
             // the colours, one after the other faster than they melt
-            12 => t > Duration::from_millis(700) && {
+            12 => t > Duration::from_millis(700) && with("set-pages").is_some() && {
                 let list = everything().into_iter().find(|w| w.has_css_class("set-pages")).and_downcast::<gtk::ListBox>().unwrap();
                 list.select_row(list.row_at_index(7).as_ref());
                 true

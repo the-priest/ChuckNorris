@@ -41,6 +41,8 @@ mod soft {
         pub(super) ticks: RefCell<Option<gtk::TickCallbackId>>,
         /// The way begins when it has its new place.
         pub(super) waits: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+        /// Which way that is, of all it ever went.
+        pub(super) turn: Cell<u32>,
     }
 
     #[glib::object_subclass]
@@ -140,7 +142,8 @@ impl Soft {
         let (Some(clock), Some(before)) = (self.frame_clock(), self.place().filter(|_| self.is_mapped() && crate::glyphs::animations_on())) else { return };
         // (on its way already: from where it is to be seen)
         let before = before + me.off.get();
-        let (s, tries) = (self.downgrade(), Cell::new(0));
+        let (s, tries, turn) = (self.downgrade(), Cell::new(0), me.turn.get() + 1);
+        me.turn.set(turn);
         // (between working out where things go and painting them)
         let id = clock.connect_layout(move |_| {
             let Some(s) = s.upgrade() else { return };
@@ -149,9 +152,10 @@ impl Soft {
                 return;
             }
             let me = s.imp();
-            // (it takes itself away when it is through, not while it runs)
+            // (it takes itself away when it is through, not while it runs; and only itself: a busy computer comes to that
+            // when it may have been told to go somewhere else)
             let w = s.downgrade();
-            glib::idle_add_local_once(move || if let Some(s) = w.upgrade() { s.no_longer_waits() });
+            glib::idle_add_local_once(move || if let Some(s) = w.upgrade().filter(|s| s.imp().turn.get() == turn) { s.no_longer_waits() });
             if tries.replace(100) >= 100 || by.abs() < 1.0 {
                 return;
             }

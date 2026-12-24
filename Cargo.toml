@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "19.14.0"
+version = "19.14.1"
 edition = "2021"
 license = "MIT"
 rust-version = "1.88"
@@ -15,8 +15,11 @@ codegen-units = 4
 strip = true
 panic = "unwind"
 
+# (where it was, in Chuck's own parts: with more, the test programs are so big that linking them takes longest)
 [profile.dev]
-debug = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
 
 # (the readers are tried on hundreds of thousands of texts: with these built slowly the tests take minutes)
 [profile.dev.package.regex-automata]

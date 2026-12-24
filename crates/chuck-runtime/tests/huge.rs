@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Code as it looks: no line twice, some with what could end a block or a string.
 fn code(name: &str, lines: usize) -> String {
@@ -201,9 +201,15 @@ fn written(name: &str, files: Vec<(String, String)>, most: usize, how: usize, br
     let (tx, rx) = channel();
     let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: true, outage_wait: Duration::from_secs(20), ..RuntimeConfig::default() };
     let rt = Runtime::new(Arc::new(OpenAi::new(&base, "k", Duration::from_secs(20))), cfg, Events(Some(tx)));
-    let t0 = Instant::now();
+    // (its own work, not the clock's: others may be busy on the same computer)
+    let own = || {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+        Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    };
+    let t0 = own();
     let r = rt.run(Job::new("write all of it in one go", &work));
-    let took = t0.elapsed();
+    let took = own() - t0;
     let far = far.lock().unwrap();
     let story = || format!("{name}: {:?} after {took:?}, asked {}, at most {} letters sent\n{}", r.outcome, far.asked, far.longest, far.log.join("\n"));
     println!("{name}: {lines} lines, {} KB in {took:?}, {} replies, at most {} KB sent at once", files.iter().map(|f| f.1.len()).sum::<usize>() >> 10, far.asked, far.longest >> 10);
@@ -221,7 +227,7 @@ fn written(name: &str, files: Vec<(String, String)>, most: usize, how: usize, br
     assert!(bad.is_empty(), "{bad:?}\n{}", story());
     // (nor is a file that is written on and on a reason to write notes to itself)
     assert!(!far.log.iter().any(|l| l.contains("outgrown")), "{}", story());
-    assert!(took < Duration::from_secs(60), "{}", story());
+    assert!(took < Duration::from_secs(40), "{}", story());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

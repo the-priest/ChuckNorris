@@ -250,6 +250,31 @@ fn repositories_on(disk: &str) {
     l.git("vendor/thing", &["show", "-s", ":/worth keeping"]);
     l.git("vendor/thing", &["diff", "--exit-code"]);
     sh.restore(&older).unwrap();
+    // several at the same place, one after the other and quickly: each point has the history that was there then
+    let sh = l.sh();
+    let points: Vec<(String, String)> = (0..4).map(|i| {
+        let who = format!("clone {i}");
+        // (the second and the third are the same but for their history)
+        l.write("vendor/thing/readme", if i == 2 { "clone 1" } else { &who });
+        l.git("vendor/thing", &["init", "-q"]);
+        l.git("vendor/thing", &["add", "-A"]);
+        l.git("vendor/thing", &["commit", "-qm", &who]);
+        let p = sh.snapshot(&who).unwrap();
+        l.write("top.txt", format!("after {who}"));
+        sh.restore(&older).unwrap();
+        (who, p)
+    }).collect();
+    for i in [0, 3, 1, 2, 0, 0, 2, 1, 3, 2, 1, 1, 2, 3, 1, 0, 3, 3, 0] {
+        let (who, p) = &points[i];
+        sh.restore(p).unwrap();
+        l.git("vendor/thing", &["show", "-s", &format!(":/{who}")]);
+        l.git("vendor/thing", &["diff", "--exit-code"]);
+        // (and from one to the next without going back between them)
+        if i % 2 == 0 {
+            sh.restore(&older).unwrap();
+        }
+    }
+    sh.restore(&older).unwrap();
     // one that is thrown away whole: its files are back
     let was = look(&l.proj);
     let sh = l.sh();

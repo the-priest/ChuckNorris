@@ -235,6 +235,8 @@ pub fn parse_target(s: &str) -> Result<(String, Option<u16>), String> {
 pub struct Registry {
     pub items: Vec<Device>,
     pub path: PathBuf,
+    /// What stands there that this Chuck can't use: a newer one's, or a slip of the hand. It is left as it is.
+    others: Vec<serde_json::Value>,
 }
 
 impl Registry {
@@ -247,23 +249,47 @@ impl Registry {
     }
 
     pub fn at(path: &Path) -> Registry {
-        let items: Vec<Device> = chuck_store::read_json(path).and_then(|v| v.as_array().cloned()).unwrap_or_default().into_iter().filter_map(|v| serde_json::from_value(v).ok())
-            // the file can be edited by hand: what it names is checked as what's typed is
-            .filter(|d: &Device| valid_name(&d.name) && match &d.link {
-                Link::Ssh { target, port, .. } => parse_target(&match port {
-                    Some(p) if target.matches(':').count() < 2 => format!("{target}:{p}"),
-                    _ if target.matches(':').count() >= 2 => return true,
-                    _ => target.clone(),
-                }).is_ok(),
-                Link::Adb { serial } => found::valid_serial(serial),
-                Link::Ios { udid } => found::valid_serial(udid),
-                Link::Local => false,
-            }).collect();
-        Registry { items, path: path.to_path_buf() }
+        // the file can be edited by hand: what it names is checked as what's typed is
+        let good = |d: &Device| valid_name(&d.name) && match &d.link {
+            Link::Ssh { target, port, .. } => parse_target(&match port {
+                Some(p) if target.matches(':').count() < 2 => format!("{target}:{p}"),
+                _ if target.matches(':').count() >= 2 => return true,
+                _ => target.clone(),
+            }).is_ok(),
+            Link::Adb { serial } => found::valid_serial(serial),
+            Link::Ios { udid } => found::valid_serial(udid),
+            Link::Local => false,
+        };
+        let mut r = Registry { items: vec![], path: path.to_path_buf(), others: vec![] };
+        for v in chuck_store::read_json(path).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+            match serde_json::from_value::<Device>(v.clone()) {
+                Ok(d) if good(&d) => r.items.push(d),
+                _ => r.others.push(v),
+            }
+        }
+        r
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        chuck_store::write_whole(&self.path, serde_json::to_string_pretty(&self.items).unwrap_or_default().as_bytes())
+    /// Change what is kept: it is read anew, and written before another Chuck can read it (each would undo what the
+    /// other did).
+    pub fn change<T>(f: impl FnOnce(&mut Registry) -> T) -> std::io::Result<T> {
+        Registry::change_at(&Registry::default_path(), f)
+    }
+
+    fn change_at<T>(path: &Path, f: impl FnOnce(&mut Registry) -> T) -> std::io::Result<T> {
+        let _held = chuck_store::hold(path);
+        let mut r = Registry::at(path);
+        let was = r.all_there_is();
+        let said = f(&mut r);
+        let now = r.all_there_is();
+        if now != was {
+            chuck_store::write_whole(path, serde_json::to_string_pretty(&now).unwrap_or_default().as_bytes())?;
+        }
+        Ok(said)
+    }
+
+    fn all_there_is(&self) -> Vec<serde_json::Value> {
+        self.items.iter().filter_map(|d| serde_json::to_value(d).ok()).chain(self.others.iter().cloned()).collect()
     }
 
     /// Add it, or replace the one with its name.
@@ -385,22 +411,47 @@ mod tests {
     #[test]
     fn devices_are_kept_and_a_tampered_file_adds_none() {
         let p = std::env::temp_dir().join(format!("chuck-devices-{}.json", std::process::id()));
-        let mut r = Registry::at(&p);
         let mut d = Device::ssh("laptop", "sam@10.0.0.5", Some(2222), Os::Linux);
         d.trust = Trust::Full;
-        r.put(d.clone());
-        r.put(Device::ssh("v6", "root@fe80::1", None, Os::Unix));
-        r.save().unwrap();
-        assert_eq!(Registry::at(&p).items.len(), 2);
-        assert_eq!(Registry::at(&p).get("laptop"), Some(&d));
+        Registry::change_at(&p, |r| r.put(d.clone())).unwrap();
+        Registry::change_at(&p, |r| r.put(Device::ssh("v6", "root@fe80::1", None, Os::Unix))).unwrap();
+        let r = Registry::at(&p);
+        assert_eq!(r.items.len(), 2);
+        assert_eq!(r.get("laptop"), Some(&d));
         assert_eq!(r.find("here").unwrap().link, Link::Local);
-        assert!(r.remove("laptop") && !r.remove("laptop"));
+        assert!(Registry::change_at(&p, |r| r.remove("laptop") && !r.remove("laptop")).unwrap());
+        assert_eq!(Registry::at(&p).items.len(), 1);
         std::fs::write(&p, r#"[{"name":"x","link":{"ssh":{"target":"-oProxyCommand=id"}},"os":"linux"},
             {"name":"../y","link":{"ssh":{"target":"h"}},"os":"linux"}, {"nonsense":1},
             {"name":"ok","link":{"ssh":{"target":"h"}},"os":"windows"}]"#).unwrap();
         let r = Registry::at(&p);
         assert_eq!(r.items.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["ok"]);
         assert_eq!(r.items[0].trust, Trust::Same, "as on this computer, unless told otherwise");
+        // what can't be used isn't, and isn't thrown away either
+        Registry::change_at(&p, |r| r.put(d.clone())).unwrap();
+        let raw = std::fs::read_to_string(&p).unwrap();
+        assert!(raw.contains("nonsense") && raw.contains("../y") && raw.contains("laptop"), "{raw}");
+        assert_eq!(Registry::at(&p).items.len(), 2);
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// Several Chucks that connect something at the same time: all of it is there.
+    #[test]
+    fn nobody_undoes_what_another_one_connected() {
+        let p = std::env::temp_dir().join(format!("chuck-devices-many-{}.json", std::process::id()));
+        std::thread::scope(|s| {
+            for a in 0..8 {
+                let p = &p;
+                s.spawn(move || for b in 0..12 {
+                    Registry::change_at(p, |r| r.put(Device::ssh(&format!("d{a}-{b}"), "sam@h", None, Os::Linux))).unwrap();
+                    if b % 3 == 0 {
+                        assert!(Registry::change_at(p, |r| r.remove(&format!("d{a}-{b}"))).unwrap());
+                    }
+                });
+            }
+        });
+        assert_eq!(Registry::at(&p).items.len(), 8 * 8);
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(p.with_extension("lock"));
     }
 }

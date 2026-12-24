@@ -16,6 +16,12 @@ a slow one could be taken to the end of the conversation half a second later.
 
 **Quicker with a lot of code.** Writing down a huge code base takes up to a third less of Chuck's own time.
 
+**Two that kept something from working at all.** With a user name of 15 letters or more, other computers couldn't be reached over ssh, and where
+temporary files are kept in a folder with a long name, the browser didn't start. Both work now.
+
+**Undo knows which repository it was.** When one in your project had been deleted and cloned anew at the same place, going back could give the
+old files the new one's history. It gives back the right one now.
+
 Everything is in the [changelog](https://github.com/the-priest/ChuckNorris/blob/main/CHANGELOG.md). What came just before, thinking effort,
 fifty thousand lines in one go, pictures full screen and pasted screenshots, is on the
 [page of 19.13](https://github.com/the-priest/ChuckNorris/releases/tag/v19.13.2).

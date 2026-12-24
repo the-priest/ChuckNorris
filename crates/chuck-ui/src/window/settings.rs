@@ -335,14 +335,13 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                     let trust = gtk::DropDown::from_strings(&["As this computer", "Only looks", "Asks first", "Full access"]);
                     trust.set_valign(gtk::Align::Center);
                     trust.set_selected(match d.trust { Trust::Same => 0, Trust::Look => 1, Trust::Ask => 2, Trust::Full => 3 });
-                    let dev = d.clone();
-                    let sh = shared.clone();
+                    let (dev, sh, r) = (d.clone(), shared.clone(), row.downgrade());
                     trust.connect_selected_notify(move |t| {
                         let mut d = dev.clone();
                         d.trust = [Trust::Same, Trust::Look, Trust::Ask, Trust::Full][(t.selected() as usize).min(3)];
-                        let mut reg = Registry::load();
-                        reg.put(d);
-                        let _ = reg.save();
+                        if let (Err(e), Some(r)) = (Registry::change(|r| r.put(d)), r.upgrade()) {
+                            r.set_subtitle(&md::escape(&format!("What it may do there couldn't be kept, it is as before: {e}")));
+                        }
                         sh.borrow().look_again();
                     });
                     row.add_suffix(&trust);
@@ -352,10 +351,14 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                         x.set_valign(gtk::Align::Center);
                         x.set_tooltip_text(Some("Forget it (nothing on it changes)"));
                         let (name, fill, sh) = (d.name.clone(), fill.clone(), shared.clone());
+                        let r = row.downgrade();
                         x.connect_clicked(move |_| {
-                            let mut reg = Registry::load();
-                            reg.remove(&name);
-                            let _ = reg.save();
+                            if let Err(e) = Registry::change(|r| r.remove(&name)) {
+                                if let Some(r) = r.upgrade() {
+                                    r.set_subtitle(&md::escape(&format!("It couldn't be forgotten: {e}")));
+                                }
+                                return;
+                            }
                             sh.borrow_mut().devices.retain(|d| d.name != name);
                             sh.borrow().look_again();
                             if let Some(f) = fill.upgrade().and_then(|f| f.borrow().clone()) {
@@ -414,10 +417,11 @@ fn devices_page(shared: &Shared) -> adw::PreferencesPage {
                 match r {
                     Err(e) => state.set_subtitle(&md::escape(&e)),
                     Ok(d) => {
-                        state.set_subtitle(&md::escape(&format!("Connected: {}", d.line())));
-                        let mut reg = Registry::load();
-                        reg.put(d);
-                        let _ = reg.save();
+                        let line = d.line();
+                        state.set_subtitle(&md::escape(&match Registry::change(|r| r.put(d)) {
+                            Ok(()) => format!("Connected: {line}"),
+                            Err(e) => format!("It answers, but it couldn't be kept: {e}"),
+                        }));
                         addr.set_text("");
                         name.set_text("");
                         shared.borrow().look_again();

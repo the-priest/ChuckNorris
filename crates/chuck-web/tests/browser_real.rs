@@ -239,6 +239,28 @@ fn nothing_is_left_running() {
     assert!(chrome_count() <= before, "browsers left behind after a stop");
 }
 
+/// (one page, for the test below)
+#[test]
+#[ignore]
+fn one_page() {
+    let Some(exe) = exe() else { return };
+    browser::browse("about:blank", &[], &Options::new(browser::Engine::Chromium(exe))).unwrap();
+}
+
+#[test]
+fn the_folder_for_what_is_put_aside_may_have_a_long_name() {
+    // the browser puts a socket into it, whose whole name may be 107 letters long: it didn't start
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    for n in [1, 30, 60, 180] {
+        let deep = std::env::temp_dir().join(format!("chuck-long-{}", std::process::id())).join("d".repeat(n));
+        std::fs::create_dir_all(&deep).unwrap();
+        let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "one_page", "--ignored"]).env("TMPDIR", &deep).output().unwrap();
+        assert!(o.status.success(), "{n} letters: {}", String::from_utf8_lossy(&o.stdout));
+        assert_eq!(std::fs::read_dir(&deep).unwrap().count(), 0, "something was left there");
+        std::fs::remove_dir_all(deep.parent().unwrap()).unwrap();
+    }
+}
+
 /// The browsers this test program started (others may be running theirs).
 fn chrome_count() -> usize {
     let ours = format!("{}/", chuck_tools::scratch::place().unwrap().display());

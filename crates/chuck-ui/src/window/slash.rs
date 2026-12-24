@@ -78,8 +78,12 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
             };
             let mut s = Settings::load();
             setup::set_access(&mut s, (!st.whole()).then_some(st.folder.as_path()), to);
-            let _ = s.save();
+            let kept = s.save();
             st.refresh_header();
+            if let Err(e) = kept {
+                st.add(card("It is as before", "gap-card", format!("What Chuck may do couldn't be changed: {e}.")));
+                return Slash::Done;
+            }
             let (_, name, what) = menus::ACCESS.iter().find(|a| a.0 == to).expect("each has a name");
             st.add(card(name, "info-card", format!("{what}.{}", if st.running.is_some() { " This counts from the next job on." } else { "" })));
             return Slash::Done;

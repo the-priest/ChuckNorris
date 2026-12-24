@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.14.1
+
+- **Other computers are reached whatever the user is called.** With a name of 15 to 21 letters (or a home folder that deep), ssh
+  refused every connection of Chuck's: "too long for Unix domain socket". Where the usual place is too long for the connections it
+  shares, they are kept in a shorter one now.
+- **The browser starts wherever temporary files are kept.** With a `TMPDIR` of about 20 letters or more it ended at once, for
+  the same reason, and pages were read without it, PDFs not printed.
+- **Undo gives back the right history.** When a repository in the project was replaced by another one at the same place (deleted and cloned
+  anew, say), going back to the first could give its files the other one's commits. Each point knows now which repository it
+  was, also when it was on another disk in between.
+- **What Chuck may do is never said to be changed when it isn't.** `/access ask` on a full disk said "Asks first" and went on as
+  before. It says so now, and so does everything about saved devices.
+- Two Chucks that connect or forget a computer at the same moment no longer undo each other, and an entry in `devices.json` that this
+  version can't read stays there instead of being thrown away with the next change.
+- On a busy computer one glide could cancel the next one, which then was a jump.
+- 19.14.0 itself never came out: the new test of the movement threw away what it had seen when a job took a moment longer. Everything of it
+  is in here. Two new tests: a real ssh server, reached from homes of every length; the browser, with temporary folders of every length.
+
 ## 19.14.0
 
 - **The window moves.** The box you type in glides from the middle of the first screen to its place under the conversation, and

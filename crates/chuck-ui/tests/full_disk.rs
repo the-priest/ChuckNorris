@@ -47,7 +47,7 @@ fn main() {
     std::fs::write(&talks, "in the way").unwrap();
     let model = chuck_model::Scripted::new().respond(|_| "The answer is 42.".into());
     let step = Rc::new(Cell::new(0));
-    let t3 = talks.clone();
+    let (t3, conf) = (talks.clone(), home.join(".config/chucknorris"));
     let kept = move || std::fs::read_dir(&t3).into_iter().flatten().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect::<String>();
     let (s2, t2, mut wait) = (step.clone(), talks.clone(), 0);
     glib::timeout_add_local(Duration::from_millis(100), move || {
@@ -92,6 +92,17 @@ fn main() {
             4 if wait > 8 => {
                 found_with(win.upcast_ref(), &|b: &gtk::Button| b.label().is_some_and(|l| l == "Try again") && b.ancestor(adw::Banner::static_type()).is_none()).expect("it can be tried again").emit_clicked();
                 assert!(kept().contains("The answer is 42."), "it is back: {}", kept());
+                // what it may do can't be written down: it isn't said that it was
+                let _ = std::fs::remove_dir_all(&conf);
+                std::fs::write(&conf, "in the way").unwrap();
+                let typed = found::<gtk::TextView>(win.upcast_ref()).expect("there is a message box");
+                typed.buffer().set_text("/access ask");
+                found_with(win.upcast_ref(), &|b: &gtk::Button| b.has_css_class("sendbtn") && !b.has_css_class("stopbtn")).expect("there is Send").emit_clicked();
+                (wait, _) = (0, s2.set(40));
+            }
+            40 if found_with(win.upcast_ref(), &|l: &gtk::Label| l.text().contains("couldn't be changed")).is_some() => {
+                assert!(found_with(win.upcast_ref(), &|l: &gtk::Label| l.text() == "Asks first" && l.is_mapped()).is_none(), "it says it asks first, and doesn't");
+                std::fs::remove_file(&conf).unwrap();
                 s2.set(5);
                 win.close();
                 return glib::ControlFlow::Break;

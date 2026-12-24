@@ -208,7 +208,8 @@ fn main() {
                 glib::ControlFlow::Continue
             });
         }
-        let seen = settled(move |p| if rude { began.elapsed().as_millis() > u128::from(at) + 700 } else { p.iter().any(|p| p.contains(&format!("job number {ASKS}"))) });
+        // (on a slow computer the last of them is said much later than it was meant to be)
+        let seen = settled(move |p| p.iter().any(|p| p.contains(&format!("job number {ASKS}"))) && (!rude || began.elapsed().as_millis() > u128::from(at) + 700));
         chuck_ui::run(chuck_ui::Options { model: Some(model.clone()), folder: Some(folder.clone()), send: Some(ask(1)), then: acts,
                                           shot: Some((home.join("end.png"), 100_000)), width: 1000, height: 800, ..Default::default() });
         let back = std::fs::read_dir(home.join(".local/share/chucknorris/fleet-chats")).unwrap().flatten().map(|e| e.path())

@@ -43,8 +43,13 @@ fn canvas(what: &str) -> f64 {
     viewer().unwrap().first_child().unwrap().property(what)
 }
 
+/// What such words of the viewer say (also while its bars have left the picture alone).
 fn is(class: &str) -> String {
-    all(class).first().and_then(|w| w.downcast_ref::<gtk::Label>()).map(|l| l.text().to_string()).unwrap_or_default()
+    fn find(w: &gtk::Widget, class: &str) -> Option<String> {
+        w.downcast_ref::<gtk::Label>().filter(|l| l.has_css_class(class)).map(|l| l.text().to_string())
+            .or_else(|| std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(|c| find(&c, class)))
+    }
+    viewer().and_then(|v| find(&v, class)).unwrap_or_default()
 }
 
 fn key(k: gdk::Key, m: gdk::ModifierType) {
@@ -106,11 +111,15 @@ fn main() {
     let wrong = complaints(&now);
     let done = Rc::new(Cell::new(false));
     let (mut step, mut waited, mut times, d2, n2, h2) = (0, 0, 0, done.clone(), now.clone(), home.clone());
+    // (what is said for a moment only: a slow computer has gone on by the time it is asked for)
+    let mut heard = std::collections::HashSet::new();
     glib::timeout_add_local(Duration::from_millis(40), move || {
         let Some(win) = root() else { return glib::ControlFlow::Continue };
         waited += 1;
         assert!(waited < 300, "step {step} never came: viewer {}, title {:?}, count {:?}, chips {}, typed {:?}, kept {:?}", viewer().is_some(), is("viewer-title"), is("viewer-count"), chips().len(), text(), kept(&h2));
         *n2.lock().unwrap() = format!("step {step}");
+        heard.insert(is("viewer-count"));
+        heard.extend(on_screen().into_iter().flat_map(|s| s.1).filter_map(|w| w.downcast::<gtk::Label>().ok()).filter(|l| l.ancestor(adw::ToastOverlay::static_type()).is_some()).map(|l| l.text().to_string()));
         let open = || viewer().is_some() && canvas("open") >= 1.0;
         // nothing is left of it: every picture seen, the window under the hand again
         let shut = || viewer().is_none() && thumbs().iter().all(|t| t.opacity() == 1.0) && !all("chats").is_empty() && all("stage").iter().all(|s| s.first_child().unwrap().can_target());
@@ -147,7 +156,7 @@ fn main() {
                 key(gdk::Key::c, CTRL);
                 true
             },
-            8 => canvas("zoom") == 1.0 && gdk::Display::default().unwrap().clipboard().formats().contains_type(gdk::Texture::static_type()) && is("viewer-count") == "Copied" && {
+            8 => canvas("zoom") == 1.0 && gdk::Display::default().unwrap().clipboard().formats().contains_type(gdk::Texture::static_type()) && heard.contains("Copied") && {
                 // the keys of the window aren't heard under it
                 key(gdk::Key::n, CTRL);
                 key(gdk::Key::k, CTRL);
@@ -203,7 +212,7 @@ fn main() {
                 true
             },
             19 => chips().len() == 4 && text().trim_end() == format!("ha\tb\n1\t2 \"{}\"", h2.join("notes 1.txt").display())
-                && on_screen().unwrap().1.iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text().contains("torn.png couldn't be opened")) && {
+                && heard.iter().any(|t| t.contains("torn.png couldn't be opened")) && {
                 // far more than go with one message
                 copied(&[gdk::ContentProvider::for_value(&dots(40, 40, 3).to_value())]);
                 for _ in 0..12 {
@@ -212,7 +221,7 @@ fn main() {
                 true
             },
             20 => chips().len() == 8 && waited > 20 && {
-                assert!(on_screen().unwrap().1.iter().filter_map(|w| w.downcast_ref::<gtk::Label>()).any(|l| l.text().starts_with("No more than 8")), "said, not swallowed");
+                assert!(heard.iter().any(|t| t.starts_with("No more than 8")), "said, not swallowed");
                 all("attach-x")[2].downcast_ref::<gtk::Button>().unwrap().emit_clicked();
                 true
             },

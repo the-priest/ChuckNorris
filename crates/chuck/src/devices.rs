@@ -20,15 +20,14 @@ pub fn find(name: Option<&str>) -> Device {
 
 /// `chuck devices [remove NAME | trust NAME same|look|ask|full]`
 pub fn devices_cmd(args: &[String]) -> i32 {
-    let mut reg = Registry::load();
+    let kept = |r: std::io::Result<bool>| r.unwrap_or_else(|e| fail(&format!("it couldn't be kept: {e}")));
     let word = |i: usize| args.get(i).map(String::as_str);
     match (word(0), word(1), word(2)) {
         (None, ..) => {}
         (Some("remove" | "rm" | "disconnect"), Some(n), _) => {
-            if !reg.remove(n) {
+            if !kept(Registry::change(|r| r.remove(n))) {
                 fail(&format!("no saved device called {n}"));
             }
-            reg.save().unwrap_or_else(|e| fail(&e.to_string()));
             println!("{n} is forgotten (nothing on it was changed).");
         }
         (Some("trust"), Some(n), Some(t)) => {
@@ -38,15 +37,15 @@ pub fn devices_cmd(args: &[String]) -> i32 {
                 fail("for this computer: chuck access ask | full | look");
             }
             d.trust = t;
-            println!("{}", d.line());
-            reg.put(d);
-            reg.save().unwrap_or_else(|e| fail(&e.to_string()));
+            let line = d.line();
+            kept(Registry::change(|r| { r.put(d); true }));
+            println!("{line}");
             return 0;
         }
         _ => fail("chuck devices [remove NAME | trust NAME same|look|ask|full]"),
     }
     let st = style();
-    let all: Vec<(String, String)> = reg.all().iter().map(|d| {
+    let all: Vec<(String, String)> = Registry::load().all().iter().map(|d| {
         let l = d.line();
         let (name, about) = l.split_once(" — ").unwrap_or((&l, ""));
         (st.bold(name), about.to_string())
@@ -100,10 +99,9 @@ pub fn connect_cmd(args: &[String]) -> i32 {
     eprintln!("Reaching {target}…");
     let mut d = reach::meet(&name, &target).unwrap_or_else(|e| fail(&e));
     d.trust = trust;
-    let mut reg = Registry::load();
-    say(&format!("{} {}", style().good("✓"), d.line()));
-    reg.put(d);
-    reg.save().unwrap_or_else(|e| fail(&e.to_string()));
+    let line = d.line();
+    Registry::change(|r| r.put(d)).unwrap_or_else(|e| fail(&format!("it answers, but it couldn't be kept: {e}")));
+    say(&format!("{} {line}", style().good("✓")));
     println!("Next:  chuck check {name}");
     0
 }

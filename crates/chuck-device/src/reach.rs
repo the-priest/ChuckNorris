@@ -58,6 +58,17 @@ fn windows_line(script: &str) -> String {
 /// Longest PowerShell command one call carries (cmd.exe takes 8191 characters).
 pub const WINDOWS_MAX: usize = 2900;
 
+/// The folder for ssh's shared connections: the first of these that is there and short enough. A socket's whole name may
+/// be 107 letters long, and ssh wants 40 for the connection's own and 17 more while it opens it. With a longer one it
+/// doesn't connect at all, and a user's name of fifteen letters was enough for that.
+fn shared_at(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    dirs.filter(|d| d.is_absolute() && d.as_os_str().len() + 1 + 40 + 17 <= 107).find(|d| {
+        let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d);
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).is_ok()
+    })
+}
+
 impl<'a> Hands<'a> {
     pub fn new(dev: &'a Device) -> Hands<'a> {
         Hands { dev, stop: None, timeout: Duration::from_secs(300) }
@@ -68,21 +79,15 @@ impl<'a> Hands<'a> {
     /// must still be the same host.
     fn ssh(&self, prog: &str) -> Vec<String> {
         let Link::Ssh { port, options, .. } = &self.dev.link else { return Vec::new() };
-        let dir = chuck_store::ledger::data_dir().join("ssh");
-        let _ = std::fs::create_dir_all(&dir);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-        }
         let mut v: Vec<String> = vec![prog.into()];
         for o in ["BatchMode=yes", "ConnectTimeout=10", "StrictHostKeyChecking=accept-new", "ServerAliveInterval=15",
                   "ServerAliveCountMax=4", "ForwardAgent=no", "ForwardX11=no", "ControlMaster=auto", "ControlPersist=120"] {
             v.extend(["-o".into(), o.into()]);
         }
-        let sock = dir.join("%C");
-        if sock.as_os_str().len() < 60 {
-            v.extend(["-o".into(), format!("ControlPath={}", sock.display())]);
+        let runs = std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join("chuck-ssh"));
+        match shared_at([Some(chuck_store::ledger::data_dir().join("ssh")), runs].into_iter().flatten()) {
+            Some(d) => v.extend(["-o".into(), format!("ControlPath={}/%C", d.display())]),
+            None => v.extend(["-o".into(), "ControlPath=none".into()]),
         }
         for o in options {
             v.extend(["-o".into(), o.clone()]);

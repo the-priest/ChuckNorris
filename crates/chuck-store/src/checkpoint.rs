@@ -165,16 +165,23 @@ mod names {
     }
 }
 
-mod rights {
+mod by_name {
     use super::{names, Name};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::collections::BTreeMap;
-    pub fn serialize<S: Serializer>(l: &BTreeMap<Name, u32>, s: S) -> Result<S::Ok, S::Error> {
-        l.iter().map(|(n, m)| (names::put(n), *m)).collect::<Vec<_>>().serialize(s)
+    pub fn serialize<T: Serialize, S: Serializer>(l: &BTreeMap<Name, T>, s: S) -> Result<S::Ok, S::Error> {
+        l.iter().map(|(n, m)| (names::put(n), m)).collect::<Vec<_>>().serialize(s)
     }
-    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<BTreeMap<Name, u32>, D::Error> {
-        Ok(Vec::<(String, u32)>::deserialize(d)?.into_iter().map(|(n, m)| (names::get(n), m)).collect())
+    pub fn deserialize<'d, T: Deserialize<'d>, D: Deserializer<'d>>(d: D) -> Result<BTreeMap<Name, T>, D::Error> {
+        Ok(Vec::<(String, T)>::deserialize(d)?.into_iter().map(|(n, m)| (names::get(n), m)).collect())
     }
+}
+
+/// Which repository this `.git` is, wherever on its disk it is put (on another disk it is a new one: see [`Shadow::which`]).
+fn repo_id(git: &Path) -> Option<String> {
+    let m = git.symlink_metadata().ok()?;
+    let born = m.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
+    Some(format!("{}.{born}", m.ino()))
 }
 
 /// What a commit can't hold.
@@ -190,8 +197,11 @@ struct Rest {
     /// None: written by an older Chuck, which didn't look.
     #[serde(default)]
     usual: Option<[u32; 3]>,
-    #[serde(default, with = "rights")]
+    #[serde(default, with = "by_name")]
     modes: BTreeMap<Name, u32>,
+    /// The repositories in it, and which ones they were (see [`repo_id`]).
+    #[serde(default, with = "by_name")]
+    repos: BTreeMap<Name, String>,
 }
 
 impl Rest {
@@ -207,6 +217,7 @@ impl Rest {
     /// The same but for what is left out.
     fn like(&self, o: &Rest) -> bool {
         (&self.empty, &self.modes) == (&o.empty, &o.modes) && (self.usual == o.usual || self.usual.is_none())
+            && self.repos.iter().all(|(n, id)| o.repos.get(n).is_none_or(|i| i == id))
     }
 }
 
@@ -586,7 +597,7 @@ impl Shadow {
                 if m.is_dir() {
                     let slash = [&n[..], b"/"].concat();
                     let left = ignored.contains(&slash);
-                    let repo = e.path().join(".git").symlink_metadata().is_ok();
+                    let repo = self.which(&e.path().join(".git"));
                     if self.git_dir.parent() == Some(&e.path()) || name.as_bytes().eq_ignore_ascii_case(b".git") {
                         w.left.insert(slash);
                         continue;
@@ -596,8 +607,9 @@ impl Shadow {
                         continue;
                     }
                     nothing = false;
-                    if repo {
+                    if let Some(id) = repo {
                         w.nested.insert(n.clone());
+                        w.rest.repos.insert(n.clone(), id);
                     } else {
                         todo.push((n.clone(), dear || left));
                     }
@@ -831,7 +843,7 @@ impl Shadow {
             let last = self.rest(sha);
             if *last_tree == tree && rest.like(&last) {
                 // (what is left out now and wasn't there then isn't new later either)
-                if !rest.ignored.is_subset(&last.ignored) || last.usual.is_none() {
+                if !rest.ignored.is_subset(&last.ignored) || last.usual.is_none() || rest.repos != last.repos {
                     self.write_rest(sha, &Rest { ignored: rest.ignored.union(&last.ignored).cloned().collect(), ..rest })?;
                 }
                 return Ok(sha.clone());
@@ -1331,13 +1343,18 @@ impl Shadow {
                     folder(&dir)
                 }
             });
-            if r.is_ok() && dir.join(".git").symlink_metadata().is_err() {
-                self.repo_back(n);
+            if r.is_ok() {
+                self.repo_back(n, then.repos.get(n), before, &mut trouble);
             }
             match r.map_err(|e| no(crate::whole::plain(&e))).and_then(|()| sub.restore(to)) {
                 Ok((_, c)) => changed.extend(c.into_iter().map(|p| format!("{}/{p}", shown(n)))),
                 Err(e) => trouble.push(format!("{}: {e}", shown(n))),
             }
+        }
+
+        // (one that is the same but for its history)
+        for (n, id) in then.repos.iter().filter(|(n, id)| !nested.contains_key(*n) && now.repos.get(*n).is_some_and(|i| i != *id) && only.is_none_or(|o| **n == *o || under(n, o))) {
+            self.repo_back(n, Some(id), before, &mut trouble);
         }
 
         // 6. the empty folders, and the rights
@@ -1428,6 +1445,9 @@ impl Shadow {
         let r = private_dir(&dir).and_then(|()| {
             let to = (0..).map(|i| dir.join(i.to_string())).find(|t| t.symlink_metadata().is_err()).unwrap_or_else(|| dir.join("x"));
             std::fs::write(to.with_extension("name"), n)?;
+            if let Some(id) = self.which(&if n.ends_with(b"/.git") { p.clone() } else { p.join(".git") }) {
+                std::fs::write(to.with_extension("repo"), id)?;
+            }
             moved(&p, &to)
         });
         if let Err(e) = r {
@@ -1444,20 +1464,64 @@ impl Shadow {
             let to = self.work.join(path_of(&n));
             let free = above(&n).all(|a| self.work.join(path_of(a)).symlink_metadata().map_or(true, |m| m.is_dir()));
             if free && to.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && join(&at, &to).is_ok() && at.symlink_metadata().is_err() {
-                let _ = std::fs::remove_file(at.with_extension("name"));
+                self.back_from(&at, &if n.ends_with(b"/.git") { to } else { to.join(".git") });
             }
         }
     }
 
-    /// The history of a repository that was put aside, whenever that was.
-    fn repo_back(&self, n: &[u8]) {
+    /// The history a repository had at a point is there again, if it was put aside. Another one that is there now makes way
+    /// for it only where it is known which one it was, and that one is still there.
+    fn repo_back(&self, n: &[u8], id: Option<&String>, before: &str, trouble: &mut Vec<String>) {
+        let git = [n, b"/.git"].concat();
+        let to = self.work.join(path_of(&git));
+        let is = self.which(&to);
+        if is.is_some() && (id.is_none() || is.as_ref() == id) {
+            return;
+        }
+        if let Some((at, put, _)) = self.repo_aside(n, id).filter(|(_, _, sure)| is.is_none() || *sure) {
+            if is.is_some() {
+                self.aside(before, &git, trouble);
+            }
+            if moved(&at, &to).is_ok() {
+                self.back_from(&put, &to);
+            }
+        }
+    }
+
+    /// Which repository it is, also when it has been on another disk in between.
+    fn which(&self, git: &Path) -> Option<String> {
+        let id = repo_id(git)?;
+        Some(std::fs::read_to_string(self.git_dir.join("chuck-same").join(&id)).unwrap_or(id))
+    }
+
+    /// What was put aside at `put` is back, a repository's history at `git`: it is still known which one it is.
+    fn back_from(&self, put: &Path, git: &Path) {
+        if let (Ok(id), Some(is)) = (std::fs::read_to_string(put.with_extension("repo")), repo_id(git)) {
+            let dir = self.git_dir.join("chuck-same");
+            if self.which(git).as_ref() != Some(&id) && private_dir(&dir).is_ok() {
+                let _ = std::fs::write(dir.join(is), id);
+            }
+        }
+        if put.symlink_metadata().is_err() {
+            let _ = std::fs::remove_file(put.with_extension("name"));
+            let _ = std::fs::remove_file(put.with_extension("repo"));
+        }
+    }
+
+    /// Where the history of a repository is that was put aside, whenever that was: the one that was there then (several can
+    /// have been at the same place, one after the other), or else the one that was put aside last.
+    /// -> it, what was put aside with it in it, and is it surely that one?
+    fn repo_aside(&self, n: &[u8], id: Option<&String>) -> Option<(PathBuf, PathBuf, bool)> {
         let git = [n, b"/.git"].concat();
         let all = std::fs::read_dir(self.git_dir.join("chuck-aside")).into_iter().flatten().flatten().flat_map(|d| self.put_aside(&d.path()));
-        let newest = all.filter_map(|(m, at)| if m == git { Some(at) } else if m == n { Some(at.join(".git")) } else { None })
-            .filter_map(|at| Some((at.symlink_metadata().ok()?.ctime(), at))).max();
-        if let Some((_, at)) = newest {
-            let _ = moved(&at, &self.work.join(path_of(&git)));
-        }
+        all.filter_map(|(m, at)| if m == git { Some((at.clone(), at)) } else if m == n { Some((at.join(".git"), at)) } else { None })
+            .filter_map(|(at, put)| {
+                let is = std::fs::read_to_string(put.with_extension("repo")).ok().or_else(|| repo_id(&at));
+                at.symlink_metadata().ok()?;
+                let m = put.symlink_metadata().ok()?;
+                Some(((id.is_some() && id == is.as_ref(), m.ctime(), m.ctime_nsec()), at, put))
+            })
+            .max_by_key(|(k, ..)| *k).map(|((sure, ..), at, put)| (at, put, sure))
     }
 
     /// What was put aside there: where it was, and where it is.

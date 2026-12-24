@@ -232,9 +232,11 @@ fn access_menu(shared: &Shared) -> gtk::Popover {
             let mut s = Settings::load();
             // on the computer itself it's the rule for everywhere; a project can have its own
             setup::set_access(&mut s, (!st.whole()).then_some(st.folder.as_path()), *a);
-            let _ = s.save();
+            let kept = s.save();
             st.refresh_header();
-            if st.running.is_some() {
+            if let Err(e) = kept {
+                st.toast(&format!("What Chuck may do is as before: {e}"));
+            } else if st.running.is_some() {
                 st.ui.status.set_label("From the next job on");
             }
         })));

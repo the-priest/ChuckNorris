@@ -9,30 +9,52 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 const BEFORE: &str = "chuck-of-";
-static HERE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Those there are now, each with the folder it is in.
+static HERE: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
 
 /// The folder itself (made again, should a cleaner have taken it).
 pub fn place() -> Result<PathBuf, String> {
+    place_in(&std::env::temp_dir())
+}
+
+/// One whose name leaves so many letters free, for a program that puts a socket into it: the whole name of a socket may
+/// be 107 letters long, and a `TMPDIR` can be nearly that by itself.
+pub fn short(free: usize) -> Result<PathBuf, String> {
+    let d = place()?;
+    let fits = |d: &Path| d.as_os_str().len() + free <= 107;
+    if fits(&d) {
+        return Ok(d);
+    }
+    let others = [Some(PathBuf::from("/tmp")), std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), Some(PathBuf::from("/var/tmp"))];
+    Ok(others.into_iter().flatten().filter_map(|all| place_in(&all).ok()).find(|d| fits(d)).unwrap_or(d))
+}
+
+fn place_in(all: &Path) -> Result<PathBuf, String> {
     let mut here = HERE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(d) = here.as_ref().filter(|d| d.is_dir()) {
+    let at = here.iter().position(|(a, _)| a == all);
+    if let Some((_, d)) = at.map(|i| &here[i]).filter(|(_, d)| d.is_dir()) {
         return Ok(d.clone());
     }
-    let all = std::env::temp_dir();
-    if here.is_none() {
-        sweep(&all);
+    if here.is_empty() {
         extern "C" fn end() {
-            if let Some(d) = HERE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            for (_, d) in std::mem::take(&mut *HERE.lock().unwrap_or_else(|e| e.into_inner())) {
                 let _ = std::fs::remove_dir_all(d);
             }
         }
-        // (safe: it only takes a folder away, once, when the program ends)
+        // (safe: it only takes folders away, once, when the program ends)
         unsafe { libc::atexit(end) };
+    }
+    if at.is_none() {
+        sweep(all);
     }
     let own: String = crate::lock::random::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
     let d = all.join(format!("{BEFORE}{}-{own}", std::process::id()));
     // (not "if it isn't there": one that is there already isn't ours)
     std::fs::DirBuilder::new().mode(0o700).create(&d).map_err(|e| format!("couldn't make a folder in {}: {e}", all.display()))?;
-    *here = Some(d.clone());
+    match at {
+        Some(i) => here[i].1 = d.clone(),
+        None => here.push((all.to_path_buf(), d.clone())),
+    }
     Ok(d)
 }
 
@@ -73,6 +95,17 @@ mod tests {
         assert_eq!(std::fs::metadata(&d).unwrap().mode() & 0o777, 0o700);
         assert_ne!(name("x").unwrap(), name("x").unwrap());
         assert!(folder("dir").unwrap().starts_with(&d));
+        // one with room for a socket, however long the usual one's name is
+        let deep = std::env::temp_dir().join(format!("chuck-deep-{}-{}", std::process::id(), "a-long-name-".repeat(7)));
+        std::fs::create_dir_all(&deep).unwrap();
+        let far = place_in(&deep).unwrap();
+        assert!(far.starts_with(&deep) && far.is_dir());
+        assert_eq!(place_in(&deep).unwrap(), far);
+        let near = short(60).unwrap();
+        assert!(near.as_os_str().len() + 60 <= 107 && near.is_dir(), "{}", near.display());
+        assert_eq!(short(60).unwrap(), near);
+        assert_eq!(std::fs::metadata(&near).unwrap().mode() & 0o777, 0o700);
+        std::fs::remove_dir_all(&deep).unwrap();
         // what was left by one that is gone goes, what may be in use stays
         let all = folder("all").unwrap();
         let long_ago = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);

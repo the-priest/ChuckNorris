@@ -605,7 +605,9 @@ fn launch(exe: &Path, o: &Options, startup: Duration) -> Result<(Browser, String
     let mut c = Command::new(exe);
     chuck_tools::tag(&mut c);
     // (what it puts aside while it runs goes when Chuck ends, even if it is stopped)
-    if let Ok(d) = chuck_tools::scratch::place() {
+    // (57 letters: it puts a socket there, /org.chromium.Chromium.scoped_dir.XXXXXX/SingletonSocket, and doesn't start
+    // where that name is too long for one)
+    if let Ok(d) = chuck_tools::scratch::short(57) {
         c.env("TMPDIR", d);
     }
     c.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());

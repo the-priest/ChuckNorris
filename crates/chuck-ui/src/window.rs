@@ -2586,18 +2586,22 @@ pub fn build(app: &adw::Application, opts: Options) {
     for p in &opts.attach {
         attach_file(&shared, p.clone());
     }
+    let sent = Rc::new(Cell::new(opts.send.is_none()));
     if let Some(text) = opts.send.clone() {
-        let sh = shared.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || start(&sh, text));
+        let (sh, sent) = (shared.clone(), sent.clone());
+        glib::timeout_add_local_once(Duration::from_millis(150), move || {
+            start(&sh, text);
+            sent.set(true);
+        });
     }
     if !opts.then.is_empty() || opts.shot.is_some() {
-        scripted(&shared, &window, opts.then.clone(), opts.shot.clone());
+        scripted(&shared, &window, sent, opts.then.clone(), opts.shot.clone());
     }
 }
 
 /// What happens in a scripted session, each in its time. That time stands still while the computer is too busy to
 /// keep up, and while something is waited for: a slow computer does the same as a fast one, only later.
-fn scripted(shared: &Shared, window: &adw::ApplicationWindow, mut acts: Vec<(u64, String)>, mut shot: Option<(PathBuf, u64)>) {
+fn scripted(shared: &Shared, window: &adw::ApplicationWindow, sent: Rc<Cell<bool>>, mut acts: Vec<(u64, String)>, mut shot: Option<(PathBuf, u64)>) {
     acts.sort_by_key(|a| a.0);
     let mut acts = std::collections::VecDeque::from(acts);
     let (sh, w) = (shared.clone(), window.clone());
@@ -2607,7 +2611,8 @@ fn scripted(shared: &Shared, window: &adw::ApplicationWindow, mut acts: Vec<(u64
         last = std::time::Instant::now();
         while let Some((ms, what)) = acts.front().filter(|a| u128::from(a.0) <= clock.as_millis()).cloned() {
             let there = match what.split_once(' ').unwrap_or((&what, "")) {
-                ("idle", _) => sh.try_borrow().is_ok_and(|st| !st.any_running() && !st.behind),
+                // (not before the first ask has gone out)
+                ("idle", _) => sent.get() && sh.try_borrow().is_ok_and(|st| !st.any_running() && !st.behind),
                 ("till", words) => sh.try_borrow().is_ok_and(|st| std::fs::read_to_string(&st.file).is_ok_and(|t| t.contains(words))) || shows(w.upcast_ref(), words),
                 // (another window, or a program that a job started, says so)
                 ("after", what) => chuck_sandbox::jail::home().join(what).exists(),

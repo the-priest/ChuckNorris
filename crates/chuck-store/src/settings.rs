@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("can't write {0}: {1}")]
+    #[error("can't write {0}: {why}", why = crate::whole::plain(.1))]
     Write(PathBuf, std::io::Error),
 }
 
