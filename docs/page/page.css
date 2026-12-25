@@ -81,7 +81,8 @@ section { padding-block: clamp(56px, 7.4vw, 112px); }
 .who dd { font-size: 19px; line-height: 1.42; letter-spacing: -.008em; }
 .who dd + dd { margin-top: 10px; }
 
-.shot img { width: 100%; border-radius: clamp(10px, 1.3vw, 18px); border: 1px solid var(--line); box-shadow: 0 30px 70px -30px light-dark(#3a2c1055, #000); }
+.shot video { height: auto; display: block; }
+.shot img, .shot video { width: 100%; border-radius: clamp(10px, 1.3vw, 18px); border: 1px solid var(--line); box-shadow: 0 30px 70px -30px light-dark(#3a2c1055, #000); }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(28px, 4vw, 56px); margin-top: clamp(32px, 4vw, 52px); }
 .three p, .runs p { color: var(--mute); margin-top: 8px; }
 
@@ -158,7 +159,7 @@ footer nav a:hover { background: #2a2723; }
   .player { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; }
   .player button { width: 64px; height: 64px; border-radius: 22px; }
   .wave { height: 64px; gap: 1px; }
-  .shot img { border-radius: 16px; }
+  .shot img, .shot video { border-radius: 16px; }
   footer .wrap { grid-template-columns: minmax(0, 1fr); }
   footer nav { justify-content: flex-start; margin-left: -12px; }
 }
