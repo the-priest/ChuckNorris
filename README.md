@@ -172,6 +172,15 @@ Free and open source. No account, no ads, no telemetry. Your voice is heard and 
 </tr>
 </table>
 
+<div align="center">
+<br>
+
+🥋 *Chuck Norris doesn't delete files. He gives them one roundhouse kick, and they leave on their own.*<br>
+<sub>Ours keeps them for 30 days, in case you want them back.</sub>
+
+<br>
+</div>
+
 ### Small things that help
 
 - **Several jobs at once.** Ctrl+N starts the next. Each has its own stop button and its own undo.
