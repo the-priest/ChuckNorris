@@ -76,6 +76,35 @@ the page where you make a key: a kind of password that you copy and paste in onc
 
 *A good first try: click* **check it** *at the bottom left. That uses no AI and costs nothing.*
 
+### On Windows
+
+Chuck runs on Windows through **WSL**, the Linux that Microsoft puts inside Windows. It's free, and it takes Windows 11, or
+Windows 10 with its updates.
+
+**1.** Right-click the Start button, open **Terminal (Admin)** or **PowerShell (Admin)**, and type:
+
+```powershell
+wsl --install
+```
+
+Restart the PC when it's done. *Ubuntu* opens and asks you for a name and a password: make them up, they are for this Linux
+only.
+
+**2.** Open **Ubuntu** from the Start menu, and put Chuck in as above:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
+```
+
+His window opens on your Windows desktop. If it doesn't, `chuck` in that same Ubuntu window does the same work without one.
+
+**3.** Your Windows files are there under `/mnt/c`: *"Turn /mnt/c/Users/Sam/Documents/notes.docx into slides."*
+
+He lives in that Linux, so he works with your files, writes, builds and looks things up as anywhere else, but he can't repair
+Windows itself from there. (He can [look after a Windows PC over the network](docs/GUIDE.md#your-other-machines).) This way
+is new: [tell us](https://github.com/the-priest/ChuckNorris/issues) what doesn't work. Stuck with WSL? [Microsoft's
+steps](https://learn.microsoft.com/windows/wsl/install) go through it.
+
 ## What makes it different
 
 **It finishes.** Most assistants tell you what to do. Chuck does it, and it isn't "done" because an AI says so. In a project
@@ -141,8 +170,8 @@ It's the right question for something that may use your whole computer. The hone
 - **What it reads for a job goes to the AI service you chose.** If that's not all right for something, use an AI on your own
   machine for it.
 - **A smarter model does better work.** A small one on a laptop manages small jobs.
-- **It runs on Linux only.** Macs, Windows PCs and phones it can look after from there. The window speaks English. You can
-  write to it in your own language.
+- **It runs on Linux**, and on Windows [through WSL](#on-windows). Macs, Windows PCs and phones it can look after from there.
+  The window speaks English. You can write to it in your own language.
 
 [SECURITY.md](SECURITY.md) goes through every protection, and says for each one where it ends. What Chuck can't do, or not
 well, is [in the guide](docs/GUIDE.md#what-it-can-use), too.
