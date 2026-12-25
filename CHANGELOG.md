@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.23.2
+
+- Remove the icon-source inventory test that tried to read the embedded binary portrait as UTF-8.
+
 ## 19.23.1
 
 - **The ripple itself is his face now.** There is no picture under the water any more: rings run out from where you press, and

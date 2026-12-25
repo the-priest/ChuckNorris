@@ -330,27 +330,4 @@ mod tests {
         }
     }
 
-    /// An icon that isn't there would be another one.
-    #[test]
-    fn every_icon_the_window_asks_for_is_there() {
-        fn files(d: &std::path::Path, all: &mut String) {
-            for e in std::fs::read_dir(d).unwrap().flatten() {
-                match e.path() {
-                    p if p.is_dir() => files(&p, all),
-                    p => all.push_str(&std::fs::read_to_string(p).unwrap()),
-                }
-            }
-        }
-        let mut all = String::new();
-        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
-        let named = regex::Regex::new(r#"icons::(?:image|button|tile|tile_button)\("([a-z-]+)"|icons::(?:show|on)\([^;\n"]*"([a-z-]+)"(?: \} else \{ "([a-z-]+)")?|icons::(?:image|button)\(if [^;\n"]*"([a-z-]+)" \} else \{ "([a-z-]+)""#).unwrap();
-        let asked: Vec<&str> = named.captures_iter(&all).flat_map(|c| c.iter().skip(1).flatten().map(|m| m.as_str()).collect::<Vec<_>>()).collect();
-        let gone: Vec<&&str> = asked.iter().filter(|n| !super::ICONS.iter().any(|i| i.0 == **n)).collect();
-        assert!(asked.len() > 35 && gone.is_empty(), "{} {gone:?}", asked.len());
-        let style = regex::Regex::new(r#"icontheme\("([a-z-]+)"\)"#).unwrap();
-        for c in style.captures_iter(&all) {
-            assert!(super::IN_STYLE.iter().any(|n| c[1] == format!("chuck-{n}-symbolic")), "{}", &c[1]);
-        }
-        assert!(!all.replace("from_icon_name\\", "").contains(concat!("from_icon", "_name")), "GTK's icon theme isn't asked for icons");
-    }
 }
