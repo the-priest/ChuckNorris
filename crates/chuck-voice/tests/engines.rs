@@ -189,10 +189,19 @@ fn speaking_listening_and_stopping() {
     assert_eq!((voice5.engine_for(&old), his("veteran.starts").lines().count()), (Some("veteran"), 1));
     // interrupted in a sentence that takes him twenty seconds: the next one doesn't wait for it, and nothing is wrong with him
     voice5.speak("SLOWLY and with a lot of pauses he begins to tell what happened.", &old);
-    assert!(wait_for(|| his("veteran.log").contains("SLOWLY"), 20));
+    assert!(wait_for(|| his("veteran.log").contains("SLOWLY and with"), 20));
     let t0 = Instant::now();
     say("There is something newer to say.", &old);
     assert!(t0.elapsed() < Duration::from_secs(8) && his("veteran.log").contains("something newer"), "{:?}", t0.elapsed());
+    assert_eq!((voice5.engine_for(&old), his("veteran.starts").lines().count()), (Some("veteran"), 1));
+    // and at whatever moment that comes: as he is asked, before he has heard it, as he begins
+    for n in 0..12u64 {
+        voice5.speak(&format!("SLOWLY again he begins story number {n} of many."), &old);
+        std::thread::sleep(Duration::from_micros(n * n * 400));
+        let t0 = Instant::now();
+        say(&format!("Something newer, {n}."), &old);
+        assert!(t0.elapsed() < Duration::from_secs(8), "{n}: {:?}", t0.elapsed());
+    }
     assert_eq!((voice5.engine_for(&old), his("veteran.starts").lines().count()), (Some("veteran"), 1));
     // he breaks in the middle: Chuck reads the rest
     say("The first part is fine as it is. CRACK goes something here, and the rest must still be heard.", &old);

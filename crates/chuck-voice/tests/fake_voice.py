@@ -18,13 +18,13 @@ if script in ("kokoro_server.py", "veteran_server.py"):
         req = json.loads(line)
         n = int(req["id"])
         if req["text"].startswith("SLOWLY"):
-            hushed.clear()
             with open(os.path.join(os.environ["HOME"], who + ".log"), "a") as f:
                 f.write(req["text"] + "\n")
             for _ in range(400):
                 if hushed:
                     break
                 time.sleep(0.05)
+            hushed.clear()
             print(json.dumps({"id": req["id"], "ok": False, "error": "Hushed: "}), flush=True)
             continue
         if os.environ.get("FAKE_SLOW"):

@@ -132,20 +132,8 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
                                   else { "Delete this conversation" }));
         let (sh, item) = (shared.clone(), l.clone());
         del.connect_clicked(move |_| if works { sh.borrow().stop_in(&item.path) } else { delete(&sh, &item) });
-        // the other button, or the menu key: what else can be done with it
-        let press = gtk::GestureClick::builder()
-            .button(gdk::BUTTON_SECONDARY)
-            .propagation_phase(gtk::PropagationPhase::Capture)
-            .build();
+        // the menu key: what else can be done with it (the other button: see [`other_button`])
         // (what listens to a button asks which it is: one that held it would keep it, and the list is made anew all the time)
-        let (sh, item) = (shared.clone(), l.clone());
-        press.connect_pressed(move |g, _, x, y| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-            if let Some(over) = g.widget() {
-                row_menu(&sh, &item, &over, x, y);
-            }
-        });
-        open.add_controller(press);
         let keys = gtk::EventControllerKey::new();
         let (sh, item) = (shared.clone(), l.clone());
         keys.connect_key_pressed(move |k, key, _, m| {
@@ -238,6 +226,33 @@ pub(super) fn search_keys(shared: &Shared) {
         None => glib::Propagation::Proceed,
     });
     field.add_controller(keys);
+}
+
+/// The other mouse button on the list. The list itself listens, for its rows are made anew whenever something changes: a click that
+/// comes just then finds new ones that have no place yet, and is meant for the one that will stand there in a moment.
+pub(super) fn other_button(list: &gtk::Box, slot: &Rc<RefCell<Option<Shared>>>) {
+    let press = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).propagation_phase(gtk::PropagationPhase::Capture).build();
+    let slot = Rc::downgrade(slot);
+    press.connect_pressed(move |g, _, x, y| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        let Some((list, shared)) = g.widget().zip(slot.upgrade().and_then(|s| s.borrow().clone())) else { return };
+        let mut tries = 20;
+        let mut find = move || {
+            let rows: Vec<gtk::Button> = std::iter::successors(list.first_child(), |w| w.next_sibling()).filter_map(|w| w.first_child().and_downcast::<gtk::Button>()).collect();
+            let placed = rows.iter().all(|r| r.height() > 0);
+            if let Some((r, b)) = rows.iter().filter_map(|r| Some((r, r.compute_bounds(&list)?))).find(|(_, b)| placed && b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32))) {
+                if let Some(l) = chat::list(400).into_iter().find(|l| l.path.to_string_lossy() == r.widget_name().as_str()) {
+                    row_menu(&shared, &l, r, x - f64::from(b.x()), y - f64::from(b.y()));
+                }
+            }
+            tries -= 1;
+            placed || tries == 0
+        };
+        if !find() {
+            glib::timeout_add_local(Duration::from_millis(16), move || if find() { glib::ControlFlow::Break } else { glib::ControlFlow::Continue });
+        }
+    });
+    list.add_controller(press);
 }
 
 /// What can be done with a conversation in the list, where it was clicked.

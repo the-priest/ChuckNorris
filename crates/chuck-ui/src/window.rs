@@ -2217,6 +2217,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     chats_box.append(&chats_search);
     let chats_list = gtk::Box::new(gtk::Orientation::Vertical, 1);
     chats_list.set_margin_bottom(8);
+    other_button(&chats_list, &slot);
     let marked = crate::motion::Marked::new(&chats_list, 10.0, |l| std::iter::successors(l.first_child(), |c| c.next_sibling()).find(|c| c.has_css_class("chat-current")));
     let chats_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true)
         .child(&marked).build();

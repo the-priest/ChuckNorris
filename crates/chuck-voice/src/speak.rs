@@ -997,7 +997,15 @@ impl Voice {
                 let t0 = Instant::now();
                 let r = me.wake(k, old).and_then(|_| {
                     me.at_it.store(old, Ordering::SeqCst);
-                    let r = k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch);
+                    // (whoever has something newer to say hushes him if he is at it, or is seen here)
+                    let wanted = || !old || me.gen.load(Ordering::SeqCst) == gen;
+                    let mut say = || k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch);
+                    let r = if !wanted() { Err("nobody waits for it any more".to_string()) } else {
+                        match say() {
+                            Err(e) if e.starts_with("Hushed") && wanted() => say(), // (that was meant for the one before)
+                            r => r,
+                        }
+                    };
                     me.at_it.store(false, Ordering::SeqCst);
                     r
                 });

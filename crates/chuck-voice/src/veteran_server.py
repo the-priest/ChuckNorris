@@ -398,7 +398,7 @@ def main():
             req = json.loads(line)
         except ValueError:
             continue
-        rid, old.hushed = req.get("id", ""), False
+        rid = req.get("id", "")
         try:
             audio = old.say(req["text"], min(2.0, max(0.5, float(req.get("speed") or 1.0))))
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
@@ -407,6 +407,8 @@ def main():
             print(json.dumps({"id": rid, "ok": True, "samples": int(len(pcm))}), flush=True)
         except Exception as ex:
             print(json.dumps({"id": rid, "ok": False, "error": f"{ex.__class__.__name__}: {ex}"}), flush=True)
+        # (only now: one that came before this was read was meant for it. One that comes too late hushes the next, and it is asked again)
+        old.hushed = False
     return 0
 
 
