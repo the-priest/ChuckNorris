@@ -12,7 +12,7 @@ mod hands;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use hands::{all, complaints, left_running, press, root, words, wordy, Dice, Seen};
+use hands::{all, complaints, close, left_running, press, root, words, wordy, Dice, Seen};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -110,7 +110,9 @@ fn main() {
                 }
                 strays2.replace(still);
                 over2.set(true);
-                win.close();
+                drop(d);
+                // (a job may still be on its way out: then it is asked, and answered)
+                close(&win);
                 return glib::ControlFlow::Break;
             }
             return glib::ControlFlow::Continue;
