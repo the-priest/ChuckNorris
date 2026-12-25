@@ -4,6 +4,10 @@
 
 - **The Veteran answers at once when you interrupt him.** He was silent at once before, too, but thought his sentence through to its
   end before he began the next one: on a slow computer that took seconds.
+- **He is as loud as Chuck's own voice**, and each sentence as loud as the next. He was louder, and it went up and down.
+- **He reads what he stumbled over**: words in brackets are set apart, a telephone number is said digit by digit, and "16x9", "H2O"
+  or "5pm" are no longer one word.
+- Faster and slower (Settings › Voice › Speed) he sounds more like himself.
 
 ## 19.25.0
 

@@ -4,7 +4,7 @@
 
 The model is Chatterbox Turbo (Resemble AI, MIT), in the form that runs on onnxruntime alone: it says a text as whoever it
 has heard. Whom it has heard is in VOICE.npz, made of the recordings by tools/veteran.py. It is asked, and answers, as
-kokoro_server.py does (one JSON a line; raw 16-bit mono PCM at 24 kHz in "out"), whose way with silence and loudness it shares.
+kokoro_server.py does (one JSON a line; raw 16-bit mono PCM at 24 kHz in "out"), whose way with silence it shares.
 
 Three parts: `embed` and `talk` make sounds of the text, one after the other as a language model makes words, 25 to a second;
 `sing` makes them audible. The first two throw dice, as speech without any sounds flat, and now and then the dice fall badly
@@ -20,18 +20,27 @@ import signal
 import sys
 
 from english import SIGNS, number
-from kokoro_server import level, trimmed
+from kokoro_server import trimmed
 
 RATE = 24000
 START, STOP, QUIET = 6561, 6562, 4299
 SECOND = 25                      # so many sounds
 HEAT, LIKELY, MANY, AGAIN = 0.7, 0.95, 1000, 1.2
+LOUD = 0.095                      # as loud as Kokoro speaks, on average while there is speech
 IDLE = 20 * 60                   # it takes a gigabyte of memory: unused so long, it goes
 
 
 def spoken(text):
     """What it would read wrong, as words: numbers and signs. (Sources, tables, dates and times came as words already.)"""
     text = re.sub("[‘’]", "'", re.sub("[“”«»]", '"', text)).replace("…", ", ").replace("—", ", ").replace("–", "-").replace(":", ",")
+    # (what stands in brackets is said a little apart, and nothing in quotes is nothing)
+    text = re.sub(r"\s*\(\s*|\s*\)", ", ", re.sub(r"''|\"\"|\(\s*\)", " ", text))
+    # a telephone number is said digit by digit, each group for itself
+    text = re.sub(r"(?<![\w.,])\+?\d{1,4}(?:[ -]\d{2,4}){2,}(?![\w]|[.,]\d)", lambda m: ", ".join(" ".join(g) for g in re.findall(r"\d+", m[0])).join(
+        ("plus " if m[0][0] == "+" else "", "")), text)
+    # 16x9, H2O, 5pm: the parts of it
+    text = re.sub(r"(?<=\d)x(?=\d)", " by ", text)
+    text = re.sub(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=(?!(?:s|st|nd|rd|th)\b)[^\W\d_])", " ", text)
     before = [""]
 
     def word(m):
@@ -43,8 +52,9 @@ def spoken(text):
     text = re.sub(r"\d[\d,]*\d(?:\.\d+)?(?:'?s|st|nd|rd|th)?(?![\w'])|\d(?:\.\d+)?(?:'?s|st|nd|rd|th)?(?![\w'])|[^\W\d_]+|\d+", word, text)
     text = re.sub("[" + re.escape("".join(k for k in SIGNS if k != "'")) + "]", lambda m: f" {SIGNS[m[0]]} ", text)
     # (what is in square brackets it would act: a cough, a laugh)
-    text = re.sub(r"\s+([,.!?;])", r"\1", " ".join(re.sub(r"[\[\](){}*_`|\\^]", " ", text).split()))
+    text = re.sub(r"\s+([,.!?;])", r"\1", " ".join(re.sub(r"[\[\]{}*_`|\\^]", " ", text).split()))
     text = re.sub(r"([,;])(?:\s*[,;])+", r"\1", text).strip(" ,;-")
+    text = re.sub(r"[,;]+\s*([.!?])", r"\1", text)
     if not re.search(r"\w", text):
         return ""
     text = text[0].upper() + text[1:]
@@ -55,8 +65,8 @@ def stretched(np, audio, speed):
     """The same, `speed` times as fast and as high as before: overlapping slices, each laid where it fits the last one best."""
     if abs(speed - 1.0) < 0.02 or len(audio) < RATE // 5:
         return audio
-    size, near = RATE // 25, RATE // 125
-    hop = size // 2
+    hop = near = RATE * 12 // 1000                               # (his voice swings about a hundred times a second)
+    size = 2 * hop
     window = np.hanning(size + 1)[:size].astype("float32")
     n = int((len(audio) / speed - size) // hop) + 1
     audio = np.concatenate([np.zeros(near, "float32"), np.asarray(audio, dtype="float32"), np.zeros(size + hop + 2 * near, "float32")])
@@ -64,7 +74,7 @@ def stretched(np, audio, speed):
     at = near
     for i in range(n):
         if i:
-            follows = audio[at + hop:at + hop + size]            # how it would go on by itself
+            follows = audio[at + hop:at + hop + size] * window ** 2 if at + hop + size <= len(audio) else audio[:0]   # how it would go on by itself
             want = near + int(i * hop * speed)
             field = audio[want - near:want + near + size]
             if len(field) < size + 1 or len(follows) < size:
@@ -74,6 +84,19 @@ def stretched(np, audio, speed):
         out[i * hop:i * hop + size] += audio[at:at + size] * window
         weight[i * hop:i * hop + size] += window
     return out / np.maximum(weight, 0.1)
+
+
+def even(np, audio):
+    """As loud as any other sentence: by how loud its speech is, not by its one loudest moment."""
+    audio, step = np.asarray(audio, dtype="float32"), RATE // 50
+    n = len(audio) // step
+    if not n:
+        return audio
+    each = np.sqrt((audio[:n * step].reshape(n, step) ** 2).mean(1))
+    if each.max() < 1e-4:
+        return audio
+    speech = float(np.sqrt((each[each > each.max() * 0.1] ** 2).mean()))
+    return audio * min(LOUD / speech, 0.95 / float(np.abs(audio).max()))
 
 
 class Words:
@@ -126,12 +149,15 @@ class Veteran:
                      for i in self.talk.get_inputs() if i.name.startswith("past")]
         # (what comes before every text is the same: the model reads it once)
         n = self.heard.shape[1]
-        _, *self.begun = self._step(self.heard, {k: np.zeros([1, h, 0, d], dtype=t) for k, h, d, t in self.past}, 0, n)
+        self.gives = [o.name for o in self.talk.get_outputs()]
+        self.there = ort.OrtValue.ortvalue_from_numpy
+        _, *self.begun = self._step(self.heard, {k: self.there(np.zeros([1, h, 0, d], dtype=t)) for k, h, d, t in self.past}, 0, n)
 
     def _step(self, x, past, at, n):
+        """(What it keeps in mind stays where it is: copied to and fro it is seventy megabytes for every sound.)"""
         np = self.np
-        return self.talk.run(None, {"inputs_embeds": x, "attention_mask": np.ones((1, at + n), dtype="int64"),
-                                    "position_ids": np.arange(at, at + n, dtype="int64")[None], **past})
+        return self.talk.run_with_ort_values(self.gives, {"inputs_embeds": self.there(x), "attention_mask": self.there(np.ones((1, at + n), dtype="int64")),
+                                                          "position_ids": self.there(np.arange(at, at + n, dtype="int64")[None]), **past})
 
     def sounds(self, text, dice, most):
         """The sounds of `text`, and whether it came to an end by itself."""
@@ -145,7 +171,7 @@ class Veteran:
             logits, *now = self._step(x, past, at, x.shape[1])
             at += x.shape[1]
             past = dict(zip(past, now))
-            t = self.pick(logits[0, -1].astype("float64"), out, dice)
+            t = self.pick(logits.numpy()[0, -1].astype("float64"), out, dice)
             if t == STOP:
                 return out[1:], True
             out.append(t)
@@ -187,7 +213,7 @@ class Veteran:
             raise RuntimeError("it said nothing")
         row = np.concatenate([self.said, np.array([best[1] + [QUIET] * 3], dtype="int64")], axis=1)
         audio = self.sing.run(None, {"speech_tokens": row, **self.who})[0].reshape(-1)
-        return stretched(np, level(np, trimmed(np, audio), RATE), speed)
+        return stretched(np, even(np, trimmed(np, audio)), speed)
 
 
 def main():

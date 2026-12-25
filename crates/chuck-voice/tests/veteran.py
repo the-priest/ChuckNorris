@@ -27,6 +27,13 @@ for text, want in {
     "on the 3rd of May 2026": "On the third of May twenty twenty six.",
     "Look: it\u2019s \u201cdone\u201d \u2026 or is it?": "Look, it's \"done\", or is it?",
     "a [laugh] b": "A laugh b.",
+    "It is out (was version 2).": "It is out, was version two.",
+    "Three quarters (75%) are done": "Three quarters, seventy five percent, are done.",
+    "parse '' now returns () instead": "Parse now returns instead.",
+    "Call +1 555 010 9999 or 112.": "Call plus one, five five five, zero one zero, nine nine nine nine or one hundred twelve.",
+    "A 16x9 screen, H2O and mp3 at 5pm": "A sixteen by nine screen, H two O and mp three at five pm.",
+    "the 1980s, 2nd, 0.6s": "The nineteen eighties, second, zero point six seconds.",
+    "in 2026 it took 14 30": "In twenty twenty six it took fourteen thirty.",
     "Yes.": "Yes.", " ... ": "", "": "", "\u2014": "",
 }.items():
     check(V.spoken(text) == want, repr(text), "is read as", repr(V.spoken(text)), "not", repr(want))
@@ -57,6 +64,13 @@ for speed in (0.5, 0.8, 1.0, 1.3, 2.0):
     high = np.argmax(np.abs(np.fft.rfft(m * np.hanning(len(m))))) * V.RATE / len(m)
     check(abs(high - 150) < 4 and 0.3 < np.abs(m).max() < 0.5, speed, "sounds at", high, np.abs(m).max())
 check(len(V.stretched(np, hum[:100], 2.0)) == 100, "too short to be made faster")
+
+# each sentence as loud as the next, one with a click in it too, and never too loud for a file
+click = hum * 0.2
+click[9000] = 0.9
+loud = [float(np.sqrt((V.even(np, a)[20000:40000] ** 2).mean())) for a in (hum, hum * 0.1, np.concatenate([hum, np.zeros(V.RATE, "float32")]))]
+check(max(loud) - min(loud) < 0.002 and abs(loud[0] - V.LOUD) < 0.002, "as loud as each other:", loud)
+check(np.abs(V.even(np, click)).max() <= 0.951 and not V.even(np, np.zeros(5000, "float32")).any() and len(V.even(np, hum[:9])) == 9, "at the ends")
 
 
 class Dice(V.Veteran):
