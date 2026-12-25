@@ -1,7 +1,9 @@
 # Chuck's health check: looks only, changes nothing. One fact per line, `name|value|…`.
 LC_ALL=C; export LC_ALL
 have() { command -v "$1" >/dev/null 2>&1; }
-t() { n=$1; shift; if have timeout; then timeout "$n" "$@"; else "$@"; fi; }
+# (GNU's goes into a group of its own, where whoever stops all of this wouldn't reach it: it stays here)
+F=; if timeout --foreground 5 true >/dev/null 2>&1; then F=--foreground; fi
+t() { n=$1; shift; if have timeout; then timeout $F "$n" "$@"; else "$@"; fi; }
 D=$(mktemp -d 2>/dev/null || echo /tmp/chuck-check-$$); mkdir -p "$D"
 p_os() {
   echo "kernel|$(uname -sr)"; echo "host|$(uname -n)"

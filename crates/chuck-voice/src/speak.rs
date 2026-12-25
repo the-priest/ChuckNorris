@@ -550,6 +550,8 @@ pub struct Voice {
 type Early = Arc<Mutex<Vec<(String, f64, Option<Vec<u8>>)>>>;
 /// Sentences of one paragraph are said together up to so many characters.
 const TOGETHER: usize = 220;
+/// So many pieces of a reply that is still being written are made ready.
+const AHEAD: usize = 4;
 
 impl Voice {
     pub fn new() -> Voice {
@@ -719,13 +721,13 @@ impl Voice {
         }
         let some = &so_far[..so_far.char_indices().nth(1500).map_or(so_far.len(), |c| c.0)];
         let pieces = clean::pieces(&clean::clean_in(some, "en"), TOGETHER);
-        // (the last ones may still change with what comes)
+        // (the last one may still change with what comes)
         let new: Vec<String> = {
             let mut early = self.early.lock().unwrap();
-            let new: Vec<String> = pieces.iter().take(pieces.len().saturating_sub(2).min(2)).map(|q| q.text.clone())
+            let new: Vec<String> = pieces.iter().take(pieces.len().saturating_sub(1).min(AHEAD)).map(|q| q.text.clone())
                 .filter(|t| !early.iter().any(|e| e.0 == *t && e.1 == p.speed)).collect();
             early.extend(new.iter().map(|t| (t.clone(), p.speed, None)));
-            let old = early.len().saturating_sub(4);
+            let old = early.len().saturating_sub(2 * AHEAD);
             early.drain(..old);
             new
         };
@@ -773,6 +775,11 @@ impl Voice {
             drop(early);
             self.leave_it();
         }
+    }
+
+    /// `text` is being made ready, or will be next.
+    fn coming(&self, text: &str, speed: f64) -> bool {
+        self.early.lock().unwrap().iter().any(|e| e.0 == text && e.1 == speed && e.2.is_none())
     }
 
     /// `text`, if it was made ready.
@@ -943,8 +950,8 @@ impl Voice {
         else {
             return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p), lang);
         };
-        // one reply at a time has it (what is ready already needn't wait for it)
-        let ready = old && clean::pieces(clean, TOGETHER).first().is_some_and(|q| self.early.lock().unwrap().iter().any(|e| e.0 == q.text && e.1 == p.speed && e.2.is_some()));
+        // one reply at a time has it (what is ready already, or as good as, needn't wait for it)
+        let ready = old && clean::pieces(clean, TOGETHER).first().is_some_and(|q| self.early.lock().unwrap().iter().any(|e| e.0 == q.text && e.1 == p.speed));
         let woken = if ready { Ok(true) } else { self.wake(&mut self.engines[old as usize].lock().unwrap(), old) };
         let pauses = match woken {
             Ok(b) => b,
@@ -969,11 +976,16 @@ impl Voice {
                 if me.gen.load(Ordering::SeqCst) != gen {
                     break;
                 }
-                // (made ready: before he is asked for, or while he was waited for)
+                // (made ready, or being made: whoever makes it has him until all of that is done, and what is there is said meanwhile)
+                while old && held.is_none() && me.coming(text, speed) && me.gen.load(Ordering::SeqCst) == gen {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
                 let mut there = if old { me.ahead(text, speed) } else { None };
-                if there.is_none() {
-                    held.get_or_insert_with(|| me.engines[old as usize].lock().unwrap());
+                if there.is_none() && held.is_none() {
+                    held = Some(me.engines[old as usize].lock().unwrap());
                     there = if old { me.ahead(text, speed) } else { None };
+                    // (from here on all of it is made here)
+                    me.early.lock().unwrap().retain(|e| e.2.is_some());
                 }
                 if let Some(pcm) = there {
                     if tx.send(Some(pcm)).is_err() {
@@ -1046,8 +1058,19 @@ impl Voice {
                 }
             }
             // half a sentence isn't said before its other half is (nearly) there
-            if here.mid && !rest.is_empty() && made.len() < 2 && seconds(&rest[0].text, speed) * pace * 1.3 > long {
+            let next = rest.first().map_or(0.0, |q| seconds(&q.text, speed) * pace);
+            if !old && here.mid && !rest.is_empty() && made.len() < 2 && next * 1.3 > long {
                 while current() && made.len() < 2 && get(&mut made, Duration::from_millis(200)).is_ok() {}
+            }
+            // (the Veteran would be waited for too long: it is enough if that comes in time, or nearly so; and at the beginning he was
+            // waited for already)
+            if old && here.mid && !rest.is_empty() && made.len() < 2 {
+                let until = Instant::now() + Duration::from_secs_f64((next * 1.15 - long - here.pause).clamp(0.0, if spoken == 0 { 0.0 } else { 1.2 }));
+                while current() && made.len() < 2 && Instant::now() < until {
+                    if get(&mut made, until.saturating_duration_since(Instant::now()).min(Duration::from_millis(200))).is_err() {
+                        break;
+                    }
+                }
             }
             let mut pcm = made.pop_front().unwrap();
             pcm.extend_from_slice(&silence(here.pause / speed.max(0.5)));

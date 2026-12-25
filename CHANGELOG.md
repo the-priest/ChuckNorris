@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.26.4
+
+- **The Veteran begins about a second after the answer is there.** It was more than five in the window: his first sentence was ready, and waited for
+  the next ones all the same. He also makes more of an answer ready while it is still being written, so a slow computer is less often silent in
+  between. The voice is the same.
+- A health check that is stopped, or whose window is closed, stops at once: looking for updates went on by itself for up to twenty seconds.
+
 ## 19.26.3
 
 - The Veteran says an address on the network and a port as people do ("one ninety two dot one sixty eight", "port six thirty one"), and no longer

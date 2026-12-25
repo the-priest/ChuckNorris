@@ -406,6 +406,22 @@ mod tests {
         r.findings.iter().find(|f| f.title.contains(title)).map(|f| f.level)
     }
 
+    /// Whoever stops the check stops what it waits for as well (`timeout` would go into a group of its own).
+    #[test]
+    fn nothing_of_it_goes_on_alone() {
+        use std::os::unix::process::CommandExt;
+        let own = UNIX.lines().take_while(|l| !l.starts_with("D=")).collect::<Vec<_>>().join("\n");
+        let long = format!("37.{}", std::process::id());
+        let mut sh = std::process::Command::new("sh").args(["-c", &format!("{own}\nt 40 sleep {long}; echo")]).process_group(0).spawn().unwrap();
+        let there = || std::fs::read_dir("/proc").unwrap().flatten().any(|p| std::fs::read(p.path().join("cmdline")).is_ok_and(|c| c == format!("sleep\0{long}\0").as_bytes()));
+        let wait = |is: bool| (0..200).any(|_| { std::thread::sleep(std::time::Duration::from_millis(25)); there() == is });
+        assert!(wait(true), "it never began");
+        // SAFETY: the group of a child of ours that hasn't been waited for
+        unsafe { libc::killpg(sh.id() as i32, libc::SIGKILL) };
+        let _ = sh.wait();
+        assert!(wait(false), "it goes on alone");
+    }
+
     #[test]
     fn a_sick_pc_is_told_from_a_healthy_one() {
         let sick = "chuck-check|unix\nos|CachyOS|cachyos|arch\nmodel|LENOVO X1\ndisk|/|100000000|96000000|1500000|/dev/nvme0n1p2\n\
