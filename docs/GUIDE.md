@@ -2,6 +2,7 @@
 
 Everything Chuck can do, and how. New here? The [README](../README.md) is the short way in.
 
+- [Good to know](#good-to-know)
 - [How it works on a job](#how-it-works-on-a-job)
 - [What it may do without asking](#what-it-may-do-without-asking)
 - [What it can use](#what-it-can-use)
@@ -10,6 +11,21 @@ Everything Chuck can do, and how. New here? The [README](../README.md) is the sh
 - [The terminal](#the-terminal)
 - [Your other machines](#your-other-machines)
 - [Install, update, uninstall](#install-update-uninstall)
+
+## Good to know
+
+- **It can be wrong.** An AI does the thinking, and AIs make mistakes. Look over what matters, and keep backups, as you
+  would anyway. It's no replacement for the safeguards where somebody could get hurt.
+- **It begins with full access**, because that is what makes it useful. If you'd rather approve every change, choose
+  **Asks first** in the box you type in. One click. ([What it may do without asking](#what-it-may-do-without-asking))
+- **What it reads for a job goes to the AI service you chose.** If that's not all right for something, use an AI on your own
+  machine for it.
+- **A smarter model does better work.** A small one on a laptop manages small jobs.
+- **The window speaks English.** You can write to it in your own language.
+- **On Windows** it lives in the Linux that WSL puts there: it works on your files, but can't repair Windows itself from there.
+  This way is new: [tell us](https://github.com/the-priest/ChuckNorris/issues) what doesn't work.
+- The tests can't show how good an AI's judgement is, or that there is nothing left to find. Nobody outside the project has
+  checked Chuck yet.
 
 ## How it works on a job
 
