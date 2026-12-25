@@ -167,6 +167,13 @@ fn speaking_listening_and_stopping() {
                           &mut |b| { long += b.len(); Ok(()) }, &|| false, &mut |_| {});
     assert!(r.is_ok_and(|m| m.engine.is_none()) && long > 3 * 4800);
     assert_eq!((his("veteran.starts").lines().count(), who().split(' ').next().unwrap()), (1, "af_heart"));
+    // interrupted in a sentence that takes him twenty seconds: the next one doesn't wait for it, and nothing is wrong with him
+    voice5.speak("SLOWLY and with a lot of pauses he begins to tell what happened.", &old);
+    assert!(wait_for(|| his("veteran.log").contains("SLOWLY"), 20));
+    let t0 = Instant::now();
+    say("There is something newer to say.", &old);
+    assert!(t0.elapsed() < Duration::from_secs(8) && his("veteran.log").contains("something newer"), "{:?}", t0.elapsed());
+    assert_eq!((voice5.engine_for(&old), his("veteran.starts").lines().count()), (Some("veteran"), 1));
     // he breaks in the middle: Chuck reads the rest
     say("The first part is fine as it is. CRACK goes something here, and the rest must still be heard.", &old);
     assert!(his("veteran.log").contains("The first part is fine") && his("kokoro.log").lines().last().unwrap().contains("the rest must still be heard"));

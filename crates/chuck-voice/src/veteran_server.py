@@ -9,11 +9,14 @@ kokoro_server.py does (one JSON a line; raw 16-bit mono PCM at 24 kHz in "out"),
 Three parts: `embed` and `talk` make sounds of the text, one after the other as a language model makes words, 25 to a second;
 `sing` makes them audible. The first two throw dice, as speech without any sounds flat, and now and then the dice fall badly
 (it stammers, trails off or goes on and on): what can't be the text by its length is said once more.
+
+A sentence takes it seconds. SIGUSR1 says that this one is no longer wanted: it is left ("ok": false), and the next begins.
 """
 import json
 import os
 import re
 import select
+import signal
 import sys
 
 from english import SIGNS, number
@@ -99,7 +102,13 @@ class Words:
         return [*out, self.end, self.end]            # (the text is over; and now it speaks)
 
 
+class Hushed(Exception):
+    """What is being said isn't wanted any more."""
+
+
 class Veteran:
+    hushed = False
+
     def __init__(self, np, folder, voice):
         import onnxruntime as ort
         self.np = np
@@ -131,6 +140,8 @@ class Veteran:
         x = self.embed.run(None, {"input_ids": ids})[0]
         past, at, out = dict(zip((p[0] for p in self.past), self.begun)), self.heard.shape[1], [START]
         for _ in range(most):
+            if self.hushed:
+                raise Hushed
             logits, *now = self._step(x, past, at, x.shape[1])
             at += x.shape[1]
             past = dict(zip(past, now))
@@ -184,6 +195,7 @@ def main():
         import numpy as np
         old = Veteran(np, sys.argv[1], sys.argv[2])
         old.say("Ready.", 1.0)                    # the first time is the slow one: now
+        signal.signal(signal.SIGUSR1, lambda *_: setattr(old, "hushed", True))
     except Exception as ex:                      # report, don't just die
         print(json.dumps({"ready": False, "error": f"{ex.__class__.__name__}: {ex}"}), flush=True)
         return 1
@@ -196,7 +208,7 @@ def main():
             req = json.loads(line)
         except ValueError:
             continue
-        rid = req.get("id", "")
+        rid, old.hushed = req.get("id", ""), False
         try:
             audio = old.say(req["text"], min(2.0, max(0.5, float(req.get("speed") or 1.0))))
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")

@@ -2,7 +2,7 @@
 """Stands in for the voice environment's Python: run as kokoro_server.py (or
 veteran_server.py) it speaks (writes a PCM chunk whose every sample is the
 request number), run as stt_server.py it hears "hello chuck"."""
-import json, os, sys, time
+import json, os, signal, sys, time
 
 args = [a for a in sys.argv[1:] if a != "-u"]
 script = os.path.basename(args[0])
@@ -12,9 +12,21 @@ if script in ("kokoro_server.py", "veteran_server.py"):
     with open(os.path.join(os.environ["HOME"], who + ".starts"), "a") as f:
         f.write("start\n")
     print(json.dumps({"ready": True, "voices": ["am_michael"]}), flush=True)
+    hushed = []
+    signal.signal(signal.SIGUSR1, lambda *_: hushed.append(1))
     for line in sys.stdin:
         req = json.loads(line)
         n = int(req["id"])
+        if req["text"].startswith("SLOWLY"):
+            hushed.clear()
+            with open(os.path.join(os.environ["HOME"], who + ".log"), "a") as f:
+                f.write(req["text"] + "\n")
+            for _ in range(400):
+                if hushed:
+                    break
+                time.sleep(0.05)
+            print(json.dumps({"id": req["id"], "ok": False, "error": "Hushed: "}), flush=True)
+            continue
         if os.environ.get("FAKE_SLOW"):
             time.sleep(0.4)
         if req["text"].startswith("CRACK" if who == "veteran" else "BREAK"):

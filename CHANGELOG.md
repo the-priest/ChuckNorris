@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The Veteran answers at once when you interrupt him.** He was silent at once before, too, but thought his sentence through to its
+  end before he began the next one: on a slow computer that took seconds.
+
 ## 19.25.0
 
 - **A new voice: the Veteran, an old soldier.** Settings › Voice › Voice, and "Set up" below it: a download of about 500 MB, once,

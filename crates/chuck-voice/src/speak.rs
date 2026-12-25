@@ -541,6 +541,8 @@ pub struct Voice {
     inner: Arc<Mutex<Inner>>,
     /// Kokoro is used by one reply at a time; so is the Veteran, who is only there once he is chosen.
     engines: [Arc<Mutex<Option<Kokoro>>>; 2],
+    /// The Veteran is at a sentence of a reply now.
+    at_it: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Voice {
@@ -700,6 +702,17 @@ impl Voice {
     pub fn stop(&self) {
         let g = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         self.ended.fetch_max(g, Ordering::SeqCst);
+        self.hush();
+    }
+
+    /// The sentence the Veteran is still working at is no longer wanted: what is said next needn't wait those seconds for it.
+    fn hush(&self) {
+        if self.at_it.load(Ordering::SeqCst) {
+            if let Some((pid, _)) = self.inner.lock().unwrap().procs[1].as_ref().filter(|p| !p.1.load(Ordering::SeqCst)) {
+                // SAFETY: a process of our own, not gone yet, that has said it is ready (it listens for this since)
+                unsafe { libc::kill(*pid, libc::SIGUSR1) };
+            }
+        }
     }
 
     /// Is speech `gen` (what [`Voice::speak`] returned) still being spoken?
@@ -770,6 +783,7 @@ impl Voice {
         };
         let text = if ready.is_none() { text.to_string() } else { String::new() };
         let gen = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
+        self.hush();
         let me = self.clone();
         let p = p.clone();
         let started = std::thread::Builder::new().name("speak".into()).spawn(move || {
@@ -865,7 +879,12 @@ impl Voice {
                     break;
                 }
                 let t0 = Instant::now();
-                let r = me.wake(&mut k, old).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch));
+                let r = me.wake(&mut k, old).and_then(|_| {
+                    me.at_it.store(old, Ordering::SeqCst);
+                    let r = k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch);
+                    me.at_it.store(false, Ordering::SeqCst);
+                    r
+                });
                 match r {
                     Ok(pcm) => {
                         let long = pcm.len() as f64 / 2.0 / KOKORO_RATE as f64;
@@ -878,6 +897,8 @@ impl Voice {
                             break;
                         }
                     }
+                    // (hushed, as something else is to be said: nothing is wrong with him)
+                    Err(_) if old && me.gen.load(Ordering::SeqCst) != gen => break,
                     Err(e) => {
                         me.broke(old, e);
                         *k = None;
