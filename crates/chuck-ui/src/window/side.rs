@@ -133,7 +133,10 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         let (sh, item) = (shared.clone(), l.clone());
         del.connect_clicked(move |_| if works { sh.borrow().stop_in(&item.path) } else { delete(&sh, &item) });
         // the other button, or the menu key: what else can be done with it
-        let press = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
+        let press = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_SECONDARY)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
         // (what listens to a button asks which it is: one that held it would keep it, and the list is made anew all the time)
         let (sh, item) = (shared.clone(), l.clone());
         press.connect_pressed(move |g, _, x, y| {

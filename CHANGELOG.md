@@ -1,8 +1,9 @@
 # Changelog
 
-## 19.23.2
+## 19.23.3
 
 - Remove the icon-source inventory test that tried to read the embedded binary portrait as UTF-8.
+- Handle sidebar context-menu clicks during GTK's capture phase so the menu opens reliably alongside the button's own click handling.
 
 ## 19.23.1
 
