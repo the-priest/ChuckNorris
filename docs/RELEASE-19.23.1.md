@@ -1,5 +1,5 @@
-**For Chuck Norris.** Press an empty spot on the first page: out of the ripple comes his face, drawn in code characters. The wave brings him up, he moves with the water until it calms, looks at
-you, and sinks again. Press while he is there, and the water stirs. The water is finer, too: smaller characters, closer together, rings behind the wave, and it comes back from the edges of the
+**For Chuck Norris.** Press an empty spot on the first page: the ripple is his face. Rings of code characters run out from where you press, and each is as bright, character by character, as he
+is there. The last ones carry him away. The water is finer, too: smaller characters, closer together, rings behind the wave, and it comes back from the edges of the
 window.
 
 **Chuck makes sound files with its voice.** All of it on your own computer:

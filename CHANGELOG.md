@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.23.1
+
+- **The ripple itself is his face now.** There is no picture under the water any more: rings run out from where you press, and
+  it is they that show him, each as bright, character by character, as he is there. The last ones carry him away.
+
 ## 19.23.0
 
 - **For Chuck Norris.** Press an empty spot on the first page, and out of the ripple comes his face, drawn in code characters: the wave

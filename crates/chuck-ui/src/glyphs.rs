@@ -11,8 +11,8 @@
 //! window's edges it comes back, fainter, as water does. Frames visit only the
 //! glyphs near each front, and the wake thins out when frames run long.
 //!
-//! Where nothing else is, the ripple brings up a face: Chuck Norris, to whom this is a bow. The front draws him
-//! character by character as it passes, he moves with the water until it calms, looks at you, and sinks again.
+//! Where nothing else is, the ripple is a face: Chuck Norris, to whom this is a bow. There is no picture under the
+//! water: rings run out from where you press, and each is as bright, character by character, as he is there.
 //! Honours the desktop's reduce-animation setting.
 
 use gtk::prelude::*;
@@ -63,8 +63,11 @@ const FACE_WIDE: f64 = 326.0 / 380.0;
 const INK: &str = ".:-~;=+<>/|(){}[]?λ1c7fa3e5d69b0$%&#8@";
 const FACE_LEVELS: usize = 14;
 /// How long he stays once he is there.
-const STAYS: f64 = 3.4;
-const SINKS: f64 = 1.25;
+const STAYS: f64 = 3.2;
+const SINKS: f64 = 1.3;
+/// The rings he is made of: from one to the next, and how fast they run.
+const RING: f64 = 17.0;
+const FLOW: f64 = 62.0;
 
 /// A face in the water: where it is, whose strikes move it, until when it stays.
 struct Face {
@@ -599,11 +602,9 @@ fn face(cr: &cairo::Context, f: &Face, now: f64, gids: &[u64], [ink, accent, fai
     let sinking = now - f.until;
     // light and shade in so many steps; the front's edge in the accent
     let mut steps: Vec<Vec<cairo::Glyph>> = (0..2 * FACE_LEVELS).map(|_| Vec::new()).collect();
-    let across: Vec<f64> = (0..FACE_COLS).map(|c| (c as f64 * 0.094 + now * 3.9).sin()).collect();
     for r in 0..FACE_ROWS {
         let y = f.y + (r as f64 + 0.8) * ph;
-        let along = (r as f64 * 0.17 + now * 4.7).sin() * 0.7 + (r as f64 * 0.068 - now * 2.3).sin() * 0.3;
-        for (c, bend) in across.iter().enumerate() {
+        for c in 0..FACE_COLS {
             let b = FACE[r * FACE_COLS + c];
             let (light, much) = (f64::from(b >> 4) / 15.0, f64::from(b & 15) / 15.0);
             if much < 0.05 {
@@ -611,42 +612,40 @@ fn face(cr: &cairo::Context, f: &Face, now: f64, gids: &[u64], [ink, accent, fai
             }
             let x = f.x + c as f64 * pw;
             let g = grain(r, c);
-            let since = age - Face::at((x - sx).hypot(y - sy));
-            let mut e = smooth((since - g * 0.4) / 0.65);
+            let (dx, dy) = (x - sx, y - sy);
+            let d = dx.hypot(dy).max(0.5);
+            // the rings run out from where you pressed, and only they show him: each is as bright as he is there
+            let mut e = smooth((age - Face::at(d) - g * 0.12) / 0.22);
+            if sinking > 0.0 {
+                e *= smooth((d - sinking * 460.0) / 70.0 + 1.0 - g * 0.3);
+            }
             if e <= 0.0 {
                 continue;
             }
-            let away = if sinking > 0.0 {
-                let mid = ((c as f64 / FACE_COLS as f64 - 0.5).hypot(r as f64 / FACE_ROWS as f64 - 0.5) * 1.4).min(1.0);
-                smooth((sinking - g * 0.35 - (1.0 - mid) * 0.3) / 0.6)
-            } else { 0.0 };
-            e *= 1.0 - away;
-            // the water is stirred by every strike whose front has come by, and calms down
-            let mut stir = 0.55 + 9.0 * away;
-            let mut crest = 0.0f64;
-            for (i, &(px, py, t)) in f.strikes.iter().enumerate() {
+            // (lobed a little, as water is)
+            let th = dy.atan2(dx);
+            let lobes = 1.0 + 0.035 * (3.0 * th + age * 0.9).sin() + 0.025 * (5.0 * th - age * 1.3).sin();
+            let phase = (d * lobes - age * FLOW) / RING * 2.0 * PI;
+            let ring = (0.5 + 0.5 * phase.cos()).powf(1.5);
+            let mut push = 3.4 * phase.sin();
+            let mut crest = 1.0 - (age - Face::at(d)).max(0.0) / 0.16;
+            for &(px, py, t) in f.strikes.iter().skip(1) {
                 let s = now - t - Face::at((x - px).hypot(y - py));
                 if s > 0.0 {
-                    stir += if i == 0 { 11.0 } else { 6.0 } * (-2.1 * s).exp();
-                    crest = crest.max(1.0 - s / 0.22);
+                    push += 5.0 * (-3.0 * s).exp() * (s * 16.0).sin();
+                    crest = crest.max(1.0 - s / 0.2);
                 }
             }
-            // bands of light wander over him, as on the ground of a pool
-            let glint = 1.0 + 0.13 * ((r as f64 * 0.13 + c as f64 * 0.09 - now * 2.6).sin() * (c as f64 * 0.074 - r as f64 * 0.057 + now * 1.7).sin());
             let shade = if dark { 0.07 + 0.93 * light } else { ((1.0 - light) * 1.3 - 0.26).clamp(0.0, 1.0).powf(1.25) };
-            let v = (shade * glint + 0.55 * crest.max(0.0) * much).min(1.0) * much * e;
+            let v = (shade * (0.07 + 1.08 * ring) + 0.4 * crest.max(0.0) * much).min(1.0) * much * e;
             if v < 0.045 {
                 continue;
             }
             let mut i = ((v * 0.9 + g * 0.14) * gids.len() as f64) as usize;
-            // it is still being found out, and now and then a character changes its mind
-            if e < 0.85 || crest > 0.0 {
-                i += (now * 24.0 + g * 40.0) as usize % 7;
-            } else if ((now * 0.8 + g * 9.0).fract()) < 0.06 {
-                i += 3;
-            }
+            // the characters keep changing as a ring goes over them
+            i += (now * 9.0 + g * 40.0 + phase * 0.5).rem_euclid(5.0) as usize;
             let level = ((v * FACE_LEVELS as f64) as usize).min(FACE_LEVELS - 1) + if crest > 0.35 { FACE_LEVELS } else { 0 };
-            steps[level].push(cairo::Glyph::new(gids[i.min(gids.len() - 1)], x + along * stir, y + bend * stir * 0.55));
+            steps[level].push(cairo::Glyph::new(gids[i.min(gids.len() - 1)], x + dx / d * push, y + dy / d * push));
         }
     }
     cr.set_font_size(ph * 1.22);
