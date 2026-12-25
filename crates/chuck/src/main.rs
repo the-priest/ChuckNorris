@@ -402,7 +402,7 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
     let status = |s: &Settings| {
         let (voice, ear, prefs) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(s), chuck_voice::Prefs::from(s));
         println!("{}", look::rows(&[("Speaking".into(), voice.status(&prefs)), ("Listening".into(), ear.status(s.str("mic_command").unwrap_or("")))], look::wide()));
-        if !ear.ready() || !matches!(voice.engine_for(&prefs), Some("kokoro" | "piper")) {
+        if !ear.ready() || !matches!(voice.engine_for(&prefs), Some("veteran" | "kokoro" | "piper")) {
             look::say("\nWhat is missing is set up with: chuck voice install");
         }
     };
@@ -414,14 +414,14 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
         // (for the installer: is there anything left to set up?)
         Some("ready") => {
             let (voice, ear) = (chuck_voice::Voice::new(), chuck_voice::Ear::from(&s));
-            let ready = ear.ready() && matches!(voice.engine_for(&chuck_voice::Prefs::from(&s)), Some("kokoro" | "piper"));
+            let ready = ear.ready() && matches!(voice.engine_for(&chuck_voice::Prefs::from(&s)), Some("veteran" | "kokoro" | "piper"));
             println!("{}", if ready { "The voice is set up." } else { "The voice isn't set up yet: chuck voice install" });
             i32::from(!ready)
         }
         Some("install") => {
             let tty = std::io::stdout().is_terminal();
             let say = |m: &str| {
-                if tty && m.starts_with("downloading") {
+                if tty && m.starts_with("Downloading") {
                     print!("\r\x1b[K  {m}");
                 } else {
                     println!("{}  {m}", if tty { "\r\x1b[K" } else { "" });
@@ -464,7 +464,7 @@ fn cmd_voice(arg: Option<&str>, rest: &[String]) -> i32 {
                 None => 0,
             }
         }
-        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install, install <language>, say <words>)")),
+        Some(other) => fail(&format!("chuck voice: unknown `{other}` (status, install, install <language>, install veteran, say <words>)")),
     }
 }
 

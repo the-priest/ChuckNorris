@@ -237,4 +237,6 @@ No key needed for the tests. For the terminal only, without GTK, add `--no-defau
 that tell the voice how English words are said, from [Misaki](https://github.com/hexgrad/misaki) (Apache-2.0, in
 `crates/chuck-voice/src/words`), and the typefaces [Inter](https://github.com/rsms/inter) and
 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License, in `crates/chuck-ui/fonts`). Whose work
-the built-in skills rest on is in [skills/NOTICE.md](skills/NOTICE.md).
+the built-in skills rest on is in [skills/NOTICE.md](skills/NOTICE.md). The Veteran speaks with
+[Chatterbox Turbo](https://github.com/resemble-ai/chatterbox) by Resemble AI (MIT), fetched when you set him up; his voice was
+made by an AI and is nobody's own.

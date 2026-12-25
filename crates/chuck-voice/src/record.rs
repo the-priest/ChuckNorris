@@ -160,7 +160,7 @@ impl Voice {
         let (mut said, mut secs, mut first) = (0usize, 0.0f64, true);
         for (n, x) in parts.iter().enumerate() {
             let (_, p, way) = ways.iter().find(|w| w.0 == x.voice).unwrap();
-            let together = match way { Way::Kokoro(Speaker { model: None, .. }) if self.pauses()? => 220, Way::Files(_) => 240, _ => 0 };
+            let together = match way { Way::Kokoro(who @ Speaker { model: None, .. }) if self.pauses(who)? => 220, Way::Files(_) => 240, _ => 0 };
             let pieces = clean::in_pieces(&clean::for_a_recording(&x.text, lang), together, false);
             if pieces.is_empty() {
                 said += x.text.len();
@@ -416,10 +416,10 @@ mod tests {
     #[test]
     fn whose_voice_is_meant() {
         for (n, v) in [("Heart", "af_heart"), ("am_michael", "am_michael"), ("michael", "am_michael"), ("British man", "bm_george"), ("a woman", "af_heart"), ("George, British", "bm_george"),
-                       ("", DEFAULT_KOKORO_VOICE), ("Chuck", DEFAULT_KOKORO_VOICE), ("the storyteller Fable", "bm_fable"), ("male", "am_michael"), ("ranger", crate::speak::RANGER)] {
+                       ("", DEFAULT_KOKORO_VOICE), ("Chuck", DEFAULT_KOKORO_VOICE), ("the storyteller Fable", "bm_fable"), ("male", "am_michael"), ("ranger", crate::speak::RANGER), ("the old Veteran", crate::veteran::VETERAN)] {
             assert_eq!(voice(n), Some(v), "{n}");
         }
-        assert!(voice("Darth Vader").is_none() && voices().starts_with("Chuck (deep and steady), Ranger (a low, dry Texan), Heart (the most natural)"));
+        assert!(voice("Darth Vader").is_none() && voices().starts_with("Chuck (deep and steady), Ranger (a low, dry Texan), Veteran (an old soldier), Heart (the most natural)"));
     }
 
     #[test]

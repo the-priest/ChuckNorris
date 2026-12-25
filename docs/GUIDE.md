@@ -99,7 +99,7 @@ doctor` names the one line for it. Until then "asks first" goes on without those
 - the AI service you chose, with what the job needs;
 - search engines and the pages it reads, when a job looks something up;
 - GitHub, every four hours, to see if there is a newer Chuck (Settings › About turns it off);
-- GitHub and PyPI, for the voices and the extra browser when you set them up;
+- GitHub and PyPI, for the voices and the extra browser when you set them up, and Hugging Face for the Veteran's voice;
 - the machines you connected yourself.
 
 ## What it can use
@@ -137,6 +137,8 @@ Your own rules go in `~/.config/chucknorris/CHUCK.md` for everything, or in a pr
   [SearXNG](https://github.com/searxng/searxng) of your own (Settings › Web).
 - Its documents are checked with LibreOffice. They are made to open in Word, Excel and PowerPoint, but not tested there.
 - The voice is best in English. Several languages sound a little foreign, and Japanese and Korean sound robotic.
+- The Veteran's voice takes more of a computer than the others: nearly as long to make as to hear on four ordinary cores, and a
+  gigabyte of memory while he speaks. On an older one he pauses between sentences. Now and then he says a word oddly.
 
 ## Skills
 
@@ -422,7 +424,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |
 | `chuck devices` · `connect` · `on` · `kit` | your other machines |
 | `chuck setup` · `key` · `models` · `access` | the AI, its key and model, and what Chuck may do |
-| `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it (`install german` fetches a language's voice ahead) |
+| `chuck voice install` · `chuck voice say "hello"` | set the voice up · hear it (`install german` fetches a language's voice ahead, `install veteran` the old soldier's) |
 | `chuck remind 'friday at 9: call the bank'` · `chuck job 'every sunday at 19: tidy my Downloads'` | a reminder · a job done by itself then |
 | `chuck watch on` · `daemons` · `inbox` | background jobs, and what they reported |
 | `chuck doctor` · `bench` | is everything all right · is the AI good enough |

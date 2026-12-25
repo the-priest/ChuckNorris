@@ -5,7 +5,7 @@ use crate::lead::LeadRun;
 use crate::Event;
 use chuck_core::evidence::clip;
 use chuck_voice::record::{self, Far, Not, Out};
-use chuck_voice::{hear, script, speak, tongue, voices};
+use chuck_voice::{hear, script, speak, tongue, veteran, voices};
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -202,7 +202,11 @@ impl LeadRun<'_> {
         let mut parts = Vec::new();
         let mut chapters: Vec<String> = Vec::new();
         let mut cast: Vec<(String, String)> = Vec::new();
-        let voice = |v: &str| record::voice(v).ok_or_else(|| format!("there is no voice called \"{v}\": {}", record::voices()));
+        let voice = |v: &str| match record::voice(v) {
+            Some(veteran::VETERAN) if !veteran::ready() => Err(format!("the Veteran isn't set up here yet (the user can: Settings › Voice, or `chuck voice install veteran`). The others are: {}", record::voices())),
+            Some(v) => Ok(v),
+            None => Err(format!("there is no voice called \"{v}\": {}", record::voices())),
+        };
         let first = a.voice.as_deref().map(&voice).transpose()?;
         let mut text = a.text.clone();
         if let Some(f) = &a.from {

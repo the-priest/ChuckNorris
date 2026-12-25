@@ -764,6 +764,66 @@ fn paged(pages: &[&adw::PreferencesPage], at: &str) -> adw::Dialog {
 }
 
 /// Settings, open at a page.
+/// The Veteran has a model of his own: there while he is the one chosen, and says how far he is. What is in use follows what is chosen.
+fn veteran_row(voice: &chuck_voice::Voice, speaking: &Rc<dyn Fn() -> chuck_voice::Prefs>, status: &adw::ActionRow, voices: &adw::ComboRow, engine: &adw::ComboRow) -> adw::ActionRow {
+    use chuck_voice::veteran;
+    let row = adw::ActionRow::builder().title("The Veteran's voice").build();
+    row.set_subtitle_lines(3);
+    let get = side_button("");
+    row.add_suffix(&get);
+    let show: Rc<dyn Fn()> = {
+        let (voice, speaking, status, row, get) = (voice.clone(), speaking.clone(), status.clone(), row.clone(), get.clone());
+        Rc::new(move || {
+            let p = speaking();
+            status.set_subtitle(&md::escape(&voice.status(&p)));
+            row.set_visible(p.veteran());
+            if get.is_sensitive() {
+                let there = veteran::ready();
+                get.set_label(if there { "Repair" } else { "Set up" });
+                row.set_subtitle(&md::escape(&if there { "Set up. He speaks English; Chuck's own voice reads the rest".to_string() } else {
+                    format!("A download of about {}, once, all on this computer. Until then Chuck's own voice reads", veteran::SIZE) }));
+            }
+        })
+    };
+    show();
+    for c in [voices, engine] {
+        let show = show.clone();
+        c.connect_selected_notify(move |_| show());
+    }
+    let (r, voice, speaking) = (row.clone(), voice.clone(), speaking.clone());
+    get.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        let (tx, rx) = std::sync::mpsc::channel::<Result<String, Result<String, String>>>();
+        std::thread::spawn(move || {
+            let ptx = tx.clone();
+            let said = chuck_voice::install::veteran(&|m| { let _ = ptx.send(Ok(m.chars().take(140).collect())); });
+            let _ = tx.send(Err(said));
+        });
+        let (b, row, show, voice, speaking) = (b.clone(), r.clone(), show.clone(), voice.clone(), speaking.clone());
+        glib::timeout_add_local(Duration::from_millis(200), move || {
+            while let Ok(m) = rx.try_recv() {
+                match m {
+                    Ok(line) => row.set_subtitle(&md::escape(&line)),
+                    Err(said) => {
+                        b.set_sensitive(true);
+                        show();
+                        match said {
+                            Ok(_) => voice.warm(&speaking()),
+                            Err(e) => {
+                                row.set_subtitle(&md::escape(&format!("✗ {e}")));
+                                b.set_label("Try again");
+                            }
+                        }
+                        return glib::ControlFlow::Break;
+                    }
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    });
+    row
+}
+
 pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let s = Settings::load();
     let (ai, save_ai) = ai_page(shared, &s);
@@ -854,19 +914,25 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let autosend = adw::SwitchRow::builder().title("Send what I say right away")
         .subtitle("Off: what you say lands in the box to check first")
         .active(s.map.get("voice_autosend").and_then(|v| v.as_bool()) == Some(true)).build();
+    // how it would speak as this page has it
+    let speaking: Rc<dyn Fn() -> chuck_voice::Prefs> = {
+        let (engine, kvoice, speed) = (engine.clone(), kvoice.clone(), speed.clone());
+        Rc::new(move || chuck_voice::Prefs {
+            engine: engines[engine.selected() as usize].0.to_string(),
+            kokoro_voice: voices[kvoice.selected() as usize].0.to_string(),
+            speed: speed.value(),
+            ..chuck_voice::Prefs::from(&Settings::load())
+        })
+    };
     let vstatus = adw::ActionRow::builder().title("In use").subtitle(md::escape(&voice.status(&vp))).build();
     vstatus.set_subtitle_lines(3);
     let test = gtk::Button::with_label("Test");
     test.add_css_class("pill-sm");
     test.set_valign(gtk::Align::Center);
     {
-        let (voice, engine, kvoice, speed) = (voice.clone(), engine.clone(), kvoice.clone(), speed.clone());
+        let (voice, now) = (voice.clone(), speaking.clone());
         test.connect_clicked(move |_| {
-            let mut p = chuck_voice::Prefs::from(&Settings::load());
-            p.engine = engines[engine.selected() as usize].0.to_string();
-            p.kokoro_voice = voices[kvoice.selected() as usize].0.to_string();
-            p.speed = speed.value();
-            voice.speak("This is how I sound. I pause where a sentence ends, and I don't where it doesn't. How is the speed?", &p);
+            voice.speak("This is how I sound. I pause where a sentence ends, and I don't where it doesn't. How is the speed?", &now());
         });
     }
     vstatus.add_suffix(&test);
@@ -949,7 +1015,8 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
         });
     }
     setup.add_suffix(&get);
-    for r in [tts.upcast_ref::<gtk::Widget>(), kvoice.upcast_ref(), speed.upcast_ref(), engine.upcast_ref(), vstatus.upcast_ref()] {
+    let veteran = veteran_row(&voice, &speaking, &vstatus, &kvoice, &engine);
+    for r in [tts.upcast_ref::<gtk::Widget>(), kvoice.upcast_ref(), veteran.upcast_ref(), speed.upcast_ref(), engine.upcast_ref(), vstatus.upcast_ref()] {
         voice_group.add(r);
     }
     for r in [tongue.upcast_ref::<gtk::Widget>(), autosend.upcast_ref(), lstatus.upcast_ref()] {

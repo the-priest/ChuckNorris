@@ -1,6 +1,7 @@
 //! How English is said, without the voice: the sounds for each word, told
 //! apart by the words around it (tests/english.py has the cases). And where it
-//! pauses, and for how long (tests/rhythm.py, with a made-up voice).
+//! pauses, and for how long (tests/rhythm.py, with a made-up voice). And what is done to a text and to its sound around the
+//! Veteran's model (tests/veteran.py, without it).
 
 fn run(script: &str) {
     let Some(py) = chuck_voice::speak::which("python3") else { return };
@@ -11,6 +12,11 @@ fn run(script: &str) {
 #[test]
 fn english_is_said_as_the_voice_was_taught() {
     run("english.py");
+}
+
+#[test]
+fn the_veteran_reads_what_is_meant() {
+    run("veteran.py");
 }
 
 #[test]

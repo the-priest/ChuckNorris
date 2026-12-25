@@ -141,7 +141,7 @@ pub fn run(folder: Option<&Path>, mcp: Option<&chuck_mcp::Manager>) -> Vec<Check
     let voice = chuck_voice::Voice::new();
     // (what isn't there says how it comes to be there)
     let told = |ok: bool, how: String| (if ok { State::Ok } else { State::Warn }, if ok { how } else { format!("{how}. {}", chuck_voice::listen::HOW) });
-    let (is, how) = told(matches!(voice.engine_for(&vp), Some("kokoro" | "piper")), voice.status(&vp));
+    let (is, how) = told(matches!(voice.engine_for(&vp), Some("veteran" | "kokoro" | "piper")), voice.status(&vp));
     out.push(c("Voice", is, how));
     let ear = chuck_voice::Ear::from(&s);
     let (is, how) = told(ear.ready(), ear.status(s.str("mic_command").unwrap_or("")));

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Stands in for the voice environment's Python: run as kokoro_server.py it
-speaks (writes a PCM chunk whose every sample is the request number), run as
-stt_server.py it hears "hello chuck"."""
+"""Stands in for the voice environment's Python: run as kokoro_server.py (or
+veteran_server.py) it speaks (writes a PCM chunk whose every sample is the
+request number), run as stt_server.py it hears "hello chuck"."""
 import json, os, sys, time
 
 args = [a for a in sys.argv[1:] if a != "-u"]
 script = os.path.basename(args[0])
-if script == "kokoro_server.py":
-    with open(os.path.join(os.environ["HOME"], "kokoro.starts"), "a") as f:
+if script in ("kokoro_server.py", "veteran_server.py"):
+    who = script.split("_")[0]
+    assert all(os.path.exists(a) for a in args[1:3]), args
+    with open(os.path.join(os.environ["HOME"], who + ".starts"), "a") as f:
         f.write("start\n")
     print(json.dumps({"ready": True, "voices": ["am_michael"]}), flush=True)
     for line in sys.stdin:
@@ -15,14 +17,14 @@ if script == "kokoro_server.py":
         n = int(req["id"])
         if os.environ.get("FAKE_SLOW"):
             time.sleep(0.4)
-        if req["text"].startswith("BREAK"):
+        if req["text"].startswith("CRACK" if who == "veteran" else "BREAK"):
             print(json.dumps({"id": req["id"], "ok": False, "error": "model exploded"}), flush=True)
             continue
         with open(req["out"], "wb") as f:
             f.write(bytes([n % 256, 0]) * 2400)          # 0.1 s of sample value n
-        with open(os.path.join(os.environ["HOME"], "kokoro.log"), "a") as f:
+        with open(os.path.join(os.environ["HOME"], who + ".log"), "a") as f:
             f.write(req["text"] + "\n")
-        with open(os.path.join(os.environ["HOME"], "kokoro.who"), "a") as f:
+        with open(os.path.join(os.environ["HOME"], who + ".who"), "a") as f:
             f.write(f"{req['voice']} {req['lang']} {req.get('model', '-')}\n")
         print(json.dumps({"id": req["id"], "ok": True, "samples": 2400}), flush=True)
 elif script == "stt_server.py":

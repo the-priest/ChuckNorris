@@ -15,6 +15,7 @@ pub mod script;
 pub mod speak;
 mod tables;
 pub mod tongue;
+pub mod veteran;
 pub mod voices;
 
 pub use listen::{Ear, Ears, Heard};

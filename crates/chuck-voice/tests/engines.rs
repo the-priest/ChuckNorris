@@ -137,6 +137,54 @@ fn speaking_listening_and_stopping() {
     assert!(who().starts_with("am_michael") && who().ends_with("en-us -"), "{}", who());
     voice4.shutdown();
 
+    // the Veteran, chosen but not set up: Chuck's own voice reads, and says so
+    let old = Prefs { kokoro_voice: chuck_voice::veteran::VETERAN.into(), ..Prefs::default() };
+    let voice5 = Voice::new();
+    let say = |t: &str, p: &Prefs| {
+        let n = voice5.speak(t, p);
+        assert!(wait_for(|| !voice5.speaking(n), 20) && voice5.trouble(n).is_none(), "{t}: {:?}", voice5.trouble(n));
+    };
+    assert_eq!(voice5.engine_for(&old), Some("kokoro"));
+    assert!(voice5.status(&old).contains("until the Veteran is set up"), "{}", voice5.status(&old));
+    say("The report is ready, and there is nothing left to do.", &old);
+    assert!(who().starts_with("am_michael") && !h.join("veteran.starts").exists(), "{}", who());
+    // set up: he reads what is English, and stays warm; another language has its own voice, a man's
+    std::fs::create_dir_all(chuck_voice::veteran::dir()).unwrap();
+    for (f, long) in chuck_voice::veteran::files() {
+        std::fs::File::create(f).unwrap().set_len(long).unwrap();
+    }
+    let his = |f: &str| std::fs::read_to_string(h.join(f)).unwrap_or_default();
+    assert_eq!(voice5.engine_for(&old), Some("veteran"));
+    assert_eq!(voice5.engine_for(&Prefs { engine: "piper".into(), ..old.clone() }), Some("espeak"), "an engine that has no such voice");
+    for t in ["The disk is full again, and I have made some room.", "There is nothing left to do here."] { say(t, &old) }
+    assert_eq!((his("veteran.starts").lines().count(), his("veteran.who").lines().last()), (1, Some("veteran en-us -")));
+    say("El informe está listo y no hay errores en la lista.", &old);
+    assert_eq!(who(), "em_alex es -");
+    // a recording has both of them, each kept warm
+    let part = |voice: &str, text: &str| chuck_voice::record::Part { voice: voice.into(), text: text.into(), ..Default::default() };
+    let mut long = 0;
+    let r = voice5.record(&[part("veteran", "Good evening."), part("af_heart", "Good evening to you."), part("veteran", "It is cold.")], &p, "en",
+                          &mut |b| { long += b.len(); Ok(()) }, &|| false, &mut |_| {});
+    assert!(r.is_ok_and(|m| m.engine.is_none()) && long > 3 * 4800);
+    assert_eq!((his("veteran.starts").lines().count(), who().split(' ').next().unwrap()), (1, "af_heart"));
+    // he breaks in the middle: Chuck reads the rest
+    say("The first part is fine as it is. CRACK goes something here, and the rest must still be heard.", &old);
+    assert!(his("veteran.log").contains("The first part is fine") && his("kokoro.log").lines().last().unwrap().contains("the rest must still be heard"));
+    assert_eq!(voice5.engine_for(&old), Some("kokoro"));
+    assert!(voice5.status(&old).contains("model exploded"), "{}", voice5.status(&old));
+    // somebody else is chosen: he doesn't stay in the memory
+    let voice6 = Voice::new();
+    let gone = || !std::fs::read_dir("/proc").unwrap().flatten().any(|e| {
+        let c = String::from_utf8_lossy(&std::fs::read(e.path().join("cmdline")).unwrap_or_default()).into_owned();
+        c.contains("veteran_server.py") && c.contains(&*h.display().to_string())
+    });
+    for (p, there) in [(&old, true), (&p, false)] {
+        let n = voice6.speak("There is nothing left to do here.", p);
+        assert!(wait_for(|| !voice6.speaking(n) && gone() != there, 20), "{there}");
+    }
+    voice5.shutdown();
+    voice6.shutdown();
+
     // listening: the words as they come, then what was said, trimmed
     let ears = Ears::new();
     let hear = |ear: &Ear, then: &dyn Fn(&Heard)| {

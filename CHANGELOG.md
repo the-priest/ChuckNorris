@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.25.0
+
+- **A new voice: the Veteran, an old soldier.** Settings › Voice › Voice, and "Set up" below it: a download of about 500 MB, once,
+  all on your computer. His voice was made by an AI and is nobody's own. He speaks English; everything else is read as before, and
+  so is all of it until he is set up, or if he ever breaks off in the middle. Chuck's own voice stays the one you get by itself.
+  In a recording: `voices: Veteran`. In a terminal: `chuck voice install veteran`.
+- "In use" in Settings › Voice follows what you choose there, not only what was saved.
+- `chuck voice install` shows how far a download is on one line, not on hundreds.
+
 ## 19.24.0
 
 - **A new voice: Ranger, a low, dry Texan.** Settings › Voice › Voice. He says "mah tahm" and "nothin'". He is made here, of the

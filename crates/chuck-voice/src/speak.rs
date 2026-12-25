@@ -6,6 +6,7 @@
 //! in the middle of a sentence. `stop()` silences it at once.
 
 use crate::clean::{self, Piece};
+use crate::veteran::{self, VETERAN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
@@ -24,6 +25,7 @@ pub const RANGER: &str = "am_onyx:0.6,am_michael:0.4@0.92 drawl";
 pub const KOKORO_VOICES: &[(&str, &str)] = &[
     (DEFAULT_KOKORO_VOICE, "Chuck, deep and steady"),
     (RANGER, "Ranger, a low, dry Texan"),
+    (VETERAN, "Veteran, an old soldier"),
     ("af_heart", "Heart, the most natural"), ("af_bella", "Bella, bright and expressive"),
     ("am_michael", "Michael, calm American"), ("am_fenrir", "Fenrir, deeper American"),
     ("am_puck", "Puck, lively American"), ("am_onyx", "Onyx, low American"), ("af_nicole", "Nicole, soft and close"),
@@ -187,9 +189,12 @@ pub struct Prefs {
 impl Prefs {
     pub fn from(s: &chuck_store::Settings) -> Prefs {
         let st = |k: &str| s.str(k).unwrap_or("").trim().to_string();
+        let engine = Some(st("voice_engine")).filter(|e| !e.is_empty()).unwrap_or_else(|| "auto".into()).to_lowercase();
+        // (before he was one of the voices, the Veteran was an engine called "local")
+        let local = engine == "local";
         Prefs {
-            engine: Some(st("voice_engine")).filter(|e| !e.is_empty()).unwrap_or_else(|| "auto".into()).to_lowercase(),
-            kokoro_voice: Some(st("kokoro_voice")).filter(|v| !v.is_empty()).unwrap_or_else(|| DEFAULT_KOKORO_VOICE.into()),
+            engine: if local { "auto".into() } else { engine },
+            kokoro_voice: if local { VETERAN.into() } else { Some(st("kokoro_voice")).filter(|v| !v.is_empty()).unwrap_or_else(|| DEFAULT_KOKORO_VOICE.into()) },
             speed: s.num("voice_speed", 1.0, 0.5, 2.0),
             pitch: s.num("voice_pitch", 45.0, 0.0, 99.0) as i32,
             piper_model: st("piper_model"),
@@ -197,6 +202,18 @@ impl Prefs {
             player: st("voice_player"),
             max_chars: s.num("voice_max_chars", 20_000.0, 200.0, 200_000.0) as usize,
         }
+    }
+}
+
+impl Prefs {
+    /// The Veteran is the one chosen (Piper and espeak-ng have voices of their own).
+    pub fn veteran(&self) -> bool {
+        self.kokoro_voice == VETERAN && matches!(self.engine.as_str(), "auto" | "kokoro")
+    }
+
+    /// The same, read by Chuck's own voice.
+    fn without_veteran(&self) -> Prefs {
+        Prefs { kokoro_voice: DEFAULT_KOKORO_VOICE.into(), ..self.clone() }
     }
 }
 
@@ -248,13 +265,19 @@ pub(crate) struct Speaker {
     pub(crate) model: Option<PathBuf>,
 }
 
+impl Speaker {
+    pub(crate) fn veteran(&self) -> bool {
+        self.voice == VETERAN
+    }
+}
+
 /// How something is read in a language.
 pub(crate) enum Way {
     Kokoro(Speaker),
     Files(&'static str),
 }
 
-// ── Kokoro, kept warm ───────────────────────────────────────────────────
+// ── Kokoro (and the Veteran's model, which is asked the same way), kept warm ──
 
 struct Kokoro {
     proc: Lasting,
@@ -265,15 +288,16 @@ struct Kokoro {
 }
 
 impl Kokoro {
-    fn start() -> Result<Kokoro, String> {
-        let py = voice_python().ok_or("Kokoro isn't installed")?;
-        let (model, voices) = kokoro_files();
+    fn start(old: bool) -> Result<Kokoro, String> {
         for (name, what) in ENGLISH {
             sidecar(name, what).map_err(|e| e.to_string())?;
         }
         let script = sidecar("kokoro_server.py", KOKORO_SERVER).map_err(|e| e.to_string())?;
-        let argv = vec![py.display().to_string(), "-u".into(), script.display().to_string(),
-                        model.display().to_string(), voices.display().to_string()];
+        let argv = if old { veteran::command()? } else {
+            let py = voice_python().ok_or("Kokoro isn't installed")?;
+            let (model, voices) = kokoro_files();
+            vec![py.display().to_string(), "-u".into(), script.display().to_string(), model.display().to_string(), voices.display().to_string()]
+        };
         let mut proc = Lasting::start(&argv, &data_dir())?;
         let out = proc.stdout.take().ok_or("no stdout")?;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -286,7 +310,7 @@ impl Kokoro {
             }
         }).map_err(|e| e.to_string())?;
         let mut k = Kokoro { proc, lines: rx, seq: 0, pauses: false };
-        let first: Value = k.reply(Duration::from_secs(90))?;
+        let first: Value = k.reply(Duration::from_secs(if old { 240 } else { 90 }))?;
         if first.get("ready").and_then(Value::as_bool) != Some(true) {
             k.proc.kill();
             return Err(first.get("error").and_then(Value::as_str).unwrap_or("Kokoro didn't start").to_string());
@@ -319,7 +343,7 @@ impl Kokoro {
         }
         writeln!(self.proc.stdin, "{req}").and_then(|_| self.proc.stdin.flush()).map_err(|e| format!("Kokoro is gone ({e})"))?;
         loop {
-            let m = self.reply(Duration::from_secs(120))?;
+            let m = self.reply(Duration::from_secs(if who.veteran() { 300 } else { 120 }))?;
             if m.get("id").and_then(Value::as_str) == Some(&id) {
                 if m.get("ok").and_then(Value::as_bool) != Some(true) {
                     return Err(m.get("error").and_then(Value::as_str).unwrap_or("synthesis failed").to_string());
@@ -456,15 +480,15 @@ fn play_wav(path: &Path, current: &dyn Fn() -> bool) -> bool {
 
 #[derive(Default)]
 struct Inner {
-    /// Kokoro's process and whether it has gone, to end it.
-    kokoro_proc: Option<(i32, Arc<std::sync::atomic::AtomicBool>)>,
-    /// Kokoro broke mid-reply: the other voices speak until then.
-    kokoro_down_until: Option<Instant>,
+    /// Kokoro's process and whether it has gone, to end it; and the Veteran's.
+    procs: [Option<(i32, Arc<std::sync::atomic::AtomicBool>)>; 2],
+    /// Kokoro broke mid-reply: the other voices speak until then. And the Veteran: then Kokoro does.
+    down_until: [Option<Instant>; 2],
     player: Option<Vec<String>>,
     bad_players: Vec<Vec<String>>,
     last_error: String,
-    /// Seconds this computer takes to make a second of speech, as last seen.
-    pace: Option<f64>,
+    /// Seconds this computer takes to make a second of speech, as last seen: Kokoro, and the Veteran.
+    pace: [Option<f64>; 2],
     /// What was read last, for the next words that don't tell their language.
     lang: Option<&'static str>,
     doing: Option<String>,
@@ -515,8 +539,8 @@ pub struct Voice {
     ended: Arc<AtomicU64>,
     /// (held for a moment only: the window asks here)
     inner: Arc<Mutex<Inner>>,
-    /// Kokoro is used by one reply at a time.
-    kokoro: Arc<Mutex<Option<Kokoro>>>,
+    /// Kokoro is used by one reply at a time; so is the Veteran, who is only there once he is chosen.
+    engines: [Arc<Mutex<Option<Kokoro>>>; 2],
 }
 
 impl Voice {
@@ -524,11 +548,18 @@ impl Voice {
         Voice::default()
     }
 
-    /// Which engine will speak: kokoro, piper or espeak (None: none can).
+    /// It broke a short while ago, and rests.
+    fn down(&self, old: bool) -> bool {
+        self.inner.lock().unwrap().down_until[old as usize].is_some_and(|t| Instant::now() < t)
+    }
+
+    /// Which engine will speak: veteran, kokoro, piper or espeak (None: none can).
     pub fn engine_for(&self, p: &Prefs) -> Option<&'static str> {
-        let down = self.inner.lock().unwrap().kokoro_down_until.is_some_and(|t| Instant::now() < t);
+        if p.veteran() && veteran::ready() && !self.down(true) {
+            return Some("veteran");
+        }
         let want = p.engine.as_str();
-        if matches!(want, "auto" | "kokoro") && kokoro_ready() && !down {
+        if matches!(want, "auto" | "kokoro") && kokoro_ready() && !self.down(false) {
             return Some("kokoro");
         }
         if matches!(want, "auto" | "piper" | "kokoro") && piper_bin(p).is_some() && piper_model(p).is_some() {
@@ -541,6 +572,8 @@ impl Voice {
     pub fn status(&self, p: &Prefs) -> String {
         let err = self.inner.lock().unwrap().last_error.clone();
         let base = match self.engine_for(p) {
+            Some("veteran") => "The Veteran (English; other languages are read by their own voices)".into(),
+            Some("kokoro") if p.veteran() => format!("Kokoro: Chuck, until the Veteran {}", if veteran::ready() { "is well again" } else { "is set up" }),
             Some("kokoro") => format!("Kokoro: {}", KOKORO_VOICES.iter().find(|v| v.0 == p.kokoro_voice).map_or(p.kokoro_voice.as_str(), |v| v.1)),
             Some("piper") => format!("Piper: {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
                 .unwrap_or_default()),
@@ -550,16 +583,18 @@ impl Voice {
         if err.is_empty() { base } else { format!("{base}. The last problem: {err}") }
     }
 
-    /// Start Kokoro now, so the first reply speaks at once.
+    /// Start Kokoro (or the Veteran) now, so the first reply speaks at once.
     pub fn warm(&self, p: &Prefs) {
-        if self.engine_for(p) != Some("kokoro") {
-            return;
-        }
+        let old = match self.engine_for(p) {
+            Some("veteran") => true,
+            Some("kokoro") => false,
+            _ => return,
+        };
         let me = self.clone();
         std::thread::Builder::new().name("kokoro-warm".into()).spawn(move || {
-            let mut k = me.kokoro.lock().unwrap();
+            let mut k = me.engines[old as usize].lock().unwrap();
             me.player();
-            if let Err(e) = me.wake(&mut k) {
+            if let Err(e) = me.wake(&mut k, old) {
                 me.inner.lock().unwrap().last_error = e;
             }
         }).ok();
@@ -583,6 +618,13 @@ impl Voice {
     /// Who reads `lang` for speech `gen`. A voice that isn't here yet is
     /// fetched; without one espeak-ng reads. Never the sounds of another language.
     pub(crate) fn way(&self, p: &Prefs, lang: &'static str, gen: u64) -> Result<Way, String> {
+        if p.kokoro_voice == VETERAN {
+            if lang == "en" && self.engine_for(p) == Some("veteran") {
+                return Ok(Way::Kokoro(Speaker { voice: VETERAN.into(), lang: "en-us".into(), model: None }));
+            }
+            // (he speaks English; what isn't, and all of it while he isn't set up, Chuck's own voice reads)
+            return self.way(&p.without_veteran(), lang, gen);
+        }
         let name = crate::tongue::name(lang);
         let engine = self.engine_for(p);
         if lang == "en" {
@@ -665,11 +707,11 @@ impl Voice {
         gen != 0 && self.gen.load(Ordering::SeqCst) == gen && self.ended.load(Ordering::SeqCst) < gen
     }
 
-    /// Stop and end Kokoro (the app is closing).
+    /// Stop and end Kokoro and the Veteran (the app is closing).
     pub fn shutdown(&self) {
         self.stop();
-        let proc = self.inner.lock().ok().and_then(|mut i| i.kokoro_proc.take());
-        if let Some((pid, _)) = proc.filter(|p| !p.1.load(Ordering::SeqCst)) {
+        let procs = self.inner.lock().map(|mut i| std::mem::take(&mut i.procs)).unwrap_or_default();
+        for (pid, _) in procs.into_iter().flatten().filter(|p| !p.1.load(Ordering::SeqCst)) {
             // SAFETY: a process group of our own, not gone yet
             unsafe { libc::killpg(pid, libc::SIGKILL) };
         }
@@ -732,6 +774,10 @@ impl Voice {
         let p = p.clone();
         let started = std::thread::Builder::new().name("speak".into()).spawn(move || {
             let clean = ready.unwrap_or_else(|| at_most(clean::clean_in(&text, lang), most));
+            // (he takes a lot of memory: no longer than he is wanted)
+            if let Some(mut k) = (!p.veteran()).then(|| me.engines[1].try_lock().ok()).flatten() {
+                *k = None;
+            }
             match me.way(&p, lang, gen) {
                 _ if clean.is_empty() => {}
                 Ok(Way::Kokoro(who)) => me.speak_kokoro(&clean, gen, &p, who, lang),
@@ -748,18 +794,20 @@ impl Voice {
 
     /// `text` said by `who`, as raw sound; an engine that broke is started once more.
     pub(crate) fn sound(&self, text: &str, who: &Speaker, speed: f64) -> Result<Vec<u8>, String> {
-        let mut k = self.kokoro.lock().unwrap();
+        let old = who.veteran();
+        let mut k = self.engines[old as usize].lock().unwrap();
         let scratch = Voice::scratch();
-        let once = |k: &mut Option<Kokoro>| self.wake(k).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, who, speed, &scratch));
+        let once = |k: &mut Option<Kokoro>| self.wake(k, old).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, who, speed, &scratch));
         once(&mut k).or_else(|_| {
             *k = None;
             once(&mut k)
         })
     }
 
-    /// Does it pause between the sentences of one text?
-    pub(crate) fn pauses(&self) -> Result<bool, String> {
-        self.wake(&mut self.kokoro.lock().unwrap())
+    /// Does `who` pause between the sentences of one text?
+    pub(crate) fn pauses(&self, who: &Speaker) -> Result<bool, String> {
+        let old = who.veteran();
+        self.wake(&mut self.engines[old as usize].lock().unwrap(), old)
     }
 
     /// A number for something that is said, and what was said before it ends.
@@ -772,12 +820,12 @@ impl Voice {
         chuck_tools::scratch::place().unwrap_or_else(|_| std::env::temp_dir())
     }
 
-    /// The warm Kokoro, started if it isn't. -> whether it pauses between sentences itself.
-    fn wake(&self, k: &mut Option<Kokoro>) -> Result<bool, String> {
+    /// The warm Kokoro (`old`: the Veteran), started if it isn't. -> whether it pauses between sentences itself.
+    fn wake(&self, k: &mut Option<Kokoro>, old: bool) -> Result<bool, String> {
         if k.as_mut().is_none_or(|k| !k.alive()) {
             *k = None;
-            let new = Kokoro::start()?;
-            self.inner.lock().unwrap().kokoro_proc = Some((new.proc.pid, new.proc.exited.clone()));
+            let new = Kokoro::start(old)?;
+            self.inner.lock().unwrap().procs[old as usize] = Some((new.proc.pid, new.proc.exited.clone()));
             *k = Some(new);
         }
         Ok(k.as_ref().is_some_and(|k| k.pauses))
@@ -785,16 +833,21 @@ impl Voice {
 
     fn speak_kokoro(&self, clean: &str, gen: u64, p: &Prefs, who: Speaker, lang: &'static str) {
         let current = || self.gen.load(Ordering::SeqCst) == gen;
+        let old = who.veteran();
         let other = |p: &Prefs| if lang == "en" && piper_bin(p).is_some() && piper_model(p).is_some() { "piper" } else { "espeak" };
         let Some(player) = (if p.player.is_empty() { self.player() } else { Some(p.player.split_whitespace().map(String::from).collect()) })
         else {
             return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p), lang);
         };
         // one reply at a time has it
-        let woken = self.wake(&mut self.kokoro.lock().unwrap());
+        let woken = self.wake(&mut self.engines[old as usize].lock().unwrap(), old);
         let pauses = match woken {
             Ok(b) => b,
             Err(e) => {
+                if old {
+                    self.broke(old, e);
+                    return self.speak_instead(clean, gen, p, lang);
+                }
                 self.inner.lock().unwrap().last_error = e;
                 return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p), lang);
             }
@@ -805,34 +858,29 @@ impl Voice {
         let me = self.clone();
         let (speed, texts) = (p.speed, pieces.iter().map(|p| p.text.clone()).collect::<Vec<_>>());
         let producer = std::thread::Builder::new().name("kokoro-synth".into()).spawn(move || {
-            let mut k = me.kokoro.lock().unwrap();
+            let mut k = me.engines[old as usize].lock().unwrap();
             let scratch = Voice::scratch();
             for text in &texts {
                 if me.gen.load(Ordering::SeqCst) != gen {
                     break;
                 }
                 let t0 = Instant::now();
-                let r = me.wake(&mut k).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch));
-                let mut i = me.inner.lock().unwrap();
+                let r = me.wake(&mut k, old).and_then(|_| k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch));
                 match r {
                     Ok(pcm) => {
                         let long = pcm.len() as f64 / 2.0 / KOKORO_RATE as f64;
                         if long > 0.8 {
                             let now = t0.elapsed().as_secs_f64() / long;
-                            i.pace = Some(i.pace.map_or(now, |was| was * 0.5 + now * 0.5));
+                            let pace = &mut me.inner.lock().unwrap().pace[old as usize];
+                            *pace = Some(pace.map_or(now, |was| was * 0.5 + now * 0.5));
                         }
-                        drop(i);
                         if tx.send(Some(pcm)).is_err() {
                             break;
                         }
                     }
                     Err(e) => {
-                        i.last_error = e;
-                        i.kokoro_proc = None;
+                        me.broke(old, e);
                         *k = None;
-                        // broken: the other voices speak for a few minutes
-                        i.kokoro_down_until = Some(Instant::now() + Duration::from_secs(300));
-                        drop(i);
                         let _ = tx.send(None);
                         break;
                     }
@@ -860,7 +908,7 @@ impl Voice {
                     Ok(_) => {}
                 }
             }
-            let pace = self.inner.lock().unwrap().pace.unwrap_or(0.5);
+            let pace = self.inner.lock().unwrap().pace[old as usize].unwrap_or(if old { 1.0 } else { 0.5 });
             let long = made[0].len() as f64 / 2.0 / KOKORO_RATE as f64;
             let rest = &pieces[spoken + 1..];
             if spoken == 0 && !rest.is_empty() {
@@ -889,7 +937,7 @@ impl Voice {
             }
             spoken += 1;
         }
-        broke |= spoken < pieces.len() && self.inner.lock().unwrap().kokoro_down_until.is_some_and(|t| Instant::now() < t);
+        broke |= spoken < pieces.len() && self.down(old);
         stream.finish(&current);
         drop(rx);
         if let Ok(h) = producer {
@@ -897,7 +945,29 @@ impl Voice {
         }
         if broke && current() {
             // Kokoro (or its player) broke: another voice reads the rest
+            if old && self.down(true) {
+                let rest = pieces[spoken..].iter().map(|q| format!("{}{}", q.text, if q.pause > clean::SENTENCE * 1.5 { "\n\n" } else { " " })).collect::<String>();
+                return self.speak_instead(rest.trim(), gen, p, lang);
+            }
             self.speak_files(&pieces[spoken..], gen, p, other(p), lang);
+        }
+    }
+
+    /// Broken: other voices speak for a few minutes.
+    fn broke(&self, old: bool, why: String) {
+        let mut i = self.inner.lock().unwrap();
+        i.last_error = if old { format!("the Veteran: {why}") } else { why };
+        i.procs[old as usize] = None;
+        i.down_until[old as usize] = Some(Instant::now() + Duration::from_secs(300));
+    }
+
+    /// The Veteran can't: Chuck's own voice says it, or whoever is there.
+    fn speak_instead(&self, clean: &str, gen: u64, p: &Prefs, lang: &'static str) {
+        let p = p.without_veteran();
+        match self.way(&p, lang, gen) {
+            Ok(Way::Kokoro(who)) => self.speak_kokoro(clean, gen, &p, who, lang),
+            Ok(Way::Files(e)) => self.speak_files(&clean::pieces(clean, 240), gen, &p, e, lang),
+            Err(e) => self.inner.lock().unwrap().trouble = Some((gen, e)),
         }
     }
 

@@ -216,6 +216,37 @@ fn part(agent: &ureq::Agent, url: &str, f: &mut std::fs::File, got: &mut u64, to
     }
 }
 
+/// Set the Veteran up (about 500 MB): his model, and what runs it, which is Kokoro's.
+pub fn veteran(say: &dyn Fn(&str)) -> Result<String, String> {
+    use crate::veteran::{dir, kept, BASE, FILES};
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // (the same packages as Kokoro's: whichever comes first, the other finds them there)
+    ensure_venv(&venv(), &["kokoro-onnx"], "kokoro_onnx, onnxruntime, numpy", say)?;
+    std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+    let there = |p: &Path, size: u64| p.metadata().is_ok_and(|m| m.len() == size);
+    let missing: u64 = FILES.iter().filter(|f| !there(&kept(f.0), f.1)).map(|f| f.1).sum();
+    if let Some(left) = chuck_tools::path::room(&dir()).filter(|left| *left < missing + (100 << 20)) {
+        return Err(format!("the Veteran takes {} on the disk, and {} are free there", mb(missing), mb(left)));
+    }
+    for (n, (file, size, sum)) in FILES.iter().enumerate() {
+        let dest = kept(file);
+        // (one that lies there is looked at closely: this is how a damaged one is repaired)
+        if there(&dest, *size) && sha256(&dest).is_some_and(|h| h == *sum) {
+            continue;
+        }
+        let _ = std::fs::remove_file(&dest);
+        // (it gets its name only once it is whole)
+        let new = dest.with_file_name(format!("new-{}", dest.file_name().unwrap_or_default().to_string_lossy()));
+        download(&format!("{BASE}{file}"), &new, &format!("the Veteran's voice ({} of {})", n + 1, FILES.len()), say, &|| false)?;
+        if !there(&new, *size) || sha256(&new).is_none_or(|h| h != *sum) {
+            let _ = std::fs::remove_file(&new);
+            return Err("the Veteran's voice arrived damaged (checksum mismatch): try again".into());
+        }
+        std::fs::rename(&new, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok("the Veteran is ready: choose him in Settings › Voice".into())
+}
+
 /// Is `p` the file `name` should be? Its size always; its checksum too with
 /// `full` (about a second for the 310 MB model).
 fn whole(p: &Path, name: &str, full: bool) -> bool {
@@ -285,8 +316,11 @@ pub(crate) fn language(v: crate::voices::Own, say: &dyn Fn(&str), stop: &dyn Fn(
     r.map(|()| v.model())
 }
 
-/// The voice for the language someone names, for `chuck voice install german`.
+/// The voice for the language someone names, for `chuck voice install german`; or the Veteran, by his name.
 pub fn a_language(name: &str, say: &dyn Fn(&str)) -> Result<String, String> {
+    if name.eq_ignore_ascii_case(crate::veteran::VETERAN) {
+        return veteran(say);
+    }
     let Some(l) = crate::voices::called(name) else { return Err(format!("no voice is known for `{name}`")) };
     if !crate::speak::kokoro_ready() {
         kokoro(say)?;
