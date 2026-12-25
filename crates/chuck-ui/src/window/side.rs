@@ -29,9 +29,6 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
     }).collect();
     let now: Vec<String> = std::iter::once(q.trim().is_empty().to_string())
         .chain(all.iter().map(|(l, m)| format!("{:?}", (&l.path, &l.id, &l.title, &l.folder, l.kind, chat::day(l.modified), m, l.path == here)))).collect();
-    if q.trim().is_empty() {
-        show_ideas(&st.ui.ideas, all.len());
-    }
     let was = st.listed.replace(now.clone());
     if was == now {
         *st.marked.borrow_mut() = marks;

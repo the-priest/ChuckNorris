@@ -822,10 +822,6 @@ gauge { transition: color 160ms; }
 .clear-scroll, .clear-scroll > viewport { background: transparent; }
 .hero    { font-weight: 700; color: @ink; font-size: 32px; letter-spacing: -0.6px; }
 .lede    { color: @mute; font-size: 15px; }
-.idea { background-color: transparent; border: 1px solid @line; border-radius: 99px; padding: 6px 14px; min-height: 0; font-size: 13.5px; font-weight: 500; color: @mute;
-        box-shadow: none; transition: color 140ms, border-color 140ms, background-color 140ms, opacity 180ms; }
-.idea:hover, .idea:focus-visible { color: @ink; border-color: alpha(@accent, 0.6); background-color: alpha(@accent, 0.07); }
-.idea:disabled { opacity: 0; }
 flowboxchild { padding: 0; background: transparent; }
 .idea-title { color: @ink; font-size: 15px; font-weight: 700; }
 .connect { background-color: @surface; border: 1px solid alpha(@accent, 0.5); border-radius: 16px; padding: 18px 20px; }
