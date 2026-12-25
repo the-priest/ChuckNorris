@@ -222,7 +222,7 @@ impl State {
     }
 
     /// What is kept as unsent stands in the box.
-    fn fill_box(&self) {
+    pub(super) fn fill_box(&self) {
         let (buf, draft) = (self.ui.input.buffer(), self.saved.draft());
         if !draft.is_empty() && buf.text(&buf.start_iter(), &buf.end_iter(), false).trim_end() != draft.trim_end() {
             buf.set_text(draft);

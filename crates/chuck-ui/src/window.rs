@@ -1096,7 +1096,20 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     st.ticks = 0; // (what it cost is shown now, not at the next look)
     st.unseen = st.behind;
     st.set_running(false);
+    // (what he didn't read is no longer among what was said: in the same breath it is kept as unsent, or it would be nowhere
+    // if Chuck was killed now)
+    if !st.behind {
+        st.keep_draft();
+    }
+    let half = st.saved.draft().to_string();
+    if let Some((text, _)) = &back {
+        st.saved.set_draft(&if half.trim().is_empty() { text.clone() } else { format!("{text}\n{half}") });
+    }
     st.save();
+    if back.is_some() && over {
+        st.saved.set_draft(&half); // (asked in a moment)
+        st.unsaved = true;
+    }
     refresh_checkpoints(st, shared);
     refresh_chats(st, shared);
     if !st.behind {
@@ -1104,10 +1117,8 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     }
     match back {
         Some((text, images)) if over => begin(st, shared, text, images),
-        Some((text, images)) => {
-            let buf = st.ui.input.buffer();
-            let half = buf.text(&buf.start_iter(), &buf.end_iter(), true);
-            buf.set_text(&if half.trim().is_empty() { text } else { format!("{text}\n{half}") });
+        Some((_, images)) => {
+            st.fill_box();
             let sh = shared.clone();
             crate::next(move || images.into_iter().for_each(|p| attach_file(&sh, p)));
         }

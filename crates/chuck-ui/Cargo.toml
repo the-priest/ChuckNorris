@@ -50,6 +50,10 @@ name = "misuse"
 harness = false
 
 [[test]]
+name = "unread"
+harness = false
+
+[[test]]
 name = "vandal"
 harness = false
 
