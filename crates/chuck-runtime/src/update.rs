@@ -71,8 +71,15 @@ impl Build {
 
 /// The newest one that is tested and ready made: what the installer puts in.
 fn ready() -> Option<Build> {
-    let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
-    Build::told(&t).filter(|_| status == 200)
+    // (as a new version comes out this file is gone for a few seconds)
+    for wait in [0, 4, 8] {
+        std::thread::sleep(std::time::Duration::from_secs(wait));
+        let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
+        if status != 404 {
+            return Build::told(&t).filter(|_| status == 200);
+        }
+    }
+    None
 }
 
 /// That one, else the branch's newest.

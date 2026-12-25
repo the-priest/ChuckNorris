@@ -930,9 +930,18 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     test.add_css_class("pill-sm");
     test.set_valign(gtk::Align::Center);
     {
-        let (voice, now) = (voice.clone(), speaking.clone());
+        let (voice, now, row) = (voice.clone(), speaking.clone(), vstatus.downgrade());
         test.connect_clicked(move |_| {
-            voice.speak("This is how I sound. I pause where a sentence ends, and I don't where it doesn't. How is the speed?", &now());
+            let p = now();
+            let n = voice.speak("This is how I sound. I pause where a sentence ends, and I don't where it doesn't. How is the speed?", &p);
+            // (while nothing is heard yet it says what is going on, and in the end what went wrong)
+            let (voice, row) = (voice.clone(), row.clone());
+            glib::timeout_add_local(Duration::from_millis(150), move || {
+                let Some(row) = row.upgrade() else { return glib::ControlFlow::Break };
+                let on = voice.speaking(n);
+                row.set_subtitle(&md::escape(&voice.doing().filter(|_| on).or_else(|| voice.trouble(n)).unwrap_or_else(|| voice.status(&p))));
+                if on { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+            });
         });
     }
     vstatus.add_suffix(&test);

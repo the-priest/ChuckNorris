@@ -212,6 +212,8 @@ struct Ui {
     connect: gtk::Box,
     /// The conversations on the left, and their search.
     chats: gtk::Box,
+    /// What to begin with, on the first screen of somebody new.
+    ideas: gtk::Box,
     chats_search: gtk::SearchEntry,
     /// The screenshots waiting to go with the next message, above the box you type in.
     attach: crate::wrap::Wrap,
@@ -2153,6 +2155,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     let [hero, lede] = first.words.clone();
     let rises: [gtk::Widget; 3] = [first.mark.clone().upcast(), hero.upcast(), lede.upcast()];
     crate::motion::rise(&[&rises[..], &[comp.clone().upcast()]].concat());
+    let ideas = ideas(&input, &first.connect);
+    below.append(&ideas);
     let first_look = move |s: &gtk::Stack| {
         let first = s.visible_child_name().as_deref() == Some("welcome");
         if first && s.is_mapped() {
@@ -2358,7 +2362,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     show_where_the_keys_are(&window, &scroller);
     let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), stop_room, talk_view,
                   status, meter, belt, vitals, fresh, toasts, toasts_here, scope_btn, scope, access_btn, access, plan: plan_btn.clone(), plan_word, model_btn, model, effort_btn, effort, gauge, chats_btn: chats_btn.clone(), hide_btn: hide_btn.clone(), mic: mic.clone(), composer: comp.clone(), talk,
-                  speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, chats: chats_list,
+                  speaker: speaker.clone(), side_btn: side_btn.clone(), split: split.clone(), connect: first.connect, ideas, chats: chats_list,
                   chats_search, attach };
     // MCP servers start in the background: the window doesn't wait for them
     let mcp = Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path()));

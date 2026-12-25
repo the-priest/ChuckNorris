@@ -47,6 +47,52 @@ pub(super) fn welcome(slot: &Rc<RefCell<Option<Shared>>>) -> Welcome {
     Welcome { root: b, connect, key, mark, words: [hero, lede], service }
 }
 
+/// What to begin with, for whoever is new here: what it says, and what then stands in the box, to be gone on with.
+const IDEAS: [(&str, &str); 4] = [
+    ("Why is it so slow?", "Why is this computer so slow? Look into it, and fix what you can."),
+    ("Tidy my Downloads", "Sort my Downloads into folders that make sense. Tell me your plan first."),
+    ("Write a letter", "Write a letter for me: "),
+    ("Build a website", "Build me a small website for "),
+];
+/// So many conversations, and nobody is new any more.
+const NEW: usize = 3;
+
+/// Under the box you type in, while there is nothing in it.
+pub(super) fn ideas(input: &gtk::TextView, connect: &gtk::Box) -> gtk::Box {
+    let row = crate::wrap::Wrap::new(8, false);
+    row.set_halign(gtk::Align::Center);
+    for (name, ask) in IDEAS {
+        let b = gtk::Button::with_label(name);
+        b.add_css_class("idea");
+        b.set_tooltip_text(Some(ask.trim()));
+        let input = input.clone();
+        b.connect_clicked(move |_| {
+            let buf = input.buffer();
+            buf.set_text(ask);
+            buf.place_cursor(&buf.end_iter());
+            input.grab_focus();
+        });
+        row.append(&b);
+    }
+    // (they fade where they stand, and nothing moves for it)
+    let r = row.clone();
+    input.buffer().connect_changed(move |b| r.set_sensitive(b.char_count() == 0));
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.set_margin_top(2);
+    root.set_margin_start(24);
+    root.set_margin_end(24);
+    root.append(&row);
+    // (first things first: an AI)
+    connect.bind_property("visible", &row, "visible").invert_boolean().sync_create().build();
+    root.set_visible(false);
+    root
+}
+
+/// There are `n` conversations.
+pub(super) fn show_ideas(ideas: &gtk::Box, n: usize) {
+    ideas.set_visible(n < NEW);
+}
+
 /// From nothing to a first job: which service, its key, does it work.
 fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk::PasswordEntry) {
     let c = gtk::Box::new(gtk::Orientation::Vertical, 10);

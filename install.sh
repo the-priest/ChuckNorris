@@ -120,7 +120,14 @@ case "${0##*/}" in *install*.sh)
   fi ;;
 esac
 if [ -z "$SELF_DIR" ] && [ "${CHUCK_SOURCE:-0}" != "1" ] && [ "$BRANCH" = "main" ]; then
-  if fetch "${BUILDS}/latest" "${TMP}/latest" 30; then
+  # (as a new version comes out this file is gone for a few seconds: the project's own is there again in a moment)
+  for again in 1 2 3 4; do
+    if fetch "${BUILDS}/latest" "${TMP}/latest" 30; then break; fi
+    if [ "$REPO" != "the-priest/ChuckNorris" ] || [ -n "${CHUCK_BUILDS:-}" ] || ! grep -q 404 "${TMP}/why" || [ "$again" = "4" ]; then break; fi
+    if [ "$again" = "1" ]; then info "a new version is just coming out: a moment"; fi
+    rm -f "${TMP}/latest"; sleep 5
+  done
+  if [ -s "${TMP}/latest" ]; then
     COMMIT="$(sed -n 's/^commit \([0-9a-f]\{40\}\)$/\1/p' "${TMP}/latest" | head -n 1)"
     NUMBER="$(sed -n 's/^version \([0-9][0-9A-Za-z.-]*\)$/\1/p' "${TMP}/latest" | head -n 1)"
   elif ! grep -q 404 "${TMP}/why"; then

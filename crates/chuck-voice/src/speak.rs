@@ -901,7 +901,14 @@ impl Voice {
     fn wake(&self, k: &mut Option<Kokoro>, old: bool) -> Result<bool, String> {
         if k.as_mut().is_none_or(|k| !k.alive()) {
             *k = None;
-            let new = Kokoro::start(old)?;
+            // (he takes some seconds to come: whoever waits is told)
+            const COMES: &str = "The Veteran is on his way…";
+            if old {
+                self.inner.lock().unwrap().doing.get_or_insert_with(|| COMES.into());
+            }
+            let new = Kokoro::start(old);
+            self.inner.lock().unwrap().doing.take_if(|d| d == COMES);
+            let new = new?;
             self.inner.lock().unwrap().procs[old as usize] = Some((new.proc.pid, new.proc.exited.clone()));
             *k = Some(new);
         }

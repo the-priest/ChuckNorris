@@ -1,5 +1,13 @@
 # Changelog
 
+## 19.26.0
+
+- **Something to begin with.** Whoever is new here finds four ideas under the box on the first screen: why is it so slow, tidy my
+  Downloads, write a letter, build a website. One of them pressed is in the box, to be gone on with. After a few conversations they are gone.
+- **Settings › Voice › Test** says that the Veteran is on his way, instead of nothing for some seconds, and why, if a voice can't be heard.
+- Whoever installed or updated Chuck in the very seconds a new version came out had it built from its source, which takes minutes and more
+  programs. The installer waits that moment now.
+
 ## 19.25.1
 
 - **The Veteran answers at once when you interrupt him.** He was silent at once before, too, but thought his sentence through to its
