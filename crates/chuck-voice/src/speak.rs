@@ -507,8 +507,8 @@ fn seconds(text: &str, speed: f64) -> f64 {
 /// The first piece (`ready` seconds of speech) is made: how long to wait with
 /// it so that none of the `rest` comes late, when a second of speech takes
 /// `pace` seconds to make. On a slow computer that can't be helped entirely:
-/// after a few seconds it speaks, and what lateness is left falls between sentences.
-fn head_start(ready: f64, rest: &[Piece], pace: f64, speed: f64) -> f64 {
+/// after `most` seconds it speaks, and what lateness is left falls between sentences.
+fn head_start(ready: f64, rest: &[Piece], pace: f64, speed: f64, most: f64) -> f64 {
     let (mut made, mut heard, mut wait) = (0.0f64, ready, 0.0f64);
     for p in rest {
         let long = seconds(&p.text, speed);
@@ -516,7 +516,7 @@ fn head_start(ready: f64, rest: &[Piece], pace: f64, speed: f64) -> f64 {
         wait = wait.max(made - heard);
         heard += long + p.pause / speed.max(0.5);
     }
-    wait.clamp(0.0, 5.0)
+    wait.clamp(0.0, most)
 }
 
 fn silence(seconds: f64) -> Vec<u8> {
@@ -543,7 +543,13 @@ pub struct Voice {
     engines: [Arc<Mutex<Option<Kokoro>>>; 2],
     /// The Veteran is at a sentence of a reply now.
     at_it: Arc<std::sync::atomic::AtomicBool>,
+    /// What he has made of a reply that is still being written: the words, how fast, the sound (None: he is at it).
+    early: Early,
 }
+
+type Early = Arc<Mutex<Vec<(String, f64, Option<Vec<u8>>)>>>;
+/// Sentences of one paragraph are said together up to so many characters.
+const TOGETHER: usize = 220;
 
 impl Voice {
     pub fn new() -> Voice {
@@ -705,6 +711,63 @@ impl Voice {
         self.hush();
     }
 
+    /// This much of a reply is written, and it will be read: the Veteran makes its first sentences ready meanwhile. (He takes
+    /// about as long to make one as to say it: begun only when all is written, he would be silent for that long.)
+    pub fn prepare(&self, so_far: &str, p: &Prefs) {
+        if self.engine_for(p) != Some("veteran") || crate::tongue::of(so_far).is_none_or(|l| l.0 != "en") {
+            return;
+        }
+        let some = &so_far[..so_far.char_indices().nth(1500).map_or(so_far.len(), |c| c.0)];
+        let pieces = clean::pieces(&clean::clean_in(some, "en"), TOGETHER);
+        // (the last ones may still change with what comes)
+        let new: Vec<String> = {
+            let mut early = self.early.lock().unwrap();
+            let new: Vec<String> = pieces.iter().take(pieces.len().saturating_sub(2).min(2)).map(|q| q.text.clone())
+                .filter(|t| !early.iter().any(|e| e.0 == *t && e.1 == p.speed)).collect();
+            early.extend(new.iter().map(|t| (t.clone(), p.speed, None)));
+            let old = early.len().saturating_sub(4);
+            early.drain(..old);
+            new
+        };
+        if new.is_empty() {
+            return;
+        }
+        let (me, speed) = (self.clone(), p.speed);
+        let _ = std::thread::Builder::new().name("voice-ahead".into()).spawn(move || {
+            let who = Speaker { voice: VETERAN.into(), lang: "en-us".into(), model: None };
+            for text in new {
+                let mut k = me.engines[1].lock().unwrap();
+                let made = me.wake(&mut k, true).and_then(|_| {
+                    let t0 = Instant::now();
+                    let r = k.as_mut().ok_or("Kokoro stopped")?.synth(&text, &who, speed, &Voice::scratch());
+                    r.inspect(|pcm| me.took(true, t0.elapsed(), pcm))
+                });
+                let mut early = me.early.lock().unwrap();
+                match made {
+                    Ok(pcm) => early.iter_mut().filter(|e| e.0 == text && e.1 == speed).for_each(|e| e.2 = Some(pcm.clone())),
+                    Err(_) => early.retain(|e| e.0 != text), // (if he can't, it shows when it is read)
+                }
+            }
+        });
+    }
+
+    /// How long it took to make this much: so fast is this computer.
+    fn took(&self, old: bool, time: Duration, pcm: &[u8]) {
+        let long = pcm.len() as f64 / 2.0 / KOKORO_RATE as f64;
+        if long > 0.8 {
+            let now = time.as_secs_f64() / long;
+            let pace = &mut self.inner.lock().unwrap().pace[old as usize];
+            *pace = Some(pace.map_or(now, |was| was * 0.5 + now * 0.5));
+        }
+    }
+
+    /// `text`, if it was made ready.
+    fn ahead(&self, text: &str, speed: f64) -> Option<Vec<u8>> {
+        let mut early = self.early.lock().unwrap();
+        let i = early.iter().position(|e| e.0 == text && e.1 == speed && e.2.is_some())?;
+        early.remove(i).2
+    }
+
     /// The sentence the Veteran is still working at is no longer wanted: what is said next needn't wait those seconds for it.
     fn hush(&self) {
         if self.at_it.load(Ordering::SeqCst) {
@@ -853,8 +916,9 @@ impl Voice {
         else {
             return self.speak_files(&clean::pieces(clean, 240), gen, p, other(p), lang);
         };
-        // one reply at a time has it
-        let woken = self.wake(&mut self.engines[old as usize].lock().unwrap(), old);
+        // one reply at a time has it (what is ready already needn't wait for it)
+        let ready = old && clean::pieces(clean, TOGETHER).first().is_some_and(|q| self.early.lock().unwrap().iter().any(|e| e.0 == q.text && e.1 == p.speed && e.2.is_some()));
+        let woken = if ready { Ok(true) } else { self.wake(&mut self.engines[old as usize].lock().unwrap(), old) };
         let pauses = match woken {
             Ok(b) => b,
             Err(e) => {
@@ -867,19 +931,32 @@ impl Voice {
             }
         };
         // an engine that runs one sentence into the next gets them one by one
-        let pieces = clean::pieces(clean, if pauses && who.model.is_none() { 220 } else { 0 });
+        let pieces = clean::pieces(clean, if pauses && who.model.is_none() { TOGETHER } else { 0 });
         let (tx, rx) = sync_channel::<Option<Vec<u8>>>(3);
         let me = self.clone();
         let (speed, texts) = (p.speed, pieces.iter().map(|p| p.text.clone()).collect::<Vec<_>>());
         let producer = std::thread::Builder::new().name("kokoro-synth".into()).spawn(move || {
-            let mut k = me.engines[old as usize].lock().unwrap();
+            let mut held = None;
             let scratch = Voice::scratch();
             for text in &texts {
                 if me.gen.load(Ordering::SeqCst) != gen {
                     break;
                 }
+                // (made ready: before he is asked for, or while he was waited for)
+                let mut there = if old { me.ahead(text, speed) } else { None };
+                if there.is_none() {
+                    held.get_or_insert_with(|| me.engines[old as usize].lock().unwrap());
+                    there = if old { me.ahead(text, speed) } else { None };
+                }
+                if let Some(pcm) = there {
+                    if tx.send(Some(pcm)).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                let Some(k) = held.as_mut() else { break };
                 let t0 = Instant::now();
-                let r = me.wake(&mut k, old).and_then(|_| {
+                let r = me.wake(k, old).and_then(|_| {
                     me.at_it.store(old, Ordering::SeqCst);
                     let r = k.as_mut().ok_or("Kokoro stopped")?.synth(text, &who, speed, &scratch);
                     me.at_it.store(false, Ordering::SeqCst);
@@ -887,12 +964,7 @@ impl Voice {
                 });
                 match r {
                     Ok(pcm) => {
-                        let long = pcm.len() as f64 / 2.0 / KOKORO_RATE as f64;
-                        if long > 0.8 {
-                            let now = t0.elapsed().as_secs_f64() / long;
-                            let pace = &mut me.inner.lock().unwrap().pace[old as usize];
-                            *pace = Some(pace.map_or(now, |was| was * 0.5 + now * 0.5));
-                        }
+                        me.took(old, t0.elapsed(), &pcm);
                         if tx.send(Some(pcm)).is_err() {
                             break;
                         }
@@ -901,7 +973,7 @@ impl Voice {
                     Err(_) if old && me.gen.load(Ordering::SeqCst) != gen => break,
                     Err(e) => {
                         me.broke(old, e);
-                        *k = None;
+                        **k = None;
                         let _ = tx.send(None);
                         break;
                     }
@@ -933,7 +1005,12 @@ impl Voice {
             let long = made[0].len() as f64 / 2.0 / KOKORO_RATE as f64;
             let rest = &pieces[spoken + 1..];
             if spoken == 0 && !rest.is_empty() {
-                let until = Instant::now() + Duration::from_secs_f64(head_start(long + here.pause, rest, pace, speed));
+                // (what is made already isn't waited for)
+                while get(&mut made, Duration::ZERO) == Ok(true) {}
+                let there = made.len().min(pieces.len());
+                let long = made.iter().zip(&pieces).map(|(m, q)| m.len() as f64 / 2.0 / KOKORO_RATE as f64 + q.pause / speed.max(0.5)).sum::<f64>();
+                let (rest, long) = (&pieces[there..], long - here.pause);
+                let until = Instant::now() + Duration::from_secs_f64(head_start(long + here.pause, rest, pace, speed, if old { 0.8 } else { 5.0 }));
                 while current() && Instant::now() < until && made.len() < pieces.len().min(4) {
                     let left = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(200));
                     if get(&mut made, left).is_err() {

@@ -73,6 +73,19 @@ check(max(loud) - min(loud) < 0.002 and abs(loud[0] - V.LOUD) < 0.002, "as loud 
 check(np.abs(V.even(np, click)).max() <= 0.951 and not V.even(np, np.zeros(5000, "float32")).any() and len(V.even(np, hum[:9])) == 9, "at the ends")
 
 
+# pauses: what is longer than a breath is drawn in, the shorter ones stay, and nothing that is said is lost
+def talk(*parts):
+    return np.concatenate([hum[:int(p * V.RATE)] if n % 2 == 0 else np.zeros(int(p * V.RATE), "float32") for n, p in enumerate(parts)])
+
+
+for parts, want in (((1, 0.2, 1), 2.2), ((1, 1.2, 1), 2.56), ((0.5, 0.7, 0.5, 1.4, 0.5), 2.56), ((1,), 1.0)):
+    a = V.paced(np, np.concatenate([np.zeros(6000, "float32"), talk(*parts), np.zeros(9000, "float32")]))
+    check(abs(len(a) / V.RATE - want - 0.12) < 0.05, parts, "->", len(a) / V.RATE, "not", want)
+    check(abs((np.abs(a) > 0.05).sum() - (np.abs(talk(*parts)) > 0.05).sum()) < 500, parts, "something said is gone")
+    check(np.abs(np.diff(a)).max() < 0.03, parts, "it clicks", np.abs(np.diff(a)).max())
+check(len(V.paced(np, hum[:500])) == 500 and len(V.paced(np, np.zeros(9000, "float32"))) == 9000, "nothing to pace")
+
+
 class Dice(V.Veteran):
     """Whose dice fall as they are told to."""
 

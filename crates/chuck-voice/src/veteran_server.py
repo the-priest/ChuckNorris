@@ -27,6 +27,7 @@ START, STOP, QUIET = 6561, 6562, 4299
 SECOND = 25                      # so many sounds
 HEAT, LIKELY, MANY, AGAIN = 0.7, 0.95, 1000, 1.2
 LOUD = 0.095                      # as loud as Kokoro speaks, on average while there is speech
+PAUSE = 0.4                      # seconds: as long as anybody stops between two sentences of one thought
 IDLE = 20 * 60                   # it takes a gigabyte of memory: unused so long, it goes
 
 
@@ -99,6 +100,34 @@ def even(np, audio):
     return audio * min(LOUD / speech, 0.95 / float(np.abs(audio).max()))
 
 
+def paced(np, audio):
+    """Without the pauses nobody would make. The model stops for a second and more where it likes, in the middle of what belongs
+    together: what is longer than a breath is drawn in, the longer the more; and the ends are cut close (how long to wait between two
+    pieces is for whoever plays them to say)."""
+    step = RATE // 100
+    n = len(audio) // step
+    if n < 10:
+        return audio
+    each = np.sqrt((np.asarray(audio[:n * step], dtype="float32").reshape(n, step) ** 2).mean(1))
+    on = np.nonzero(each > each.max() * 0.045)[0]
+    if not len(on):
+        return audio
+    first, last = max(0, on[0] - 4), min(n, on[-1] + 9)
+    parts, at = [], first * step
+    for a, b in zip(on, on[1:]):
+        long = (b - a - 1) / 100
+        if long > PAUSE:
+            keep = int((PAUSE + (long - PAUSE) * 0.2) * RATE)           # half after what was said, half before what comes
+            parts += [audio[at:(a + 1) * step + keep // 2]]
+            at = b * step - (keep - keep // 2)
+    parts.append(audio[at:last * step])
+    fade, out = RATE // 200, parts[0]
+    ramp = np.linspace(0.0, 1.0, fade, dtype="float32")
+    for p in parts[1:]:                                                # (from quiet to quiet, without a click)
+        out = np.concatenate([out[:-fade], out[-fade:] * ramp[::-1] + p[:fade] * ramp, p[fade:]])
+    return out
+
+
 class Words:
     """A text in the pieces the model was taught (GPT-2's), by its own list of them."""
 
@@ -135,11 +164,17 @@ class Veteran:
     def __init__(self, np, folder, voice):
         import onnxruntime as ort
         self.np = np
-        opts = ort.SessionOptions()
-        opts.log_severity_level = 3
-        opts.intra_op_num_threads = max(1, min(8, len(os.sched_getaffinity(0)) // (2 if len(os.sched_getaffinity(0)) > 4 else 1)))
-        load = lambda n: ort.InferenceSession(os.path.join(folder, n + ".onnx"), opts, providers=["CPUExecutionProvider"])  # noqa: E731
-        self.embed, self.talk, self.sing = load("embed_tokens_q4"), load("language_model_q4"), load("conditional_decoder_q4")
+        cores = len(os.sched_getaffinity(0))
+
+        def load(name, threads):
+            opts = ort.SessionOptions()
+            opts.log_severity_level = 3
+            opts.intra_op_num_threads = threads
+            # (the three take turns: whoever is done leaves the processor to the next)
+            opts.add_session_config_entry("session.force_spinning_stop", "1")
+            return ort.InferenceSession(os.path.join(folder, name + ".onnx"), opts, providers=["CPUExecutionProvider"])
+        most = max(1, min(8, cores // 2 if cores > 4 else cores))
+        self.embed, self.talk, self.sing = load("embed_tokens_q4", 1), load("language_model_q4", most), load("conditional_decoder_q4", most)
         self.words = Words(os.path.join(folder, "tokenizer.json"))
         v = np.load(voice)
         self.heard = v["heard"].astype("float32")
@@ -213,7 +248,7 @@ class Veteran:
             raise RuntimeError("it said nothing")
         row = np.concatenate([self.said, np.array([best[1] + [QUIET] * 3], dtype="int64")], axis=1)
         audio = self.sing.run(None, {"speech_tokens": row, **self.who})[0].reshape(-1)
-        return stretched(np, even(np, trimmed(np, audio)), speed)
+        return stretched(np, even(np, paced(np, trimmed(np, audio))), speed)
 
 
 def main():

@@ -442,6 +442,8 @@ struct State {
     unsaved: bool,
     kept: chat::Kept,
     unsent: chat::Unsent,
+    /// So much of the answer that is being written was given to the voice.
+    read_ahead: usize,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -782,6 +784,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
         }
         Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
+            voice::ahead(st, &text);
             match &mut st.typing {
                 Some(r) => r.to(&text),
                 None => {
@@ -1300,6 +1303,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         }
     }
     let settings = Settings::load();
+    voice::get_ready(st, &settings);
     let folder = st.folder.clone();
     let shared_with = (st.mcp.clone(), st.lsp.clone(), st.memory.clone());
     // a scripted session brings its own model and web; the rest is as set
@@ -2375,7 +2379,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        trying: None, later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(),
+        trying: None, later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)

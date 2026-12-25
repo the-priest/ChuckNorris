@@ -8,19 +8,19 @@ build = "build.rs"
 
 [dependencies]
 base64 = "0.23"
-chuck-code = { version = "19.25.0", path = "../chuck-code" }
-chuck-core = { version = "19.25.0", path = "../chuck-core" }
-chuck-daemon = { version = "19.25.0", path = "../chuck-daemon" }
-chuck-device = { version = "19.25.0", path = "../chuck-device" }
-chuck-mail = { version = "19.25.0", path = "../chuck-mail" }
-chuck-mcp = { version = "19.25.0", path = "../chuck-mcp" }
-chuck-model = { version = "19.25.0", path = "../chuck-model" }
-chuck-office = { version = "19.25.0", path = "../chuck-office" }
-chuck-sandbox = { version = "19.25.0", path = "../chuck-sandbox" }
-chuck-store = { version = "19.25.0", path = "../chuck-store" }
-chuck-tools = { version = "19.25.0", path = "../chuck-tools" }
-chuck-voice = { version = "19.25.0", path = "../chuck-voice" }
-chuck-web = { version = "19.25.0", path = "../chuck-web" }
+chuck-code = { version = "19.25.1", path = "../chuck-code" }
+chuck-core = { version = "19.25.1", path = "../chuck-core" }
+chuck-daemon = { version = "19.25.1", path = "../chuck-daemon" }
+chuck-device = { version = "19.25.1", path = "../chuck-device" }
+chuck-mail = { version = "19.25.1", path = "../chuck-mail" }
+chuck-mcp = { version = "19.25.1", path = "../chuck-mcp" }
+chuck-model = { version = "19.25.1", path = "../chuck-model" }
+chuck-office = { version = "19.25.1", path = "../chuck-office" }
+chuck-sandbox = { version = "19.25.1", path = "../chuck-sandbox" }
+chuck-store = { version = "19.25.1", path = "../chuck-store" }
+chuck-tools = { version = "19.25.1", path = "../chuck-tools" }
+chuck-voice = { version = "19.25.1", path = "../chuck-voice" }
+chuck-web = { version = "19.25.1", path = "../chuck-web" }
 aes = "0.8"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 flate2 = "1.1"

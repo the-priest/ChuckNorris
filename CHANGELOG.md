@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 19.25.1
 
 - **The Veteran answers at once when you interrupt him.** He was silent at once before, too, but thought his sentence through to its
   end before he began the next one: on a slow computer that took seconds.
@@ -8,6 +8,9 @@
 - **He reads what he stumbled over**: words in brackets are set apart, a telephone number is said digit by digit, and "16x9", "H2O"
   or "5pm" are no longer one word.
 - Faster and slower (Settings › Voice › Speed) he sounds more like himself.
+- **He begins sooner, and pauses like a person.** After a long answer it took him eight or nine seconds to say the first word, and now
+  and then he stopped for a second in the middle of a thought. He gets ready while Chuck still thinks, starts as soon as his first
+  sentence is there, and a pause is as long as it belongs.
 - **What you say while Chuck writes is never lost.** Said in the middle of an answer that you then stopped, it goes back into the box, and
   for a few seconds it was nowhere else: a crash or a power cut in just that moment took it. It is on the disk at once now. Found by the
   test that kills Chuck at random.

@@ -167,6 +167,18 @@ fn speaking_listening_and_stopping() {
                           &mut |b| { long += b.len(); Ok(()) }, &|| false, &mut |_| {});
     assert!(r.is_ok_and(|m| m.engine.is_none()) && long > 3 * 4800);
     assert_eq!((his("veteran.starts").lines().count(), who().split(' ').next().unwrap()), (1, "af_heart"));
+    // an answer that is still being written: its beginning is made meanwhile, and not once more when all of it is read
+    let answer = "The first thing I looked at was the log of the service, which was full of the same line. The disk had no room left for it. \
+        So I made some room by removing what nobody needs any more. Then I started the service again, and it runs. It should stay that way for the next few years.";
+    voice5.prepare(&answer[..240], &old);
+    assert!(wait_for(|| his("veteran.log").contains("The first thing I looked at"), 20));
+    std::thread::sleep(Duration::from_millis(400));
+    say(answer, &old);
+    let want = chuck_voice::clean::pieces(&chuck_voice::clean::clean(answer), 220);
+    for q in &want {
+        assert_eq!(his("veteran.log").lines().filter(|l| *l == q.text).count(), 1, "{}: {}", q.text, his("veteran.log"));
+    }
+    voice5.prepare("The report is short.", &p); // (nobody asked for him)
     // interrupted in a sentence that takes him twenty seconds: the next one doesn't wait for it, and nothing is wrong with him
     voice5.speak("SLOWLY and with a lot of pauses he begins to tell what happened.", &old);
     assert!(wait_for(|| his("veteran.log").contains("SLOWLY"), 20));

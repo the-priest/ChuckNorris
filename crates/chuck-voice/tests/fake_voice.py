@@ -11,7 +11,7 @@ if script in ("kokoro_server.py", "veteran_server.py"):
     assert all(os.path.exists(a) for a in args[1:3]), args
     with open(os.path.join(os.environ["HOME"], who + ".starts"), "a") as f:
         f.write("start\n")
-    print(json.dumps({"ready": True, "voices": ["am_michael"]}), flush=True)
+    print(json.dumps({"ready": True, "voices": ["am_michael"], **({"pauses": True} if who == "veteran" else {})}), flush=True)
     hushed = []
     signal.signal(signal.SIGUSR1, lambda *_: hushed.append(1))
     for line in sys.stdin:

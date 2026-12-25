@@ -11,13 +11,41 @@ pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
 /// Read a reply aloud, if that's on (in a talk it always is).
 pub(super) fn speak(st: &mut State, text: &str) {
     let s = Settings::load();
-    let on = st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true);
-    if st.behind || !(on || st.aloud()) || st.says_it_later(text) {
+    if !will_speak(st, &s) || st.says_it_later(text) {
         return;
     }
     let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
     follow(&st.voice, &st.ui.status, n);
     st.speaks(n);
+}
+
+/// Is what Chuck says here read aloud?
+fn will_speak(st: &State, s: &Settings) -> bool {
+    let on = st.ui.speaker.is_active() && s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true);
+    !st.behind && (on || st.aloud())
+}
+
+/// A job begins: the voice is there by the time there is something to read.
+pub(super) fn get_ready(st: &State, s: &Settings) {
+    if will_speak(st, s) {
+        st.voice.warm(&chuck_voice::Prefs::from(s));
+    }
+}
+
+/// An answer is being written, so far this: a voice that takes its time makes the beginning ready.
+pub(super) fn ahead(st: &mut State, text: &str) {
+    // (looked at now and then, and only at the beginning: that is all it takes)
+    if text.len() < st.read_ahead {
+        st.read_ahead = 0;
+    }
+    if text.len() > 2500 || text.len() < st.read_ahead + 80 {
+        return;
+    }
+    st.read_ahead = text.len();
+    let s = Settings::load();
+    if will_speak(st, &s) {
+        st.voice.prepare(text, &chuck_voice::Prefs::from(&s));
+    }
 }
 
 /// While speech `n` has yet to begin or can't: say so (a language's voice is
