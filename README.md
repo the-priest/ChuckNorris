@@ -7,15 +7,15 @@
 
 <br>
 
-**The free assistant that does the work.** It fixes the computer, writes the letter, sorts the photos,<br>
-builds the website, and shows you every step.
+**A free assistant that lives on your computer and gets things done.**<br>
+Say it in your own words. Chuck looks, does the work, checks what came out, and tells you plainly what it did.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
 [![tests](https://img.shields.io/github/actions/workflow/status/the-priest/ChuckNorris/ci.yml?branch=main&label=tests&style=for-the-badge&labelColor=161513&color=B47B0F)](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml)
 [![runs on](https://img.shields.io/badge/runs_on-Linux_%26_Windows-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[Get it](#get-chuck)** &nbsp;·&nbsp; **[What it does](#what-it-does)** &nbsp;·&nbsp; **[Its voices](#talk-to-it)** &nbsp;·&nbsp; **[Safety](#you-hold-the-belt)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[The guide](docs/GUIDE.md)**
+**[Get it](#get-chuck)** &nbsp;·&nbsp; **[Everything it can do](#everything-it-can-do)** &nbsp;·&nbsp; **[Good to work with](#good-to-work-with)** &nbsp;·&nbsp; **[Voices](#fourteen-voices)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
 
@@ -29,112 +29,184 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 
 <sub>The real thing, a little sped up. <a href="https://the-priest.github.io/ChuckNorris/#see"><b>Watch it with sound</b></a> and hear Chuck read the answer.</sub>
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop-dark.webp">
+  <img src="docs/readme/loop-light.webp" alt="You say it, in your own words. It looks at what is really there. It works, every step in plain words. It checks: real tests, real results. Not right yet? Back to work. Then it is done, and one click undoes it." width="100%">
+</picture>
+
 </div>
 
-## If you can text a friend, you can use Chuck
+You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any
+more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a
+message to a friend, you can use it.
 
-You don't have to know the name of the problem, the right program or a single command. Say it the way you'd say it to
-somebody who's good with computers.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/numbers-dark.webp">
+  <img src="docs/readme/numbers-light.webp" alt="169 skills built in. 14 voices, on your own machine. About 100 languages it writes down. 19 package managers it knows. More than 970 tests on every version. Half a second until it is open." width="100%">
+</picture>
 
-| | |
-|:--|:--|
-| **Make it work** | *"What's wrong with this computer? Fix what you can."* |
-| **Help the family** | *"Free up space on Dad's laptop."* · *"Get the pictures off this phone before it dies."* |
-| **Study** | *"Explain this chapter so that I get it, then test me."* |
-| **Get the job** | *"Here's the ad and my old CV. Make it fit, and practise the interview with me."* |
-| **Beat the paperwork** | *"I have to cancel this contract. Write the letter, and tell me by when it has to be there."* |
-| **Run a business** | *"Make a spreadsheet of this bank export, with a chart for each month."* |
-| **Make things** | *"A poster for our summer party, A3, no clip art."* · *"Turn this book into an audiobook."* |
-| **Write code** | *"The parser crashes on empty input. Fix it and add tests."* |
-| **Look after servers** | *"Tell me when the disk is above 90%."* |
-
-Then watch. It looks, works, checks what came out, and tells you in plain words what it did.
-
-## What it does
+## Everything it can do
 
 <table>
 <tr>
-<td width="33%" valign="top">
-<img src="docs/readme/done.svg" width="44" alt=""><br>
-<b>It finishes</b><br>
-What you asked for is written down first, and every point needs a real check with a real result. "Done" is decided by code, not by the AI saying so.
+<td width="50%" valign="top">
+<img src="docs/readme/computer.svg" width="40" alt=""><br>
+<b>Fix your computer</b><br>
+No sound, no Wi-Fi, a printer that sulks, a full disk, a PC that got slow or won't start. It installs programs the way your Linux does it, looks at your screen, uses the mouse and keyboard, and types in terminals. One click checks the whole machine, without any AI.
+<br><sub><i>"What's wrong with this computer? Fix what you can."</i></sub>
 </td>
-<td width="33%" valign="top">
-<img src="docs/readme/undo.svg" width="44" alt=""><br>
-<b>It can go back</b><br>
-A snapshot before it changes a project, and one click puts it back, byte for byte. What it deletes elsewhere is kept for 30 days.
-</td>
-<td width="33%" valign="top">
-<img src="docs/readme/skills.svg" width="44" alt=""><br>
-<b>It knows how</b><br>
-169 skills built in: no sound, lost photos, a CV, a contract, a leaking tap, a hard bug. Thousands more to add, in the format Claude Code, Codex and Cursor use.
+<td width="50%" valign="top">
+<img src="docs/readme/files.svg" width="40" alt=""><br>
+<b>Make and change documents</b><br>
+Word, Excel, PowerPoint and PDF, finished: real charts, over a hundred formulas worked out, your layout kept. It fills in PDF forms, puts your signature on them, joins, splits and turns pages, reads scans, and translates a file into the same layout. No Office needed.
+<br><sub><i>"Fill in this form with my details and sign it."</i></sub>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/readme/files.svg" width="44" alt=""><br>
-<b>It works with what you have</b><br>
-Word, Excel, PowerPoint and PDF without Office. Scans, photos, films, recordings. Your mail and calendar, which it reads and drafts for.
+<img src="docs/readme/web.svg" width="40" alt=""><br>
+<b>Use the web for you</b><br>
+Asks several search engines, reads the pages and PDFs, and answers with links and dates. In a real browser it clicks, types and fills in, and stays signed in between jobs, in a profile only Chuck uses.
+<br><sub><i>"When does the last train to Vienna leave on Friday?"</i></sub>
 </td>
 <td valign="top">
-<img src="docs/readme/web.svg" width="44" alt=""><br>
-<b>It looks things up</b><br>
-Searches the web, reads the pages, uses a real browser. Before you see an answer, it is held against what Chuck really read and ran.
-</td>
-<td valign="top">
-<img src="docs/readme/watch.svg" width="44" alt=""><br>
-<b>It keeps watch</b><br>
-Reminders, jobs every Sunday at 7, a word when a disk fills up or a service falls over. It works while you don't.
+<img src="docs/readme/code.svg" width="40" alt=""><br>
+<b>Write and fix code</b><br>
+Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and looks at it, then goes over its own work for bugs.
+<br><sub><i>"The parser crashes on empty input. Fix it and add tests."</i></sub>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/readme/devices.svg" width="44" alt=""><br>
-<b>It reaches further</b><br>
-Android phones over a cable. Other Linux PCs, Macs and Windows PCs over the network. Notion, Todoist, GitLab, Stripe and hundreds more through MCP.
+<img src="docs/readme/voice.svg" width="40" alt=""><br>
+<b>Talk, listen and record</b><br>
+Hands-free: you speak, it works, it answers aloud. It turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
+<br><sub><i>"Turn this book into an audiobook."</i></sub>
 </td>
 <td valign="top">
-<img src="docs/readme/voice.svg" width="44" alt=""><br>
-<b>It talks</b><br>
-Press <b>Talk</b>, say it, hear the answer, go on. Listening and speaking happen on your own computer.
+<img src="docs/readme/watch.svg" width="40" alt=""><br>
+<b>Work while you don't</b><br>
+Reminders, jobs on a schedule, and watchers that speak up when a disk fills, a service falls over or the battery runs low. Say the time as you'd say it to a person: "every second Friday", "Christmas Eve at six".
+<br><sub><i>"Tidy my Downloads every Sunday at 7."</i></sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/devices.svg" width="40" alt=""><br>
+<b>Look after everything else you own</b><br>
+Android phones over a cable: check, clean, copy, install, use the screen. Other Linux PCs, Macs and Windows PCs over the network. A PC with no network gets checked with a USB stick.
+<br><sub><i>"Get the pictures off this phone before it dies."</i></sub>
 </td>
 <td valign="top">
-<img src="docs/readme/yours.svg" width="44" alt=""><br>
-<b>It's yours</b><br>
-No account, no ads, no telemetry, no paid version. All of its source is here.
+<img src="docs/readme/mail.svg" width="40" alt=""><br>
+<b>Know your mail and calendar</b><br>
+Finds a mail and the talk it belongs to, saves what's attached, says which of the offered times is free. Answers open as drafts in Thunderbird, Evolution, KMail, Geary or Claws. You press send.
+<br><sub><i>"When did the landlord say the plumber comes?"</i></sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/memory.svg" width="40" alt=""><br>
+<b>Know how it's done</b><br>
+169 skills for real life: a contract, a CV, taxes, a leaking tap, Docker, a boot that hangs. The right one is used by itself. Thousands more fit in, in the open format of Claude Code, Codex and Cursor. It remembers what you want remembered, too.
+<br><sub><i>"Is this contract fair?"</i></sub>
+</td>
+<td valign="top">
+<img src="docs/readme/plug.svg" width="40" alt=""><br>
+<b>Plug into your services</b><br>
+Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. Pick one in Settings, sign in with your browser, done. What works with Claude or Cursor works here.
+<br><sub><i>"Put these five things on my Todoist for Monday."</i></sub>
 </td>
 </tr>
 </table>
 
-<img src="assets/screenshots/job-done.png" alt="A finished job: each step in plain words, the Done card with what changed and how it was checked, and on the right its goals, each one ticked" width="100%">
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/plan.png" alt="A plan: what is wrong, three steps with the file each one changes, how it is checked and what can go wrong, and a button Do it"><br><div align="center"><sub><b>Plan first.</b> It shows you the whole plan. Nothing changes until you say <i>Do it</i>.</sub></div></td>
+<td width="50%"><img src="assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page"><br><div align="center"><sub><b>A real browser.</b> It opened the page, clicked, and found what's broken.</sub></div></td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report, opened, with a Reply button, and what is scheduled"><br><div align="center"><sub><b>An inbox for what happened.</b> Watchers report. Press <i>Reply</i> and Chuck takes it from there.</sub></div></td>
+<td><img src="assets/screenshots/job-done.png" alt="A finished job: the Done card with what changed and how it was checked, and on the right its goals, each one ticked"><br><div align="center"><sub><b>Done means done.</b> What you asked for, ticked off one by one, with the proof.</sub></div></td>
+</tr>
+</table>
 
-<div align="center"><sub><b>Ctrl+N</b> starts the next job while this one runs &nbsp;·&nbsp; <b>Ctrl+K</b> finds any command &nbsp;·&nbsp; <b>Ctrl+T</b> starts a talk</sub></div>
+## Good to work with
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<img src="docs/readme/done.svg" width="40" alt=""><br>
+<b>It sees things through</b><br>
+What you asked for is written down first, and each point gets a real check. If one doesn't pass, Chuck goes back to it. When it's stuck, it steps back and tries another way.
+</td>
+<td width="33%" valign="top">
+<img src="docs/readme/undo.svg" width="40" alt=""><br>
+<b>You can always go back</b><br>
+Before it changes a project it takes a snapshot, and one click puts it back, byte for byte. What it deletes elsewhere is kept for 30 days.
+</td>
+<td width="33%" valign="top">
+<img src="docs/readme/skills.svg" width="40" alt=""><br>
+<b>It checks its answers</b><br>
+Before you see one, it's held against what Chuck really read and ran. A link that leads nowhere or a number without a source is usually caught there, and put right.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/many.svg" width="40" alt=""><br>
+<b>It keeps its place</b><br>
+If the computer restarts in the middle of a job, press <i>Keep going</i> and it carries on from there. If the AI service is down, Chuck waits, or a second AI you chose takes over.
+</td>
+<td valign="top">
+<img src="docs/readme/plug.svg" width="40" alt=""><br>
+<b>You choose the AI</b><br>
+A dozen services to pick from, or a model on your own machine. Change it whenever you like. Your conversations and settings stay.
+</td>
+<td valign="top">
+<img src="docs/readme/yours.svg" width="40" alt=""><br>
+<b>It's yours</b><br>
+Free and open source. No account, no ads, no telemetry. Your voice is heard and made on your own computer.
+</td>
+</tr>
+</table>
+
+### Small things that help
+
+- **Several jobs at once.** Ctrl+N starts the next. Each has its own stop button and its own undo.
+- **Name a file with `@`** and it's read before the first word: *"Why does @report.xlsx not add up?"*
+- **Paste a screenshot** and ask what's wrong with it.
+- **Right-click a file** in your file manager: *Ask Chuck*.
+- **Go back to before any message**, or branch off from one. The files go back too, if you like.
+- **Six steps of thinking**, from *off* to *max*, for the easy and the hard things.
+- **`/bench`** gives your AI twelve small jobs and shows you how it does.
+- **`chuck export`** packs all of it into one file: conversations, memory, settings. Unpack it on the next computer.
+- **In a terminal, too.** `chuck "free up some disk space"` does the same work: on a server, over SSH, on a Raspberry Pi.
+- **It looks how you like it.** Dark or light, five colours, letters as big as you need them.
 
 ## Get Chuck
 
-**1. Paste one line.** Open a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T), paste this and
-press Enter. It's the last command you'll need.
+**1. Paste one line** into a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T). It's the last command you'll need.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
 ```
 
-**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure
-which? Take [SiliconFlow](https://siliconflow.com) with **DeepSeek V4.1 Flash**: it's what Chuck is tuned for, and very cheap.
+**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take
+[SiliconFlow](https://siliconflow.com) with **DeepSeek V4.1 Flash**: it's what Chuck is tuned for, and very cheap.
 
 **3. Tell it what you need.** That's it.
 
 > [!TIP]
 > A good first try: click **check it** at the bottom left. Chuck looks your computer over, uses no AI for it, and it costs nothing.
 
-<img src="assets/screenshots/health.png" alt="Asked for a check, Chuck says: 1 thing needs fixing and 2 are worth a look, with a button Fix it" width="100%">
-
 ### Windows
 
 Chuck runs on Windows 10 and 11 through **WSL**, the Linux that Microsoft puts inside Windows. It's free.
 
-**1.** Right-click the Start button, open **Terminal (Admin)**, and type this. Restart when it's done, and make up a name and a
-password when *Ubuntu* asks for them.
+**1.** Right-click the Start button, open **Terminal (Admin)**, and type this. Restart when it's done, and make up a name and a password when
+*Ubuntu* asks for them.
 
 ```powershell
 wsl --install
@@ -148,27 +220,27 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 
 **3.** Your Windows files are waiting under `/mnt/c`: *"Turn /mnt/c/Users/Sam/Documents/notes.docx into slides."*
 
-<sub>The window opens on your Windows desktop, and <code>chuck</code> does the same work right in the Ubuntu window. Chuck lives in that Linux
-and works on your files from there. More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
+<sub>The window opens on your Windows desktop, and <code>chuck</code> does the same work right in the Ubuntu window. Chuck lives in that Linux and
+works on your files from there. More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
 
-## Talk to it
+## Fourteen voices
 
-Fourteen voices, all made on your own computer. Pick one in **Settings › Voice**, and press **Test** to hear it.
+All made on your own computer. Pick one in **Settings › Voice**, and press **Test** to hear it.
 
 | | |
 |:--|:--|
 | 🥋 **Chuck** | deep and steady, the one it starts with |
-| 🎖️ **Veteran** <sup>new</sup> | an old soldier who has seen worse than your printer |
+| 🎖️ **Veteran** | an old soldier who has seen worse than your printer |
 | 🤠 **Ranger** | a low, dry Texan |
 | ✨ **Heart, Bella, Michael, Fenrir, Puck, Onyx, Nicole, Sarah** | American, from bright to low |
 | ☕ **George, Fable, Emma** | British |
 
-It reads your books to you, too: *"Turn this into an audiobook"* gives you a file with chapters. *"Make a podcast of this, the
-Veteran and Heart talking"* works as well. And it writes down what is said in a recording, in nearly a hundred languages.
+They pause where a person would, read a table as sentences, and leave out what nobody wants to hear: links, code, footnotes. Texts in other
+languages get voices of their own. And you can interrupt them.
 
-## You hold the belt
+## You decide how far it goes
 
-Chuck does as much as you let it. One click in the box you type in:
+One click in the box you type in:
 
 | | Access | What it means |
 |:--:|:--|:--|
@@ -177,9 +249,11 @@ Chuck does as much as you let it. One click in the box you type in:
 | 🟦 | **Asks first** | every change to the computer is shown to you before it happens |
 | ⬛ | **Full access** | it gets on with it, and still stops before what can't be undone |
 
-- **The brakes are code, not AI.** Wiping a disk, dropping a database, running a script straight off the web: it stops and
-  asks, and no clever text on a web page can talk it out of that.
+- **The brakes are plain code.** Wiping a disk, dropping a database, running a script straight off the web: it stops and asks, and no clever
+  text on a web page can talk it out of that.
 - **Your secrets stay secret.** A password you give it for a job goes where it's needed. The AI never sees it.
+- **It's careful with strangers.** Once Chuck has read what strangers wrote, sending something to a place you never mentioned waits for your yes.
+- **Everything is on record**, in a log that shows if somebody tampered with it.
 - **You set the budget.** Per job, per day, per month.
 
 <img src="assets/screenshots/critical.png" alt="A command that runs a script straight off the web waits: This runs something unchecked. Sure? with Do it anyway and No" width="100%">
@@ -190,30 +264,29 @@ Chuck does as much as you let it. One click in the box you type in:
 
 </div>
 
-## Tested the hard way
+## Tested with care
 
-<table>
-<tr>
-<td align="center" width="25%"><h3>970+</h3>tests on<br>every version</td>
-<td align="center" width="25%"><h3>100%</h3>of a wrecked home folder<br>brought back, byte for byte</td>
-<td align="center" width="25%"><h3>9</h3>Linux distributions<br>worked on for real</td>
-<td align="center" width="25%"><h3>0</h3>accounts, ads<br>and trackers</td>
-</tr>
-</table>
+A program that may work on your whole computer has to earn that. More than 970 tests run on every version, and the hard ones try their best to
+break it:
 
-One test kills Chuck in the middle of a word and asks whether a single one was lost. One plays an AI that has lost its mind.
-One takes away the disk, the memory and the home folder. [Here is what each of them does](docs/TESTING.md).
+- One **destroys a whole home folder** with everything that can, then has Chuck bring it all back, and compares every byte.
+- One **kills Chuck in the middle of a word**, over and over, and asks whether a single one was lost.
+- One **plays an AI that has lost its mind**: broken orders, endless repeats, "done" when nothing was done.
+- One **takes away the disk, the memory and the home folder** while it works.
+- One **clicks, drags and types anywhere**, hundreds of times, like a cat on the keyboard.
+
+Whole jobs were done on Alpine, Arch, CentOS 7, Debian, Fedora, openSUSE, Rocky, Ubuntu and Void. [What each test does, and what it found](docs/TESTING.md).
 
 ## What it costs
 
-**Chuck is free.** The AI service you choose costs a little: with DeepSeek V4.1 Flash about **$0.16 for a million tokens read**
-and $0.63 for a million written, where a page of text is around 700. Chuck shows what each job cost, to the cent and below.
+**Chuck is free.** The AI service you choose costs a little: with DeepSeek V4.1 Flash about **$0.16 for a million tokens read** and $0.63 for a
+million written, where a page of text is around 700. Chuck shows what each job cost, and stops at the limit you set.
 
 | Use | |
 |:--|:--|
 | **SiliconFlow**, DeepSeek V4.1 Flash | what Chuck is tuned for |
 | **Claude, GPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter** | paste a key, pick a model |
-| **[Ollama](https://ollama.com)**, or anything that speaks OpenAI's format | on your own machine: free, and your work stays there |
+| **[Ollama](https://ollama.com), LM Studio**, or anything that speaks OpenAI's format | on your own machine: free, and your work stays there |
 
 ## Where it runs
 
@@ -223,7 +296,7 @@ and $0.63 for a million written, where a page of text is around 700. Chuck shows
 | 🪟 **Windows 10 or 11** | the same, [through WSL](#windows) |
 | 🗄️ **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
 
-It opens in about half a second. Updates show up on the left of the window, and one click puts them in.
+It's 25 MB, takes about 35 MB of memory, and is open in half a second. Updates show up on the left of the window, and one click puts them in.
 
 ## More
 
@@ -232,7 +305,7 @@ It opens in about half a second. Updates show up on the left of the window, and 
 <td width="50%" valign="top">
 
 **Learn**
-- [Chuck's own page](https://the-priest.github.io/ChuckNorris/), with a sample of its voice
+- [Chuck's own page](https://the-priest.github.io/ChuckNorris/), with sound
 - [The guide](docs/GUIDE.md): every feature, key and command
 - [What's new](CHANGELOG.md)
 
@@ -303,8 +376,7 @@ by an AI and is nobody's own.
 <br>
 <img src="assets/gi-224.png" alt="" width="72">
 
-**Chuck doesn't search the web. The web reports to Chuck.**
-
-<sub>If it saved your afternoon, a ⭐ helps others find it.</sub>
+**If Chuck helped you, tell a friend. If it didn't, [tell us](https://github.com/the-priest/ChuckNorris/issues).**<br>
+<sub>That's how it gets better. And a ⭐ helps others find it.</sub>
 
 </div>

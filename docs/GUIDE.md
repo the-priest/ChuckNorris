@@ -481,7 +481,7 @@ away (about 300 MB) and the natural voice (about 600 MB). Ctrl-C skips them, and
 |---|---|
 | a desktop with a recent GTK (Arch, CachyOS, Fedora 40+, Ubuntu 24.04+, Debian 13+, openSUSE Tumbleweed …) | the window, and `chuck` in a terminal |
 | any other desktop: Debian 11 and 12, Ubuntu 20.04 and 22.04, Rocky, CentOS 7, openSUSE Leap, Alpine, Void … | the same, with a GTK of its own beside it (40 MB, once). It draws without the graphics card there |
-| Windows 11, or 10 with its updates | the window, and `chuck` in a terminal, both [through WSL](../README.md#on-windows): the Linux inside Windows. Your files are under `/mnt/c`; Windows itself he can't repair from there |
+| Windows 11, or 10 with its updates | the window, and `chuck` in a terminal, both [through WSL](../README.md#windows): the Linux inside Windows. Your files are under `/mnt/c`; Windows itself he can't repair from there |
 | no desktop, or a 32-bit PC, an old Raspberry Pi, a RISC-V board | `chuck` in a terminal: one file that needs nothing installed, and does the same work |
 
 It doesn't need bash, systemd, or `sudo`: where there is only `doas`, or only the password of root, it uses that. It knows
