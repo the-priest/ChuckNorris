@@ -34,6 +34,10 @@ for text, want in {
     "A 16x9 screen, H2O and mp3 at 5pm": "A sixteen by nine screen, H two O and mp three at five pm.",
     "the 1980s, 2nd, 0.6s": "The nineteen eighties, second, zero point six seconds.",
     "in 2026 it took 14 30": "In twenty twenty six it took fourteen thirty.",
+    "It is at 192 dot 168 dot 1 dot 40": "It is at one ninety two dot one sixty eight dot one dot forty.",
+    "10 dot 0 dot 105 dot 200, port 8080": "Ten dot zero dot one oh five dot two hundred, port eight zero eight zero.",
+    "ports 443 and 8000, 192 files": "Ports four forty three and eight thousand, one hundred ninety two files.",
+    "All good \U0001F600 \u2192 next \u2713 caf\u00e9": "All good next caf\u00e9.",
     "Yes.": "Yes.", " ... ": "", "": "", "\u2014": "",
 }.items():
     check(V.spoken(text) == want, repr(text), "is read as", repr(V.spoken(text)), "not", repr(want))

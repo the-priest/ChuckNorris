@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.26.3
+
+- The Veteran says an address on the network and a port as people do ("one ninety two dot one sixty eight", "port six thirty one"), and no longer
+  stumbles over little pictures and arrows.
+- Something else to read doesn't wait any more for what he was making ready.
+
 ## 19.26.2
 
 - **The Veteran is faster.** He puts his words together nearly twice as fast, with the very same result: he begins sooner, and on an older

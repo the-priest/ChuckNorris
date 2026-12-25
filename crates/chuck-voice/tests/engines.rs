@@ -179,6 +179,14 @@ fn speaking_listening_and_stopping() {
         assert_eq!(his("veteran.log").lines().filter(|l| *l == q.text).count(), 1, "{}: {}", q.text, his("veteran.log"));
     }
     voice5.prepare("The report is short.", &p); // (nobody asked for him)
+    // something else is read while he makes a sentence ready that takes him twenty seconds: it doesn't wait for that one
+    voice5.prepare("SLOWLY he makes ready what nobody will ever want to hear. It is a long story about a computer that was never switched off, and about the man who looked after it for thirty years. \
+        There is a second part to it, which is longer than the first one and has no end at all that anybody can remember. And there is a third one, too, of which nothing is known.", &old);
+    assert!(wait_for(|| his("veteran.log").contains("SLOWLY he makes"), 20));
+    let t0 = Instant::now();
+    say("Here is something else altogether.", &old);
+    assert!(t0.elapsed() < Duration::from_secs(8) && his("veteran.log").contains("something else altogether"), "{:?}", t0.elapsed());
+    assert_eq!((voice5.engine_for(&old), his("veteran.starts").lines().count()), (Some("veteran"), 1));
     // interrupted in a sentence that takes him twenty seconds: the next one doesn't wait for it, and nothing is wrong with him
     voice5.speak("SLOWLY and with a lot of pauses he begins to tell what happened.", &old);
     assert!(wait_for(|| his("veteran.log").contains("SLOWLY"), 20));

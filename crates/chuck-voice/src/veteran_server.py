@@ -19,7 +19,7 @@ import select
 import signal
 import sys
 
-from english import SIGNS, number
+from english import SIGNS, number, numbered
 from kokoro_server import trimmed
 
 RATE = 24000
@@ -32,6 +32,15 @@ ROOM = 2048                      # so much he can keep in mind: whom he heard, t
 IDLE = 20 * 60                   # it takes a gigabyte of memory: unused so long, it goes
 
 
+def in_short(n):
+    """192 -> one ninety two, 105 -> one oh five, 5432 -> fifty four thirty two: as an address or a port is said."""
+    if n > 999 and n // 100 == n % 100:
+        return " ".join(numbered(int(d)) for d in str(n))          # (8080: "eighty eighty" is soon an eighty eight)
+    if n < 100 or n % 100 == 0 or n > 9999 or 1000 <= n and n % 1000 < 10:
+        return numbered(n)
+    return numbered(n // 100) + (" oh " if n % 100 < 10 else " ") + numbered(n % 100)
+
+
 def spoken(text):
     """What it would read wrong, as words: numbers and signs. (Sources, tables, dates and times came as words already.)"""
     text = re.sub("[‘’]", "'", re.sub("[“”«»]", '"', text)).replace("…", ", ").replace("—", ", ").replace("–", "-").replace(":", ",")
@@ -40,6 +49,9 @@ def spoken(text):
     # a telephone number is said digit by digit, each group for itself
     text = re.sub(r"(?<![\w.,])\+?\d{1,4}(?:[ -]\d{2,4}){2,}(?![\w]|[.,]\d)", lambda m: ", ".join(" ".join(g) for g in re.findall(r"\d+", m[0])).join(
         ("plus " if m[0][0] == "+" else "", "")), text)
+    # an address on the network, and a port
+    text = re.sub(r"\b\d{1,3}(?: dot \d{1,3}){2,}\b", lambda m: re.sub(r"\d+", lambda d: in_short(int(d[0])), m[0]), text)
+    text = re.sub(r"\b([Pp]orts? )(\d{3,4})\b", lambda m: m[1] + in_short(int(m[2])), text)
     # 16x9, H2O, 5pm: the parts of it
     text = re.sub(r"(?<=\d)x(?=\d)", " by ", text)
     text = re.sub(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=(?!(?:s|st|nd|rd|th)\b)[^\W\d_])", " ", text)
@@ -53,8 +65,8 @@ def spoken(text):
         return w
     text = re.sub(r"\d[\d,]*\d(?:\.\d+)?(?:'?s|st|nd|rd|th)?(?![\w'])|\d(?:\.\d+)?(?:'?s|st|nd|rd|th)?(?![\w'])|[^\W\d_]+|\d+", word, text)
     text = re.sub("[" + re.escape("".join(k for k in SIGNS if k != "'")) + "]", lambda m: f" {SIGNS[m[0]]} ", text)
-    # (what is in square brackets it would act: a cough, a laugh)
-    text = re.sub(r"\s+([,.!?;])", r"\1", " ".join(re.sub(r"[\[\]{}*_`|\\^]", " ", text).split()))
+    # (what is in square brackets it would act: a cough, a laugh; and at a picture or an arrow it stumbles)
+    text = re.sub(r"\s+([,.!?;])", r"\1", " ".join(re.sub(r"[^\w\s.,!?;'\"-]|_", " ", text).split()))
     text = re.sub(r"([,;])(?:\s*[,;])+", r"\1", text).strip(" ,;-")
     text = re.sub(r"[,;]+\s*([.!?])", r"\1", text)
     if not re.search(r"\w", text):

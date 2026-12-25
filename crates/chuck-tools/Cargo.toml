@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-office = { version = "19.26.2", path = "../chuck-office" }
+chuck-office = { version = "19.26.3", path = "../chuck-office" }
 chardetng = "1.0.0"
 encoding_rs = "0.8"
 globset = "0.4.19"

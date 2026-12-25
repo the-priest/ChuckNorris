@@ -737,6 +737,9 @@ impl Voice {
             let who = Speaker { voice: VETERAN.into(), lang: "en-us".into(), model: None };
             for text in new {
                 let mut k = me.engines[1].lock().unwrap();
+                if !me.early.lock().unwrap().iter().any(|e| e.0 == text && e.1 == speed) {
+                    continue; // (something else is read by now)
+                }
                 let made = me.wake(&mut k, true).and_then(|_| {
                     let t0 = Instant::now();
                     let r = k.as_mut().ok_or("Kokoro stopped")?.synth(&text, &who, speed, &Voice::scratch());
@@ -761,6 +764,17 @@ impl Voice {
         }
     }
 
+    /// This is read now: what is being made ready for something else isn't waited for.
+    fn drop_others(&self, clean: &str) {
+        let mut early = self.early.lock().unwrap();
+        let had = early.len();
+        early.retain(|e| e.2.is_some() || clean.contains(&e.0));
+        if early.len() < had {
+            drop(early);
+            self.leave_it();
+        }
+    }
+
     /// `text`, if it was made ready.
     fn ahead(&self, text: &str, speed: f64) -> Option<Vec<u8>> {
         let mut early = self.early.lock().unwrap();
@@ -771,10 +785,15 @@ impl Voice {
     /// The sentence the Veteran is still working at is no longer wanted: what is said next needn't wait those seconds for it.
     fn hush(&self) {
         if self.at_it.load(Ordering::SeqCst) {
-            if let Some((pid, _)) = self.inner.lock().unwrap().procs[1].as_ref().filter(|p| !p.1.load(Ordering::SeqCst)) {
-                // SAFETY: a process of our own, not gone yet, that has said it is ready (it listens for this since)
-                unsafe { libc::kill(*pid, libc::SIGUSR1) };
-            }
+            self.leave_it();
+        }
+    }
+
+    /// The Veteran leaves the sentence he is at.
+    fn leave_it(&self) {
+        if let Some((pid, _)) = self.inner.lock().unwrap().procs[1].as_ref().filter(|p| !p.1.load(Ordering::SeqCst)) {
+            // SAFETY: a process of our own, not gone yet, that has said it is ready (it listens for this since)
+            unsafe { libc::kill(*pid, libc::SIGUSR1) };
         }
     }
 
@@ -855,6 +874,7 @@ impl Voice {
             if let Some(mut k) = (!p.veteran()).then(|| me.engines[1].try_lock().ok()).flatten() {
                 *k = None;
             }
+            me.drop_others(&clean);
             match me.way(&p, lang, gen) {
                 _ if clean.is_empty() => {}
                 Ok(Way::Kokoro(who)) => me.speak_kokoro(&clean, gen, &p, who, lang),

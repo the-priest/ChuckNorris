@@ -7,9 +7,9 @@ rust-version.workspace = true
 
 [dependencies]
 base64 = "0.23"
-chuck-model = { version = "19.26.2", path = "../chuck-model" }
-chuck-store = { version = "19.26.2", path = "../chuck-store" }
-chuck-tools = { version = "19.26.2", path = "../chuck-tools" }
+chuck-model = { version = "19.26.3", path = "../chuck-model" }
+chuck-store = { version = "19.26.3", path = "../chuck-store" }
+chuck-tools = { version = "19.26.3", path = "../chuck-tools" }
 libc = "0.2.191"
 regex = "1.13.1"
 serde_json = "1.0.154"
