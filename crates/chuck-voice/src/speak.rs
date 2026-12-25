@@ -18,9 +18,12 @@ use std::time::{Duration, Instant};
 
 pub const KOKORO_RATE: u32 = 24_000;
 pub const DEFAULT_KOKORO_VOICE: &str = "am_michael:0.6,am_fenrir:0.4";
+/// A lawman of Chuck's own: two voices mixed, a little lower, with a Texan's drawl (`ways` in kokoro_server.py).
+pub const RANGER: &str = "am_onyx:0.6,am_michael:0.4@0.92 drawl";
 /// (voice, what it sounds like), for Settings.
 pub const KOKORO_VOICES: &[(&str, &str)] = &[
     (DEFAULT_KOKORO_VOICE, "Chuck, deep and steady"),
+    (RANGER, "Ranger, a low, dry Texan"),
     ("af_heart", "Heart, the most natural"), ("af_bella", "Bella, bright and expressive"),
     ("am_michael", "Michael, calm American"), ("am_fenrir", "Fenrir, deeper American"),
     ("am_puck", "Puck, lively American"), ("am_onyx", "Onyx, low American"), ("af_nicole", "Nicole, soft and close"),

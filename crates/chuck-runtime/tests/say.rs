@@ -57,13 +57,16 @@ fn home() -> PathBuf {
     h
 }
 
-fn run(h: &Path, replies: &[&str], stop_after: Option<u64>) -> Vec<String> {
+fn run(h: &Path, replies: &[&str], stop_after: Option<usize>) -> Vec<String> {
     let model = Arc::new(Scripted::new().replies(replies.iter().map(|s| s.to_string())));
     let job = Job::new("read it to me", h.join("work"));
-    if let Some(ms) = stop_after {
-        let stop = job.stop.clone();
+    if let Some(n) = stop_after {
+        // (once so many sentences are said, however long this computer takes to get there)
+        let (stop, said) = (job.stop.clone(), h.join("said"));
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(ms));
+            while std::fs::read_to_string(&said).unwrap_or_default().matches("endless").count() < n {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
         });
     }
@@ -139,7 +142,7 @@ fn what_it_says_is_in_the_file() {
     // stopped on the way: what is there is kept, whole
     let long = (0..400).map(|i| format!("This is sentence number {i} of an endless story that goes on for a long while.")).collect::<Vec<_>>().join(" ");
     std::fs::write(w.join("long.txt"), long).unwrap();
-    run(&h, &["```say long.wav from long.txt```", "x"], Some(3500));
+    run(&h, &["```say long.wav from long.txt```", "x"], Some(40));
     assert!(!w.join("long.wav").exists());
     let part = w.join("long (unfinished).wav");
     assert!(secs(&part) > 60.0);

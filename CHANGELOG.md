@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.24.0
+
+- **A new voice: Ranger, a low, dry Texan.** Settings › Voice › Voice. He says "mah tahm" and "nothin'". He is made here, of the
+  voices Chuck already has: nothing more to download, and every other voice stays as it was. In a recording: `voices: Ranger`.
+- The test that every icon the window asks for is there is back. It fell over the new picture of characters, which is no text; it
+  reads only the program's own text now.
+
 ## 19.23.3
 
 - Remove the icon-source inventory test that tried to read the embedded binary portrait as UTF-8.

@@ -416,10 +416,10 @@ mod tests {
     #[test]
     fn whose_voice_is_meant() {
         for (n, v) in [("Heart", "af_heart"), ("am_michael", "am_michael"), ("michael", "am_michael"), ("British man", "bm_george"), ("a woman", "af_heart"), ("George, British", "bm_george"),
-                       ("", DEFAULT_KOKORO_VOICE), ("Chuck", DEFAULT_KOKORO_VOICE), ("the storyteller Fable", "bm_fable"), ("male", "am_michael")] {
+                       ("", DEFAULT_KOKORO_VOICE), ("Chuck", DEFAULT_KOKORO_VOICE), ("the storyteller Fable", "bm_fable"), ("male", "am_michael"), ("ranger", crate::speak::RANGER)] {
             assert_eq!(voice(n), Some(v), "{n}");
         }
-        assert!(voice("Darth Vader").is_none() && voices().starts_with("Chuck (deep and steady), Heart (the most natural)"));
+        assert!(voice("Darth Vader").is_none() && voices().starts_with("Chuck (deep and steady), Ranger (a low, dry Texan), Heart (the most natural)"));
     }
 
     #[test]

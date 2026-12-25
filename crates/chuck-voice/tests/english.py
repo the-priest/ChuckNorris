@@ -78,6 +78,20 @@ for s in (say, british):
     if odd:
         bad += 1
         print("sounds it was never taught:", odd)
+# a voice of ours may be lower, and a Texan
+from kokoro_server import drawl, ways  # noqa: E402
+for spec, want in (("af_heart", ("af_heart", 1.0, False)), ("am_onyx:0.6,am_michael:0.4@0.92 drawl", ("am_onyx:0.6,am_michael:0.4", 0.92, True)),
+                   ("am_puck@0.1", ("am_puck", 0.7, False)), ("am_puck@low", ("am_puck", 1.0, False))):
+    if ways(spec) != want:
+        bad += 1
+        print(spec, ways(spec), "and not", want)
+for line, want in (("My time.", "mˌaː tˈaːm."), ("Bring nothing!", "bɹˈɪŋ nˈʌθɪn!"), ("Right, ten.", "ɹˈIt, tˈɪn.")):
+    if drawl(say(line)) != want:
+        bad += 1
+        print("a Texan says", line, drawl(say(line)), "and not", want)
+if any(set(drawl(say(line))) - KNOWN for line in LINES):
+    bad += 1
+    print("a Texan's sounds it was never taught")
 # and it falls over nothing: whatever is written, something is said
 dice = random.Random(7)
 BITS = ["0", "1", "5", "12", "007", "1990", "3.5", ".", ",", "'", "s", "th", "st", "nd", "p", "x", "K", "B", "GB", "e", "-", "–", "−", "/", ":", "%", "$", "€", "°", "#", "@", "&", "+", "=", "_", "(", ")", "’",

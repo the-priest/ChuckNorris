@@ -19,6 +19,9 @@ pauses, as the model tells when each sound is said; one that doesn't is
 asked to pause between sentences ("sentence", "comma", in seconds) if the
 engine can; "ready" says whether it does either ("pauses").
 
+A voice ending in "@0.9" is that much lower, as somebody bigger would sound, at the same pace; in "@0.9 drawl" it
+speaks as they do in Texas, too.
+
 A language Kokoro doesn't speak has a voice of its own: with "model" (the
 .onnx of a Piper voice, its .onnx.json beside it) that one says the text.
 
@@ -210,6 +213,52 @@ def resampled(np, audio, rate, to=24000):
     return (np.fft.irfft(g, n) * (n / len(audio))).astype("float32")
 
 
+def ways(voice):
+    """"am_onyx:0.6,am_michael:0.4@0.92 drawl": whose voice it is, how much lower, and whether with a Texan's drawl."""
+    who, _, how = voice.partition("@")
+    low, _, more = how.partition(" ")
+    try:
+        low = min(1.0, max(0.7, float(low or 1.0)))
+    except ValueError:
+        low = 1.0
+    return who.strip(), low, "drawl" in more
+
+
+def lowered(np, audio, low):
+    """The same, `low` times as high: drawn out by as much."""
+    audio = np.asarray(audio, dtype="float32").reshape(-1)
+    if low >= 1.0 or audio.size < 2:
+        return audio
+    # (its end must not run into its beginning)
+    return resampled(np, np.concatenate([audio, np.zeros(480, "float32")]), 24000 * low)[:round(audio.size / low)]
+
+
+VOWELS = frozenset("AIOWYiuæɑɔəɛɜɪʊʌᵊᵻaɒ")
+SOFT = frozenset("bdvzʒʤðɡmnlɹŋ")
+
+
+def drawl(said):
+    """English as it is said in Texas: "mah tahm", "nothin'", and "ten" like "tin"."""
+    out = []
+    for w in said.split(" "):
+        sung = [c for c in w if c in VOWELS]
+        core = w.rstrip(".,!?;:…—”\"’)")
+        tail = w[len(core):]
+        if core.endswith("ɪŋ") and len(sung) > 1:
+            core = core[:-1] + "n"
+        s = ""
+        for k, c in enumerate(core):
+            after = core[k + 1:k + 2]
+            if c == "I" and (not after or after in SOFT):
+                s += "aː"
+            elif c == "ɛ" and after and after in "nm":
+                s += "ɪ"
+            else:
+                s += c
+        out.append(s + tail)
+    return " ".join(out)
+
+
 def main():
     model, voices = sys.argv[1], sys.argv[2]
     try:
@@ -276,18 +325,23 @@ def main():
                 audio = others[req["model"]].say(req["text"], speed_now[0])
             else:
                 text, lang, voice = req["text"], req.get("lang") or "en-us", req.get("voice") or "am_michael"
+                voice, low, texan = ways(voice)
                 try:
                     said = read(text, lang, voice.startswith("b"))
+                    if texan and lang.startswith("en"):
+                        said = drawl(said)
                 except Exception as ex:                 # (kokoro-onnx has a way of its own, not as good)
                     if not lang.startswith("en"):
                         raise
                     said, last[0] = "", f"{ex.__class__.__name__}: {ex}"
                 said = "".join(c for c in said if c in engine.tokenizer.vocab or c.isspace())
+                speed_now[0] = min(2.0, speed_now[0] / low)        # (it is drawn out by as much afterwards)
                 audio = paced(said, style(voice), speed_now[0]) if timed and said.strip() else None
                 if audio is None:
                     if said.strip():
                         text, how["is_phonemes"] = said, True
                     audio, _sr = engine.create(text, voice=style(voice), speed=speed_now[0], lang=lang, **how)
+                audio = lowered(np, audio, low)
             audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:
