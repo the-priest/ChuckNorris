@@ -1,7 +1,7 @@
 //! A call with Chuck, from "hello" to the last word: all of an answer is read out, in the order it was written, what stands
 //! under a line across and what is in a small table too; what it says on the way as well, and nothing is cut off by what
-//! comes next. Where it is from isn't. With stand-ins for the microphone, the voice and the loudspeaker. Needs a display
-//! (`xvfb-run`).
+//! comes next. Where it is from isn't. Once in Chuck's own voice, and once in the Veteran's, who makes ready what is still
+//! being written. With stand-ins for the microphone, the voice and the loudspeaker. Needs a display (`xvfb-run`).
 
 mod hands;
 
@@ -34,6 +34,13 @@ fn main() {
         eprintln!("skipped: no display (run it under xvfb-run)");
         return;
     }
+    let Some(who) = std::env::var("CHUCK_CALL_WHO").ok() else {
+        for who in ["kokoro", "veteran"] {
+            let s = std::process::Command::new(std::env::current_exe().unwrap()).env("CHUCK_CALL_WHO", who).status().unwrap();
+            assert!(s.success(), "{who}: {s}");
+        }
+        return;
+    };
     let home = std::env::temp_dir().join(format!("chuck-call-{}", std::process::id()));
     let data = home.join(".local/share/chucknorris");
     for d in ["voice/bin", "voices/kokoro", "voices/stt/moonshine-base-en"] {
@@ -49,12 +56,16 @@ fn main() {
     exe(&bin.join("paplay"), "#!/bin/sh\ncat > /dev/null\n");
     exe(&bin.join("arecord"), "#!/bin/sh\nexec sleep 30\n");
     std::fs::create_dir_all(home.join(".config/chucknorris")).unwrap();
-    std::fs::write(home.join(".config/chucknorris/settings.json"), r#"{"tts": false, "fast_v2": true, "smart_v3": true, "access": "full"}"#).unwrap();
+    std::fs::write(home.join(".config/chucknorris/settings.json"), format!(r#"{{"tts": false, "fast_v2": true, "smart_v3": true, "access": "full", "kokoro_voice": "{}"}}"#, if who == "veteran" { "veteran" } else { "" })).unwrap();
     for (k, v) in [("HOME", home.clone()), ("XDG_CONFIG_HOME", home.join(".config")), ("XDG_DATA_HOME", home.join(".local/share")),
                    ("XDG_CACHE_HOME", home.join(".cache")), ("XDG_RUNTIME_DIR", home.clone())] {
         std::env::set_var(k, v);
     }
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+    std::fs::create_dir_all(chuck_voice::veteran::dir()).unwrap();
+    for (f, long) in chuck_voice::veteran::files() {
+        std::fs::File::create(f).unwrap().set_len(long).unwrap();
+    }
     // (each piece takes the voice a while: what comes next has every chance to cut it off)
     for (k, v) in [("FAKE_WAIT", "60"), ("FAKE_ONCE", "1"), ("FAKE_SLOW", "1")] {
         std::env::set_var(k, v);
@@ -63,7 +74,8 @@ fn main() {
     let wrong = complaints(&now);
     let done = Rc::new(Cell::new(false));
     let (mut step, mut waited, d2, h2) = (0, Instant::now(), done.clone(), home.clone());
-    let heard = move || std::fs::read_to_string(h2.join("kokoro.log")).unwrap_or_default().replace('\n', " ");
+    let log = format!("{who}.log");
+    let heard = move || std::fs::read_to_string(h2.join(&log)).unwrap_or_default().replace('\n', " ");
     let h3 = heard.clone();
     glib::timeout_add_local(Duration::from_millis(60), move || {
         let Some((_, on)) = on_screen().filter(|_| root().is_some()) else {
@@ -113,5 +125,5 @@ fn main() {
     let wrong = wrong.lock().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let _ = std::fs::remove_dir_all(&home);
-    println!("a call says all of it, one thing after the other, and no source");
+    println!("a call ({who}) says all of it, one thing after the other, and no source");
 }

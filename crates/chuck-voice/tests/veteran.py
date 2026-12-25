@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "src"))
@@ -103,6 +104,21 @@ word = part(5, b"\x0a\x0eaccuracy_level\x18\x04\xa0\x01\x02")
 check(quick == b"\x08\x0a" + part(2, b"maker") + part(7, part(1, great + word) + part(1, other) + part(2, b"name") + part(1, great + word)) + part(8, b"\x10\x15"),
       "and nothing else is touched")
 check([V.number_of(V.written(n), 0) for n in (0, 127, 128, 300, 70000)] == [(0, 1), (127, 1), (128, 2), (300, 2), (70000, 3)], "numbers")
+
+
+# of two ways the quicker one is taken, whichever that is
+class Way:
+    def __init__(self, long):
+        self.long = long
+
+    def get_inputs(self):
+        return []
+
+    def run(self, _, feed):
+        time.sleep(self.long)
+
+
+check(V.quicker(np, Way(0.001), Way(0.004)) and not V.quicker(np, Way(0.004), Way(0.001)), "the quicker of two")
 
 
 class Dice(V.Veteran):

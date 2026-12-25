@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.26.6
+
+- The Veteran finds out once which of two ways of working is the quicker one on your processor, and takes that. The voice is the same.
+
 ## 19.26.5
 
 - **The Veteran begins about a second after the answer is there.** It was more than five in the window: his first sentence was ready, and waited for

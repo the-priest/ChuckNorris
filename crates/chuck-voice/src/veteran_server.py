@@ -18,6 +18,7 @@ import re
 import select
 import signal
 import sys
+import time
 
 from english import SIGNS, number, numbered
 from kokoro_server import trimmed
@@ -223,6 +224,20 @@ def faster(b):
     return bytes(out)
 
 
+def quicker(np, one, other):
+    """Does `one` make a sound in less time than `other`? By the best of a few, in turns: a computer has other things to do as well."""
+    feed = {"inputs_embeds": np.zeros((1, 1, 1024), "float32"), "attention_mask": np.ones((1, 201), "int64"), "position_ids": np.array([[200]], "int64")}
+    feed.update({i.name: np.zeros((1, i.shape[1], 200, i.shape[3]), np.float16 if "16" in i.type else np.float32)
+                 for i in one.get_inputs() if i.name.startswith("past")})
+    best = [9e9, 9e9]
+    for _ in range(12):
+        for n, s in enumerate((one, other)):
+            began = time.perf_counter()
+            s.run(None, feed)
+            best[n] = min(best[n], time.perf_counter() - began)
+    return best[0] <= best[1]
+
+
 class Hushed(Exception):
     """What is being said isn't wanted any more."""
 
@@ -253,6 +268,18 @@ class Veteran:
                     fh.write(new)
                 os.replace(fh.name, quick)
             self.talk = load("language_model_quick", most)
+            # (which of the two is quicker is for the processor to say: they are tried side by side, once)
+            told = os.path.join(folder, "language_model_quick.pace")
+            mark = f"{ort.__version__} {most}"
+            said = open(told, encoding="utf-8").read().split("\n") if os.path.exists(told) else []
+            if len(said) != 2 or said[0] != mark:
+                plain = load("language_model_q4", most)
+                said = [mark, "quick" if quicker(np, self.talk, plain) else "plain"]
+                with open(told, "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(said))
+                del plain
+            if said[1] == "plain":
+                self.talk = load("language_model_q4", most)
         except Exception:                            # (a folder nobody can write to, a runtime that wants it otherwise)
             self.talk = load("language_model_q4", most)
         self.words = Words(os.path.join(folder, "tokenizer.json"))
