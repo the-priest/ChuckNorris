@@ -223,6 +223,7 @@ pub fn veteran(say: &dyn Fn(&str)) -> Result<String, String> {
     // (the same packages as Kokoro's: whichever comes first, the other finds them there)
     ensure_venv(&venv(), &["kokoro-onnx"], "kokoro_onnx, onnxruntime, numpy", say)?;
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(dir().join("language_model_quick.onnx")); // (he makes that himself, out of what is fetched)
     let there = |p: &Path, size: u64| p.metadata().is_ok_and(|m| m.len() == size);
     let missing: u64 = FILES.iter().filter(|f| !there(&kept(f.0), f.1)).map(|f| f.1).sum();
     if let Some(left) = chuck_tools::path::room(&dir()).filter(|left| *left < missing + (100 << 20)) {

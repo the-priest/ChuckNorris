@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.26.2
+
+- **The Veteran is faster.** He puts his words together nearly twice as fast, with the very same result: he begins sooner, and on an older
+  computer he runs dry less often. Nothing new to download.
+
 ## 19.26.1
 
 - **Settings › Voice › Test** says that the Veteran is on his way, instead of nothing for some seconds, and why, if a voice can't be heard.

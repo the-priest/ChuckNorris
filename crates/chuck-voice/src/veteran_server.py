@@ -28,6 +28,7 @@ SECOND = 25                      # so many sounds
 HEAT, LIKELY, MANY, AGAIN = 0.7, 0.95, 1000, 1.2
 LOUD = 0.095                      # as loud as Kokoro speaks, on average while there is speech
 PAUSE = 0.4                      # seconds: as long as anybody stops between two sentences of one thought
+ROOM = 2048                      # so much he can keep in mind: whom he heard, the text, and the sounds of it so far
 IDLE = 20 * 60                   # it takes a gigabyte of memory: unused so long, it goes
 
 
@@ -154,12 +155,68 @@ class Words:
         return [*out, self.end, self.end]            # (the text is over; and now it speaks)
 
 
+def number_of(b, at):
+    """A number as these files write it, and where it ends."""
+    n = shift = 0
+    while True:
+        n |= (b[at] & 127) << shift
+        at, shift = at + 1, shift + 7
+        if b[at - 1] < 128:
+            return n, at
+
+
+def written(n):
+    out = bytearray()
+    while n > 127:
+        out.append(n & 127 | 128)
+        n >>= 7
+    return bytes(out) + bytes([n])
+
+
+def fields(b):
+    """The parts of a message: (its number, where it begins, where what is in it begins, its end)."""
+    at = 0
+    while at < len(b):
+        begins = at
+        key, at = number_of(b, at)
+        kind = key & 7
+        if kind == 2:
+            long, at = number_of(b, at)
+        elif kind == 0:
+            long = number_of(b, at)[1] - at
+        else:
+            long = {1: 8, 5: 4}[kind]
+        yield key >> 3, begins, at, at + long
+        at += long
+
+
+def faster(b):
+    """The model as it came, with a word more for each of its great multiplications: that they may be done in small whole numbers
+    (accuracy_level 4). It doesn't say, and so onnxruntime takes the long way. Its weights lie beside it and stay as they are."""
+    word = b"\x0a\x0eaccuracy_level\x18\x04\xa0\x01\x02"
+    word = b"\x2a" + written(len(word)) + word
+    out = bytearray()
+    for number, begins, inside, ends in fields(b):
+        if number != 7:                                                # (7: the graph)
+            out += b[begins:ends]
+            continue
+        graph, g = b[inside:ends], bytearray()
+        for number, begins, inside, ends in fields(graph):
+            node = graph[inside:ends]
+            if number == 1 and any(n == 4 and node[i:e] == b"MatMulNBits" for n, _, i, e in fields(node)) and b"accuracy_level" not in node:
+                g += b"\x0a" + written(len(node) + len(word)) + node + word
+            else:
+                g += graph[begins:ends]
+        out += b"\x3a" + written(len(g)) + g
+    return bytes(out)
+
+
 class Hushed(Exception):
     """What is being said isn't wanted any more."""
 
 
 class Veteran:
-    hushed = False
+    hushed, mind = False, None
 
     def __init__(self, np, folder, voice):
         import onnxruntime as ort
@@ -174,7 +231,18 @@ class Veteran:
             opts.add_session_config_entry("session.force_spinning_stop", "1")
             return ort.InferenceSession(os.path.join(folder, name + ".onnx"), opts, providers=["CPUExecutionProvider"])
         most = max(1, min(8, cores // 2 if cores > 4 else cores))
-        self.embed, self.talk, self.sing = load("embed_tokens_q4", 1), load("language_model_q4", most), load("conditional_decoder_q4", most)
+        self.embed, self.sing = load("embed_tokens_q4", 1), load("conditional_decoder_q4", most)
+        try:
+            quick = os.path.join(folder, "language_model_quick.onnx")
+            if not os.path.exists(quick):
+                with open(os.path.join(folder, "language_model_q4.onnx"), "rb") as fh:
+                    new = faster(fh.read())
+                with open(f"{quick}.{os.getpid()}", "wb") as fh:
+                    fh.write(new)
+                os.replace(fh.name, quick)
+            self.talk = load("language_model_quick", most)
+        except Exception:                            # (a folder nobody can write to, a runtime that wants it otherwise)
+            self.talk = load("language_model_q4", most)
         self.words = Words(os.path.join(folder, "tokenizer.json"))
         v = np.load(voice)
         self.heard = v["heard"].astype("float32")
@@ -187,9 +255,45 @@ class Veteran:
         self.gives = [o.name for o in self.talk.get_outputs()]
         self.there = ort.OrtValue.ortvalue_from_numpy
         _, *self.begun = self._step(self.heard, {k: self.there(np.zeros([1, h, 0, d], dtype=t)) for k, h, d, t in self.past}, 0, n)
+        self.mind = self._mind()
+
+    def _mind(self):
+        """What it keeps in mind, in one place where each sound is added: handed on from sound to sound it is copied each time, seventy
+        megabytes. None where that doesn't come to the same (looked at here, with one sound)."""
+        np, n = self.np, self.heard.shape[1]
+        try:
+            io, room = self.talk.io_binding(), {}
+            io.bind_output(self.gives[0])
+            for (k, h, d, t), out, known in zip(self.past, self.gives[1:], self.begun):
+                room[k] = np.zeros((1, h, ROOM, d), dtype=t)
+                room[k][:, :, :n] = known.numpy()
+                here = self.there(room[k])
+                io.bind_ortvalue_input(k, here)
+                io.bind_ortvalue_output(out, here)
+            self.ones, self.places = np.ones((1, ROOM), dtype="int64"), np.arange(ROOM, dtype="int64")[None]
+            mind = (io, room)
+            x = self.embed.run(None, {"input_ids": np.array([[START]], dtype="int64")})[0]
+            for more in (np.concatenate([x, x], axis=1), x):
+                plain = self._step(more, dict(zip((p[0] for p in self.past), self.begun)), n, more.shape[1])[0].numpy()
+                got = self._next(mind, more, n)
+                if got.shape != plain.shape or np.abs(got - plain).max() > 0.05:
+                    return None
+            return mind
+        except Exception:
+            return None
+
+    def _next(self, mind, x, at):
+        """`x` is added to what it has in mind, at the place `at`. (Whom it heard stands before it, and is never written over.)"""
+        io, end = mind[0], at + x.shape[1]
+        ones, places = self.ones[:, :end], self.places[:, at:end]
+        io.bind_cpu_input("inputs_embeds", x)
+        io.bind_cpu_input("attention_mask", ones)
+        io.bind_cpu_input("position_ids", places)
+        io.bind_output(self.gives[0])                # (as long as this step is, not as the last one was)
+        self.talk.run_with_iobinding(io)
+        return io.get_outputs()[0].numpy()
 
     def _step(self, x, past, at, n):
-        """(What it keeps in mind stays where it is: copied to and fro it is seventy megabytes for every sound.)"""
         np = self.np
         return self.talk.run_with_ort_values(self.gives, {"inputs_embeds": self.there(x), "attention_mask": self.there(np.ones((1, at + n), dtype="int64")),
                                                           "position_ids": self.there(np.arange(at, at + n, dtype="int64")[None]), **past})
@@ -203,10 +307,15 @@ class Veteran:
         for _ in range(most):
             if self.hushed:
                 raise Hushed
-            logits, *now = self._step(x, past, at, x.shape[1])
+            if self.mind:
+                if at + x.shape[1] >= ROOM:
+                    break
+                logits = self._next(self.mind, x, at)
+            else:
+                logits, *now = self._step(x, past, at, x.shape[1])
+                logits, past = logits.numpy(), dict(zip(past, now))
             at += x.shape[1]
-            past = dict(zip(past, now))
-            t = self.pick(logits.numpy()[0, -1].astype("float64"), out, dice)
+            t = self.pick(logits[0, -1].astype("float64"), out, dice)
             if t == STOP:
                 return out[1:], True
             out.append(t)
@@ -237,7 +346,15 @@ class Veteran:
         most, least = int((long / 7 + 2.5) * SECOND), long / 26 * SECOND
         best = None
         for go in range(3):
-            got, ended = self.sounds(text, np.random.default_rng(1940 + go), most)
+            try:
+                got, ended = self.sounds(text, np.random.default_rng(1940 + go), most)
+            except Hushed:
+                raise
+            except Exception:
+                if not self.mind:
+                    raise
+                self.mind = None                     # (then the way that is longer, but always there)
+                got, ended = self.sounds(text, np.random.default_rng(1940 + go), most)
             got = [t for t in got if t < START]
             off = 0 if ended and len(got) >= least else 1 if ended else 2
             if got and (best is None or off < best[0]):

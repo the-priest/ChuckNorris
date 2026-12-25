@@ -86,6 +86,21 @@ for parts, want in (((1, 0.2, 1), 2.2), ((1, 1.2, 1), 2.56), ((0.5, 0.7, 0.5, 1.
 check(len(V.paced(np, hum[:500])) == 500 and len(V.paced(np, np.zeros(9000, "float32"))) == 9000, "nothing to pace")
 
 
+# the model is told that it may count in small whole numbers: each great multiplication once, and nothing else is touched
+def part(number, inside):
+    return bytes([number << 3 | 2]) + V.written(len(inside)) + inside
+
+
+great, other = part(1, b"x") + part(4, b"MatMulNBits") + part(5, b"\x0a\x04bits\x18\x04"), part(4, b"Add") + part(3, b"n" * 300)
+model = b"\x08\x0a" + part(2, b"maker") + part(7, part(1, great) + part(1, other) + part(2, b"name") + part(1, great)) + part(8, b"\x10\x15")
+quick = V.faster(model)
+check(quick.count(b"accuracy_level") == 2 and V.faster(quick) == quick, "marked twice, and only once each")
+word = part(5, b"\x0a\x0eaccuracy_level\x18\x04\xa0\x01\x02")
+check(quick == b"\x08\x0a" + part(2, b"maker") + part(7, part(1, great + word) + part(1, other) + part(2, b"name") + part(1, great + word)) + part(8, b"\x10\x15"),
+      "and nothing else is touched")
+check([V.number_of(V.written(n), 0) for n in (0, 127, 128, 300, 70000)] == [(0, 1), (127, 1), (128, 2), (300, 2), (70000, 3)], "numbers")
+
+
 class Dice(V.Veteran):
     """Whose dice fall as they are told to."""
 
