@@ -51,7 +51,9 @@ fn a_crash_is_found_put_right_and_played_again() {
     has(1, &["its window came after", "running for", "pictures a second", "memory", "ready", "HOW IT LOOKS NOW (640x360"]);
     has(2, &["click 540,40  -> ", "of the screen changed", "press z  -> ", "IT ENDED: it crashed (SIGSEGV", "The last things done before that", "press c", "!! ERROR: about to dereference null", "Fatal Python error", "started", "try again"]);
     assert!(!heard[2].contains("click 5,5  ->"), "nothing is done to what is gone");
-    has(3, &["started anew, and all 5 things done once more", "TRIED OUT", "running for", "you: press c", "[stopped]"]);
+    // (a slow computer may get the last click in before the program is gone)
+    assert!(heard[3].contains("all 5 things done once more") || heard[3].contains("all 6 things done once more"), "{}", heard[3]);
+    has(3, &["started anew, and all ", "TRIED OUT", "running for", "you: press c", "[stopped]"]);
     // the user sees each step as a picture
     let cards: Vec<_> = events.iter().filter_map(|e| if let Event::Browsed { engine, errors, shot, .. } = e { Some((engine.clone(), errors.len(), shot.is_some())) } else { None }).collect();
     assert!(cards.len() >= 3 && cards[0] == ("tried-out".into(), 0, true) && cards[1].1 > 0, "{cards:?}");

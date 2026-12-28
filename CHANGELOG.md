@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.28.1
+
+- A game that has just crashed takes a moment to go, while the system writes down what was in its memory. Chuck knows that now, waits for its end and tells the reason, and no longer goes on
+  playing on it.
+- What you say to him just as a job ends no longer makes him long-winded in the next one.
+
 ## 19.28.0
 
 **Chuck plays your games, and tells you what is wrong with them.**

@@ -601,6 +601,8 @@ pub(super) fn on_the_way(st: &mut State, text: Option<&str>, over: bool) {
         }
         // something newer is there: what it was saying before ends with its sentence, and what waited isn't true any more
         a.later.retain(|l| l.1 != Kind::Word);
+        // (what you said to that job isn't answered by the next one)
+        a.answers &= !over;
         if let (Turn::Speaking(n), Some(w)) = (&a.turn, a.word) {
             if *n == w { st.voice.enough(w) }
         }

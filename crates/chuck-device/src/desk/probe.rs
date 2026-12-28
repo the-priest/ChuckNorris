@@ -70,6 +70,11 @@ fn a_shell(pid: u32) -> bool {
     matches!(name(pid).as_str(), "sh" | "bash" | "dash" | "zsh" | "timeout" | "env" | "strace" | "bwrap" | "sudo")
 }
 
+/// Its memory is being written down.
+fn on_its_way_out(status: &str) -> bool {
+    status.lines().any(|l| l.strip_prefix("CoreDumping:").is_some_and(|v| v.trim() == "1"))
+}
+
 /// Every process whose surroundings hold this mark, whoever started it by now.
 pub fn marked(mark: &str) -> Vec<u32> {
     let want = format!("CHUCK_TRY={mark}").into_bytes();
@@ -122,6 +127,12 @@ impl Probe {
 
     pub fn pids(&self) -> Vec<u32> {
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).pids.clone()
+    }
+
+    /// It has crashed and is on its way out: the system writes down what was in its memory, which takes seconds for a large
+    /// one. Whatever is done to it now reaches nobody.
+    pub fn dying(&self) -> bool {
+        self.pids().iter().any(|p| std::fs::read_to_string(format!("/proc/{p}/status")).is_ok_and(|s| on_its_way_out(&s)))
     }
 
     /// The one of them that does the work.
@@ -277,6 +288,11 @@ pub fn ended(exit: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_that_is_written_down_is_as_good_as_gone() {
+        assert!(on_its_way_out("Name:\tgame\nState:\tD (disk sleep)\nCoreDumping:\t1\n") && !on_its_way_out("Name:\tgame\nState:\tS (sleeping)\nCoreDumping:\t0\n"));
+    }
 
     #[test]
     fn what_a_program_takes_is_seen() {

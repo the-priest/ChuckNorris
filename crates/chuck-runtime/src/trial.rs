@@ -409,7 +409,7 @@ impl LeadRun<'_> {
     fn playing(&self, p: &Program, t: &Trial, on: &Shot, acts: &[Act], from: usize, stop: &dyn Fn() -> bool) -> Result<Played, String> {
         let says = |w: &str| { t.read_logs(); let s = t.said.lock().unwrap_or_else(|e| e.into_inner()); s.lines[from.min(s.lines.len())..].iter().any(|l| l.1.to_lowercase().contains(&w.to_lowercase())) || s.open.to_lowercase().contains(&w.to_lowercase()) };
         let read = |d: &screen::Dots| screen::words_on(d);
-        let alive = || p.running();
+        let alive = || p.running() && !t.probe.dying();
         let around = Around { seen: on, view: &on.view, alive: &alive, says: &says, stop, read: &read };
         match &t.stage {
             Some(s) => Ok(play::play(&mut s.desk.lock().unwrap_or_else(|e| e.into_inner()), acts, &around)),
@@ -446,6 +446,11 @@ impl LeadRun<'_> {
     fn after(&mut self, p: &Program, t: &Trial, since: Instant, played: Option<(Played, Shot)>, notes: Vec<String>) -> (bool, String, String) {
         // (what it says to the last thing done comes a moment after it)
         std::thread::sleep(Duration::from_millis(if p.running() { 90 } else { 250 }));
+        // (one that has crashed isn't "running" while the system writes that down: its end is waited for)
+        let t0 = Instant::now();
+        while p.running() && t.probe.dying() && t0.elapsed() < Duration::from_secs(30) && !self.ctx.stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let mut out = notes;
         let ended = *p.ended.lock().unwrap_or_else(|e| e.into_inner());
         let (mut missed, mut acts) = (0, 0);
