@@ -480,6 +480,7 @@ struct AgentSink<'a> {
     /// How much of its words has been shown, and when.
     typed: usize,
     typed_at: Option<std::time::Instant>,
+    closed_at: Option<std::time::Instant>,
     /// There is another AI to go on with: this one isn't waited for as long. Why it was given up.
     other: bool,
     given_up: Option<String>,
@@ -631,6 +632,17 @@ fn open_write(text: &str) -> Option<(String, String)> {
     Some((c[2].to_string(), body.to_string()))
 }
 
+/// What stands in the ```done``` block at the end of `text`, whole or still being written.
+fn closing(text: &str) -> Option<String> {
+    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let rx = RX.get_or_init(|| regex::Regex::new(r"(?m)^(`{3,4})done\b[ \t]*").expect("valid regex"));
+    let c = rx.captures_iter(text).last()?;
+    let body = &text[c.get(0)?.end()..];
+    let fence = &c[1];
+    // (a line of backticks that may be becoming its end isn't part of it)
+    Some(body.split_inclusive('\n').take_while(|l| l.trim_end() != fence).filter(|l| l.trim().is_empty() || !l.trim().bytes().all(|b| b == b'`')).collect())
+}
+
 /// The string value of `key` in JSON that may still be arriving (decoded as
 /// far as it goes).
 fn partial_field(json: &str, key: &str) -> Option<String> {
@@ -706,6 +718,17 @@ impl AgentSink<'_> {
         }
     }
 
+    /// What it means to close the job with, as far as it is written (some three times a second).
+    fn live_closing(&mut self) {
+        if self.tags.is_empty() || self.closed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
+            return;
+        }
+        let from_call = self.calls.iter().rev().find(|(n, _)| n == "done").and_then(|(_, a)| partial_field(a, "summary"));
+        let Some(text) = from_call.or_else(|| closing(&self.got)).filter(|t| t.trim().len() > 20) else { return };
+        self.closed_at = Some(std::time::Instant::now());
+        self.ctx.events.emit(Event::Closing { id: self.id, text: text.trim().to_string() });
+    }
+
     /// The file being written, shown as it grows (about three times a second;
     /// `last`: the reply is complete).
     fn live_file(&mut self, last: bool) {
@@ -779,6 +802,9 @@ impl Sink for AgentSink<'_> {
             self.fenced_write = new.contains("```write") || new.contains("```append");
         }
         if self.fenced_write { self.live_file(false) } else { self.live_words() }
+        if self.got.contains("```done") {
+            self.live_closing();
+        }
     }
     fn call(&mut self, i: usize, name: &str, piece: &str) {
         let i = i.min(255);
@@ -801,6 +827,8 @@ impl Sink for AgentSink<'_> {
         self.progress();
         if name == "write" || name == "append" || self.calls[i].0 == "write" || self.calls[i].0 == "append" {
             self.live_file(false);
+        } else if name == "done" || self.calls[i].0 == "done" {
+            self.live_closing();
         }
     }
     fn notice(&mut self, n: Notice) {
@@ -962,7 +990,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
         let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, mind, lost: None, heard,
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
                                    live: None, live_at: None, fenced_write: false,
-                                   tags: if first { tags } else { &[] }, typed: 0, typed_at: None,
+                                   tags: if first { tags } else { &[] }, typed: 0, typed_at: None, closed_at: None,
                                    other: stand_in.is_none() && ctx.cfg.second.as_ref().is_some_and(|s| s.goes_on), given_up: None };
         let r = chuck_model::chat_interruptible(client, &req, &mut sink);
         if sink.live.is_some() {
@@ -1304,6 +1332,19 @@ mod tests {
         let (out, _) = with_pictures(&m(&format!("One {}/tmp/none.png{} two {cut}", PIC.0, PIC.1)), "m");
         let said = out[0]["content"].as_str().unwrap();
         assert!(said.starts_with("One (") && said.matches(" two ").count() == 1 && said.matches("Look at this").count() == 1, "{said}");
+    }
+
+    #[test]
+    fn the_closing_words_are_read_as_they_arrive() {
+        let whole = "Here it is.\n```test make```\n```done\n**It works.** Open `a.html`.\n\n- one\n```\nafter";
+        let at = |n: usize| closing(&whole[..n]).unwrap_or_default();
+        assert_eq!(at(30), "");
+        assert_eq!(at(whole.find("Open").unwrap()).trim(), "**It works.**");
+        for n in whole.find("- one").unwrap() + 5..whole.len() {
+            assert_eq!(at(n).trim(), "**It works.** Open `a.html`.\n\n- one", "{n}");
+        }
+        assert_eq!(closing("I'm ```done``` now"), None);
+        assert_eq!(closing("```done All of it works.").as_deref(), Some("All of it works."));
     }
 
     #[test]

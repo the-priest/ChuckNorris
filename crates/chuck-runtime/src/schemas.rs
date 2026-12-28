@@ -97,7 +97,7 @@ fn one(tag: &str) -> Option<Value> {
         "push" => block("push", "Copy a file to a device.", "device, path here, path there", "", &["arg"]),
         "pull" => block("pull", "Copy a file from a device.", "device, path there, path here", "", &["arg"]),
         "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
-        "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one (optional)",
+        "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one, or `record`, `record mic` (their voice too), `record stop` to film it (optional)",
                           "optional action lines: click <x,y> or click \"words on it\" (double, right, move likewise), drag <x,y x,y>, type <text>, press <keys>, scroll <n>, \
                           wait <ms>, zoom <x,y x,y> (see that part from near)", &[]),
         "look" => block("look", "See a file as a person does: a picture, pages of a PDF, a Word document or slides, moments of a film.",

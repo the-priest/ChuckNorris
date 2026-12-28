@@ -337,7 +337,7 @@ fn near(path: &Path, seen: &Shot, (x0, y0, x1, y1): Corners, read: bool) -> Resu
     Ok(Shot { path: path.into(), width: p.w, height: p.h, scale: seen.scale, words, read })
 }
 
-fn here(bin: &str) -> bool {
+pub(crate) fn here(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
@@ -545,6 +545,20 @@ fn phone(acts: &[Act], scale: f64, size: (u32, u32)) -> Result<String, String> {
     Ok(s)
 }
 
+/// Chuck's own window has the keyboard now (the window says so): what is typed blindly would be said to Chuck himself.
+pub static OWN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Would the first thing typed go into Chuck's own window?
+fn to_itself(acts: &[Act]) -> bool {
+    OWN_WINDOW.load(std::sync::atomic::Ordering::Relaxed)
+        && acts.iter().find(|a| !matches!(a, Act::Wait(_) | Act::Move(..) | Act::Zoom(..) | Act::Scroll(_) | Act::On(On::Move, _))).is_some_and(|a| match a {
+            Act::Type(_) => true,
+            // (going to another window, or opening something, is fine from here)
+            Act::Press(k) => { let k = k.to_lowercase(); !["alt", "super", "win", "meta", "cmd"].iter().any(|m| k.contains(m)) }
+            _ => false,
+        })
+}
+
 /// Do them. `seen`: the picture the points are on.
 pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<(), String> {
     let pointed = acts.iter().any(|a| matches!(a, Act::Click(..) | Act::Double(..) | Act::Right(..) | Act::Move(..) | Act::Drag(..) | Act::On(..)));
@@ -567,6 +581,9 @@ pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<(), Strin
         }
     }
     let acts = if seen.is_some() { &found[..] } else { acts };
+    if hands.dev.link == Link::Local && to_itself(acts) {
+        return Err("Chuck's own window has the keyboard now, so that would be typed to Chuck. Click into the window it is for first, in the same block, then type".into());
+    }
     let cmd = match (&hands.dev.link, hands.dev.os) {
         (Link::Local, _) => desktop(acts, scale)?,
         (Link::Adb { .. }, Os::Android) => phone(acts, scale, size)?,
@@ -618,6 +635,16 @@ mod tests {
         }
         assert_eq!(told(&parse("click 1,1\nclick 2,2\nwait 9\nclick \"OK\"\ntype hi\npress enter\npress enter").unwrap()),
                    "2 clicks, clicked “OK”, typed “hi”, pressed enter 2 times");
+    }
+
+    #[test]
+    fn it_doesnt_type_to_itself() {
+        let at = |b: &str| to_itself(&parse(b).unwrap());
+        assert!(!at("type crane"), "another window has the keyboard");
+        OWN_WINDOW.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(at("type crane\npress enter") && at("wait 200\npress enter"));
+        assert!(!at("click 400,300\ntype crane") && !at("press alt+tab\ntype crane") && !at("scroll 3"));
+        OWN_WINDOW.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn png(name: &str, w: u32, h: u32, dot: &dyn Fn(u32, u32) -> [u8; 3]) -> PathBuf {

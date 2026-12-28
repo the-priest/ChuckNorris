@@ -47,7 +47,7 @@ fn change(summary: &str) -> Option<(String, String)> {
 pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
     let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
     match tool {
-        "test" => ("Checking", command(what).into(), true),
+        "test" => ("Checking", told(what), true),
         "hear" => ("Listening to", last(what), false),
         "say" => if what.is_empty() { ("Speaking", String::new(), false) } else { ("Recording", last(what), false) },
         "browse" => match what.strip_prefix("on: ") {
@@ -67,13 +67,15 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
         "draw" => ("Drawing", if what.is_empty() { "a picture".into() } else { what.into() }, false),
         "look" => ("Looking at", last(what), false),
         "check" => ("Checking the health of", if what.is_empty() { "this computer".into() } else { what.into() }, false),
+        "screen" if what.starts_with("record") => (if what.contains("stop") { "Saving the recording" } else { "Starting to record the screen" }, String::new(), false),
+        "screen" => ("Using the screen", String::new(), false),
         "think" => ("Thinking it over", String::new(), false),
         "mail" => ("Looking in your mail", String::new(), false),
         "undo" => ("Putting back", what.into(), false),
-        _ if tool.starts_with("on ") => ("Running", command(what).into(), true),
+        _ if tool.starts_with("on ") => ("Running", told(what), true),
         _ => match chuck_tools::sql::about(command(what)) {
             Some((db, q)) => ("Asking the database:", format!("{db}: {q}"), true),
-            None => ("Running", command(what).into(), true),
+            None => ("Running", told(what), true),
         },
     }
 }
@@ -89,6 +91,29 @@ pub fn command(cmd: &str) -> &str {
         at = &at[m.end()..];
     }
     if at.trim().is_empty() { cmd } else { at.trim_start() }
+}
+
+/// A command as it is told in a line: without the files it hands over below itself, its lines one after the other.
+/// (`cat > a.js <<'E'` and forty lines of a.js -> `cat > a.js …`)
+pub fn told(cmd: &str) -> String {
+    static HANDS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let (short, gone) = crate::used::without_heredocs(command(cmd));
+    let short = if gone == 0 { short } else {
+        HANDS.get_or_init(|| regex::Regex::new(r#"\s*<<-?\s*(?:'[^'\n]+'|"[^"\n]+"|\\?\w+)"#).expect("valid regex")).replace_all(&short, " …").into_owned()
+    };
+    let lines: Vec<&str> = short.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let (mut out, mut on) = (String::new(), false);
+    for l in &lines {
+        if !out.is_empty() {
+            // (what goes on in the next line isn't a command of its own)
+            let opens = out.rsplit([' ', ';']).next().is_some_and(|w| matches!(w, "do" | "then" | "else"));
+            out.push_str(if on || opens || out.ends_with(['|', '&', '(', '{', ';', ',']) || l.starts_with(['|', '&', ')', '}', '-']) { " " } else { "; " });
+        }
+        // (`make \\` and its next line are one)
+        out.push_str(l.trim_end_matches('\\').trim_end());
+        on = l.ends_with('\\');
+    }
+    if out.is_empty() { cmd.trim().to_string() } else { out }
 }
 
 /// (a locked file's open copy goes by the file's own name)
@@ -164,6 +189,23 @@ pub fn newest(thought: &str) -> String {
     }
 }
 
+/// A check that passed says which goal it shows: for the first time, or once more.
+pub(crate) const REACHED: &str = "goal reached: ";
+pub(crate) const HOLDS: &str = "goal still holds: ";
+/// One that didn't: the goal isn't reached yet, or isn't any more.
+pub(crate) const NOT_REACHED: &str = "goal not reached: ";
+pub(crate) const LOST: &str = "goal no longer reached: ";
+
+/// Does what came of a check tell of a goal, in the goal's words?
+pub fn of_a_goal(summary: &str) -> bool {
+    [REACHED, HOLDS, NOT_REACHED, LOST].iter().any(|p| summary.starts_with(p))
+}
+
+/// Does what is noted under a goal (see `EvidenceKind::label`) show that it is reached?
+pub fn shows(label: &str) -> bool {
+    label.contains("→ pass") || label.starts_with("looked at ") || label.starts_with("$ ") && label.ends_with("→ exit 0")
+}
+
 /// An action (as [`crate::Event::Action`] tells it) in words.
 pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
     // (the system's number for an error means nothing to anybody)
@@ -207,10 +249,14 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             Some(app) => d("computer", "Opened", ["xdg-open ", "gio open ", "gtk-launch "].iter().find_map(|t| app.strip_prefix(t)).unwrap_or(&app), &exit(summary)),
             None => match chuck_tools::sql::about(command(arg)) {
                 Some((db, q)) => d("terminal", &format!("{} {db}:", if chuck_tools::sql::changes(arg) { "In" } else { "Asked" }), &q, &exit(summary)),
-                None => d("terminal", "Ran", command(arg), &exit(summary)),
+                None => d("terminal", "Ran", &told(arg), &exit(summary)),
             },
         },
-        "test" => d(either("check", "warn"), either("Checked", "Check failed:"), command(arg), &exit(summary)),
+        "test" if ok && summary.starts_with(REACHED) => d("check", "Goal reached:", &summary[REACHED.len()..], ""),
+        "test" if ok && summary.starts_with(HOLDS) => d("check", "Checked again:", &summary[HOLDS.len()..], ""),
+        "test" if summary.starts_with(NOT_REACHED) => d("warn", "Not there yet:", &summary[NOT_REACHED.len()..], ""),
+        "test" if summary.starts_with(LOST) => d("warn", "No longer works:", &summary[LOST.len()..], ""),
+        "test" => d(either("check", "warn"), either("Checked", "Check failed:"), &told(arg), &exit(summary)),
         "on" => d("computer", &format!("Ran on {first}"), rest, &exit(summary)),
         t if t.starts_with("on ") => d("computer", &format!("Ran on {}", &t[3..]), arg, &exit(summary)),
         "write" | "append" | "edit" | "patch" => match change(summary) {
@@ -229,7 +275,11 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             let why = why.strip_prefix(name).or_else(|| why.strip_prefix(arg)).and_then(|w| w.strip_prefix(": ")).unwrap_or(why);
             d("page", "Couldn't read", arg, why.split(". ```").next().unwrap_or(why))
         }
-        "read" => d("page", "Read", arg, ""),
+        // (how much of it, where that wasn't said)
+        "read" => d("page", "Read", arg, summary.strip_suffix(" lines)").filter(|_| !crate::papers::is(arg)).and_then(|s| s.rsplit_once(" (")).map_or(String::new(), |(_, n)| {
+            let n = n.trim_start_matches("lines ");
+            if n.bytes().all(|b| b.is_ascii_digit()) { format!("{} line{}", thousands(n), if n == "1" { "" } else { "s" }) } else { String::new() }
+        }).as_str()),
         "grep" | "find" | "glob" => d("search", "Looked for", arg, summary),
         "map" => d("list", "Looked over the code", "", ""),
         "def" => d("code", "Looked up", arg, summary),
@@ -267,6 +317,10 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
             let plain: Vec<&str> = named.split(" · ").map(|c| c.split_once(": ").filter(|(id, _)| id.len() < 5 && id.starts_with('c')).map_or(c, |x| x.1)).collect();
             d("flag", if plain.len() == 1 { "Set the goal:" } else { "Set the goals:" }, &plain.join("; "), "")
         }
+        "plan" if arg.starts_with("done") && summary.contains(" — ") => {
+            let (what, left) = summary.rsplit_once(" — ").unwrap_or((summary, ""));
+            d("list", "Finished:", what, left)
+        }
         "plan" => d("list", if arg.starts_with("done") { "Ticked off a step" } else { "Planned the steps" }, "", summary),
         "folder" => d("folder", "Went to", if arg.is_empty() { summary } else { arg }, ""),
         "team" => d("people", "Sent helpers to look into", if arg.is_empty() { summary } else { arg }, if arg.is_empty() { "" } else { summary }),
@@ -275,6 +329,9 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "pull" => d("phone", "Copied from", arg, &exit(summary)),
         "check" => d("pulse", "Checked the health of", if arg.is_empty() { "this computer" } else { arg }, summary),
         "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary.trim_end_matches(", twelve moments of it in order")),
+        "screen" if ok && summary == "recording" => d("video", "Recording the screen", "", ""),
+        "screen" if ok && summary.starts_with("recorded: ") => d("video", "Saved the recording:", &summary[10..], ""),
+        "screen" if !ok && first == "record" => d("video", "Couldn't record the screen", "", summary),
         "screen" if !ok => d("eye", "Couldn't use the screen", arg, summary),
         "screen" if matches!(summary, "" | "seen") => d("eye", "Looked at the screen", arg, ""),
         "screen" => d("computer", "Used the screen:", summary, ""),
@@ -435,6 +492,21 @@ pub fn plain(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_script_is_told_in_a_line() {
+        for (cmd, is) in [("cat > a.js <<'X'\none\ntwo\nX\nnode a.js", "cat > a.js …; node a.js"), ("for f in a b; do\n  echo $f\ndone\nls", "for f in a b; do echo $f; done; ls"), ("cd /x && make \\\n  all", "make all"),
+                          ("a |\n b", "a | b"), ("a\n  | b", "a | b"), ("# what for\nls", "ls"), ("if a; then\nb\nelse\nc\nfi", "if a; then b; else c; fi"), ("ls -la", "ls -la"), ("python3 - <<E\nprint(1)", "python3 - …"), ("", "")] {
+            assert_eq!(told(cmd), is, "{cmd}");
+        }
+        let d = did("test", "node test/add.js", true, "goal reached: it adds; it counts");
+        assert_eq!((d.verb.as_str(), d.what.as_str(), d.result.as_str()), ("Goal reached:", "it adds; it counts", ""));
+        assert_eq!(did("test", "node test/add.js", false, "goal no longer reached: it adds").verb, "No longer works:");
+        assert_eq!(did("plan", "done 1,2", true, "the page; the look — 2 of 4").what, "the page; the look");
+        assert_eq!(did("read", "a.js", true, "a.js (1240 lines)").result, "1,240 lines");
+        assert_eq!(did("read", "pay.xlsx", true, "pay.xlsx (6 lines)").result, "", "a sheet has no lines");
+        assert_eq!(did("read", "a.js:3-9", true, "a.js (lines 3-9 of 1240)").result, "");
+    }
 
     #[test]
     fn a_command_is_told_by_what_it_does() {

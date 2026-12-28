@@ -477,7 +477,9 @@ impl DoneGate {
             out.push(Unmet::NoPlan);
         }
         for c in &self.criteria {
-            let backed = self.evidence.iter().any(|e| e.kind.is_proof() && e.criteria.contains(&c.id));
+            // (that something was written shows nothing about a goal without a check of its own)
+            let shows = |k: &EvidenceKind| k.is_proof() && (c.verify.is_some() || !matches!(k, EvidenceKind::Diff { .. } | EvidenceKind::Test { exit: 1.., .. } | EvidenceKind::Command { exit: 1.., .. }));
+            let backed = self.evidence.iter().any(|e| shows(&e.kind) && e.criteria.contains(&c.id));
             if !backed {
                 out.push(Unmet::NoEvidence(c.id, c.text.clone()));
             }
@@ -532,6 +534,45 @@ impl DoneGate {
             _ => false,
         };
         (!owed.is_empty() && gaps.iter().all(covered)).then_some(owed)
+    }
+
+    /// The criteria whose own check hasn't passed since the last change, each check once: whatever else is missing.
+    pub fn open_checks(&self) -> Vec<(Vec<CriterionId>, String)> {
+        let passed = |cmd: &str| self.evidence.iter().any(|e| e.seq > self.last_mutation && matches!(&e.kind,
+            EvidenceKind::Test { cmd: c, exit: 0, .. } | EvidenceKind::Command { cmd: c, exit: 0, .. } if norm(c) == norm(cmd)));
+        let mut open: Vec<(Vec<CriterionId>, String)> = Vec::new();
+        for c in &self.criteria {
+            let Some(cmd) = c.verify.as_ref().filter(|v| !passed(v)) else { continue };
+            match open.iter_mut().find(|(_, o)| norm(o) == norm(cmd)) {
+                Some((ids, _)) => ids.push(c.id),
+                None => open.push((vec![c.id], cmd.clone())),
+            }
+        }
+        open
+    }
+
+    /// Has anything shown this one to be reached?
+    pub fn reached(&self, id: CriterionId) -> bool {
+        self.evidence.iter().any(|e| e.criteria.contains(&id) && match &e.kind {
+            EvidenceKind::Test { exit, .. } | EvidenceKind::Command { exit, .. } => *exit == 0,
+            EvidenceKind::Look { .. } => true,
+            _ => false,
+        })
+    }
+
+    /// They were reached, and aren't any more: what showed it counts no longer.
+    pub fn lost(&mut self, ids: &[CriterionId]) {
+        for e in self.evidence.iter_mut().filter(|e| !matches!(e.kind, EvidenceKind::Diff { .. } | EvidenceKind::Review { .. })) {
+            e.criteria.retain(|c| !ids.contains(c));
+        }
+    }
+
+    /// The whole change as it was last measured (else what was written down of it).
+    pub fn patch(&self) -> String {
+        match &self.observed {
+            Some((p, _)) => p.clone(),
+            None => self.latest_sections().into_iter().map(|(_, s)| s).collect(),
+        }
     }
 
     /// Hand the work in for review. Refused (with the gaps) unless the work
@@ -802,6 +843,26 @@ mod tests {
         let mut g = DoneGate::new("fix it", Scale::Small);
         g.set_criteria(Role::Lead, vec![("a".into(), None), ("b".into(), Some("make".into()))]);
         assert_eq!(g.owed(), None);
+    }
+
+    #[test]
+    fn a_goal_without_a_check_takes_more_than_a_file() {
+        let mut g = DoneGate::new("fix it", Scale::Small);
+        g.set_criteria(Role::Lead, vec![("a".into(), Some("make".into())), ("it looks right".into(), None)]);
+        let ids = vec![CriterionId(1), CriterionId(2)];
+        g.record(W, ids.clone(), diff(3, "+x = 1\n"), true);
+        assert!(!g.reached(CriterionId(1)) && !g.reached(CriterionId(2)));
+        assert_eq!(g.open_checks(), vec![(vec![CriterionId(1)], "make".to_string())]);
+        let run = |cmd: &str, exit| EvidenceKind::Test { cmd: cmd.into(), exit, passed: None, failed: None, output: String::new() };
+        g.record_linked(W, vec![CriterionId(1)], run("make", 0), false);
+        assert!(g.reached(CriterionId(1)) && g.open_checks().is_empty());
+        assert_eq!(g.check_work(), vec![Unmet::NoEvidence(CriterionId(2), "it looks right".into())]);
+        g.record_linked(W, vec![CriterionId(2)], run("look", 1), false);
+        assert!(!g.reached(CriterionId(2)) && g.check_work().iter().any(|u| matches!(u, Unmet::NoEvidence(..))), "it failed");
+        g.record(W, vec![CriterionId(2)], EvidenceKind::Look { path: "a.html".into(), note: String::new() }, false);
+        g.lost(&[CriterionId(1)]);
+        assert!(!g.reached(CriterionId(1)) && g.open_checks().is_empty(), "what was lost is lost; the run itself is still on the record");
+        assert!(g.reached(CriterionId(2)) && !g.check_work().iter().any(|u| matches!(u, Unmet::NoEvidence(..))));
     }
 
     #[test]

@@ -396,7 +396,8 @@ impl<'a> Exec<'a> {
         // (a command is told by what it does, not by the folder it goes to first: only its start is shown)
         let runs = matches!(tool, "bash" | "sh" | "pc" | "test") || tool.starts_with("on ");
         let arg = &if runs { chuck_tools::sql::shown(crate::words::command(arg)) } else { arg.to_string() };
-        self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, 200), ok,
+        // (a command is there to be read whole when its line is opened)
+        self.events.emit(Event::Action { id: self.id, tool: tool.into(), arg: shown(arg, if runs { 4000 } else { 200 }), ok,
                                          summary: shown(summary, 300) });
     }
 
@@ -1190,6 +1191,25 @@ impl<'a> Exec<'a> {
                 return self.unlocked(t, with, res);
             }
         }
+        // several files at once (a path with a space in it that is there is one)
+        if tag == "read" {
+            let all: Vec<&str> = if arg.is_empty() { t.body.lines().map(str::trim).filter(|l| !l.is_empty()).collect() } else { arg.split([' ', ',']).filter(|s| !s.is_empty()).collect() };
+            let there = |s: &str| {
+                let name = chuck_tools::fs::page_spec(self.root, s).0;
+                chuck_sandbox::resolve(name, self.root).unwrap_or_else(|| self.root.join(name)).is_file()
+            };
+            if all.len() > 1 && (arg.is_empty() || !there(arg)) && all.iter().all(|p| there(p)) {
+                let from = res.feedback.len();
+                for (i, p) in all.iter().enumerate() {
+                    if res.feedback[from..].iter().map(String::len).sum::<usize>() > 2 * self.page {
+                        res.feedback.push(format!("[not read, there was too much before: {}]", all[i..].join(" ")));
+                        break;
+                    }
+                    self.tool(&chuck_tools::ToolBlock { arg: p.to_string(), body: String::new(), ..t.clone() }, res);
+                }
+                return;
+            }
+        }
         match tag {
             "read" | "grep" | "glob" => {
                 res.actions.push(format!("{tag} {arg}"));
@@ -1378,6 +1398,10 @@ impl<'a> Exec<'a> {
                     let hollow = v.as_deref().filter(|v| proves_nothing(v)).map(str::to_string);
                     if let Some(v) = &hollow {
                         notes.push(format!("`{v}` can't fail, so it doesn't check \"{}\": link something that can with `for cN`", clip(&c, 80)));
+                    }
+                    if let Some(v) = v.as_deref().filter(|v| hollow.is_none() && !self.whole && crate::used::how(v) == crate::used::How::Looks && v.contains("grep")) {
+                        notes.push(format!("`{v}` finds words in a file: it would find them in something that doesn't work, too. If \"{}\" is about what it DOES, check it by having it do that \
+                            (```test <command> for cN```)", clip(&c, 80)));
                     }
                     (c, v.filter(|_| hollow.is_none()).map(|v| as_checked(&v, self.root)))
                 }).collect();

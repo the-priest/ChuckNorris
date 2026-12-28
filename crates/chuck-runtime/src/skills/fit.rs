@@ -235,12 +235,17 @@ fn a_small_thing(ask: &str) -> bool {
     }
 }
 
-/// "make me a little web app to track my workouts": something is to be built, and the rest says what it is for. -> where that begins, and is it a script?
-fn its_purpose(said: &[Word]) -> Option<(usize, bool)> {
+/// "make me a little web app to track my workouts": something is to be built, and the rest says what it is for, as does what stands before the thing ("a workout
+/// tracker"). -> the thing between the two, where the rest begins, and is it a script?
+fn its_purpose(said: &[Word]) -> Option<(std::ops::Range<usize>, usize, bool)> {
     let at = |from: usize, room: usize, v: &[&str]| (from..said.len().min(from + room)).find(|i| v.contains(&said[*i].said.as_str()));
     let made = at(0, 8, &["make", "build", "create", "write", "develop", "code", "program", "making", "building"])?;
-    let thing = at(made + 1, 7, &["app", "application", "webapp", "website", "site", "webpage", "tool", "script", "bot", "program", "extension", "plugin", "game", "dashboard", "widget", "api"])?;
-    at(thing + 1, 2, &["to", "for", "that", "which", "where", "so", "with", "about", "like"]).map(|i| (i + 1, said[thing].said == "script"))
+    let thing = at(made + 1, 7, &["app", "application", "webapp", "website", "site", "webpage", "tool", "script", "bot", "program", "extension", "plugin", "game", "dashboard", "widget", "api",
+        "tracker", "calculator", "timer", "generator", "converter"])?;
+    let rest = at(thing + 1, 2, &["to", "for", "that", "which", "where", "so", "with", "about", "like"]).map_or(said.len(), |i| i + 1);
+    // ("a screencast of this program" is no program)
+    let of = said[made + 1..thing].iter().any(|w| ["of", "from", "in", "on", "with", "for", "this", "that", "my", "our", "to"].contains(&w.said.as_str()));
+    Some((if of { thing..thing } else { made + 1..thing }, rest, said[thing].said == "script"))
 }
 
 /// What all the skills listen for.
@@ -260,8 +265,9 @@ impl<'a> Ears<'a> {
         }
         let what_for = its_purpose(&said);
         // (an app that tracks workouts is about an app, and there is none to install; a script that backs up photos is about backups, too)
-        let beside = |k: &Skill, at: &[usize]| k.from == From::Chuck && what_for.is_some_and(|(p, script)| {
-            k.name == "install-software" || k.group != "code" && !(script && k.group == "computer") && at.iter().all(|i| *i >= p)
+        let beside = |k: &Skill, at: &[usize]| k.from == From::Chuck && what_for.as_ref().is_some_and(|(before, p, script)| {
+            (*p < said.len() || !at.is_empty() && at.iter().all(|i| before.contains(i))) && (k.name == "install-software"
+                || k.group != "code" && !(*script && k.group == "computer") && at.iter().all(|i| i >= p || before.contains(i)))
         });
         let mut v: Vec<(usize, Vec<usize>, &Skill)> = self.0.iter()
             .filter_map(|(k, rules)| rules.iter().filter_map(|r| met(&said, r)).filter(|x| !beside(k, &x.1)).max_by_key(|x| x.0).map(|(n, at)| (n, at, *k))).collect();

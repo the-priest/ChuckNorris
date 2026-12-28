@@ -417,6 +417,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     chuck_store::snags::set_path(Some(chuck_store::snags::default_path()));
     think_as(s, &mut cfg);
     cfg.check_facts = s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false);
+    cfg.prove = true;
     cfg.find_cause = s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false);
     cfg.skills_auto = s.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false);
     cfg.persist = s.map.get("keep_going").and_then(|v| v.as_bool()).unwrap_or(true);

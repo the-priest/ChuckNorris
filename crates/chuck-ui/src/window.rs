@@ -797,6 +797,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
         }
         Event::Typing { .. } => {}
+        // (how it means to end: said only once that is true, but by then the voice is ready)
+        Event::Closing { id, text } => if st.is_lead(id) && !st.behind {
+            voice::ahead(st, &text);
+        },
         Event::Thinking { id, secs, text, done } if st.is_lead(id) => {
             if done { st.thought(id, secs, &text) } else { st.thinks(id, secs, &text) }
         }
@@ -847,6 +851,10 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 out = st.printed.remove(&id).unwrap_or_default();
             } else if matches!(tool.as_str(), "write" | "append" | "edit" | "patch") {
                 out = st.changed.remove(&id).unwrap_or_default();
+            } else if ok && tool == "criteria" {
+                out = st.saved.progress.board.iter().map(|g| format!("{}\n", one_line(&crate::sentence(&g.1), 300))).collect();
+            } else if ok && tool == "plan" && !arg.starts_with("done") {
+                out = st.saved.progress.plan.iter().map(|s| format!("{}\n", one_line(&crate::sentence(&s.0), 300))).collect();
             }
             if matches!(tool.as_str(), "search" | "fetch" | "images" | "videos") {
                 st.panel.research(&tool, &arg, ok, &summary);
@@ -1005,7 +1013,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
         }
         let mut text = reply.clone();
         if report.checkpoint.is_some() {
-            text.push_str("\n\n`/diff` shows every change, `/undo` puts it all back.");
+            text.push_str(&format!("\n\n{}", cards::GO_BACK));
         }
         // (the card stays the last word)
         if let Some(b) = before.take() {
@@ -1312,7 +1320,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         if models.main.is_empty() {
             models = chuck_core::Models::default();
         }
-        let mut cfg = chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, find_cause: true, skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
+        let mut cfg = chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, prove: true, find_cause: true, skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
                                            browser: Some(setup::browser_pref(&settings)),
                                            resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() };
         setup::think_as(&settings, &mut cfg);
@@ -2687,6 +2695,8 @@ pub fn build(app: &adw::Application, opts: Options) {
 
     // back at it: what another window did meanwhile is here too
     let sh = shared.clone();
+    // (using the screen, he mustn't type to himself)
+    window.connect_is_active_notify(|w| chuck_device::screen::OWN_WINDOW.store(w.is_active(), std::sync::atomic::Ordering::Relaxed));
     window.connect_is_active_notify(move |w| if w.is_active() {
         let sh = sh.clone();
         crate::next(move || if let Ok(mut st) = sh.try_borrow_mut() {

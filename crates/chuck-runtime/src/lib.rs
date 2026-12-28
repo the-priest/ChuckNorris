@@ -41,6 +41,7 @@ mod takes;
 mod second;
 mod given;
 mod unread;
+pub mod used;
 pub mod skills;
 pub mod words;
 
@@ -147,6 +148,9 @@ pub struct RuntimeConfig {
     /// Hold what an answer says against what was seen before the user gets
     /// it (see [`facts`]).
     pub check_facts: bool,
+    /// What was made has to have been used before it is called done, and the goals are looked at as the work goes on
+    /// (see [`used`]).
+    pub prove: bool,
     /// Changes that didn't help make the next one wait for its cause (see
     /// [`guess`]).
     pub find_cause: bool,
@@ -223,6 +227,7 @@ impl Default for RuntimeConfig {
             think_each_step: false,
             think_when_stuck: 0,
             check_facts: false,
+            prove: false,
             find_cause: false,
             skills_auto: false,
             registry: None,
@@ -264,7 +269,9 @@ const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so t
     from the first word to the last, and they may not be looking at the screen. So answer the way a person talks on the phone: what came of it first, then the rest \
     of what they need to know, in whole, plain sentences of different lengths; as short as the question allows, and as long as it needs. No headings, lists, \
     tables, lines across, links, footnotes or sources, unless they ask for them. Only what has to be copied letter by letter, a command or some code, goes into a \
-    block of code: that is shown, not read out, so say what it does.)";
+    block of code: that is shown, not read out, so say what it does. \
+    With something to do, you are on the phone while you do it: say in one short sentence what you are at when it begins and when something worth hearing comes up (\"It's a five letter word, \
+    I'll begin with crane.\"), in the same reply as the calls that do it. They hear it at once and may talk to you meanwhile. Don't tell each click.)";
 
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {
@@ -427,6 +434,7 @@ impl Runtime {
         let mut run = lead::LeadRun::new(&ctx, lead, &folder, &ask, job.answers);
         run.steer = job.steer;
         run.planning = planning;
+        run.on_the_phone = job.spoken;
         run.thread = job.thread;
         run.programs = job.programs;
         run.resume = job.resume;

@@ -531,6 +531,10 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .did-code { font-family: "JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono", monospace; font-size: 13px; }
 .did-result { color: @faint; font-size: 12.5px; font-feature-settings: "tnum"; }
 .did-failed .did-result, .did-failed image { color: @bad; }
+.did-reached .did-what { color: @body; }
+.did-reached .did > image:first-child, .did-reached .did > box > image:first-child { color: @good; }
+.did-asked { color: @mute; }
+.did-list { color: @mute; font-size: 13.5px; line-height: 1.3; margin: 2px 0 6px 25px; }
 .did-note { color: @mute; font-size: 13.5px; }
 .did-warn image, .did-warn .did-note { color: @warn; }
 .did-step image { color: @accent_hi; }
@@ -586,6 +590,11 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .plan-card { border-color: alpha(@accent, 0.42); }
 .plan-card.settled { border-color: @line; }
 .plan-card .card-icon { color: @on_accent; -gtk-icon-palette: success @accent; }
+.finished { margin-top: 16px; }
+.finished-head { margin-bottom: 7px; }
+.finished-mark { color: @good; -gtk-icon-size: 17px; }
+.finished-foot { margin-top: 14px; }
+.finished.arrives-a .finished-mark, .finished.arrives-b .finished-mark { animation: just-now 420ms cubic-bezier(0.2, 0.9, 0.3, 1) 130ms both; }
 .done-card .card-icon { color: @bg; -gtk-icon-palette: success @good; }
 .ask-card { border-color: alpha(@accent, 0.42); }
 .ask-card .card-icon { color: @on_accent; -gtk-icon-palette: success @accent; }
@@ -787,7 +796,6 @@ gauge { transition: color 160ms; }
 .step-icon.now { color: @accent_hi; }
 .step-icon.no { color: @warn; }
 .step-icon.again { color: alpha(@good, 0.5); }
-.goal-again { color: @faint; font-size: 12.5px; }
 .goal-left { color: @mute; font-size: 13px; }
 .just-now { animation: just-now 420ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 @keyframes just-now { 0% { -gtk-icon-transform: scale(0.3); opacity: 0.2; } 55% { -gtk-icon-transform: scale(1.35); opacity: 1; } 100% { -gtk-icon-transform: none; } }

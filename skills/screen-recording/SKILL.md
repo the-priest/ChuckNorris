@@ -14,6 +14,8 @@ metadata:
 
 ## The quick way
 
+```screen record``` films this desktop with its sound (`record mic`: with their voice, `record silent`: without any), ```screen record stop``` saves it in their Videos. If it says a program is missing, install that. By hand:
+
 GNOME: Ctrl+Shift+Alt+R or the screenshot key, tab "video" (newer versions with sound). KDE: Spectacle › Recording. Others: **Kooha** (Wayland), SimpleScreenRecorder (X11), `wf-recorder` (Sway, Hyprland), `gpu-screen-recorder` for games without losing speed.
 
 From the terminal on X11: `ffmpeg -f x11grab -framerate 30 -i :0 -f pulse -i default -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p out.mp4`. On Wayland that gives a black picture: use a program that asks through the portal.

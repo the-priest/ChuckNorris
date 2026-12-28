@@ -229,6 +229,8 @@ impl View {
                 })
             }
             // (what the AI is told about its own step; what matters of it is said to the user by the step or a notice)
+            // (what it means to end with: said when that is true)
+            Event::Closing { .. } => return,
             Event::Snag { .. } if !self.verbose => return,
             Event::Snag { who, kind, text, .. } => st.dim(&format!("  ⚠ {who} · {kind}: {}", one_line(text, 140))),
             Event::Gallery { query, items } => {

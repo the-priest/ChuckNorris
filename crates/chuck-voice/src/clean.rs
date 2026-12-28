@@ -39,10 +39,19 @@ fn say_code(code: &str, w: &Says) -> String {
     if rx!(r"^https?://\S+$").is_match(code).unwrap_or(false) {
         return format!(" {} ", w.link);
     }
+    // (what a program answers, and a commit's number, are there to be read)
+    if rx!(r"^[\[{].*[\]}]$").is_match(code).unwrap_or(false) && code.contains(['"', ':', ',']) || rx!(r"^(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}$").is_match(code).unwrap_or(false) {
+        return format!(" {} ", w.code);
+    }
     // (the top of the disk; and C:\Users\me\notes.txt goes by its name too)
     let en = std::ptr::eq(w, crate::other::says("en"));
     let mut said = sub(rx!(WINDOWS), code, "$1");
     if en {
+        // `src/a.tsx:42`: a line of it; `+12 −3`: what came in, and what went; `localStorage` is two words
+        said = sub_with(rx!(r"^\+(\d+)(?:[ ,/]*[−–-](\d+))?$"), &said, |c| went(&c[1], c.get(2).map_or("0", |m| m.as_str())));
+        if !said.contains(['.', '/', ' ', '-', '_', '(']) {
+            said = sub(rx!(r"(?<=[a-z]{2})(?=[A-Z][a-z]{2})"), &said, " ");
+        }
         said = sub_with(rx!(r"(?<= )(={1,3}|!==?|&&|\|\||[<>]=?)(?= )"), &said, |c| match &c[1] {
             "&&" => "and", "||" => "or", "!=" | "!==" => "is not", "<" => "less than", ">" => "greater than", "<=" => "at most", ">=" => "at least", _ => "equals",
         }.into());
@@ -53,12 +62,23 @@ fn say_code(code: &str, w: &Says) -> String {
         }
     }
     let code = if said.contains('/') && !said.contains(' ') && said.len() > 1 { sub(rx!(r"^.*/(?=.)"), said.trim_end_matches('/'), "") } else { said };
+    let code = if en { sub(rx!(r"(?<=\.\w{1,5}):(\d+)(?::\d+)?$"), &code, ", line $1") } else { code };
     if code.chars().count() > 32 || code.contains('\n') {
         // (words with a space between them that start small: a command)
         let cmd = rx!(r"^(?:\$ ?)?(?:\./)?[a-z][\w.-]*(?: |$)");
         return format!(" {} ", if cmd.is_match(&code).unwrap_or(false) { w.command } else { w.code });
     }
     format!(" {} ", sub(rx!(r"(?<! )=|=(?! )|[-_<>{}()\[\];$`\\|#]+"), &code, " ").trim())
+}
+
+/// Lines of a file: "12 lines added, 3 removed".
+fn went(came: &str, gone: &str) -> String {
+    let line = |n: &str| if n == "1" { "line" } else { "lines" };
+    match (came, gone) {
+        (c, "0") => format!("{c} {} added", line(c)),
+        ("0", g) => format!("{g} {} removed", line(g)),
+        (c, g) => format!("{c} {} added and {g} removed", line(c)),
+    }
 }
 
 /// A path as Windows writes it, and what it is of.
@@ -520,6 +540,11 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     s = sub(rx!(r"(?s)```.*?```"), &s, " ");
     s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
     s = unwrapped(crate::cited::uncited(&s));
+    if lang == "en" {
+        s = sub_with(rx!(r"(?<![\w+−–-])\+(\d+)[ ,/]*[−–-](\d+)(?![\w%.])"), &s, |c| went(&c[1], &c[2]));
+        // (a line that begins with its own name is a sentence of its own: `Path: …`, and under it `Size: …`)
+        s = sub(rx!(r"(?m)(?<=[\w)\x22'%])[ \t]*\n(?=[*_]{0,2}[A-Z][\w'-]*(?: [\w'-]+){0,3}:[*_]{0,2} )"), &s, ".\n");
+    }
     s = sub(rx!(r"(?m)^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$"), &s, "");
     s = sub(rx!(r"(?m)^\s*\|.*\|\s*$"), &s, "");
     s = sub(rx!(r"(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$"), &s, "");
@@ -793,6 +818,15 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "written, said, wanted:\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn what_is_there_to_be_read_is_not_spelled_out() {
+        for (t, is) in [("The commit is `a3f9c2e`.", "The commit is the code shown."), ("It says `{\"ok\": true, \"items\": []}`.", "It says the code shown."), ("It is kept in `localStorage`.", "It is kept in local Storage."),
+                        ("The error is in `src/List.tsx:42`.", "The error is in List dot tsx, line 42."), ("I changed it (+12 −3).", "I changed it (12 lines added and 3 removed)."), ("That is `+1`.", "That is 1 line added."),
+                        ("Name: Sam\nSize: 4 GB", "Name: Sam. Size: 4 gigabytes."), ("It is 5-3 now, and +5 to +10 degrees.", "It is 5 to 3 now, and +5 to +10 degrees."), ("Use `facade` and `decade`.", "Use facade and decade.")] {
+            assert_eq!(clean(t), is, "{t}");
+        }
     }
 
     #[test]

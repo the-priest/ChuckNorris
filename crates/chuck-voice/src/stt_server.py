@@ -52,8 +52,8 @@ MIN_AUDIO = RATE * 2 // 5          # 0.2 s of 16-bit samples, in bytes
 # one that runs but sends nothing for this long (no source linked, a
 # suspended device) is dead too: the next one is tried, not "silence"
 NO_AUDIO_AFTER = 3.0
-# how long it is quiet (seconds) after a whole sentence, and after half of one
-DONE, MORE = 0.9, 2.2
+# how long it is quiet (seconds) after a sentence that is plainly over, after a few words that may be all, and after half of one
+SURE, DONE, MORE = 0.62, 0.9, 2.2
 # nobody ends a sentence with one of these, whatever mark the model put after it
 HANGING = set("the a an and or but to of for with in on at from into my your our is are was because so if that which when um uh er "
               "i you we they und oder aber der die das mit für weil dass i ili ali da za sa na u kad jer et ou mais le la les de y o el con".split())
@@ -162,6 +162,13 @@ def whole(text):
     if len(words) <= 3 and not (words and words[-1].strip(".,!?") in HANGING):
         return True
     return text.rstrip("\"'”»)").endswith((".", "!", "?", "…", "。", "！", "？")) and words[-1].strip(".,!?\"'") not in HANGING
+
+
+def patience(text):
+    """How long to wait for more."""
+    if not whole(text):
+        return MORE
+    return SURE if len(text.split()) > 3 and text.rstrip("\"'”»)")[-1:] in ".!?。！？" and not text.rstrip().endswith("..") else DONE
 
 
 def marked(text, before):
@@ -369,7 +376,7 @@ def listen_on(mic, c, ear, orders, announce=None):
                 if quiet > 0.3:
                     first, since = None, at
                     emit(event="listening")
-            elif quiet >= (DONE if whole(joined(parts)) else MORE):
+            elif quiet >= patience(joined(parts)):
                 return over()
         elif (at - first) / RATE > max_len:
             return over()

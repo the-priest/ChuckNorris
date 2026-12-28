@@ -136,7 +136,7 @@ impl LeadRun<'_> {
         let t0 = Instant::now();
         let arg = call.arg.trim();
         // (what takes a moment is said while it lasts)
-        if matches!(call.tag.as_str(), "check" | "think" | "draw" | "undo" | "mail") || call.tag == "look" && call.body != crate::exec::MADE {
+        if matches!(call.tag.as_str(), "check" | "think" | "draw" | "undo" | "mail" | "screen") || call.tag == "look" && call.body != crate::exec::MADE {
             self.ctx.events.emit(Event::Running { id: self.id, tool: call.tag.clone(), cmd: clip(if call.tag == "mail" { "" } else { arg }, 200) });
         }
         let (ok, summary, text) = match call.tag.as_str() {
@@ -550,6 +550,11 @@ impl LeadRun<'_> {
 
     fn screen(&mut self, arg: &str, body: &str) -> (bool, String, String) {
         let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
+        let words = format!("{arg} {}", if arg.is_empty() { body.trim() } else { "" });
+        let words: Vec<&str> = words.split_whitespace().collect();
+        if words.first().is_some_and(|w| w.eq_ignore_ascii_case("record")) {
+            return self.film(&words[1..]);
+        }
         let name = arg.split_whitespace().next().unwrap_or(chuck_device::THIS).trim_start_matches('@').to_string();
         let dev = match self.device(&name) { Ok(d) => d, Err(e) => return bad(e) };
         let name = dev.name.clone();
@@ -824,6 +829,78 @@ impl LeadRun<'_> {
     }
 
     /// Stopped, and gone when this returns: its port and files are free for what comes next.
+    /// ```screen record``` films the screen until ```screen record stop```, over as many jobs as that takes.
+    fn film(&mut self, how: &[&str]) -> (bool, String, String) {
+        use chuck_device::record;
+        const NAME: &str = "screen-recording";
+        let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
+        let has = |w: &[&str]| how.iter().any(|h| w.contains(&h.to_lowercase().as_str()));
+        let film = |p: &Program| p.cmd.split_once("film: ").map(|x| PathBuf::from(x.1));
+        let running = self.programs.get(NAME).filter(|p| p.running());
+        if has(&["stop", "end", "finish", "off"]) {
+            // (one that ended by itself has its film all the same)
+            let Some((p, at)) = self.programs.get(NAME).and_then(|p| film(&p).map(|at| (p, at))) else {
+                return bad(format!("[screen record: nothing is being recorded now. (Ended with the button at the side, the film is in {})]", record::films().display()));
+            };
+            self.end_program(NAME);
+            // (a long one takes a moment to be put in order)
+            let t0 = Instant::now();
+            while p.running() && t0.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            let Some(to) = [at.with_extension("mp4"), at].into_iter().find(|f| f.is_file()) else { return bad(format!("[screen record: nothing was filmed. The recorder said: {}]", clip(p.said().trim(), 600))) };
+            self.made_file();
+            let long = record::length(&to).map(|s| crate::words::span(s.round() as u64)).unwrap_or_default();
+            let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            return (true, format!("recorded: {name}{}{long}", if long.is_empty() { "" } else { ", " }), format!("[the recording is over and saved: {} ({})]", to.display(), if long.is_empty() { "ready to be watched" } else { &long }));
+        }
+        if running.is_some() {
+            return (true, "recording already".into(), "[the screen is being recorded already; ```screen record stop``` ends it]".into());
+        }
+        // (quiet: no sound at all; mic: what is said into the microphone as well)
+        let quiet = has(&["silent", "quiet", "mute", "muted", "nosound"]);
+        let sound = record::Sound { computer: !quiet, voice: !quiet && has(&["mic", "microphone", "voice"]) };
+        let dir = record::films();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return bad(format!("[screen record: {} can't be made: {e}]", dir.display()));
+        }
+        let at = crate::make::unused(dir.join(format!("Screen recording {}.mkv", chuck_store::ledger::local_stamp("%Y-%m-%d %H.%M"))));
+        let cmd = match record::command(&at, sound) { Ok(c) => c, Err(e) => return bad(format!("[screen record: {e}]")) };
+        let what = format!("record your screen{} into {}", if sound.voice { " and your microphone" } else { "" }, dir.display());
+        if let Err(e) = self.allow(&what, "everything on it is in the film until you say stop", Asks::Change(Trust::Same), "film", "recording your screen, for this job") {
+            return bad(e);
+        }
+        self.end_program(NAME);
+        let (keys, _) = std::sync::mpsc::channel();
+        let p = Program { cmd: format!("film: {}", at.display()), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: false, since: Default::default() };
+        let (stop, log, ended, root, film) = (p.stop.clone(), p.log.clone(), p.ended.clone(), self.root.clone(), at.clone());
+        let spawned = std::thread::Builder::new().name("chuck-film".into()).spawn(move || {
+            let mut on = |c: &str| log.lock().unwrap().push(c);
+            let mut o = chuck_tools::RunOpts::new(&root);
+            (o.timeout, o.stop, o.on_chunk, o.grace) = (Duration::from_secs(12 * 3600), Some(stop), Some(&mut on as &mut dyn FnMut(&str)), Duration::from_secs(6));
+            let x = chuck_tools::bash(&cmd, o);
+            // (whoever ended it: the button at the side, too)
+            let _ = record::finish(&film);
+            *ended.lock().unwrap() = Some(x.exit);
+        });
+        if spawned.is_err() {
+            return bad("[screen record: it couldn't be started]".into());
+        }
+        // it runs once the film grows (on Wayland the desktop asks the user which screen first)
+        let (t0, waits) = (Instant::now(), std::env::var_os("WAYLAND_DISPLAY").is_some());
+        let grows = || std::fs::metadata(&at).is_ok_and(|m| m.len() > 0);
+        while p.running() && !grows() && t0.elapsed() < Duration::from_secs(if waits { 45 } else { 6 }) && !self.ctx.stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        if !p.running() {
+            return bad(format!("[screen record: the recorder ended at once. It said: {}]", clip(p.said().trim(), 900)));
+        }
+        self.programs.add(NAME, p);
+        self.acted += 1;
+        self.looked = true;
+        (true, "recording".into(), format!("[the screen is being recorded now{}, and goes on until ```screen record stop```. Go on with the rest of what they asked]", if sound.voice { ", with their microphone" } else { "" }))
+    }
+
     fn end_program(&self, name: &str) -> bool {
         let was = self.programs.get(name);
         let there = self.programs.stop(name);
@@ -850,10 +927,12 @@ impl LeadRun<'_> {
 
     fn plan(&mut self, arg: &str, body: &str) -> (bool, String, String) {
         let w: Vec<&str> = arg.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).collect();
+        let mut finished: Vec<String> = Vec::new();
         if let Some(("done", which)) = w.split_first().map(|(a, b)| (*a, b)) {
             for n in which.iter().filter_map(|n| n.parse::<usize>().ok()) {
-                if let Some(s) = n.checked_sub(1).and_then(|i| self.held.plan.get_mut(i)) {
+                if let Some(s) = n.checked_sub(1).and_then(|i| self.held.plan.get_mut(i)).filter(|s| !s.1) {
                     s.1 = true;
+                    finished.push(s.0.clone());
                 }
             }
         } else {
@@ -870,7 +949,9 @@ impl LeadRun<'_> {
         let left = self.plan_left();
         self.ctx.events.emit(Event::Plan { steps: self.held.plan.clone() });
         let said = format!("{} of {} done", self.held.plan.len() - left.len(), self.held.plan.len());
-        (true, said.clone(), if left.is_empty() { "[plan: every step done]".into() } else { format!("[plan: {said}; next: {}]", left[0]) })
+        // (the user reads which one that was)
+        let summary = if finished.is_empty() { said.clone() } else { format!("{} — {} of {}", finished.join("; "), self.held.plan.len() - left.len(), self.held.plan.len()) };
+        (true, summary, if left.is_empty() { "[plan: every step done]".into() } else { format!("[plan: {said}; next: {}]", left[0]) })
     }
 
     /// The plan's steps still open.

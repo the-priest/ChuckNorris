@@ -180,8 +180,9 @@ fn goal((id, text, verify, ev): &Goal, stands: Stands, news: bool) -> Unfold {
     head.attach(&i, 0, 0, 1, 1);
     let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
     words.append(&label(&crate::sentence(&chuck_core::evidence::clip(text, 600)), &["step-text"]));
+    // (said to who points at it: a row that grew and shrank with every change would never stand still)
     if stands == Stands::Again {
-        words.append(&label("Something changed since: checked once more before it's done", &["goal-again"]));
+        head.set_tooltip_text(Some("Reached. Something changed since, so it is checked once more before it's done"));
     }
     words.set_hexpand(true);
     head.attach(&words, 1, 0, 1, 1);
@@ -244,6 +245,8 @@ pub struct Panel {
     searches: usize,
     pages: usize,
     gate: Section,
+    /// How far it is with them.
+    gate_bar: gtk::ProgressBar,
     gate_unmet: gtk::Box,
     gate_criteria: gtk::Box,
     goals: RefCell<Vec<Goal>>,
@@ -287,6 +290,10 @@ impl Panel {
         let gate = mk("gate", "Goals");
         let gate_unmet = gtk::Box::new(gtk::Orientation::Vertical, 1);
         let gate_criteria = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let gate_bar = gtk::ProgressBar::builder().margin_bottom(6).visible(false).build();
+        gate_bar.add_css_class("belt");
+        gate_bar.add_css_class("gold");
+        gate.body.append(&gate_bar);
         gate.body.append(&gate_criteria);
         gate.body.append(&gate_unmet);
 
@@ -311,7 +318,7 @@ impl Panel {
         let root = crate::wrap::AsWide::new(&root);
         root.add_css_class("a-talk");
         Panel { root, plan, devices, commands, running_box, recent_box, research, searches: 0, pages: 0, gate,
-                        gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, spend_days: (gtk::Box::builder().margin_top(8).build(), Default::default()), checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), inbox_shown: Default::default(), read_on: Default::default(),
+                        gate_bar, gate_unmet, gate_criteria, goals: Default::default(), lacks: Default::default(), goals_shown: Default::default(), spend, spend_days: (gtk::Box::builder().margin_top(8).build(), Default::default()), checkpoints, inbox, daemons, memory, programs, programs_shown: Default::default(), running_rows: Default::default(), inbox_shown: Default::default(), read_on: Default::default(),
                         running: HashMap::new(), recent: VecDeque::new(), recent_dirty: false }
     }
 
@@ -646,7 +653,7 @@ impl Panel {
         use chuck_runtime::words::Left;
         let (goals, lacks) = (self.goals.borrow(), self.lacks.borrow());
         let stands = |g: &Goal| {
-            let shown = g.3.iter().any(|e| e.contains("pass"));
+            let shown = g.3.iter().any(|e| chuck_runtime::words::shows(e));
             let again = lacks.iter().any(|l| matches!(l, Left::Again(id, _) if *id == g.0));
             if !shown { Stands::NotYet } else if again || lacks.contains(&Left::Unchecked) { Stands::Again } else { Stands::Reached }
         };
@@ -655,6 +662,8 @@ impl Panel {
         let (reached, again) = (n(Stands::Reached), n(Stands::Again));
         self.gate.summary.set_label(&if reached == now.len() { "All reached".to_string() } else if reached + again == now.len() { "One more check".into() }
                                      else { format!("{} of {} reached", reached + again, now.len()) });
+        self.gate_bar.set_visible(now.len() > 1);
+        self.gate_bar.set_fraction((reached + again) as f64 / now.len().max(1) as f64);
         let before = self.goals_shown.replace(now.clone());
         if before != now {
             anew(&self.gate_criteria, || for (g, s) in &now {

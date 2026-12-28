@@ -9,7 +9,7 @@ use gtk::cairo;
 /// How long the microphone stays open while you say nothing.
 const WAIT: f64 = 60.0;
 /// From the last word it says to its listening: the loudspeaker is quiet by then.
-const BREATH: Duration = Duration::from_millis(250);
+const BREATH: Duration = Duration::from_millis(180);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Turn {
@@ -50,6 +50,8 @@ pub(super) struct Aloud {
     later: VecDeque<(String, Kind)>,
     /// How many of the cards that wait were read out.
     asked: usize,
+    /// The microphone can't be opened while it works (it failed): Space opens it.
+    deaf: bool,
 }
 
 /// The bar, in the place of the box you type in.
@@ -171,6 +173,14 @@ fn goodbye(text: &str) -> bool {
         | "arrivederci" | "tchau" | "tot ziens")
 }
 
+/// A sound that was taken for a word, and is none one would say to somebody at work ("Uh.", "Thank you.").
+fn a_stray_sound(text: &str) -> bool {
+    let t: String = text.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' }).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    t.chars().filter(|c| c.is_alphanumeric()).count() < 2 || matches!(t.as_str(), "uh" | "um" | "hm" | "hmm" | "mm" | "mhm" | "mm hmm" | "huh" | "oh" | "ah" | "eh" | "er" | "the" | "a" | "and" | "so" | "you"
+        | "thank you" | "thanks" | "thanks for watching" | "thank you for watching" | "yeah" | "okay" | "ok" | "right" | "cool" | "nice" | "wow")
+}
+
 /// Something said on the way that is no more than that ("I'll look at the logs."), and no answer.
 fn a_word_on_the_way(text: &str) -> bool {
     text.chars().count() < 220 && !text.trim().contains("\n\n")
@@ -186,7 +196,12 @@ impl State {
         let Some(a) = &mut self.aloud else { return };
         let was = std::mem::replace(&mut a.turn, turn);
         if was != a.turn {
+            let quiet = a.turn == Turn::Working && matches!(was, Turn::Between(_) | Turn::Speaking(_)) && !a.deaf;
             self.show_turn();
+            // (what stands there is about the turn before)
+            if quiet {
+                self.ui.talk.say("Just talk: I hear you while I work.", true);
+            }
         }
     }
 
@@ -248,7 +263,7 @@ impl State {
         b.face.set_tooltip_text(Some(match &a.turn {
             Turn::Heard => "That was all (Space)",
             Turn::Yours => "Pause (Space)",
-            Turn::Working => "Say something more (Space)",
+            Turn::Working => "Just talk, or press Space",
             Turn::Speaking(_) => "Say something: it stops speaking (Space)",
             Turn::Paused(_) => "Go on (Space)",
             _ => "",
@@ -266,8 +281,23 @@ impl State {
         b.wave.queue_draw();
     }
 
+    /// It works, and hears what you say meanwhile: the microphone is open, and nothing else changes until you speak.
+    fn listen_along(&mut self) {
+        if self.ears.busy() {
+            return;
+        }
+        let s = Settings::load();
+        let (tx, rx) = channel();
+        self.ears.listen(tx, &chuck_voice::Ear::from(&s), s.str("mic_command").unwrap_or(""), WAIT, super::voice::longest(&s));
+        self.heard = Some(rx);
+    }
+
     /// Open the microphone.
     fn listen_aloud(&mut self) {
+        // (it is open already, as it was while it worked)
+        if self.heard.is_some() {
+            return self.turn(Turn::Yours);
+        }
         if self.ears.busy() {
             // (the last one hasn't quite stopped)
             return self.turn(Turn::Between(Instant::now()));
@@ -296,7 +326,7 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0 });
+    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false });
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -443,6 +473,8 @@ fn step(shared: &Shared) {
                 st.listen_aloud();
             }
         }
+        // (you can say something at any time, not only when it is done)
+        Turn::Working if running && !more && cards <= asked && st.heard.is_none() && st.aloud.as_ref().is_some_and(|a| !a.deaf) => st.listen_along(),
         // (a question whose words could not be read out is there to be answered all the same)
         Turn::Working if !running || cards > asked || more => st.turn(Turn::Between(Instant::now())),
         Turn::Opening | Turn::Yours | Turn::Heard if st.heard.is_none() => st.turn(Turn::Between(Instant::now())),
@@ -470,7 +502,12 @@ fn hear(shared: &Shared) -> Option<String> {
     let mut st = shared.borrow_mut();
     let events: Vec<Heard> = st.heard.as_ref()?.try_iter().collect();
     for e in events {
+        // while it works, the microphone is open beside that
+        let along = st.running.is_some() && matches!(st.aloud.as_ref().map(|a| &a.turn), Some(Turn::Working));
         match e {
+            Heard::Listening if along => {}
+            // (that was a cough, or a door)
+            Heard::Listening if st.running.is_some() && matches!(st.aloud.as_ref().map(|a| &a.turn), Some(Turn::Heard)) => st.turn(Turn::Working),
             Heard::Listening => st.turn(Turn::Yours),
             Heard::Speech => {
                 st.ui.talk.say("I'm listening.", true);
@@ -478,10 +515,12 @@ fn hear(shared: &Shared) -> Option<String> {
             }
             Heard::Level(l) => st.ui.talk.level(l),
             Heard::Partial(t) => st.ui.talk.say(&t, false),
+            Heard::Loading if along => {}
             Heard::Loading => st.ui.talk.state.set_label("Writing it down"),
             Heard::Final(t) => {
                 st.heard = None;
-                if t.is_empty() {
+                // (a single sound while it works is no order: somebody else's word, a cough, the film it plays)
+                if t.is_empty() || st.running.is_some() && !st.waiting.iter().any(Waits::open) && a_stray_sound(&t) {
                     st.turn(Turn::Between(Instant::now()));
                     return None;
                 }
@@ -500,6 +539,14 @@ fn hear(shared: &Shared) -> Option<String> {
             Heard::Cancelled => {}
             Heard::Error(e) => {
                 st.heard = None;
+                if along {
+                    // (the work goes on; that you can't be heard is said, once)
+                    st.ui.talk.say(&format!("I can't hear you while I work: {}.", e.trim_end_matches('.')), true);
+                    if let Some(a) = &mut st.aloud {
+                        a.deaf = true;
+                    }
+                    return None;
+                }
                 st.turn(Turn::Paused(format!("{}.", capital(e.trim_end_matches('.')))));
                 return None;
             }
@@ -547,6 +594,12 @@ mod tests {
     fn a_goodbye_ends_it_and_a_sentence_with_one_in_it_doesnt() {
         assert!(["Goodbye.", "Okay, that's all, thanks.", "Bye, Chuck!", "Das war's."].iter().all(|t| goodbye(t)));
         assert!(!["Say goodbye to Ana in the letter.", "That's it, the second one.", "Stop", "Thank you."].iter().any(|t| goodbye(t)));
+    }
+
+    #[test]
+    fn a_cough_is_no_order_and_a_word_is() {
+        assert!(["Uh.", "Mm-hmm.", "", "...", "Thank you.", "Okay."].iter().all(|t| a_stray_sound(t)));
+        assert!(!["Stop.", "Wait!", "Faster.", "No, the second one.", "Try crane.", "Thank you, and now stop the recording."].iter().any(|t| a_stray_sound(t)));
     }
 
     #[test]

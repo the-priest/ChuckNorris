@@ -657,7 +657,17 @@ fn came_and_went(result: &str) -> String {
 /// One thing Chuck did, as a line: a picture, what it did in words, and how
 /// it went. With what a command printed one click away.
 fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Box {
-    let d = chuck_runtime::words::did(tool, arg, ok, summary);
+    let mut d = chuck_runtime::words::did(tool, arg, ok, summary);
+    // (the goals and the steps are at the side, and one click away here)
+    let listed = matches!(tool, "criteria" | "plan") && !out.trim().is_empty();
+    if listed {
+        let n = out.lines().count();
+        let (what, s) = (if tool == "criteria" { "goal" } else { "step" }, if n == 1 { "" } else { "s" });
+        (d.verb, d.what, d.result) = (format!("{} {n} {what}{s}", if tool == "criteria" { "Set" } else { "Planned" }), String::new(), String::new());
+    }
+    // a command is told in short: whole, it is one click away
+    let runs = matches!(tool, "bash" | "sh" | "pc" | "test" | "on") || tool.starts_with("on ");
+    let whole = if runs && (d.what != arg.trim() || arg.chars().count() > 60) { arg.trim() } else { "" };
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let icon = crate::icons::image(d.icon);
     icon.set_margin_end(2);
@@ -669,14 +679,14 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
     };
     row.append(&one(&d.verb, &["did-verb"]));
     if !d.what.is_empty() {
-        let code = matches!(tool, "bash" | "sh" | "pc" | "test" | "on" | "write" | "append" | "edit" | "patch" | "read" | "look" | "grep" | "glob" | "def" | "refs" | "rename") || tool.starts_with("on ");
+        let code = !(tool == "test" && chuck_runtime::words::of_a_goal(summary)) && matches!(tool, "bash" | "sh" | "pc" | "test" | "on" | "write" | "append" | "edit" | "patch" | "read" | "look" | "grep" | "glob" | "def" | "refs" | "rename") || tool.starts_with("on ");
         let w = one(&d.what, if code { &["did-what", "did-code"] } else { &["did-what"] });
         // (of a file's place the end says the most)
         let file = matches!(tool, "read" | "look" | "write" | "append" | "edit" | "patch");
         w.set_ellipsize(if file { pango::EllipsizeMode::Middle } else { pango::EllipsizeMode::End });
         row.append(&w);
     }
-    let result = if !ok && d.result.is_empty() && !d.held() { "didn't work" } else { &d.result };
+    let result = if !ok && d.result.is_empty() && !d.held() && !chuck_runtime::words::of_a_goal(summary) { "didn't work" } else { &d.result };
     if !result.is_empty() {
         let l = one("", &["did-result"]);
         l.set_markup(&came_and_went(result));
@@ -686,7 +696,7 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
     let more = if d.icon == "shield" { "It didn't run: nobody said yes to it." } else { summary };
     row.set_tooltip_text(Some(&crate::shown(&format!("{}{}{more}", if arg.is_empty() { &d.verb } else { arg }, if more.is_empty() { "" } else { "\n" }))));
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    if out.trim().is_empty() {
+    if out.trim().is_empty() && whole.is_empty() {
         row.add_css_class("did");
         col.append(&row);
     } else {
@@ -700,12 +710,12 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
         more.add_css_class("unfold-arrow");
         let r = gtk::Revealer::builder().transition_duration(190).build();
         col.append(&r);
-        let (tool, of, out) = (tool.to_string(), arg.to_string(), out.trim_end().to_string());
+        let (tool, of, out, whole) = (tool.to_string(), arg.to_string(), out.trim_end().to_string(), whole.to_string());
         b.connect_clicked(move |b| {
             stay(b);
             let open = !r.reveals_child();
             if open && r.child().is_none() {
-                r.set_child(Some(&printed(&tool, &of, &out)));
+                r.set_child(Some(&if whole.is_empty() { printed(&tool, &of, &out) } else { asked_and_printed(&whole, &out) }));
             }
             r.set_reveal_child(open);
             if open { b.add_css_class("open") } else { b.remove_css_class("open") }
@@ -713,7 +723,66 @@ fn did_row(tool: &str, arg: &str, ok: bool, summary: &str, out: &str) -> gtk::Bo
     }
     if !ok && !d.held() {
         col.add_css_class("did-failed");
+    } else if d.verb == "Goal reached:" {
+        col.add_css_class("did-reached");
     }
+    col
+}
+
+/// A command as it ran, whole, and what it printed.
+fn asked_and_printed(cmd: &str, out: &str) -> gtk::Widget {
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    frame.add_css_class("did-out");
+    let l = label(cmd, &["panel-mono", "did-asked"]);
+    l.set_selectable(true);
+    frame.append(&Words::code(l, "bash"));
+    if !out.trim().is_empty() {
+        let l = label(out, &["panel-mono"]);
+        l.set_selectable(true);
+        frame.append(&l);
+    }
+    frame.upcast()
+}
+
+/// What stands under the answer of a job that changed files. (Kept with its words: an older Chuck had it there.)
+pub(super) const GO_BACK: &str = "`/diff` shows every change, `/undo` puts it all back.";
+
+/// The end of a job: read like any other answer, with a word above that it is done, and what can be opened under it.
+fn finished(st: &State, kind: &str, text: &str, opens: &[String]) -> gtk::Box {
+    let (title, meta) = heading(kind);
+    let (text, back) = match text.trim_end().strip_suffix(GO_BACK) { Some(t) => (t.trim_end(), true), None => (text, false) };
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    col.add_css_class("finished");
+    col.add_css_class("done-card");
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+    head.add_css_class("finished-head");
+    let mark = crate::icons::image("check");
+    mark.add_css_class("finished-mark");
+    head.append(&mark);
+    for (t, class) in [(&title, "card-kind"), (&meta, "card-meta")] {
+        let l = label(t, &[class]);
+        l.set_wrap(false);
+        l.set_ellipsize(if class == "card-meta" { pango::EllipsizeMode::End } else { pango::EllipsizeMode::None });
+        head.append(&l);
+    }
+    col.append(&head);
+    col.append(&render(text));
+    if !opens.is_empty() {
+        let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        foot.add_css_class("finished-foot");
+        open_buttons(&foot, opens);
+        foot.set_visible(foot.first_child().is_some());
+        col.append(&foot);
+    }
+    let under = tools(st, text);
+    under.add_css_class("under-answer");
+    if back {
+        let l = markup("<tt>/diff</tt> shows every change, <tt>/undo</tt> puts it all back", &["foot-took"]);
+        l.set_wrap(false);
+        l.set_ellipsize(pango::EllipsizeMode::End);
+        under.append(&l);
+    }
+    col.append(&under);
     col
 }
 
@@ -727,6 +796,11 @@ fn printed(tool: &str, of: &str, out: &str) -> gtk::Widget {
         sc.add_css_class("did-out");
         sc.set_overflow(gtk::Overflow::Hidden);
         return crate::wrap::AsTall::new(&sc).upcast();
+    }
+    if matches!(tool, "criteria" | "plan") {
+        let l = label(&out.trim_end().lines().map(|l| format!("•  {l}")).collect::<Vec<_>>().join("\n"), &["did-list"]);
+        l.set_selectable(true);
+        return l.upcast();
     }
     if !matches!(tool, "write" | "append" | "edit" | "patch") {
         let text = label(out, &["panel-mono"]);
@@ -1733,6 +1807,14 @@ impl State {
             }
             Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
             Entry::Worked { .. } | Entry::Before { .. } => {}
+            Entry::Card { kind, class, text, opens } if class == "done-card" && kind.get(..4).is_some_and(|k| k.eq_ignore_ascii_case("done")) => {
+                let col = finished(self, kind, text, opens);
+                if self.drawing.is_none() && !self.behind {
+                    crate::glide::arrives(&col);
+                }
+                self.append(&col);
+                self.lane = None;
+            }
             Entry::Card { kind, class, text, opens } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });

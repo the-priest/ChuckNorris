@@ -109,6 +109,8 @@ pub struct LeadRun<'a> {
     /// The last thing it did was set something for later: "I'll check it
     /// every morning" is then what it did, not what it forgot to do.
     pub(crate) scheduled: bool,
+    /// They talk to it and wait for its voice: it begins at once, and thinks when something went wrong.
+    pub(crate) on_the_phone: bool,
     /// Only the plan is wanted: what it answers is that.
     pub(crate) planning: bool,
     /// It was kept along the way (see `autosave`).
@@ -118,6 +120,15 @@ pub struct LeadRun<'a> {
     /// What the user gave and said beside the request itself: pictures, words while it worked, answers to its questions.
     pub(crate) words: Vec<String>,
     asked_plan: bool,
+    /// How often it was asked to try out what it made, and what nobody tried in the end, for the user to know.
+    asked_use: u8,
+    untried: Vec<String>,
+    /// Checks of goals that take too long to be looked at along the way.
+    slow_checks: std::collections::HashSet<String>,
+    /// Turns that got something done since the steps were last ticked off.
+    unticked: u8,
+    /// Commands on the computer itself, of all that is counted in `acted`.
+    ran_here: u32,
     /// How often a finish waited for what its own reply hadn't seen yet.
     held_back: u8,
     /// How often it called a job done with a file only half written.
@@ -353,8 +364,8 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, planning: false, saved: false, thread: String::new(),
-                  words: Vec::new(), asked_plan: false, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, on_the_phone: false, planning: false, saved: false, thread: String::new(),
+                  words: Vec::new(), asked_plan: false, asked_use: 0, untried: Vec::new(), slow_checks: Default::default(), unticked: 0, ran_here: 0, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -812,15 +823,51 @@ impl<'a> LeadRun<'a> {
             }
             return Err(ran.join("\n\n"));
         }
-        if let Some(why) = self.unseen(fb).or_else(|| self.doubtful(&summary, fb)) {
+        if let Some(why) = self.unseen(fb).or_else(|| self.not_used(&summary)).or_else(|| self.doubtful(&summary, fb)) {
             return Err(why);
         }
         let mut g = self.gate.lock().unwrap();
         let _ = g.review(self.id, Role::Lead, Verdict::Accepted, "its own checks");
         match g.declare_done(Role::Lead) {
-            Ok(()) => Ok(Outcome::Done { summary }),
+            Ok(()) => {
+                self.ctx.events.goals(self.id, &g);
+                let open = self.untried.iter().map(|l| format!("\n\n**Not tried:** {l}")).collect::<String>();
+                Ok(Outcome::Done { summary: format!("{summary}{open}") })
+            }
             Err(gaps) => Err(format!("[done REFUSED by the gate:\n- {}]", list(&gaps))),
         }
+    }
+
+    /// Every check passes. Does it work, too? Was it used as the user will use it since it was last changed, do the
+    /// tests still say what they said, and is it true what the summary claims of it? (see [`crate::used`]) It is sent back for that twice at most.
+    fn not_used(&mut self, summary: &str) -> Option<String> {
+        self.untried.clear();
+        if !self.ctx.cfg.prove || self.whole {
+            return None;
+        }
+        let (patch, evidence, ask) = { let g = self.gate.lock().unwrap(); (g.patch(), g.evidence.clone(), g.ask.clone()) };
+        let mut open: Vec<(String, String)> = crate::used::weaker(&patch).into_iter().filter(|(f, _)| !crate::used::tells_of(summary, f) && !crate::used::tells_of(&ask, f)).take(3)
+            .map(|(f, what)| (format!("{f} was there before you, and {what}. A test that is in the way of the work is telling you something: put it back as it was and make the program pass it. Only if the test itself \
+                is wrong, or they asked for it, leave it changed, and say so in the summary, with the file's name"), format!("`{f}` was changed: {what}."))).collect();
+        let browser = self.ctx.cfg.browser.as_deref().is_some_and(|b| chuck_web::browser::pick(b, chuck_web::browser::Purpose::Check).is_ok());
+        let made = crate::used::made(&patch, &self.root);
+        if made.page.is_none() || browser {
+            open.extend(crate::used::untried(&made, &crate::used::tried(&evidence)));
+        }
+        if let Some(said) = crate::used::overclaims(summary, &evidence) {
+            open.push((format!("you wrote \"{said}\", and no browser was opened in this job: do it, or leave that out"), "Nothing was opened in a browser.".into()));
+        }
+        if open.is_empty() {
+            return None;
+        }
+        if self.asked_use >= 2 {
+            self.untried = open.into_iter().map(|o| o.1).collect();
+            return None;
+        }
+        self.asked_use += 1;
+        self.ctx.events.emit(Event::Step { id: self.id, text: if open.iter().any(|o| o.0.contains("was there before you")) { "The checks pass, but a test was changed for it: looking at that again" }
+            else { "The checks pass. Now trying it out the way you will" }.into() });
+        Some(format!("[not finished yet, though every check passes:\n- {}]", open.into_iter().map(|o| o.0).collect::<Vec<_>>().join("\n- ")))
     }
 
     /// A file it was in the middle of when its reply came to its limit, and how it goes on: that is no end of a job.
@@ -979,7 +1026,8 @@ impl<'a> LeadRun<'a> {
         if let Some(why) = self.doubtful(summary, fb) {
             return Err(why);
         }
-        if !did {
+        // (what it ran to be able to answer makes no job of a question)
+        if !did || !self.mutated && self.acted == self.ran_here && self.refused.is_empty() && crate::facts::only_asks(&self.gate.lock().unwrap().ask) {
             return Ok(Outcome::Answered { text: summary.to_string() });
         }
         let mut g = self.gate.lock().unwrap();
@@ -1211,6 +1259,7 @@ impl<'a> LeadRun<'a> {
         // over) and, with a budget set, to plan (the first turn); reading a result and carrying on needs none
         let (mut think_next, mut first_turn) = (true, true);
         let plan = match ctx.cfg.reasoning.budget {
+            0 if self.on_the_phone && !self.planning => 0,
             0 if self.resumed && ctx.cfg.think_to_plan => ctx.cfg.think_when_stuck,
             0 if ctx.cfg.think_to_plan => worth_a_thought(&ask, self.whole).max(if self.planning { ctx.cfg.think_when_stuck } else { 0 }),
             n => n,
@@ -1334,12 +1383,13 @@ impl<'a> LeadRun<'a> {
                     },
                 }
             }
-            let (doubted, words) = (self.doubted, self.words.len());
+            let (doubted, words) = ((self.doubted, self.asked_use), self.words.len());
             let hold = if ctx.cfg.find_cause { self.guesses.hold(&reply) } else { None };
             // a reply that opens a project and goes on writes the rest there: it runs in parts, one after each ```folder```
             let mut r = StepResult::default();
             let mut fb = Vec::new();
             let mut gate_line = String::new();
+            let mut glanced = None;
             let parts = after_each_folder(&reply);
             for (n, part) in parts.iter().enumerate() {
                 let acts = !chuck_tools::file_blocks(part).is_empty()
@@ -1401,6 +1451,7 @@ impl<'a> LeadRun<'a> {
                 got.feedback.extend(self.unread.after(std::mem::take(&mut got.wrote), half.as_deref()));
                 self.mutated |= got.mutated;
                 self.acted += got.computer;
+                self.ran_here += got.computer;
                 match got.last_exit {
                     Some(0) => self.failed = None,
                     Some(_) if !got.looked && (got.computer > 0 || got.mutated || got.changes > 0) => {
@@ -1448,6 +1499,11 @@ impl<'a> LeadRun<'a> {
                         other => format!("[{other}: not a tool here]"),
                     };
                     fb.push(line);
+                }
+                // the user follows the goals: those this has reached are ticked off now, not all at once at the end
+                let more = n + 1 < parts.len() || calls.iter().any(|c| c.tag == "done");
+                if ctx.cfg.prove && !self.whole && !self.planning && !more && r.mutated && half.is_none() && job_gate.lock().unwrap().criteria.len() > 1 {
+                    glanced = exec.glance(&mut self.slow_checks);
                 }
                 // (the gate as it is now: opening a project changed it)
                 gate_line = if self.whole == exec.whole { exec.gate_line() } else { String::new() };
@@ -1583,7 +1639,8 @@ impl<'a> LeadRun<'a> {
                         result, then ```done``` + a summary; the gate tells you what is missing]".into());
                 }
             }
-            if unsaid && self.doubted == doubted {
+            // ("It is ready!", and it wasn't: that is said when it is true)
+            if unsaid && (self.doubted, self.asked_use) == doubted {
                 self.tell(&said);
             }
             let acts: Vec<String> = r.actions.iter().cloned()
@@ -1608,6 +1665,14 @@ impl<'a> LeadRun<'a> {
                 notes.push(format!("[you are going in circles ({why}). Replan: list what is still missing{} and the next \
                     concrete step for it — a different one. An error you can't place: ```search``` its exact words]",
                     if self.gate.lock().unwrap().criteria.is_empty() { "" } else { " for each criterion" }));
+            }
+            notes.extend(glanced);
+            // the steps, too
+            self.unticked = if acts.iter().any(|a| a.starts_with("plan")) || self.plan_left().is_empty() { 0 } else { self.unticked + u8::from(r.mutated || r.changes > 0 || r.computer > 0) };
+            if ctx.cfg.prove && self.unticked >= 3 {
+                self.unticked = 0;
+                notes.push(format!("[{} of your {} steps are ticked off, and the user follows them: ```plan done <numbers>``` for what is finished, along with the next thing you do]",
+                    self.held.plan.len() - self.plan_left().len(), self.held.plan.len()));
             }
             notes.extend(self.how_tos_now(&acts, &fb, room));
             if ctx.cfg.find_cause {
@@ -1644,13 +1709,7 @@ impl<'a> LeadRun<'a> {
             if ctx.kernel.terminating(self.id) && warned_term {
                 return self.pause("the budget ran out");
             }
-            {
-                let g = self.gate.lock().unwrap();
-                ctx.events.emit(Event::Gate { id: self.id, task: None, phase: g.phase.label().into(),
-                                              unmet: g.check().iter().map(Unmet::describe).collect() });
-                ctx.events.emit(Event::Board { criteria: g.board().into_iter()
-                    .map(|(c, ev)| (c.id.to_string(), c.text, c.verify, ev)).collect() });
-            }
+            ctx.events.goals(self.id, &self.gate.lock().unwrap());
             if !gate_line.is_empty() {
                 notes.push(gate_line);
             }

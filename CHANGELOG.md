@@ -1,5 +1,33 @@
 # Changelog
 
+## 19.27.0
+
+**Done means that it works.**
+
+- **Passing checks are no longer enough.** Before Chuck calls something done, he has used it: a page is opened, clicked and filled in, a program
+  is run, after its last change. If the button does nothing, he sees that now, and puts it right.
+- **He can't cheat.** A check that never touches what he made doesn't count, a test of yours can't quietly be taken out, switched off or made
+  weaker, and he can't say he tried something in a browser when there was none. What nobody tried stands in the summary.
+- **The goals are ticked off one by one**, in the moment each is reached, with a bar that shows how far it is. One that breaks again loses its tick.
+  A goal that was shown in the browser is ticked off, too. The steps say which one is finished, and he is reminded to tick them off.
+- **A question gets an answer.** What he looked up for it no longer makes it a job that is "Done", and nothing is built for a question.
+- **"Done" reads like any other answer**, without the box around it. It is read aloud as smoothly as one, too: the voice gets the closing words
+  while the last checks are still running.
+- **The conversation is easier to follow.** "Goal reached: a workout can be added" stands there instead of `node test/add.js`, long commands are told in short, and
+  a click opens the whole command with what it printed. How much of a file he read is there as well.
+- He reads several files at once.
+
+**A call you can really work in.**
+
+- **Talk to him while he works.** The microphone stays open: say "no, the other one" or "stop" in the middle of it, and he takes it up at once. He says in a
+  sentence what he is at, and a cough or a "hm" is no order.
+- **"Chuck, start the screen recording and solve the puzzle on my screen."** He films the screen (`screen record`), does it with your mouse and keyboard, and saves the video
+  when he's through, or when you say so. With the computer's sound, and with your voice if you like. A power cut loses nothing of what was filmed until then.
+- He answers sooner: he waits less after a sentence that is plainly over, and doesn't ponder in silence before his first word.
+- He no longer types into his own window by mistake when he uses the screen.
+- **What is read aloud:** `+12 −3` is "12 lines added and 3 removed", `List.tsx:42` is "line 42" of it, `localStorage` is two words, and a commit's number or a program's raw answer
+  is left on the screen, where it can be read.
+
 ## 19.26.6
 
 - The Veteran finds out once which of two ways of working is the quicker one on your processor, and takes that. The voice is the same.

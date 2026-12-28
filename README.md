@@ -82,7 +82,7 @@ Finds its way by meaning, knows your language servers, renames everywhere, appli
 <td valign="top">
 <img src="docs/readme/voice.svg" width="40" alt=""><br>
 <b>Talk, listen and record</b><br>
-Hands-free: you speak, it works, it answers aloud. It turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
+Hands-free: you speak, it works, tells you what it's doing, and hears you all the while. It records your screen, turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
 <br><sub><i>"Turn this book into an audiobook."</i></sub>
 </td>
 <td valign="top">
@@ -129,7 +129,7 @@ Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. P
 </tr>
 <tr>
 <td><img src="assets/screenshots/daemons.png" alt="A reminder in the conversation, and on the right the Inbox with a watcher's report, opened, with a Reply button, and what is scheduled"><br><div align="center"><sub><b>An inbox for what happened.</b> Watchers report. Press <i>Reply</i> and Chuck takes it from there.</sub></div></td>
-<td><img src="assets/screenshots/job-done.png" alt="A finished job: the Done card with what changed and how it was checked, and on the right its goals, each one ticked"><br><div align="center"><sub><b>Done means done.</b> What you asked for, ticked off one by one, with the proof.</sub></div></td>
+<td><img src="assets/screenshots/job-done.png" alt="A finished job: Done, what it made and that it was tried out in a browser, and on the right its goals, each one ticked"><br><div align="center"><sub><b>Done means done.</b> What you asked for, ticked off one by one, with the proof.</sub></div></td>
 </tr>
 </table>
 

@@ -37,6 +37,7 @@ Three ideas hold it together:
 | `lead` | the job itself: turns, what is sent back, being stuck, pausing |
 | `exec`, `command` | carrying out a reply; where a command runs and what is asked first |
 | `proof` | what the end of a check says about it: `pytest \|\| true` is run without its excuse, `…; kill $server` ends as the check did |
+| `used` | was what it made used the way its user will, or did only its checks pass? And tests that say less than before |
 | `agent` | a model call, and the conversation kept within the model's context |
 | `loops` | finds a reply, a thought or a call that repeats itself, and where it began to |
 | `musing` | reads along while the model thinks, and says when a thought is lost: in circles, counting, or no language any more |
@@ -86,7 +87,11 @@ In a project, `DoneGate::check` refuses a finish, with the exact list of what is
 3. that evidence is from after the last change;
 4. the real difference (the folder against how it was, so shell commands count) has no leftover stubs.
 
-A check that can't fail (`true`, `echo ok`) proves nothing. Saying it's finished isn't finishing. Running
+A check that can't fail (`true`, `echo ok`), or whose script never touches the work, proves nothing. After every
+reply that changed files, `Exec::glance` runs the goals' own checks that take no time, so they are ticked off as
+they are reached. When all of it passes, `used` still asks for two things, twice at most: that a page was worked in a
+browser and a program run since its last change, and that no test there before says less now. What nobody tried
+in the end stands in the summary (`**Not tried:**`). Saying it's finished isn't finishing. Running
 out of budget pauses the job with what is missing, and *Keep going* carries it on.
 
 Work on the computer itself has no folder to compare, so it ends when the model says what it did. Promises

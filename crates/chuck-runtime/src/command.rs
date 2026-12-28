@@ -9,7 +9,7 @@
 //!   * **the computer** — anything that changes it (software, services,
 //!     files elsewhere, root), for real, once the user says yes.
 
-use crate::events::Event;
+use crate::events::{Event, Events};
 use crate::root::Script;
 use crate::exec::{as_checked, clip, proves_nothing, split_for, Exec, Reach, StepResult};
 use chuck_core::evidence::test_counts;
@@ -21,6 +21,7 @@ use chuck_tools::{bash, fingerprint, RunOpts, Wrap};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// What the user is asked before something happens.
 pub struct Need<'n> {
@@ -668,6 +669,69 @@ impl Exec<'_> {
         (self.page / 2).max(6_000)
     }
 
+    /// The same hands, with nobody watching or asked: for a look on the side.
+    fn aside<'b>(&'b self, events: &'b Events, within: Duration) -> Exec<'b> {
+        Exec { id: self.id, role: self.role, kernel: self.kernel, root: self.root, gate: self.gate, sandbox: self.sandbox, plans: self.plans, whole: self.whole, approve: None, secret: None,
+               audit: self.audit.clone(), stop: self.stop.clone(), events, cmd_timeout: within, web: None, sources: self.sources, eyes: None, mcp: None, lsp: None, memory: None, grants: self.grants,
+               env: self.env.clone(), outputs: None, page: self.page, hold: None }
+    }
+
+    /// Something was changed: which of the goals are reached by now? Their own checks say so, those that take no time and
+    /// need nobody's yes, and the user sees them ticked off as the work goes on. One that doesn't pass yet is no failure:
+    /// nothing is noted of it, but the AI hears what it said. `slow`: checks that are left for the end.
+    pub(crate) fn glance(&self, slow: &mut std::collections::HashSet<String>) -> Option<String> {
+        const EACH: Duration = Duration::from_secs(20);
+        const ALL: Duration = Duration::from_secs(30);
+        let open = self.gate.lock().unwrap().open_checks();
+        let (t0, mut reached, mut not_yet) = (std::time::Instant::now(), Vec::new(), Vec::new());
+        for (ids, cmd) in open {
+            let easy = classify_command(&cmd) == Level::Safe && matches!(self.place("test", &cmd), Place::Project | Place::Look) && chuck_sandbox::outside_paths(&cmd, self.root).is_empty();
+            if !easy || slow.contains(&cmd) || t0.elapsed() > ALL || self.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
+            let named = ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+            let (tx, rx) = std::sync::mpsc::channel();
+            let before = self.gate.lock().unwrap().clone();
+            let had: Vec<CriterionId> = ids.iter().copied().filter(|c| before.reached(*c)).collect();
+            let (events, began, mut one) = (Events(Some(tx)), std::time::Instant::now(), StepResult::default());
+            self.aside(&events, EACH).command("test", &format!("{cmd} for {named}"), "", &mut one);
+            drop(events);
+            if began.elapsed() > EACH / 2 {
+                slow.insert(cmd.clone());
+            }
+            // (that one still holds needn't be said each time; that it doesn't any more has to be)
+            let news = |e: &Event| match e {
+                Event::Action { summary, .. } => summary.starts_with(crate::words::REACHED) || summary.starts_with(crate::words::LOST),
+                e => matches!(e, Event::Gate { .. } | Event::Board { .. }),
+            };
+            if one.last_exit == Some(0) && one.verified {
+                rx.try_iter().filter(news).for_each(|e| self.events.emit(e));
+                reached.push(named);
+            } else {
+                {
+                    let mut g = self.gate.lock().unwrap();
+                    *g = before;
+                    if !had.is_empty() {
+                        g.lost(&had);
+                        self.events.goals(self.id, &g);
+                        rx.try_iter().filter(|e| matches!(e, Event::Action { .. })).filter(news).for_each(|e| self.events.emit(e));
+                    }
+                }
+                let idle = one.feedback.iter().find(|f| f.contains("never touches what you made")).map(|f| f.trim_matches(['[', ']']).to_string());
+                let said = idle.unwrap_or_else(|| one.feedback.iter().flat_map(|f| f.lines()).map(str::trim).rfind(|l| !l.is_empty() && !l.starts_with('[')).unwrap_or("").to_string());
+                not_yet.push(format!("{named}{}{}", if had.is_empty() { "" } else { ", which WAS reached before this change" }, if said.is_empty() || said.starts_with("TEST ") || said == "(no output)" { String::new() } else { format!(" (its check ends with: {})", chuck_core::evidence::clip(&said, 160)) }));
+            }
+        }
+        let mut told = Vec::new();
+        if !reached.is_empty() {
+            told.push(format!("reached by now, their checks pass: {}", reached.join(", ")));
+        }
+        if !not_yet.is_empty() {
+            told.push(format!("not yet: {}", not_yet.join("; ")));
+        }
+        (!told.is_empty()).then(|| format!("[the goals after that, looked at just now: {}]", told.join(". ")))
+    }
+
     /// What a command that ran counts as: a verification of some criteria,
     /// or a plain command; and what the agent reads back.
     #[allow(clippy::too_many_arguments)]
@@ -687,7 +751,8 @@ impl Exec<'_> {
         let out = chuck_core::evidence::clip_ends(&r.output, 6000);
         // a criterion's own verify command is its verification, whichever tool ran it
         let is_check = tag == "test" || (!criteria.is_empty() && !explicit);
-        let hollow = is_check && proves_nothing(cmd);
+        let idle = is_check.then(|| crate::used::checks_nothing(cmd, self.root, &g.ask)).flatten();
+        let hollow = is_check && (proves_nothing(cmd) || idle.is_some());
         let kind = if is_check && !hollow {
             let (passed, failed) = test_counts(&r.output);
             EvidenceKind::Test { cmd: checked.clone(), exit: r.exit, passed, failed, output: out.clone() }
@@ -702,10 +767,29 @@ impl Exec<'_> {
         if changed && shows {
             g.changed_by_a_check();
         }
+        // (said in the goal's own words: "a workout can be added" tells more than `node test/add.js`)
+        let of: Vec<CriterionId> = if shows { criteria.iter().copied().filter(|c| explicit || g.criteria.iter().any(|k| k.id == *c && k.verify.as_deref().is_some_and(|v| as_checked(v, self.root) == checked))).collect() } else { Vec::new() };
+        let (new, again): (Vec<CriterionId>, Vec<CriterionId>) = of.into_iter().partition(|c| !g.reached(*c));
         if explicit && !hollow {
             g.record_linked(self.id, criteria, kind, changed && !shows);
         } else {
             g.record(self.id, if hollow { Vec::new() } else { criteria }, kind, changed && !shows);
+        }
+        let all = g.criteria.clone();
+        let named = |ids: &[CriterionId]| all.iter().filter(|c| ids.contains(&c.id)).map(|c| c.text.clone()).collect::<Vec<_>>().join("; ");
+        let goal = match (new.as_slice(), again.as_slice()) {
+            ([], []) => None,
+            (n, []) if !r.ok() => Some(format!("{}{}", crate::words::NOT_REACHED, named(n))),
+            (_, a) if !r.ok() => {
+                let said = format!("{}{}", crate::words::LOST, named(a));
+                g.lost(a);
+                Some(said)
+            }
+            ([], a) => Some(format!("{}{}", crate::words::HOLDS, named(a))),
+            (n, _) => Some(format!("{}{}", crate::words::REACHED, named(n))),
+        };
+        if shows && !g.criteria.is_empty() {
+            self.events.goals(self.id, &g);
         }
         drop(g);
         res.mutated |= changed;
@@ -717,7 +801,7 @@ impl Exec<'_> {
         }
         let head = format!("exit {}{}{}{}", r.exit, if hidden.is_some() { " (only of what came last in the pipe: what came before it failed)" } else { "" }, if r.timed_out { " (timed out)" } else { "" },
                            if files_changed { " · files changed" } else { "" });
-        self.act(tag, cmd, r.ok() && hidden.is_none(), &hidden.unwrap_or_else(|| head.clone()));
+        self.act(tag, cmd, r.ok() && hidden.is_none(), &hidden.or(goal).unwrap_or_else(|| head.clone()));
         // (a log too long to be shown: what it is made of says more than a hundred of its lines)
         let kinds = whole.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| chuck_tools::kinds::of(&t));
         res.feedback.push(format!("{} `{}` → {head}\n{}", if tag == "test" { "TEST" } else { "RAN" },
@@ -730,7 +814,10 @@ impl Exec<'_> {
             res.feedback.extend(kinds);
             res.feedback.push(format!("[all of that output: ```read {0}``` (a page at a time) or ```grep <pattern> {0}```]", p.display()));
         }
-        if hollow {
+        if let Some(f) = idle {
+            res.feedback.push(format!("[{f} never touches what you made: it would say the same with nothing there, so it proves nothing and doesn't count. Have it use the \
+                real thing (load it, call it, run it, open it) and look at what comes out]"));
+        } else if hollow {
             res.feedback.push(format!("[`{}` can't fail, so it proves nothing and doesn't count as a test — \
                 run the real tests, build, linter or the program itself]", clip(cmd, 80)));
         }

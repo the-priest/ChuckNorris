@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 900 tests in 128 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 990 tests in 132 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -62,8 +62,10 @@ in the last column makes them go on for hours.
 | [`narrow`](../crates/chuck-ui/tests/narrow.rs) | The window at 130 widths, up and down, with a job at work and the longest names in the row below the message box. | Everything fits, to the pixel. `vandal` *found:* between 560 and 605 it needed a few more | |
 | [`too_late`](../crates/chuck-tools/tests/too_late.rs) | Commands that begin in the very moment Chuck closes, again and again. | None of them outlives it. *It began with* `monkey`, on GitHub's slow computer | |
 | [`call`](../crates/chuck-ui/tests/call.rs) | A whole call with a voice that takes its time: an answer with lines across, lists and a table, notes on the way, a job that has to stop, and somebody who speaks into it. | Every sentence is read, once, in its turn, and it falls silent when you speak. *It began with* a call that read only the first part | |
+| [`along`](../crates/chuck-ui/tests/along.rs) | "Start the screen recording and solve the puzzle", said in a call; in the middle of the work somebody coughs, and then says "try slate instead". | The film is there and plays, he says what he is at while he does it, the word reaches the job at work, and the cough doesn't | |
 | [`rhythm`](../crates/chuck-voice/tests/rhythm.py), [`english`](../crates/chuck-voice/tests/english.py), [`cited`](../crates/chuck-voice/src/cited.rs) | Sentences of every kind, and a made-up voice that pauses in the wrong places; words and names that are said in two ways; about ninety ways to name a source. | A pause at every mark, as long as it should be, and none anywhere else; the right sounds; no source is read, and no word that isn't one is left out | |
 | [`moving`](../crates/chuck-runtime/tests/moving.rs), [`packed`](../crates/chuck-ui/tests/packed.rs) | Chuck is packed on one computer and brought in on another that has things of its own, twice, with keys and without, with wrong passwords, damaged files, and one made to do harm. Then all of it by hand in the window. | What was packed is there, what was there still is, no key can be read in the file, and nothing gained access or runs by itself | |
+| [`really`](../crates/chuck-runtime/tests/really.rs), [`done`](../crates/chuck-ui/tests/done.rs) | An AI that wants to be done: its check only prints "ok", the test in its way is gone, the button on its page does nothing, its calculator says that 1 and 2 are 12. | None of it is done before it works, and what nobody tried is told. The goals are ticked off one by one, and one that breaks again isn't reached. *It began with* a workout tracker that was "ready", and whose Add did nothing | |
 | [`goals`](../crates/chuck-ui/tests/goals.rs) | Goals of one word and of many lines, folded and unfolded, in a side as narrow as it goes. | Each is as high as its words, also where GTK reckons differently. *It began with* a picture of a tall empty box | |
 | [`gaps`](../crates/chuck-ui/tests/gaps.rs), [`wide`](../crates/chuck-ui/tests/wide.rs) | Measures every piece of a conversation in the real window, at several widths. | No holes, nothing cut off | |
 

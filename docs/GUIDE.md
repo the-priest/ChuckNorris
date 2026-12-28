@@ -41,10 +41,15 @@ Everything Chuck can do, and how. New here? The [README](../README.md) is the sh
 **"Done" is decided by code, and the model can't talk its way past it.** In a project:
 
 - nothing changes before it's written down what "done" means;
-- every point needs a real check with real output, run after the last change;
+- every point needs a real check with real output, run after the last change; one that never touches what was made doesn't count;
+- passing checks aren't enough: a page has to be opened and used, a program run, after its last change;
+- a test that was there before can't quietly be taken out, switched off or made weaker;
 - the result is compared with how the folder was, so changes made by any command count;
 - leftover TODOs and stubs block the finish;
 - running out of budget is never called done.
+
+**You see it coming.** The goals at the side are ticked off one after the other, in the moment each is reached, and one that breaks
+again loses its tick. A question gets an answer and nothing else: nothing is built for it, and nothing is "done".
 
 **Its answers are checked too.** Before you see one, Chuck holds it against what was really run and read. A link that
 leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked up, or "done" when the
@@ -122,7 +127,7 @@ doctor` names the one line for it. Until then "asks first" goes on without those
 
 | | |
 |---|---|
-| **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running; your screen, mouse and keyboard: it reads what stands where and clicks a button by its name |
+| **Your computer** | the shell, `sudo` (you're asked for the password, the AI never sees it), interactive programs in a real terminal, programs that keep running; your screen, mouse and keyboard: it reads what stands where and clicks a button by its name, and it can record the screen as a video |
 | **Files** | any text, also in old Windows encodings, which stay as they are; precise edits rather than rewrites. SQLite databases (and PostgreSQL and MySQL, by their address). PDFs, scans, photos and videos, which it looks at the way you would |
 | **Documents** | Word, Excel, PowerPoint and PDF, made finished: headings, tables, the numbers that matter large, real Office charts, and formulas it works out itself (dates, look-ups, loans, over a hundred functions), so it knows what the sheet says before you do. It changes a file you have without losing how it looks, translates one into the same layout, opens a locked one with the password you give it and can lock its own, and looks at the pages before it says they're done. No Office needed |
 | **PDF forms and pages** | fills in a form you were sent (it knows what each box is for), puts your signature and the date where they belong, takes pages out, turns them, puts them in order, joins files and scans into one. Protected and damaged files too, in any script. Nothing goes to a website for it |
@@ -135,7 +140,7 @@ doctor` names the one line for it. Until then "asks first" goes on without those
 | **Skills** | 169 how-tos built in, used by themselves, and as many more as you like: see below |
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month. Say the time as you would to a person: "in 2 weeks at 9", "friday at 3pm", "christmas eve at 18:00" |
-| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works and answers aloud. Sources, addresses and code stay on the screen. All on your machine |
+| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works, tells you what it is at and hears you all the while. Sources, addresses and code stay on the screen. All on your machine |
 | **Your services** | Notion, Todoist, Canva, GitLab, Stripe and whatever else has a tool server (MCP): see [below](#tool-servers) |
 
 <img src="../assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">
@@ -270,7 +275,7 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 | Ctrl+N · Ctrl+F | a new conversation · find an earlier one |
 | Alt+↑ · Alt+↓ | the conversation above, or below |
 | Ctrl+M | dictate: what you say is written into the box |
-| Ctrl+T | a hands-free talk: say it, hear the answer, go on |
+| Ctrl+T | a hands-free talk: say it, hear the answer, go on. You can speak to it while it works, too |
 | Ctrl and + · − · 0 | bigger text · smaller · as it was |
 | Ctrl+V | paste a picture, wherever the keyboard is |
 | Ctrl+, · F1 | settings · every command and key |

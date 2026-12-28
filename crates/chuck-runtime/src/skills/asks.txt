@@ -249,6 +249,9 @@ machine-learning: classify these pictures into cats and dogs
 mobile-app: make an android app for my shopping list
 frontend-design: make me a little web app to track my workouts
 -: make an app for my training plan
+-: make me a workout tracker
+-: build me a small workout timer
+-: make me a mortgage calculator
 -: write a bot that answers my email
 -: build a tool to keep my recipes and plan meals
 training-plan: make me a training plan, i want to run a marathon

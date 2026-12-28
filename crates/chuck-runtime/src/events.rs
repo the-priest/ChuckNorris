@@ -34,6 +34,9 @@ pub enum Event {
     /// (`Said` brings the whole, once the reply is in. None at all: what
     /// was written doesn't count, it goes away.)
     Typing { id: AgentId, text: String },
+    /// The words it means to close the job with, as it writes them: not shown (it isn't done before the checks say so), but
+    /// a voice can get ready for them.
+    Closing { id: AgentId, text: String },
     /// What it thinks, as it thinks it: for how long by now, and the newest of it. `done`: it is over, and `text` is as
     /// much of it as is worth reading again.
     Thinking { id: AgentId, secs: u64, text: String, done: bool },
@@ -117,6 +120,11 @@ pub struct Video {
 pub struct Events(pub Option<Sender<Event>>);
 
 impl Events {
+    /// The goals, as they stand now.
+    pub fn goals(&self, id: AgentId, g: &chuck_core::DoneGate) {
+        self.emit(Event::Gate { id, task: None, phase: g.phase.label().into(), unmet: g.check().iter().map(chuck_core::Unmet::describe).collect() });
+        self.emit(Event::Board { criteria: g.board().into_iter().map(|(c, ev)| (c.id.to_string(), c.text, c.verify, ev)).collect() });
+    }
     pub fn none() -> Events {
         Events(None)
     }

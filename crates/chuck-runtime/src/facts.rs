@@ -242,6 +242,24 @@ pub fn damaged(before: Option<&str>, after: &str) -> Option<String> {
         if bad.len() == 1 { "a line".into() } else { format!("{} lines", bad.len()) }, shown.join("\n"), if bad.len() > 5 { "\n…" } else { "" }))
 }
 
+/// Do they only want to know something? (`why is it slow?`, `can you give me some ideas`: yes. `can you fix it?`, `why is it slow? make it fast`: no.)
+pub fn only_asks(ask: &str) -> bool {
+    static ASKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\W*(?:(?:so|and|ok|okay|hey|hi|well|but|also|chuck|bro|man|please|pls)\b[, ]*)*(?:(?:can|could|(?:would|will) you)|(?P<open>what|whats|why|how|who|whos|when (?:is|are|was|were|did|does|do|will|can)|where|which|is|are|does|did|was|were|has|have (?:you|i|we|they)|should|would|will|am|any|tell me|explain|do (?:you|i|we|they)|give me|show me))\b").expect("valid regex"));
+    static WORK: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"(?i)\b(?:fix|make|build|create|install|uninstall|remove|delete|clean|set ?up|update|upgrade|change|write|add|move|rename|download|convert|sort|organi[sz]e|turn|open|play|start|stop|restart|connect|schedule|remind|send|draw",
+        r"|translate|put|free up|speed|repair|copy|back ?up|restore|enable|disable|configure|get rid|kill|close|save|edit|replace|merge|run|do (?:it|that|this|all)|finish|continue|record|print|scan|push|commit|deploy|release|undo|polish|improve|rewrite|refactor|implement|generate|design|code)\b")).expect("valid regex"));
+    let mut asked = false;
+    for s in ask.split(['.', '?', '!', '\n', ';']).map(str::trim).filter(|s| s.split_whitespace().count() > 1) {
+        match ASKED.captures(s) {
+            Some(c) if c.name("open").is_some() => asked = true,
+            Some(_) if !WORK.is_match(s) => asked = true,
+            // (what is only told beside it: "I have an old laptop")
+            None if !WORK.is_match(s) => {}
+            _ => return false,
+        }
+    }
+    asked
+}
+
 /// Does what is asked for change from one month to the next?
 pub fn changes(ask: &str) -> bool {
     CHANGES.is_match(ask) && !MAKES.is_match(ask)
@@ -527,6 +545,17 @@ mod tests {
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
         Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()], left: Vec::new(), tried: Vec::new() }
+    }
+
+    #[test]
+    fn a_question_is_told_from_work() {
+        for q in ["so can you give me some easy ways to earn money that you can do for me while im at work?", "why is my wifi so slow", "What's in this folder?", "how do I make money with this?", "I have an old laptop. Which Linux fits it?",
+                  "is the disk full?", "can you see why it gets hot?", "tell me what this project does", "which of these is better and why", "would it run on my old laptop?", "when does the shop close?", "have you seen this error before?"] {
+            assert!(only_asks(q), "{q}");
+        }
+        for w in ["can you fix my wifi?", "why is it slow? make it fast", "make me a tetris", "could you please install gimp", "clean up my downloads", "the sound is gone", "Can you see why and fix it", "tidy this", "what is wrong here. Fix it.", "would you clean this up?", "have a look and fix it", "when you're done, restart it", "will you please update everything?", "", "hello"] {
+            assert!(!only_asks(w), "{w}");
+        }
     }
 
     #[test]
