@@ -69,6 +69,12 @@ pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
         "check" => ("Checking the health of", if what.is_empty() { "this computer".into() } else { what.into() }, false),
         "screen" if what.starts_with("record") => (if what.contains("stop") { "Saving the recording" } else { "Starting to record the screen" }, String::new(), false),
         "screen" => ("Using the screen", String::new(), false),
+        "try" => match what.split_once(' ') {
+            Some(("start" | "run" | "open", c)) => ("Trying out", called(c), true),
+            _ if what.starts_with("again") => ("Doing all of it once more", String::new(), false),
+            _ if what.starts_with("inside") => ("Looking inside it", String::new(), false),
+            _ => ("Playing it", String::new(), false),
+        },
         "think" => ("Thinking it over", String::new(), false),
         "mail" => ("Looking in your mail", String::new(), false),
         "undo" => ("Putting back", what.into(), false),
@@ -329,6 +335,16 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "pull" => d("phone", "Copied from", arg, &exit(summary)),
         "check" => d("pulse", "Checked the health of", if arg.is_empty() { "this computer" } else { arg }, summary),
         "look" => d("eye", either("Looked at", "Couldn't look at"), arg, summary.trim_end_matches(", twelve moments of it in order")),
+        "try" => match first {
+            "start" | "run" | "open" => d("computer", "Tried out", &called(rest), if summary == "runs" { "it runs" } else { summary }),
+            "window" | "attach" => d("computer", "Tried out the window", rest, summary),
+            "again" | "replay" => d("computer", "Did all of it once more", "", if summary == "runs" { "it runs" } else { summary }),
+            "stop" | "end" | "close" => d("computer", "Closed what it tried out", "", ""),
+            "log" => d("terminal", "Read what it said", rest, summary),
+            "inside" | "stacks" | "why" => d("search", "Looked inside it", "", ""),
+            "report" => d("list", "Summed up how it ran", "", ""),
+            _ => d("computer", "Played it", "", if summary == "runs" { "it runs" } else { summary }),
+        },
         "screen" if ok && summary == "recording" => d("video", "Recording the screen", "", ""),
         "screen" if ok && summary.starts_with("recorded: ") => d("video", "Saved the recording:", &summary[10..], ""),
         "screen" if !ok && first == "record" => d("video", "Couldn't record the screen", "", summary),
@@ -489,9 +505,31 @@ pub fn plain(s: &str) -> String {
     s.replace("**", "").replace('`', "")
 }
 
+/// What a program is called, without how it is started: `python3 -u ~/g/game.py --fast 640x360` is `game.py`.
+pub fn called(cmd: &str) -> String {
+    let last = cmd.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or(cmd);
+    let last = last.rsplit(" && ").next().unwrap_or(last);
+    let name = |w: &str| w.trim_matches(['"', '\'']).trim_end_matches('/').rsplit('/').next().unwrap_or(w).to_string();
+    // (what starts another program, and what only sets something for it)
+    let starter = |n: &str| matches!(n, "env" | "exec" | "sh" | "bash" | "node" | "deno" | "bun" | "java" | "wine" | "mono" | "dotnet" | "ruby" | "perl" | "lua" | "love" | "cargo" | "npm" | "npx" | "run" | "start" | "uv" | "gamemoderun" | "mangohud" | "prime-run")
+        || n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').ends_with("python");
+    let words: Vec<&str> = last.split_whitespace().collect();
+    let real = |w: &&&str| !w.starts_with('-') && !(w.contains('=') && !w.starts_with(['/', '.']));
+    let first = words.iter().filter(real).map(|w| name(w)).find(|n| !starter(n));
+    first.filter(|n| !n.is_empty() && !matches!(n.as_str(), "." | "..")).unwrap_or_else(|| chuck_core::evidence::clip(last, 60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_goes_by_its_name() {
+        for (c, n) in [("/usr/bin/python3.12 /home/a/g/game.py 640x360 hidden", "game.py"), ("cd build && ./forty-two --windowed", "forty-two"), ("SDL_X=1 env wine 'Setup.exe'", "Setup.exe"),
+                       ("godot --path .", "godot"), ("cargo run --release", "cargo run --release"), ("npm start", "npm start"), ("love .", "love ."), ("node server.js", "server.js")] {
+            assert_eq!(called(c), n, "{c}");
+        }
+    }
 
     #[test]
     fn a_script_is_told_in_a_line() {

@@ -359,7 +359,7 @@ mod tests {
         }
         let d = Dots::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pictures/menu.png")).unwrap();
         let w = read(&d, &near).unwrap();
-        let s = crate::screen::Shot { path: near, width: d.w, height: d.h, scale: 1.0, words: w, read: true };
+        let s = crate::screen::Shot { path: near, width: d.w, height: d.h, scale: 1.0, words: w, read: true, view: Default::default() };
         for (t, x, y) in [("File", 19, 9), ("View", 162, 9), ("Document", 226, 9), ("Select Font...", 207, 34), ("Color Scheme", 211, 60), ("Line Numbers", 211, 85),
                           ("Menubar", 195, 111), ("Ctrl+M", 328, 111), ("Toolbar", 190, 136), ("Statusbar", 196, 161), ("Fullscreen", 199, 187), ("bread", 25, 112)] {
             let (a, b) = crate::screen::find(t, &s).unwrap_or_else(|e| panic!("{e}: {:#?}", s.words));

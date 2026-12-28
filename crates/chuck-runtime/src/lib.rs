@@ -42,6 +42,7 @@ mod second;
 mod given;
 mod unread;
 pub mod used;
+pub(crate) mod trial;
 pub mod skills;
 pub mod words;
 
@@ -443,6 +444,7 @@ impl Runtime {
         run.words.extend(resumed.iter().flat_map(|r| r.said.iter().cloned().chain(Some(job.ask.clone()))).chain(Some(pasted)).filter(|w| !w.trim().is_empty()));
         run.before = resumed.as_ref().map_or((0.0, 0), |r| (r.spent_usd, r.runs + 1));
         let outcome = run.run(&first, &history);
+        run.tried_enough();
         run.keep_known();
         let status = match &outcome {
             Outcome::Done { .. } | Outcome::Answered { .. } => 0,

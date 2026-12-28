@@ -537,6 +537,10 @@ pub struct Voice {
     gen: Arc<AtomicU64>,
     /// The newest speech that has ended (finished, or stopped).
     ended: Arc<AtomicU64>,
+    /// The newest speech that can be heard already.
+    heard: Arc<AtomicU64>,
+    /// This one ends with the sentence it is at.
+    enough: Arc<AtomicU64>,
     /// (held for a moment only: the window asks here)
     inner: Arc<Mutex<Inner>>,
     /// Kokoro is used by one reply at a time; so is the Veteran, who is only there once he is chosen.
@@ -713,9 +717,29 @@ impl Voice {
         self.hush();
     }
 
+    /// There is something newer to say than `gen`: it ends with the sentence it is at, or right here if nobody has heard any
+    /// of it yet.
+    pub fn enough(&self, gen: u64) {
+        if self.speaking(gen) {
+            self.enough.store(gen, Ordering::SeqCst);
+            if self.heard.load(Ordering::SeqCst) != gen {
+                self.stop();
+            }
+        }
+    }
+
+    /// This is said in a moment, just as it is: it is made ready.
+    pub fn prepare_all(&self, text: &str, p: &Prefs) {
+        self.make_ready(text, p, true);
+    }
+
     /// This much of a reply is written, and it will be read: the Veteran makes its first sentences ready meanwhile. (He takes
     /// about as long to make one as to say it: begun only when all is written, he would be silent for that long.)
     pub fn prepare(&self, so_far: &str, p: &Prefs) {
+        self.make_ready(so_far, p, false);
+    }
+
+    fn make_ready(&self, so_far: &str, p: &Prefs, all: bool) {
         if self.engine_for(p) != Some("veteran") || crate::tongue::of(so_far).is_none_or(|l| l.0 != "en") {
             return;
         }
@@ -724,7 +748,7 @@ impl Voice {
         // (the last one may still change with what comes)
         let new: Vec<String> = {
             let mut early = self.early.lock().unwrap();
-            let new: Vec<String> = pieces.iter().take(pieces.len().saturating_sub(1).min(AHEAD)).map(|q| q.text.clone())
+            let new: Vec<String> = pieces.iter().take(pieces.len().saturating_sub(usize::from(!all)).min(AHEAD)).map(|q| q.text.clone())
                 .filter(|t| !early.iter().any(|e| e.0 == *t && e.1 == p.speed)).collect();
             early.extend(new.iter().map(|t| (t.clone(), p.speed, None)));
             let old = early.len().saturating_sub(2 * AHEAD);
@@ -1039,7 +1063,9 @@ impl Voice {
             }
         };
         let (mut spoken, mut broke) = (0, false);
-        'all: while current() && spoken < pieces.len() {
+        // (something newer is to be said: not in the middle of a sentence, though)
+        let enough = |spoken: usize| spoken > 0 && !pieces[spoken - 1].mid && self.enough.load(Ordering::SeqCst) == gen;
+        'all: while current() && spoken < pieces.len() && !enough(spoken) {
             let here = &pieces[spoken];
             while made.is_empty() {
                 match get(&mut made, Duration::from_millis(200)) {
@@ -1082,6 +1108,7 @@ impl Voice {
             }
             let mut pcm = made.pop_front().unwrap();
             pcm.extend_from_slice(&silence(here.pause / speed.max(0.5)));
+            self.heard.fetch_max(gen, Ordering::SeqCst);
             if !stream.write(&player, &pcm, &current) {
                 if current() {
                     broke = true;
@@ -1093,7 +1120,7 @@ impl Voice {
             }
             spoken += 1;
         }
-        broke |= spoken < pieces.len() && self.down(old);
+        broke |= spoken < pieces.len() && !enough(spoken) && self.down(old);
         stream.finish(&current);
         drop(rx);
         if let Ok(h) = producer {
@@ -1131,6 +1158,7 @@ impl Voice {
     fn speak_files(&self, pieces: &[Piece], gen: u64, p: &Prefs, engine: &str, lang: &'static str) {
         let current = || self.gen.load(Ordering::SeqCst) == gen;
         let (tx, rx) = sync_channel::<(Option<PathBuf>, f64)>(2);
+        let mids: Vec<bool> = pieces.iter().map(|q| q.mid).collect();
         let (p2, engine2, pieces) = (p.clone(), engine.to_string(), pieces.to_vec());
         let g = self.gen.clone();
         let producer = std::thread::Builder::new().name("synth".into()).spawn(move || {
@@ -1146,9 +1174,12 @@ impl Voice {
                 }
             }
         });
-        while current() {
+        let mut mids = mids.into_iter();
+        let mut enough = false;
+        while current() && !enough {
             match rx.recv_timeout(Duration::from_secs(120)) {
                 Ok((Some(wav), pause)) => {
+                    self.heard.fetch_max(gen, Ordering::SeqCst);
                     play_wav(&wav, &current);
                     let _ = std::fs::remove_file(&wav);
                     // starting the player again is part of the pause
@@ -1156,8 +1187,9 @@ impl Voice {
                     while current() && Instant::now() < until {
                         std::thread::sleep(Duration::from_millis(20));
                     }
+                    enough = !mids.next().unwrap_or(false) && self.enough.load(Ordering::SeqCst) == gen;
                 }
-                Ok((None, _)) => continue, // one piece failed: skip it, speak the rest
+                Ok((None, _)) => { mids.next(); continue } // one piece failed: skip it, speak the rest
                 Err(_) => break,
             }
         }

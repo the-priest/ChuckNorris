@@ -340,6 +340,9 @@ fn go_on(w: &gtk::Widget, was: &Part, now: &Part) -> bool {
                     }
                     grid.attach(&cell(v, c, false, &shape), c as i32, r as i32 + 2, 1, 1);
                 }
+                if r + 1 < y.len() {
+                    under_row(&grid, r, &shape);
+                }
             }
             true
         }
@@ -397,6 +400,15 @@ struct Columns {
     wide: bool,
     /// So few and short that they always fit.
     slim: bool,
+}
+
+/// A hairline under a row of a table: it leads the eye from its name to its last number.
+fn under_row(grid: &gtk::Grid, r: usize, shape: &Columns) {
+    let line = gtk::Separator::new(gtk::Orientation::Horizontal);
+    line.add_css_class("md-row-rule");
+    line.set_valign(gtk::Align::End);
+    line.set_can_target(false);
+    grid.attach(&line, 0, r as i32 + 2, shape.cols.len() as i32, 1);
 }
 
 fn columns(head: &[String], rows: &[Vec<String>], lean: &[chuck_core::Lean]) -> Columns {
@@ -506,6 +518,9 @@ fn widget(p: &Part) -> gtk::Widget {
                 for (c, v) in row.iter().enumerate() {
                     grid.attach(&cell(v, c, false, &shape), c as i32, r as i32 + 2, 1, 1);
                 }
+                if r + 1 < rows.len() {
+                    under_row(&grid, r, &shape);
+                }
             }
             // framed, as wide as it needs up to the chat's width (long cells wrap)
             let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -537,7 +552,7 @@ fn heading(kind: &str) -> (String, String) {
 /// The picture beside a card's name.
 fn card_icon(title: &str, class: &str) -> &'static str {
     let t = title.to_lowercase();
-    let named = [("health", "pulse"), ("picture", "image"), ("video", "video"), ("page", "globe"), ("remind", "bell"), ("schedul", "clock"),
+    let named = [("health", "pulse"), ("tried", "computer"), ("picture", "image"), ("video", "video"), ("page", "globe"), ("remind", "bell"), ("schedul", "clock"),
                  ("watcher", "eye"), ("key", "key"), ("password", "key"), ("command", "list"), ("back to", "undo"), ("rewound", "undo"),
                  ("connected", "plug"), ("not finished", "pause"), ("stopped", "pause")];
     named.iter().find(|n| t.contains(n.0)).map(|n| n.1).unwrap_or(match class {
@@ -586,7 +601,7 @@ pub(super) fn card(kind: &str, class: &str) -> (gtk::Box, gtk::Box, gtk::Box) {
 pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let n = b.errors.len();
     let missed: Vec<&String> = b.steps.iter().filter(|s| s.contains(": FAILED")).collect();
-    let (c, body, _foot) = card(&format!("Looked at the page · {}×{}, {:.1} s", b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() || !missed.is_empty() { "gap-card" } else { "info-card" });
+    let (c, body, _foot) = card(&format!("{} · {}×{}, {:.1} s", if b.engine == "tried-out" { "Tried it out" } else { "Looked at the page" }, b.size.0, b.size.1, b.ms as f64 / 1000.0), if n > 0 || !b.failed.is_empty() || !missed.is_empty() { "gap-card" } else { "info-card" });
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let of = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
     let chip = label(&if n > 0 { of(n, "error") } else if !missed.is_empty() { format!("{} didn't work", of(missed.len(), "step")) } else { "no errors".into() },
@@ -597,7 +612,7 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
     let what = label(&one_line(if b.title.is_empty() { &b.url } else { &b.title }, 300), &["card-why"]);
     what.set_wrap(false);
     what.set_ellipsize(pango::EllipsizeMode::Middle);
-    what.set_tooltip_text(Some(&crate::shown(&format!("{}{}", b.url, if b.engine.is_empty() { String::new() } else { format!("\nin {}", b.engine) }))));
+    what.set_tooltip_text(Some(&crate::shown(&format!("{}{}", b.url, if b.engine.is_empty() || b.engine == "tried-out" { String::new() } else { format!("\nin {}", b.engine) }))));
     top.append(&what);
     body.append(&top);
     for e in b.errors.iter().take(5).chain(missed.into_iter().take(3)) {
@@ -632,9 +647,9 @@ pub(super) fn browser_card(b: &chat::Browsed) -> gtk::Box {
         e.set_child(&inner);
         e
     };
-    for (name, items) in [("JS errors", &b.errors), ("Failed requests", &b.failed), ("Warnings", &b.warnings),
+    for (name, items) in [(if b.engine == "tried-out" { "Trouble" } else { "JS errors" }, &b.errors), ("Failed requests", &b.failed), ("Warnings", &b.warnings),
                           ("Actions", &b.steps), ("Not allowed to reach", &b.refused)] {
-        if !items.is_empty() && !(name == "JS errors" && items.len() <= 5) {
+        if !items.is_empty() && !(matches!(name, "JS errors" | "Trouble") && items.len() <= 5) {
             body.append(&more(format!("{name} ({})", items.len()), items));
         }
     }

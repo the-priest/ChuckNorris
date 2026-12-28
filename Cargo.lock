@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "chuck"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-code",
  "chuck-core",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-code"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-tools",
  "fancy-regex",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-core"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "regex",
  "serde",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-daemon"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-sandbox",
  "chuck-store",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-device"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-daemon",
  "chuck-office",
@@ -242,11 +242,12 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "x11rb",
 ]
 
 [[package]]
 name = "chuck-mail"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "base64",
  "chuck-web",
@@ -259,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-mcp"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "base64",
  "chuck-model",
@@ -274,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-model"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "base64",
  "serde",
@@ -285,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-office"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "aes",
  "argon2",
@@ -300,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-runtime"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "aes",
  "argon2",
@@ -330,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-sandbox"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-tools",
  "fancy-regex",
@@ -341,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-store"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "fancy-regex",
  "hex",
@@ -356,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-tools"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chardetng",
  "chuck-office",
@@ -372,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-ui"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-code",
  "chuck-core",
@@ -396,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-voice"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "chuck-core",
  "chuck-model",
@@ -411,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-web"
-version = "19.27.0"
+version = "19.28.0"
 dependencies = [
  "base64",
  "chuck-model",
@@ -523,6 +524,16 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "fancy-regex"
@@ -698,6 +709,16 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link",
 ]
 
 [[package]]
@@ -1113,6 +1134,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1345,6 +1372,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustix"
+version = "1.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1929,6 +1969,23 @@ checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "x11rb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
+dependencies = [
+ "gethostname",
+ "rustix",
+ "x11rb-protocol",
+]
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
 name = "zeroize"

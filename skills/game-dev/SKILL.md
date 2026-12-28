@@ -56,4 +56,4 @@ One palette of 8 to 16 colours, one size of pixels, shapes that can be told apar
 
 ## Try it
 
-Play it yourself in ```browse``` or ```screen```: start, lose, win, pause, small window, keys held, tab changed, touch. Steady 60 frames? High score still there after reloading? Then let **somebody else** play and say nothing: where do they get stuck, when do they smile?
+Play it yourself, in ```browse``` or with ```try start <command>``` (it tells frames a second, leaks and crashes, too): start, lose, win, pause, small window, keys held, tab changed, touch. Steady 60 frames? High score still there after reloading? Then let **somebody else** play and say nothing: where do they get stuck, when do they smile?

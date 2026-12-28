@@ -62,6 +62,8 @@ pub struct Program {
     pub(crate) terminal: bool,
     /// Where its output was when it was last typed to: what a wait looks from.
     pub(crate) since: AtomicUsize,
+    /// It is being tried out (see [`crate::trial`]).
+    pub(crate) trial: Option<Arc<crate::trial::Trial>>,
 }
 
 impl Program {
@@ -192,7 +194,7 @@ mod tests {
 
     fn one(says: &str) -> Program {
         let p = Program { cmd: "serve".into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(std::sync::mpsc::channel().0), line: Mutex::default(),
-                          terminal: false, since: AtomicUsize::new(0) };
+                          terminal: false, since: AtomicUsize::new(0), trial: None };
         p.log.lock().unwrap().push(says);
         p
     }

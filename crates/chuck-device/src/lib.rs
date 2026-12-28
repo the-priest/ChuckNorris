@@ -15,6 +15,7 @@ pub mod kit;
 mod letters;
 pub mod look;
 pub mod reach;
+pub mod desk;
 pub mod record;
 pub mod screen;
 pub mod smaller;

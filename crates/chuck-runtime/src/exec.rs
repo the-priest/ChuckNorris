@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const LEAD_TAGS: &[&str] = &["read", "grep", "glob", "map", "find", "def", "refs", "rename", "bash", "sh", "pc", "test", "search",
-    "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill",
+    "fetch", "images", "videos", "mcp", "browse", "folder", "team", "devices", "on", "push", "pull", "check", "screen", "try", "look", "bg", "plan", "skill",
     "draw", "secret", "think", "routine", "recall", "mail", "calendar", "hear", "say", "review", "undo", "remember", "forget", "remind", "daemon", "criteria", "done", "ask", "snag"];
 /// What a call to a tool there is none of gets back.
 pub fn no_such_tool(name: &str, tags: &[&str]) -> String {
@@ -88,7 +88,7 @@ pub(crate) const LOGINS: &str = "it holds your logins (keys, passwords), and wha
 /// (in a ```look``` Chuck adds itself: shown only if that costs nothing to speak of)
 pub(crate) const MADE: &str = "made";
 
-const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
+const IN_ORDER: &[&str] = &["devices", "on", "push", "pull", "check", "screen", "try", "look", "bg", "plan", "skill", "browse", "draw", "secret", "think",
                          "routine", "recall", "mail", "calendar", "hear", "say", "undo"];
 
 /// How the lead runs one of them. Returns what the model reads.

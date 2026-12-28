@@ -33,16 +33,27 @@ pub(super) fn get_ready(st: &State, s: &Settings) {
 }
 
 /// An answer is being written, so far this: a voice that takes its time makes the beginning ready.
-pub(super) fn ahead(st: &mut State, text: &str) {
+pub(super) fn ahead(st: &mut State, text: &str, closing: bool) {
     // (looked at now and then, and only at the beginning: that is all it takes)
     if text.len() < st.read_ahead {
         st.read_ahead = 0;
     }
-    if text.len() > 2500 || text.len() < st.read_ahead + 80 {
+    if text.len() > 2500 || !closing && text.len() < st.read_ahead + if st.aloud() { 30 } else { 80 } {
         return;
     }
     st.read_ahead = text.len();
     let s = Settings::load();
+    // (in a talk it is short what is said on the way, and it is said soon)
+    if st.aloud() && !st.answers_you() && st.running.is_some() && !closing && aloud::a_word_on_the_way(text) {
+        let brief = chuck_voice::clean::brief(text, false);
+        if !brief.is_empty() {
+            st.voice.prepare_all(&brief, &chuck_voice::Prefs::from(&s));
+        }
+        // (one that gets longer may well be the answer)
+        if text.len() < 220 {
+            return;
+        }
+    }
     if will_speak(st, &s) {
         st.voice.prepare(text, &chuck_voice::Prefs::from(&s));
     }

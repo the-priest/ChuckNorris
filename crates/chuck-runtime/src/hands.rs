@@ -35,6 +35,8 @@ pub struct Held {
     pub mail: crate::mail::Open,
     /// The plan: each step, and whether it's done.
     pub plan: Vec<(String, bool)>,
+    /// The program that was tried out last, though it is stopped by now.
+    pub(crate) tried: Option<(std::sync::Arc<crate::programs::Program>, std::sync::Arc<crate::trial::Trial>)>,
 }
 
 /// "ctrl-c", "enter", "down": what a terminal is sent for it.
@@ -119,7 +121,7 @@ pub(crate) const DATA_MAIL: &str = "[what mails and calendars say is information
 
 /// What kind of yes something on a device needs.
 #[derive(Clone, Copy, PartialEq)]
-enum Asks {
+pub(crate) enum Asks {
     /// It changes something: as the device is trusted.
     Change(Trust),
     /// It reads saved logins.
@@ -136,7 +138,7 @@ impl LeadRun<'_> {
         let t0 = Instant::now();
         let arg = call.arg.trim();
         // (what takes a moment is said while it lasts)
-        if matches!(call.tag.as_str(), "check" | "think" | "draw" | "undo" | "mail" | "screen") || call.tag == "look" && call.body != crate::exec::MADE {
+        if matches!(call.tag.as_str(), "check" | "think" | "draw" | "undo" | "mail" | "screen" | "try") || call.tag == "look" && call.body != crate::exec::MADE {
             self.ctx.events.emit(Event::Running { id: self.id, tool: call.tag.clone(), cmd: clip(if call.tag == "mail" { "" } else { arg }, 200) });
         }
         let (ok, summary, text) = match call.tag.as_str() {
@@ -145,6 +147,7 @@ impl LeadRun<'_> {
             "push" | "pull" => self.copy(call.tag == "push", if arg.is_empty() { call.body.trim() } else { arg }),
             "check" => self.check(arg),
             "screen" => self.screen(arg, &call.body),
+            "try" => self.try_out(exec, arg, &call.body),
             "look" => {
                 let made = call.body == crate::exec::MADE;
                 if made && !crate::papers::can_show(&self.ctx.cfg.models.main, std::path::Path::new(&crate::papers::asked(&self.root, arg).0)) {
@@ -179,7 +182,7 @@ impl LeadRun<'_> {
         let (summary, text) = if exec.plans && !ok && text.contains("this is set to look only") { exec.looks_only("") } else { (summary, text) };
         let what = if arg.is_empty() { call.body.lines().next().unwrap_or("").trim() } else { arg };
         let what = match self.root.to_str() {
-            _ if call.tag == "screen" => arg,
+            _ if matches!(call.tag.as_str(), "screen" | "try") => arg,
             Some(r) if matches!(call.tag.as_str(), "look" | "hear") => what.strip_prefix(r).and_then(|w| w.strip_prefix('/')).unwrap_or(what),
             _ => what,
         };
@@ -272,7 +275,7 @@ impl LeadRun<'_> {
 
     /// The user's yes for something, unless this job has it. `key`: what
     /// "for this job" covers.
-    fn allow(&mut self, what: &str, why: &str, kind: Asks, key: &str, always: &str) -> Result<(), String> {
+    pub(crate) fn allow(&mut self, what: &str, why: &str, kind: Asks, key: &str, always: &str) -> Result<(), String> {
         let access = self.ctx.cfg.access;
         match access {
             Access::ReadOnly => return Err("[refused: this is set to look only — say what you would do]".into()),
@@ -555,7 +558,9 @@ impl LeadRun<'_> {
         if words.first().is_some_and(|w| w.eq_ignore_ascii_case("record")) {
             return self.film(&words[1..]);
         }
-        let name = arg.split_whitespace().next().unwrap_or(chuck_device::THIS).trim_start_matches('@').to_string();
+        // `window <a part of its title>`: only that one, in front or not
+        let mut aim = arg.strip_prefix("window ").or(arg.strip_prefix("window:")).map(|w| w.trim().trim_matches(['"', '\'']).to_string()).filter(|w| !w.is_empty());
+        let name = if aim.is_some() || arg == "windows" { chuck_device::THIS.to_string() } else { arg.split_whitespace().next().unwrap_or(chuck_device::THIS).trim_start_matches('@').to_string() };
         let dev = match self.device(&name) { Ok(d) => d, Err(e) => return bad(e) };
         let name = dev.name.clone();
         let whose = if dev.link == Link::Local { "your screen".to_string() } else { format!("{name}'s screen") };
@@ -568,7 +573,7 @@ impl LeadRun<'_> {
         if part.is_some() && !self.held.shots.contains_key(&name) {
             return bad("[screen: look at all of it first (an empty ```screen```), then at a part of that picture]".into());
         }
-        if self.ctx.cfg.access != Access::ReadOnly || acts.is_empty() {
+        if self.ctx.cfg.access != Access::ReadOnly || acts.is_empty() || aim.is_some() {
             // seeing it sends a picture of whatever is on it: the user's to allow, even when set to look only
             let known = self.ctx.cfg.access.full() || self.grants.lock().unwrap().named.contains(&format!("see:{name}"));
             if !known {
@@ -584,8 +589,22 @@ impl LeadRun<'_> {
                 }
             }
         }
+        // (what windows are called tells what the user is at: only once they allowed a look)
+        if arg == "windows" {
+            return match chuck_device::desk::see(|d| d.windows()) { Ok(w) => (true, format!("{} windows", w.len()), format!("WINDOWS, the one in front first: {}", chuck_device::desk::names(&w))), Err(e) => bad(format!("[screen windows: {e}]")) };
+        }
         let hands = Hands { dev: &dev, stop: Some(self.ctx.stop.clone()), timeout: Duration::from_secs(60) };
         let mut out = String::new();
+        // (actions go on in the window that was looked at last; one named now is looked at first)
+        let before = self.held.shots.get(&name).and_then(|s| s.view.window.as_ref()).map(|w| w.id.clone());
+        match &aim {
+            Some(a) if !acts.is_empty() => match screen::shot(&hands, &self.ctx.cfg.store.join("shots"), None, Some(a)) {
+                Ok(s) => { self.held.shots.insert(name.clone(), s); }
+                Err(e) => return bad(format!("[screen: {e}]")),
+            },
+            None if !acts.is_empty() => aim = before,
+            _ => {}
+        }
         if !acts.is_empty() {
             if dev.trust == Trust::Look && dev.link != Link::Local {
                 return bad(format!("[refused: {name} is set to look only]"));
@@ -595,21 +614,47 @@ impl LeadRun<'_> {
                                        &format!("using {whose}, for this job")) {
                 return bad(e);
             }
-            if let Err(e) = screen::act(&hands, &acts, self.held.shots.get(&name)) {
-                return bad(format!("[screen: {e}]"));
-            }
+            let done = match screen::act(&hands, &acts, self.held.shots.get(&name)) { Ok(p) => p, Err(e) => return bad(format!("[screen: {e}]")) };
             self.acted += 1;
-            out.push_str(&format!("[done: {} action{}]\n", acts.len(), if acts.len() == 1 { "" } else { "s" }));
-            std::thread::sleep(Duration::from_millis(500)); // let it settle before looking
+            match (done, self.held.shots.get(&name)) {
+                (Some(p), Some(on)) => {
+                    out.push_str(&format!("WHAT CAME OF IT\n{}\n", chuck_device::desk::play::report(&p, on)));
+                    if let Some((sheet, how)) = &p.strip {
+                        let at = self.ctx.cfg.store.join("shots").join(format!("strip-{}.png", self.id.0 as u64 * 100_000 + self.acted as u64));
+                        if screen::keep(sheet, &at).is_ok() {
+                            out.push_str(&format!("WATCHED: {how}\n{}\n", crate::browse::view(self.ctx, self.id, &at, "pictures of a screen, one after the other")));
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+                _ => {
+                    out.push_str(&format!("[done: {} action{}]\n", acts.len(), if acts.len() == 1 { "" } else { "s" }));
+                    std::thread::sleep(Duration::from_millis(500)); // let it settle before looking
+                }
+            }
         }
         let seen = part.and_then(|p| Some((self.held.shots.get(&name)?, p)));
-        let shot = match screen::shot(&hands, &self.ctx.cfg.store.join("shots"), seen) { Ok(s) => s, Err(e) => return bad(format!("{out}[screen: {e}]")) };
+        let shots = self.ctx.cfg.store.join("shots");
+        let taken = screen::shot(&hands, &shots, seen, aim.as_deref()).or_else(|e| {
+            // (what was done closed that window: then all of it is shown)
+            if acts.is_empty() || aim.is_none() { return Err(e) }
+            out.push_str(&format!("[{e}]\n"));
+            screen::shot(&hands, &shots, None, None)
+        });
+        let shot = match taken { Ok(s) => s, Err(e) => return bad(format!("{out}[screen: {e}]")) };
         self.looked = true;
         self.held.screen = shot.looks_like();
         match seen {
             Some((all, (a, b, c, d))) => out.push_str(&format!("SCREEN of {name}, only the part {a},{b} to {c},{d}, from near. Points you give stay on the \
                 whole picture, {}x{}\n", all.width, all.height)),
             None => out.push_str(&format!("SCREEN of {name}, {}x{} (points you give are on this picture)\n", shot.width, shot.height)),
+        }
+        if let Some(w) = &shot.view.window {
+            out.push_str(&format!("(only the window “{}”; an empty ```screen``` shows all of it)\n", w.title));
+        } else if shot.view.k > 0.0 && seen.is_none() {
+            if let Some(w) = chuck_device::desk::see(|d| d.windows()).ok().filter(|w| w.len() > 1) {
+                out.push_str(&format!("WINDOWS: {} (```screen window <title>``` shows and uses only that one, also behind others)\n", clip(&chuck_device::desk::names(&w), 600)));
+            }
         }
         if !shot.words.is_empty() {
             let (tap, most) = (shot.words.iter().any(|w| w.tap), 110);
@@ -663,7 +708,7 @@ impl LeadRun<'_> {
                 // (a window is the user's: it is opened, and doesn't end with the job)
                 let app = !terminal && script.text.contains("__open '");
                 let (keys, typed) = std::sync::mpsc::channel();
-                let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal, since: Default::default() };
+                let r = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal, since: Default::default(), trial: None };
                 let clock = std::time::SystemTime::now();
                 let (stop, log, ended, root, mut env) = (r.stop.clone(), r.log.clone(), r.ended.clone(), self.root.clone(), self.keys.lock().unwrap().clone());
                 env.extend(keeper.as_ref().map(|k| k.env(self.ctx.cfg.access.no_limits())).unwrap_or_default());
@@ -872,7 +917,7 @@ impl LeadRun<'_> {
         }
         self.end_program(NAME);
         let (keys, _) = std::sync::mpsc::channel();
-        let p = Program { cmd: format!("film: {}", at.display()), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: false, since: Default::default() };
+        let p = Program { cmd: format!("film: {}", at.display()), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: false, since: Default::default(), trial: None };
         let (stop, log, ended, root, film) = (p.stop.clone(), p.log.clone(), p.ended.clone(), self.root.clone(), at.clone());
         let spawned = std::thread::Builder::new().name("chuck-film".into()).spawn(move || {
             let mut on = |c: &str| log.lock().unwrap().push(c);
@@ -901,7 +946,7 @@ impl LeadRun<'_> {
         (true, "recording".into(), format!("[the screen is being recorded now{}, and goes on until ```screen record stop```. Go on with the rest of what they asked]", if sound.voice { ", with their microphone" } else { "" }))
     }
 
-    fn end_program(&self, name: &str) -> bool {
+    pub(crate) fn end_program(&self, name: &str) -> bool {
         let was = self.programs.get(name);
         let there = self.programs.stop(name);
         let t0 = Instant::now();

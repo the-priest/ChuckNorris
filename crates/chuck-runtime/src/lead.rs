@@ -89,6 +89,8 @@ pub struct LeadRun<'a> {
     /// looked at or verified after the last of them.
     pub(crate) acted: u32,
     pub(crate) looked: bool,
+    /// It was told how a program is played on its stage.
+    pub(crate) told_try: bool,
     /// What was refused.
     pub(crate) refused: Vec<String>,
     /// Devices, screens, things left running, the plan.
@@ -364,7 +366,7 @@ impl<'a> LeadRun<'a> {
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
-                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, on_the_phone: false, planning: false, saved: false, thread: String::new(),
+                  first: String::new(), before: (0.0, 0), acted: 0, looked: false, told_try: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, on_the_phone: false, planning: false, saved: false, thread: String::new(),
                   words: Vec::new(), asked_plan: false, asked_use: 0, untried: Vec::new(), slow_checks: Default::default(), unticked: 0, ran_here: 0, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
     }
 

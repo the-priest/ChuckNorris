@@ -59,6 +59,7 @@ pub(crate) fn tag_for(name: &str, tags: &[&str]) -> Option<String> {
         ("done", &["finish", "complete", "task_complete", "job_done", "finish_job", "attempt_completion", "final_answer", "submit"]),
         ("pc", &["system", "host", "computer_shell", "run_on_pc"]),
         ("screen", &["screenshot", "take_screenshot", "computer", "computer_use", "desktop"]),
+        ("try", &["try_out", "playtest", "play_test", "run_game", "test_game", "debug_run"]),
         ("mail", &["email", "emails", "read_mail", "read_email", "gmail", "inbox", "search_email", "search_emails"]),
         ("calendar", &["events", "agenda", "get_calendar", "calendar_events", "schedule_events"]),
         ("hear", &["transcribe", "transcribe_audio", "transcription", "speech_to_text", "listen", "whisper", "subtitles", "stt"]),
@@ -247,7 +248,7 @@ pub(crate) fn block(tag: &str, p: &Params) -> Option<String> {
             let body = as_lines(tag, &body, list);
             let body = match p.get(&["options"]).filter(|_| tag == "ask" && !list) { Some(o) => format!("{}\n{}", body.trim_end(), as_lines(tag, &o, true)), None => body };
             if arg.trim().is_empty() && body.trim().is_empty() {
-                if matches!(tag, "map" | "devices" | "check" | "screen" | "mail" | "calendar") {
+                if matches!(tag, "map" | "devices" | "check" | "screen" | "try" | "mail" | "calendar") {
                     return Some(format!("```{tag}```")); // those that need nothing
                 }
                 return p.only().map(|v| with_body("", &v));
@@ -436,13 +437,13 @@ fn tag_calls(text: &str, tags: &[&str]) -> (String, usize) {
         let parts = if attrs.is_empty() { crate::foreign::children(&body).filter(|p| p.iter().all(|(k, _)| PARTS.contains(&k.as_str()))) } else { None };
         let body = if let Some(p) = parts { params.extend(p); String::new() } else { body };
         let bare = if params.is_empty() { attrs.to_string() } else { String::new() };
-        if bare.is_empty() && params.is_empty() && body.trim().is_empty() && !matches!(tag.as_str(), "map" | "devices" | "check" | "screen" | "mail" | "calendar") {
+        if bare.is_empty() && params.is_empty() && body.trim().is_empty() && !matches!(tag.as_str(), "map" | "devices" | "check" | "screen" | "try" | "mail" | "calendar") {
             continue; // `<read>` alone says nothing to run
         }
         let b = if params.is_empty() {
             // `<tag arg>body</tag>`: the argument line and the body, as a block has them
             let (arg, body) = if bare.is_empty() && !body.contains('\n')
-                && !matches!(tag.as_str(), "bash" | "sh" | "pc" | "write" | "append" | "edit" | "patch" | "submit" | "done" | "team" | "on" | "screen" | "plan" | "calendar") {
+                && !matches!(tag.as_str(), "bash" | "sh" | "pc" | "write" | "append" | "edit" | "patch" | "submit" | "done" | "team" | "on" | "screen" | "try" | "plan" | "calendar") {
                 (body.trim().to_string(), String::new())
             } else {
                 (bare, body)

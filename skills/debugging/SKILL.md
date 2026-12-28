@@ -19,7 +19,7 @@ This is most of the work. You need one command that goes red on *this* bug, and 
 
 1. a failing test at whatever level reaches it, or else
 2. a request with `curl`, a call of the program with a fixed input, a small script that calls the one function,
-3. ```browse``` steps for something on a page,
+3. ```browse``` steps for something on a page, ```try start <command>``` for a game or a program with a window (```try again``` does the same inputs once more),
 4. a recorded request, log or file played back,
 5. the old version against the new one with the same input; `git bisect run <command>` when it used to work,
 6. a loop with random input, for "sometimes wrong".

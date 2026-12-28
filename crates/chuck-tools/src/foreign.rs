@@ -1390,6 +1390,8 @@ fn below(body: &str, tags: &[&str]) -> Option<(String, bool, bool)> {
         "remind" | "routine" | "daemon" => arg.contains(':'),
         "check" | "map" | "screen" | "mail" | "calendar" if arg.is_empty() && !more => true,
         "screen" => more && ["click", "type", "press", "double", "right", "move", "drag", "scroll", "wait", "zoom"].iter().any(|w| rest.trim_start().starts_with(w)),
+        "try" => matches!(first, "start" | "log" | "window") && words > 1 || !more && matches!(arg, "again" | "inside" | "report" | "stop")
+            || more && ["click", "type", "press", "hold", "down", "look", "until", "watch", "when", "wild", "wait", "drag"].iter().any(|w| rest.trim_start().starts_with(w)),
         "mail" => arg.starts_with('#') || matches!(first, "write" | "save") || arg.contains("from:") || arg.contains("subject:"),
         "calendar" => first == "add" && more || first == "next",
         "plan" | "team" => arg.is_empty() && more && listed || tag == "plan" && first == "done",

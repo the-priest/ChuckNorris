@@ -904,7 +904,7 @@ pub(super) fn refresh_devices(st: &State, shared: &Shared) {
     let rows: Vec<_> = st.devices.iter().map(|d| {
         let what = if d.name == chuck_device::THIS { "Not checked yet".to_string() } else {
             format!("{} · {}", if d.about.is_empty() { d.os.label().to_string() } else { d.about.clone() }, d.via()) };
-        let last = st.health.get(&d.name).map(|r| (r.count(Level::Bad) == 0, found(r.count(Level::Bad), r.count(Level::Warn), &crate::when(&r.when))));
+        let last = st.health.get(&d.name).map(|r| (match (r.count(Level::Bad), r.count(Level::Warn)) { (0, 0) => "dot-done", (0, _) => "dot-warn", _ => "dot-fail" }, found(r.count(Level::Bad), r.count(Level::Warn), &crate::when(&r.when))));
         (d.name.clone(), what, last)
     }).collect();
     let checking: Vec<String> = st.checks.iter().map(|c| c.0.clone()).collect();

@@ -82,7 +82,7 @@ fn icon(name: &str, classes: &[&str]) -> gtk::Image {
 }
 
 /// A device: its name, what it is, and its last check (broken?, the verdict).
-pub type DeviceRow = (String, String, Option<(bool, String)>);
+pub type DeviceRow = (String, String, Option<(&'static str, String)>);
 
 fn money(x: f64) -> String {
     fmt_usd(if x < 0.00005 { 0.0 } else { x })
@@ -399,7 +399,7 @@ impl Panel {
             row.add_css_class("panel-row");
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.add_css_class("dot");
-            dot.add_css_class(match last { Some((true, _)) => "dot-done", Some((false, _)) => "dot-fail", None => "dot-idle" });
+            dot.add_css_class(last.as_ref().map_or("dot-idle", |l| l.0));
             dot.set_valign(gtk::Align::Center);
             row.append(&dot);
             let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -820,10 +820,12 @@ impl Panel {
             row.add_css_class("panel-row");
             let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
             col.set_hexpand(true);
-            let name = label(&r.name, &["panel-text"]);
+            // (one that Chuck tries out has no name that he gave it)
+            let tried = r.name == "tried-out";
+            let name = label(&if tried { chuck_runtime::words::called(&r.cmd) } else { r.name.clone() }, &["panel-text"]);
             name.set_tooltip_text(Some(&r.cmd));
             col.append(&name);
-            let what = r.address.as_deref().map(|a| a.split_once("://").map_or(a, |x| x.1).trim_end_matches('/')).unwrap_or(&r.cmd);
+            let what = r.address.as_deref().map(|a| a.split_once("://").map_or(a, |x| x.1).trim_end_matches('/')).unwrap_or(if tried { "Chuck is trying it out" } else { &r.cmd });
             let meta = label(&format!("{}{}", one_line(what, 60), if r.here { "" } else { " · another conversation" }), &["panel-meta"]);
             meta.set_wrap(false);
             meta.set_ellipsize(pango::EllipsizeMode::End);

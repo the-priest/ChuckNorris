@@ -27,6 +27,48 @@ pub enum Act {
     Wait(u64),
     /// Not done, but looked at afterwards: this part from near.
     Zoom(f64, f64, f64, f64),
+    Middle(f64, f64),
+    /// Keys (each may be a combination) held together for so many milliseconds.
+    Hold(Vec<String>, u64),
+    Down(String),
+    Up(String),
+    /// A mouse button (1 left, 2 middle, 3 right).
+    ButtonDown(u8),
+    ButtonUp(u8),
+    /// The left button held there for so long.
+    HoldClick(f64, f64, u64),
+    /// The mouse moved by so much from where it is, over so long: looking around in a game.
+    Look(f64, f64, u64),
+    Until(Until, u64),
+    /// So long, in so many pictures.
+    Watch(u64, u32),
+    /// A reflex: when the picture is so at a point, do this, again and again for so long. Several one after the other work together.
+    When { x: f64, y: f64, is: Is, act: Box<Act>, ms: u64 },
+    /// Keys and clicks at random for so many milliseconds; the number they began with.
+    Wild(u64, u64),
+}
+
+/// How the picture is at a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Is {
+    Dark,
+    Bright,
+    /// It differs from what it was a moment ago.
+    Changes,
+    Colour([u8; 3]),
+    Not([u8; 3]),
+}
+
+/// What is waited for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Until {
+    Change,
+    Still,
+    /// These words are on it; or aren't any more.
+    Words(String),
+    Gone(String),
+    /// The program prints this.
+    Says(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +97,20 @@ pub fn parse(body: &str) -> Result<Vec<Act>, String> {
         let (verb, rest) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
         let verb = verb.trim_end_matches(':').to_lowercase();
         let nums: Vec<f64> = rest.split([',', ' ']).filter(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).filter(|n: &f64| n.is_finite()).collect();
+        // `800`, `800ms`, `1.5s`, `for 2s`
+        let time = |s: &str| -> Option<u64> {
+            let s = s.trim().trim_start_matches("for ").trim_start_matches("max ").trim();
+            let (n, k) = if let Some(n) = s.strip_suffix("ms") { (n, 1.0) } else if let Some(n) = s.strip_suffix('s') { (n, 1000.0) } else { (s, 1.0) };
+            n.trim().parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).map(|n| (n * k).round() as u64)
+        };
+        // what stands before a time at the end, and that time
+        let timed = |usual: u64, most: u64| {
+            let r = rest.trim();
+            match r.rsplit_once(char::is_whitespace).and_then(|(a, b)| Some((a.trim_end_matches(" for").trim_end_matches(" max").trim(), time(b)?))).filter(|(_, _)| r.ends_with(|c: char| c == 's' || c.is_ascii_digit())) {
+                Some((a, t)) => (a.to_string(), t.min(most)),
+                None => (r.to_string(), usual),
+            }
+        };
         let on = |how: On| match nums[..] {
             [x, y] if x >= 0.0 && y >= 0.0 => Ok(how.at((x, y))),
             // (words to be clicked: in quotes, or not a number among them)
@@ -70,19 +126,85 @@ pub fn parse(body: &str) -> Result<Vec<Act>, String> {
         out.push(match verb.as_str() {
             "click" | "tap" => on(On::Click)?,
             "double" | "doubleclick" => on(On::Double)?,
-            "right" | "rightclick" | "hold" => on(On::Right)?,
+            // (a long touch: `hold 100,200`)
+            "hold" if nums.len() == 2 => on(On::Right)?,
+            "right" | "rightclick" => on(On::Right)?,
             "move" | "hover" => on(On::Move)?,
             "drag" | "swipe" => two("from and to").map(|(a, b, c, d)| Act::Drag(a, b, c, d))?,
             "zoom" => two("which part, from its top left to its bottom right").map(|(a, b, c, d)| Act::Zoom(a.min(c), b.min(d), a.max(c), b.max(d)))?,
             "type" if !rest.is_empty() => Act::Type(rest.to_string()),
             "press" | "key" if !rest.trim().is_empty() => Act::Press(rest.trim().to_string()),
             "scroll" => Act::Scroll(rest.trim().parse::<i32>().ok().filter(|n| n.abs() <= 50).ok_or(format!("`{l}`: how many notches down (negative: up)?"))?),
-            "wait" => Act::Wait(rest.trim().trim_end_matches("ms").trim().parse::<u64>().unwrap_or(500).min(20_000)),
-            _ => return Err(format!("`{l}`: I know click, double, right, move, drag, type, press, scroll, wait and zoom")),
+            "wait" => Act::Wait(time(rest).unwrap_or(500).min(20_000)),
+            "middle" | "middleclick" => match nums[..] { [x, y] => Act::Middle(x, y), _ => return Err(format!("`{l}`: say where, e.g. `middle 640,360`")) },
+            "hold" | "holdkey" if !rest.trim().is_empty() => {
+                let (k, ms) = timed(500, 30_000);
+                Act::Hold(k.split_whitespace().filter(|k| *k != "and").map(String::from).collect(), ms)
+            }
+            "down" | "keydown" if !rest.trim().is_empty() => Act::Down(rest.trim().into()),
+            "up" | "keyup" if !rest.trim().is_empty() => Act::Up(rest.trim().into()),
+            "mousedown" | "buttondown" | "mouseup" | "buttonup" => {
+                let n = match rest.trim().to_lowercase().as_str() { "right" | "3" => 3, "middle" | "2" => 2, _ => 1 };
+                if verb.ends_with("down") { Act::ButtonDown(n) } else { Act::ButtonUp(n) }
+            }
+            "holdclick" | "longclick" => {
+                let (_, ms) = timed(800, 30_000);
+                let p: Vec<f64> = rest.split([',', ' ']).filter(|s| !s.is_empty()).take(2).filter_map(|s| s.parse().ok()).collect();
+                match p[..] { [x, y] => Act::HoldClick(x, y, ms), _ => return Err(format!("`{l}`: say where and how long, e.g. `holdclick 640,360 800ms`")) }
+            }
+            "look" | "turn" | "mouserel" => {
+                let p: Vec<f64> = rest.split([',', ' ']).filter(|s| !s.is_empty()).take(2).filter_map(|s| s.parse().ok()).filter(|n: &f64| n.is_finite()).collect();
+                let ms = rest.split([',', ' ']).filter(|s| !s.is_empty()).nth(2).and_then(time).unwrap_or(200).min(20_000);
+                match p[..] { [x, y] => Act::Look(x, y, ms), _ => return Err(format!("`{l}`: say how far the mouse is moved, e.g. `look 300,0 400ms`")) }
+            }
+            "until" | "waitfor" => {
+                let (what, ms) = timed(5_000, 120_000);
+                let w = what.trim();
+                let quoted = |s: &str| s.trim().trim_matches(['"', '\'', '“', '”', '`']).to_string();
+                Act::Until(match w.to_lowercase().as_str() {
+                    "change" | "it changes" | "changes" => Until::Change,
+                    "still" | "settled" | "same" | "it is still" => Until::Still,
+                    x if x.starts_with("gone ") => Until::Gone(quoted(&w[5..])),
+                    x if x.starts_with("says ") => Until::Says(quoted(&w[5..])),
+                    "" => return Err(format!("`{l}`: say what is waited for: change, still, \"words on it\", gone \"words\", says \"what it prints\"")),
+                    _ => Until::Words(quoted(w)),
+                }, ms.max(100))
+            }
+            // `when 640,300 is dark press space for 20s`
+            "when" => {
+                let bad = || format!("`{l}`: like this: `when 640,300 dark press space for 20s` (dark, bright, changes, #rrggbb, not #rrggbb)");
+                let (how, ms) = timed(10_000, 300_000);
+                let mut w = how.split_whitespace().peekable();
+                let at: Vec<f64> = w.next().unwrap_or("").split(',').filter_map(|n| n.parse().ok()).filter(|n: &f64| *n >= 0.0).collect();
+                let [x, y] = at[..] else { return Err(bad()) };
+                let mut not = false;
+                while let Some(s) = w.next_if(|s| matches!(*s, "is" | "it" | "gets" | "turns" | "not" | "isn't")) { not |= matches!(s, "not" | "isn't") }
+                let hex = |s: &str| { let h = s.strip_prefix('#')?; let n = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?; Some([(n >> 16) as u8, (n >> 8) as u8, n as u8]) };
+                let is = match w.next().unwrap_or("") {
+                    "dark" | "black" => if not { Is::Bright } else { Is::Dark },
+                    "bright" | "white" | "light" => if not { Is::Dark } else { Is::Bright },
+                    "changes" | "change" => Is::Changes,
+                    c => { let c = hex(c).ok_or_else(bad)?; if not { Is::Not(c) } else { Is::Colour(c) } }
+                };
+                let rest = w.collect::<Vec<_>>().join(" ");
+                let act = parse(&rest).map_err(|_| bad())?.into_iter().next().filter(|a| matches!(a, Act::Press(_) | Act::Click(..) | Act::Right(..) | Act::Hold(..) | Act::Look(..) | Act::HoldClick(..) | Act::Drag(..))).ok_or_else(bad)?;
+                Act::When { x, y, is, act: Box::new(act), ms }
+            }
+            "watch" => {
+                let mut w = rest.split_whitespace();
+                let ms = w.next().and_then(time).unwrap_or(2_000).clamp(200, 60_000);
+                Act::Watch(ms, w.filter_map(|x| x.parse().ok()).next().unwrap_or(6).clamp(2, 12))
+            }
+            "wild" | "monkey" => {
+                let mut w = rest.split_whitespace();
+                let ms = w.next().and_then(|t| if t.bytes().all(|b| b.is_ascii_digit()) && t.len() < 4 { t.parse::<u64>().ok().map(|n| n * 1000) } else { time(t) }).unwrap_or(10_000).clamp(500, 300_000);
+                Act::Wild(ms, w.filter_map(|x| x.trim_start_matches("seed=").parse().ok()).next().unwrap_or(0))
+            }
+            _ => return Err(format!("`{l}`: I know click, double, right, middle, move, drag, holdclick, look, scroll, type, press, hold, down, up, mousedown, mouseup, wait, until, when, watch, wild and zoom")),
         });
     }
-    if out.len() > 25 {
-        return Err("at most 25 actions, then look again".into());
+    if out.len() > 80 {
+        return Err("at most 80 actions, then look again".into());
     }
     Ok(out)
 }
@@ -102,7 +224,15 @@ pub fn told(acts: &[Act]) -> String {
             Act::Type(t) => format!("typed “{}”", t.chars().take(40).collect::<String>()),
             Act::Press(k) => format!("pressed {k}"),
             Act::Scroll(_) => "scrolled".into(),
-            Act::Move(..) | Act::On(On::Move, _) | Act::Wait(_) | Act::Zoom(..) => continue,
+            Act::Middle(..) => "middle click".into(),
+            Act::Hold(k, ms) => format!("held {} for {}", k.join(" and "), secs(*ms)),
+            Act::Down(k) => format!("held {k} down"),
+            Act::HoldClick(_, _, ms) => format!("held the mouse button for {}", secs(*ms)),
+            Act::Look(..) => "looked around".into(),
+            Act::Watch(ms, _) => format!("watched for {}", secs(*ms)),
+            Act::Wild(ms, _) => format!("played at random for {}", secs(*ms)),
+            Act::When { .. } => "played by reflex".into(),
+            Act::Move(..) | Act::On(On::Move, _) | Act::Wait(_) | Act::Zoom(..) | Act::Up(_) | Act::ButtonDown(_) | Act::ButtonUp(_) | Act::Until(..) => continue,
         };
         match out.last_mut() {
             Some((l, n)) if *l == t => *n += 1,
@@ -114,6 +244,11 @@ pub fn told(acts: &[Act]) -> String {
         (n, true) => format!("{n} {t}s"),
         (n, false) => format!("{t} {n} times"),
     }).collect::<Vec<_>>().join(", ")
+}
+
+/// "800 ms", "1.5 s"
+pub(crate) fn secs(ms: u64) -> String {
+    if ms < 1000 { format!("{ms} ms") } else if ms.is_multiple_of(1000) { format!("{} s", ms / 1000) } else { format!("{:.1} s", ms as f64 / 1000.0) }
 }
 
 impl Shot {
@@ -152,6 +287,8 @@ pub struct Shot {
     pub words: Vec<Said>,
     /// The words were looked for (a phone tells them, or a reader of pictures is here).
     pub read: bool,
+    /// Where on the desktop it is, when Chuck saw it with his own eyes.
+    pub view: crate::desk::View,
 }
 
 /// Where on the picture `what` stands.
@@ -196,7 +333,8 @@ pub(crate) fn find(what: &str, seen: &Shot) -> Result<(f64, f64), String> {
 pub type Corners = (f64, f64, f64, f64);
 
 /// The dots of a picture: red, green, blue.
-pub(crate) struct Dots {
+#[derive(Clone)]
+pub struct Dots {
     pub w: u32,
     pub h: u32,
     pub rgb: Vec<u8>,
@@ -235,7 +373,27 @@ impl Dots {
     }
 
     /// `k` times as large: smaller by averaging, larger by going from dot to dot.
-    fn sized(&self, k: f64) -> Dots {
+    /// The usual colour around a dot.
+    pub(crate) fn around(&self, x: f64, y: f64) -> [u8; 3] {
+        let (cx, cy) = (x.max(0.0) as u32, y.max(0.0) as u32);
+        let mut rgb = Vec::with_capacity(75);
+        for y in cy.saturating_sub(2)..(cy + 3).min(self.h) {
+            for x in cx.saturating_sub(2)..(cx + 3).min(self.w) {
+                let i = ((y * self.w + x) * 3) as usize;
+                rgb.extend_from_slice(&self.rgb[i..i + 3]);
+            }
+        }
+        Dots { w: 1, h: 1, rgb }.mean()
+    }
+
+    /// Its usual colour.
+    pub(crate) fn mean(&self) -> [u8; 3] {
+        let mut sum = [0u64; 3];
+        self.rgb.chunks_exact(3).for_each(|p| p.iter().zip(&mut sum).for_each(|(v, s)| *s += u64::from(*v)));
+        sum.map(|s| (s / (self.rgb.len() as u64 / 3).max(1)) as u8)
+    }
+
+    pub(crate) fn sized(&self, k: f64) -> Dots {
         let (w, h) = (((f64::from(self.w) * k).round() as u32).max(1), ((f64::from(self.h) * k).round() as u32).max(1));
         let mut rgb = Vec::with_capacity((w as usize * h as usize) * 3);
         let dot = |x: u32, y: u32| { let i = (y as usize * self.w as usize + x as usize) * 3; &self.rgb[i..i + 3] };
@@ -290,19 +448,26 @@ impl Dots {
 /// Bring a PNG down to what a model sees well, its words read before.
 fn shrink(path: &Path, read: bool) -> Result<Shot, String> {
     let all = Dots::open(path)?;
-    let words = if read { crate::letters::read(&all, path) } else { None };
+    seen(&all, path, read)
+}
+
+/// The same with what is seen already; the picture is put into `path`.
+pub fn seen(all: &Dots, path: &Path, read: bool) -> Result<Shot, String> {
+    let words = if read { crate::letters::read(all, path) } else { None };
     let scale = (f64::from(all.w.max(all.h)) / f64::from(MAX_SIDE)).max(1.0);
     let (mut width, mut height) = (all.w, all.h);
     if scale > 1.0 {
         let d = all.sized(1.0 / scale);
         d.save(path)?;
         (width, height) = (d.w, d.h);
+    } else if !path.exists() {
+        all.save(path)?;
     }
     let read = words.is_some();
     let mut words = words.unwrap_or_default();
     words.iter_mut().for_each(|w| w.moved(1.0 / scale, 0.0, 0.0));
     crate::letters::in_order(&mut words);
-    Ok(Shot { path: path.into(), width, height, scale, words, read })
+    Ok(Shot { path: path.into(), width, height, scale, words, read, view: Default::default() })
 }
 
 impl Said {
@@ -317,8 +482,11 @@ impl Said {
 }
 
 /// One part of what `seen` was a picture of, from near. Its words stand where they are on `seen`.
-fn near(path: &Path, seen: &Shot, (x0, y0, x1, y1): Corners, read: bool) -> Result<Shot, String> {
-    let all = Dots::open(path)?;
+fn near(path: &Path, seen: &Shot, corners: Corners, read: bool) -> Result<Shot, String> {
+    closer(&Dots::open(path)?, path, seen, corners, read)
+}
+
+pub fn closer(all: &Dots, path: &Path, seen: &Shot, (x0, y0, x1, y1): Corners, read: bool) -> Result<Shot, String> {
     let on = |v: f64, most: u32| ((v * seen.scale).round() as u32).min(most);
     let (a, b, c, d) = (on(x0, all.w), on(y0, all.h), on(x1, all.w), on(y1, all.h));
     if c < a + 8 || d < b + 8 {
@@ -334,7 +502,7 @@ fn near(path: &Path, seen: &Shot, (x0, y0, x1, y1): Corners, read: bool) -> Resu
     let read = words.is_some();
     let mut words = words.unwrap_or_default();
     words.iter_mut().for_each(|w| w.moved(1.0 / seen.scale, f64::from(a) / seen.scale, f64::from(b) / seen.scale));
-    Ok(Shot { path: path.into(), width: p.w, height: p.h, scale: seen.scale, words, read })
+    Ok(Shot { path: path.into(), width: p.w, height: p.h, scale: seen.scale, words, read, view: seen.view.clone() })
 }
 
 pub(crate) fn here(bin: &str) -> bool {
@@ -372,11 +540,25 @@ fn taker() -> Result<&'static str, String> {
 
 /// Take a picture of the device's screen into `dir`, and read what is on it.
 /// `part`: of what was seen, only this, from near.
-pub fn shot(hands: &Hands, dir: &Path, part: Option<(&Shot, Corners)>) -> Result<Shot, String> {
+/// `aim`: only the window of this name.
+pub fn shot(hands: &Hands, dir: &Path, part: Option<(&Shot, Corners)>, aim: Option<&str>) -> Result<Shot, String> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("screen-{}-{}-{}.png", std::process::id(), chuck_sandbox::now_secs() as u64,
                                 N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    // with his own eyes, where they are open; else another program takes the picture
+    if hands.dev.link == Link::Local {
+        let aim = part.as_ref().and_then(|(s, _)| s.view.window.as_ref()).map(|w| w.id.clone()).or_else(|| aim.map(String::from));
+        match crate::desk::see(|d| d.look(aim.as_deref())) {
+            Ok((all, view)) => {
+                let mut s = match part { Some((s, corners)) => closer(&all, &path, s, corners, true)?, None => seen(&all, &path, true)? };
+                s.view = view;
+                return Ok(s);
+            }
+            Err(e) if aim.is_some() => return Err(e),
+            Err(_) => {}
+        }
+    }
     let f = quote(&path.display().to_string());
     let line = match &hands.dev.link {
         Link::Local => format!("umask 077; F={f}; {}", taker()?),
@@ -448,8 +630,32 @@ fn ydotool_socket() -> Option<PathBuf> {
     std::env::var_os("YDOTOOL_SOCKET").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().chain(usual.into_iter().flatten()).find(|p| p.exists())
 }
 
+/// Keep it as a file.
+pub fn keep(d: &Dots, at: &Path) -> Result<(), String> {
+    let _ = at.parent().map(std::fs::create_dir_all);
+    d.save(at)
+}
+
+/// All that is written on it.
+pub fn words_on(d: &Dots) -> String {
+    let near = std::env::temp_dir().join(format!("chuck-read-{}-{:?}", std::process::id(), std::thread::current().id()));
+    crate::letters::read(d, &near).unwrap_or_default().iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+/// Is this a desktop that Chuck sees and uses by himself? (Only asked: nothing is opened on the user's desktop for it.)
+fn own_eyes() -> bool {
+    has_display() && if wayland() { crate::desk::kwin::here() } else { crate::desk::see(|_| Ok(())).is_ok() }
+}
+
 /// Can the mouse and keyboard be used here? If not, what is missing.
 pub fn hands() -> Result<(), String> {
+    if own_eyes() {
+        return Ok(());
+    }
+    old_hands()
+}
+
+fn old_hands() -> Result<(), String> {
     const HOW: &str = "`systemctl --user enable --now ydotool`; the user must be in the `input` group and log in again";
     match (wayland(), here("xdotool"), here("ydotool")) {
         (false, true, _) => Ok(()),
@@ -467,6 +673,9 @@ pub fn reads() -> bool {
 
 /// Can a picture of this desktop be taken? If not, what is missing.
 pub fn eyes() -> Result<(), String> {
+    if own_eyes() {
+        return Ok(());
+    }
     taker().map(|_| ())
 }
 
@@ -475,7 +684,7 @@ pub fn eyes() -> Result<(), String> {
 fn desktop(acts: &[Act], scale: f64) -> Result<String, String> {
     let p = |x: f64, y: f64| ((x * scale).round() as i64, (y * scale).round() as i64);
     let x11 = !wayland();
-    hands()?;
+    old_hands()?;
     let mut s = String::from("set -e\n");
     if let Some(at) = ydotool_socket().filter(|_| !x11) {
         s.push_str(&format!("export YDOTOOL_SOCKET={}\n", quote(&at.display().to_string())));
@@ -503,6 +712,7 @@ fn desktop(acts: &[Act], scale: f64) -> Result<String, String> {
                 else { format!("ydotool mousemove --wheel -x 0 -y {}", -n) },
             Act::Wait(ms) => format!("sleep {:.2}", *ms as f64 / 1000.0),
             Act::On(..) | Act::Zoom(..) => continue,
+            other => return Err(format!("{other:?} needs a desktop Chuck can use directly")),
         });
         s.push_str("\nsleep 0.12\n");
     }
@@ -539,6 +749,8 @@ fn phone(acts: &[Act], scale: f64, size: (u32, u32)) -> Result<String, String> {
             }
             Act::Wait(ms) => format!("sleep {:.2}", *ms as f64 / 1000.0),
             Act::On(..) | Act::Zoom(..) => continue,
+            Act::HoldClick(x, y, ms) => format!("input swipe {0} {0} {ms}", p(*x, *y)),
+            other => return Err(format!("a phone's screen has no {}", format!("{other:?}").split('(').next().unwrap_or("such thing").to_lowercase())),
         });
         s.push_str("\nsleep 0.3\n");
     }
@@ -559,8 +771,8 @@ fn to_itself(acts: &[Act]) -> bool {
         })
 }
 
-/// Do them. `seen`: the picture the points are on.
-pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<(), String> {
+/// Do them. `seen`: the picture the points are on. -> what came of each, where that was seen.
+pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<Option<crate::desk::play::Played>, String> {
     let pointed = acts.iter().any(|a| matches!(a, Act::Click(..) | Act::Double(..) | Act::Right(..) | Act::Move(..) | Act::Drag(..) | Act::On(..)));
     if pointed && seen.is_none() {
         return Err("look first (an empty ```screen```), then give points on that picture".into());
@@ -581,8 +793,22 @@ pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<(), Strin
         }
     }
     let acts = if seen.is_some() { &found[..] } else { acts };
-    if hands.dev.link == Link::Local && to_itself(acts) {
+    if hands.dev.link == Link::Local && to_itself(acts) && seen.and_then(|s| s.view.window.as_ref()).is_none_or(|w| w.pid == std::process::id()) {
         return Err("Chuck's own window has the keyboard now, so that would be typed to Chuck. Click into the window it is for first, in the same block, then type".into());
+    }
+    if hands.dev.link == Link::Local {
+        let none = Shot { path: PathBuf::new(), width: 1, height: 1, scale: 1.0, words: vec![], read: false, view: crate::desk::View { k: 1.0, ..Default::default() } };
+        let on = seen.unwrap_or(&none);
+        let view = if on.view.k > 0.0 { on.view.clone() } else { crate::desk::View { k: 1.0, ..Default::default() } };
+        let stop = || hands.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed));
+        let read = |d: &Dots| words_on(d);
+        match crate::desk::with(|d| Ok(crate::desk::play::play(d, acts, &crate::desk::play::Around { seen: on, view: &view, alive: &|| true, says: &|_| false, stop: &stop, read: &read }))) {
+            Ok(p) if p.stopped.is_none() => return Ok(Some(p)),
+            Ok(p) => return Err(format!("{}{}", p.stopped.clone().unwrap_or_default(), if p.did.is_empty() { String::new() } else { format!(". Until then:\n{}", crate::desk::play::report(&p, on)) })),
+            // (what only his own hands can do has no other way)
+            Err(e) if acts.iter().any(|a| !matches!(a, Act::Click(..) | Act::Double(..) | Act::Right(..) | Act::Move(..) | Act::Drag(..) | Act::Type(_) | Act::Press(_) | Act::Scroll(_) | Act::Wait(_) | Act::On(..) | Act::Zoom(..))) => return Err(e),
+            Err(_) => {}
+        }
     }
     let cmd = match (&hands.dev.link, hands.dev.os) {
         (Link::Local, _) => desktop(acts, scale)?,
@@ -590,7 +816,7 @@ pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<(), Strin
         _ => return Err(format!("{}'s screen can't be used from here", hands.dev.name)),
     };
     let r = hands.run(&cmd)?;
-    if r.ok() { Ok(()) } else { Err(format!("it didn't all go through: {}", r.output.trim())) }
+    if r.ok() { Ok(None) } else { Err(format!("it didn't all go through: {}", r.output.trim())) }
 }
 
 /// What a phone's screen says and where, in its own points.
@@ -688,7 +914,7 @@ mod tests {
     #[test]
     fn words_are_clicked_where_they_stand() {
         let said = |y: f64, parts: &[(&str, f64, f64)]| Said { text: String::new(), x: 0.0, y, tap: false, parts: parts.iter().map(|(t, a, b)| (t.to_string(), *a, *b)).collect() };
-        let s = Shot { path: "".into(), width: 900, height: 900, scale: 1.0, read: true, words: vec![
+        let s = Shot { path: "".into(), width: 900, height: 900, scale: 1.0, read: true, view: Default::default(), words: vec![
             said(10.0, &[("File", 0.0, 40.0), ("Edit", 60.0, 100.0), ("View", 120.0, 160.0)]), said(50.0, &[("Save", 0.0, 40.0)]),
             said(70.0, &[("Save", 0.0, 40.0), ("as...", 50.0, 90.0)]), said(90.0, &[("Fullaccess", 0.0, 100.0)]), said(110.0, &[("8x8", 200.0, 230.0)]),
             said(130.0, &[("Open", 0.0, 40.0)]), said(150.0, &[("Open", 10.0, 50.0)])] };

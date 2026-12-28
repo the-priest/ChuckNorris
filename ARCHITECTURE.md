@@ -165,6 +165,12 @@ every time. `kit` is the same check on a USB stick. `screen` shows and works a d
 screen; `letters` cuts its picture into the bits that hold text and has `tesseract` (if it is there) read them, a few
 at a time side by side, so that a click can name the words it is for. Commands travel encoded, so no shell on the way can change what they say.
 
+`desk` is the way to a desktop without other programs: `x11` and `way` speak to the X server and the Wayland compositor, `kwin` asks
+KWin for pictures and windows (it trusts a program that a desktop entry names), `portal` is for the other Wayland desktops, and `keys` finds each letter
+on the user's keyboard. `stage` opens a screen of its own for a program (Xwayland, Xephyr or Xvfb), `play` does what is to be
+done and looks at what came of it, `probe` measures the program from outside. The runtime's `trial` puts these together: it
+is the tool `try`.
+
 ## Later (`chuck-daemon`)
 
 Plain code looks at what is scheduled; an agent wakes only when something is due. `always` runs it with

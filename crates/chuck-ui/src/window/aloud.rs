@@ -8,6 +8,8 @@ use gtk::cairo;
 
 /// How long the microphone stays open while you say nothing.
 const WAIT: f64 = 60.0;
+/// So long a word on the way is still true: work goes faster than telling of it.
+const STALE: Duration = Duration::from_secs(4);
 /// From the last word it says to its listening: the loudspeaker is quiet by then.
 const BREATH: Duration = Duration::from_millis(180);
 
@@ -47,7 +49,11 @@ pub(super) struct Aloud {
     remark: Option<String>,
     /// What it has to say when you are done speaking, or when it has said what it is saying: nothing is cut off, and
     /// nothing left out.
-    later: VecDeque<(String, Kind)>,
+    later: VecDeque<(String, Kind, Instant)>,
+    /// The one it is saying is no more than a word on the way.
+    word: Option<u64>,
+    /// You said something while it worked: what it says next answers that, and is read in full.
+    answers: bool,
     /// How many of the cards that wait were read out.
     asked: usize,
     /// The microphone can't be opened while it works (it failed): Space opens it.
@@ -181,15 +187,20 @@ fn a_stray_sound(text: &str) -> bool {
         | "thank you" | "thanks" | "thanks for watching" | "thank you for watching" | "yeah" | "okay" | "ok" | "right" | "cool" | "nice" | "wow")
 }
 
-/// Something said on the way that is no more than that ("I'll look at the logs."), and no answer.
-fn a_word_on_the_way(text: &str) -> bool {
-    text.chars().count() < 220 && !text.trim().contains("\n\n")
+/// Something said on the way that is no more than that ("I'll look at the logs."), and not what it found, in paragraphs.
+pub(super) fn a_word_on_the_way(text: &str) -> bool {
+    !text.trim().contains("\n\n")
 }
 
 impl State {
     /// It is said aloud: this is a talk.
     pub(super) fn aloud(&self) -> bool {
         self.aloud.is_some() && !self.behind
+    }
+
+    /// What it says next answers something you said while it worked.
+    pub(super) fn answers_you(&self) -> bool {
+        self.aloud.as_ref().is_some_and(|a| a.answers)
     }
 
     fn turn(&mut self, turn: Turn) {
@@ -208,17 +219,18 @@ impl State {
     /// You are speaking, or it is: this (`text`) is said after that.
     pub(super) fn says_it_later(&mut self, text: &str) -> bool {
         let Some(a) = self.aloud.as_mut().filter(|a| matches!(a.turn, Turn::Heard | Turn::Speaking(_))) else { return false };
-        a.later.push_back((text.to_string(), Kind::Answer));
+        a.later.push_back((text.to_string(), Kind::Answer, Instant::now()));
         true
     }
 
     /// What it says next, if it still is to be said.
-    fn says_next(&mut self) -> Option<String> {
+    fn says_next(&mut self) -> Option<(String, Kind)> {
         let open = self.waiting.iter().any(Waits::open);
         let a = self.aloud.as_mut()?;
-        while let Some((t, k)) = a.later.pop_front() {
-            if k != Kind::Asks || open {
-                return Some(t);
+        while let Some((t, k, since)) = a.later.pop_front() {
+            // (what it was about to do when it wrote that is done by now)
+            if k != Kind::Asks && (k != Kind::Word || since.elapsed() < STALE) || k == Kind::Asks && open {
+                return Some((t, k));
             }
         }
         None
@@ -326,7 +338,7 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false });
+    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false });
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -437,10 +449,12 @@ fn step(shared: &Shared) {
         }
         {
             let mut st = shared.borrow_mut();
+            let running = st.running.is_some();
             st.turn(Turn::Working);
             if let Some(a) = &mut st.aloud {
                 // (an answer that came while you spoke is still told)
-                a.later.retain(|(_, k)| *k == Kind::Answer);
+                a.later.retain(|l| l.1 == Kind::Answer);
+                a.answers = running;
             }
         }
         start(shared, text);
@@ -458,8 +472,8 @@ fn step(shared: &Shared) {
             st.turn(Turn::Between(Instant::now()));
         }
         Turn::Between(since) if since.elapsed() >= BREATH => {
-            if let Some(t) = st.says_next() {
-                speak(&mut st, &t);
+            if let Some((t, k)) = st.says_next() {
+                if k == Kind::Word { says_a_word(&mut st, &t) } else { speak(&mut st, &t) }
             } else if by_hand {
                 st.turn(Turn::Click);
             } else if cards > 0 {
@@ -555,6 +569,14 @@ fn hear(shared: &Shared) -> Option<String> {
     None
 }
 
+/// Said in passing: it gives way to what is newer.
+fn says_a_word(st: &mut State, text: &str) {
+    speak(st, text);
+    if let Some(a) = &mut st.aloud {
+        a.word = if let Turn::Speaking(n) = a.turn { Some(n) } else { None };
+    }
+}
+
 /// Read out what a card asks.
 pub(super) fn asks(st: &mut State, text: &str) {
     let before = st.aloud.as_ref().map_or(0, |a| a.later.len());
@@ -573,13 +595,28 @@ pub(super) fn on_the_way(st: &mut State, text: Option<&str>, over: bool) {
     }
     let Some(a) = &mut st.aloud else { return };
     let Some(t) = text else {
-        let Some(t) = a.remark.take().filter(|_| !over) else { return };
-        let small = a_word_on_the_way(&t);
-        a.later.retain(|(_, k)| !small || *k != Kind::Word);
-        if matches!(a.turn, Turn::Speaking(_) | Turn::Heard) {
-            a.later.push_back((t, if small { Kind::Word } else { Kind::Answer }));
-        } else if a.turn == Turn::Working || !small {
+        let remark = a.remark.take().filter(|_| !over);
+        if remark.is_none() && !over {
+            return;
+        }
+        // something newer is there: what it was saying before ends with its sentence, and what waited isn't true any more
+        a.later.retain(|l| l.1 != Kind::Word);
+        if let (Turn::Speaking(n), Some(w)) = (&a.turn, a.word) {
+            if *n == w { st.voice.enough(w) }
+        }
+        let Some(t) = remark else { return };
+        // (an answer to what you said on the way is told in full; what it tells of its work, in a sentence)
+        let small = !std::mem::take(&mut a.answers) && a_word_on_the_way(&t);
+        let (t, k) = if small { (chuck_voice::clean::brief(&t, true), Kind::Word) } else { (t, Kind::Answer) };
+        if t.is_empty() {
+            return;
+        }
+        if matches!(a.turn, Turn::Speaking(_) | Turn::Heard | Turn::Between(_)) {
+            a.later.push_back((t, k, Instant::now()));
+        } else if k == Kind::Answer {
             speak(st, &t);
+        } else if a.turn == Turn::Working {
+            says_a_word(st, &t);
         }
         return;
     };

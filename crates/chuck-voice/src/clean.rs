@@ -676,6 +676,33 @@ pub fn for_a_recording(text: &str, lang: &str) -> String {
     sub(rx!(r"\n{3,}"), s.trim(), "\n\n")
 }
 
+/// Something said while at work, as short as one would say it with one's hands full: its first sentence (and the next one, when
+/// both are short); of a long one, what stands before its first pause. Empty while that isn't written to its end yet (`done`:
+/// nothing comes any more).
+pub fn brief(text: &str, done: bool) -> String {
+    let lang = crate::tongue::of(text).map_or("en", |l| l.0);
+    let clean = clean_in(text, lang);
+    let first = clean.split("\n").map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let more = clean.trim().len() > first.len();
+    let mut ends: Vec<usize> = rx!(r#"[.!?…]["”')]?\s+"#).find_iter(first).flatten().filter(|m| {
+        // (`e.g.`, `Dr.`, `3.` don't end one)
+        let word = first[..m.start()].rsplit(char::is_whitespace).next().unwrap_or("");
+        !word.contains('.') && !word.chars().all(|c| c.is_ascii_digit()) && !(word.chars().count() == 1 && word != "I")
+            && !["dr", "mr", "mrs", "ms", "st", "vs", "etc", "approx", "no", "nr", "prof", "inc", "ca", "bzw", "npr", "tj"].contains(&word.to_lowercase().as_str())
+    }).map(|m| m.start() + m.as_str().trim_end().len()).collect();
+    if done || more { ends.push(first.len()) }
+    let Some(&one) = ends.first() else { return String::new() };
+    let end = ends.get(1).copied().filter(|two| *two <= 90).unwrap_or(one);
+    let s = &first[..end];
+    if s.chars().count() <= 150 {
+        return s.trim_end_matches(':').to_string();
+    }
+    match rx!(r"[,;:]\s|\s[—–-]\s").find_iter(s).flatten().map(|m| m.start()).filter(|i| (40..=150).contains(i)).last() {
+        Some(i) => format!("{}.", s[..i].trim_end()),
+        None => s.to_string(),
+    }
+}
+
 /// What [`clean`] made, in pieces to be said one after another. Sentences of
 /// one paragraph are said together up to `together` characters (0: each on
 /// its own): short ones sound better in company.
@@ -932,5 +959,16 @@ mod tests {
         }
         });
         });
+    }
+
+    #[test]
+    fn a_word_on_the_way_is_short() {
+        let b = |t: &str| brief(t, true);
+        assert_eq!(b("I'll solve the Wordle now. The first guess is **crane**, since it has the letters that come up most, and after that I look at the colours."), "I'll solve the Wordle now.");
+        assert_eq!(b("Good. The login works."), "Good. The login works.");
+        assert_eq!(b("The build is broken because `main.rs` still calls the function that I removed a moment ago, so I'll put the call right, and then I'll run every test once more to see whether that was all of it."), "The build is broken because main dot rs still calls the function that I removed a moment ago, so I'll put the call right.");
+        assert_eq!(b("Let me look at the logs:\n\n- the system's\n- the program's"), "Let me look at the logs");
+        assert_eq!((brief("I'll look at", false).as_str(), brief("I'll look at the logs. Then", false).as_str()), ("", "I'll look at the logs."), "half a sentence isn't one yet");
+        assert_eq!(b(""), "");
     }
 }

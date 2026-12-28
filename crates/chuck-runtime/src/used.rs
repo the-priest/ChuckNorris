@@ -73,7 +73,7 @@ pub fn is_test(path: &str) -> bool {
 
 fn of_code(path: &str) -> Option<&str> {
     let e = path.rsplit('/').next()?.rsplit_once('.')?.1;
-    ["py", "js", "mjs", "cjs", "ts", "mts", "rs", "go", "c", "cc", "cpp", "java", "kt", "swift", "rb", "php", "pl", "lua", "cs", "sh", "bash", "zig", "dart", "ex", "exs", "hs", "jl", "scala"].contains(&e).then_some(e)
+    ["py", "js", "mjs", "cjs", "ts", "mts", "rs", "go", "c", "cc", "cpp", "java", "kt", "swift", "rb", "php", "pl", "lua", "cs", "sh", "bash", "zig", "dart", "ex", "exs", "hs", "jl", "scala", "gd"].contains(&e).then_some(e)
 }
 
 fn of_a_page(path: &str) -> bool {
@@ -300,6 +300,8 @@ pub fn tried(evidence: &[Evidence]) -> Tried {
             // (its own page: somebody else's site shows nothing about it)
             EvidenceKind::Look { note, path } if path.starts_with("file:") || chuck_web::browser::local(path) => {
                 let (errors, actions, missed) = noted(note);
+                // (tried out on a stage of its own: that is running it)
+                t.ran |= path.starts_with("file:try/") && errors == 0;
                 t.worked |= actions > missed && errors == 0;
                 if i >= any {
                     // (the last look counts)
@@ -347,7 +349,7 @@ pub fn untried(m: &Made, t: &Tried) -> Option<(String, String)> {
         };
     }
     let p = m.program.as_ref().filter(|_| !t.ran)?;
-    Some((format!("only checks have run since the last change, not {p} itself. Run it as they will, with real input, and once with something wrong; read what it says. (Is there nothing to run in it? Call what it offers \
+    Some((format!("only checks have run since the last change, not {p} itself. Run it as they will, with real input, and once with something wrong; read what it says. A game or a program with a window: ```try start <command>```, then play it. (Is there nothing to run in it? Call what it offers \
         from a line of code.) {WHOLE}"), format!("Chuck only ran its checks after the last change, not `{p}` itself.")))
 }
 
@@ -459,6 +461,9 @@ mod tests {
         assert!(says(&[wrote("cli.py"), ran("pytest -q", 0)], &p).contains("cli.py itself"));
         assert!(says(&[wrote("cli.py"), ran("python3 cli.py a", 1)], &p).contains("cli.py itself"), "it failed");
         assert_eq!(says(&[wrote("cli.py"), ran("python3 cli.py a", 0)], &p), "");
+        let tried = |note: &str| ev(EvidenceKind::Look { path: "file:try/python3 cli.py".into(), note: note.into() });
+        assert_eq!(says(&[wrote("cli.py"), tried("0 JS errors, 0 failed requests, 3 actions, 0 missed")], &p), "");
+        assert!(says(&[wrote("cli.py"), tried("1 JS errors, 0 failed requests, 3 actions, 0 missed")], &p).contains("cli.py itself"), "it crashed");
         // a line put right, a document, tests alone: nothing to try
         for patch in [new("a.py", 6), new("README.md", 90), new("tests/test_b.py", 90), String::new()] {
             assert_eq!(made(&patch, &std::env::temp_dir()), Made::default(), "{patch}");

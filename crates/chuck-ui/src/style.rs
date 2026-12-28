@@ -356,9 +356,14 @@ button.tile, button.tile:hover, button.tile:active, button.tile:checked { backgr
 .headerbtn:hover, .headerbtn:checked { color: @ink; }
 .headerbtn:hover image, .headerbtn:checked image { -gtk-icon-palette: success alpha(@ink, 0.08); }
 .headerbtn:active image { -gtk-icon-palette: success alpha(@ink, 0.14); }
+/* (a side that is open says so by its own icon) */
+.headerbtn:checked:not(:hover) image { -gtk-icon-palette: success alpha(@ink, 0); }
 .speaking-on:checked { color: @accent_hi; }
-.speaking-on:checked:not(:hover) image { -gtk-icon-palette: success alpha(@ink, 0); }
-windowcontrols > button > image { border-radius: 8px; }
+/* (there when they are wanted: three filled squares in the corner draw the eye all day) */
+windowcontrols > button > image { border-radius: 9px; background-color: transparent; color: @mute; transition: background-color 140ms ease, color 140ms ease; }
+windowcontrols > button:hover > image { background-color: alpha(@ink, 0.08); color: @ink; }
+windowcontrols > button:active > image { background-color: alpha(@ink, 0.14); }
+windowcontrols > button.close:hover > image { background-color: @bad; color: @bg; }
 .meter { color: @mute; font-size: 12.5px; padding: 0 8px; font-feature-settings: "tnum"; }
 
 /* the left side */
@@ -498,7 +503,7 @@ toast { background-color: @surface3; color: @ink; border-radius: 13px; border: 1
 .user-bubble .prose { color: @ink; line-height: 1.12; }
 .yours-more { min-height: 24px; padding: 0 8px; margin: 6px 0 -3px -8px; color: @mute; font-size: 13px; font-weight: 500; border-radius: 8px; }
 .yours-more:hover { color: @ink; }
-.prose  { color: @body; font-size: 15px; line-height: 1.22; }
+.prose  { color: @body; font-size: 15px; line-height: 1.27; }
 .prose link, .menu-sub link, .research-head link { color: @accent_hi; text-decoration-color: mix(@bg, @accent_hi, 0.42); }
 .prose link:hover, .menu-sub link:hover, .research-head link:hover { text-decoration-color: @accent_hi; }
 words   { color: alpha(@ink, 0.085); }
@@ -577,6 +582,7 @@ button.did:hover { background-color: alpha(@ink, 0.05); }
 .code-block undershoot.right { background: linear-gradient(to left, @term 0px, @term 13px, alpha(@term, 0) 40px); border-radius: 0 11px 11px 0; }
 .code-block undershoot.left { background: linear-gradient(to right, @term 0px, @term 2px, alpha(@term, 0) 32px); border-radius: 11px 0 0 11px; }
 .md-head-rule { margin: 0 0 2px 0; }
+.md-row-rule { background-color: alpha(@line, 0.75); min-height: 1px; }
 .page-shot { border: 1px solid @line; border-radius: 10px; }
 
 .card      { background-color: @surface; border: 1px solid @line; border-radius: 16px; margin-top: 14px; box-shadow: 0 1px 3px @shade, inset 0 1px 0 @gleam; }
@@ -676,8 +682,9 @@ button.viewer-turn:hover { background-color: rgba(58,58,63,0.92); }
 /* what you type */
 .composer { background-color: @surface; border: 1px solid @line2; border-radius: 18px; padding: 10px 10px 9px 14px;
             box-shadow: 0 8px 28px @shade, 0 0 0 0 alpha(@accent, 0), inset 0 1px 0 @gleam; transition: border-color 200ms ease, box-shadow 240ms ease; }
-.composer:focus-within { border-color: alpha(@accent, 0.6); box-shadow: 0 8px 28px @shade, 0 0 0 4px alpha(@accent, 0.085), inset 0 1px 0 @gleam; }
-.composer textview, .composer text { background: transparent; color: @ink; font-size: 15.5px; }
+/* (it has the keyboard nearly all the time: a calm edge, not a lamp) */
+.composer:focus-within { border-color: alpha(@accent, 0.38); box-shadow: 0 8px 28px @shade, 0 0 0 3px alpha(@accent, 0.05), inset 0 1px 0 @gleam; }
+.composer textview, .composer text { background: transparent; color: @ink; font-size: 15.5px; caret-color: @accent_hi; }
 .composer text selection { background-color: alpha(@accent, 0.35); }
 .composer-hint { color: @faint; font-size: 15.5px; }
 .sendbtn { margin-left: 4px; color: @on_accent; }
@@ -780,7 +787,7 @@ gauge { transition: color 160ms; }
 @keyframes just-in { from { transform: scale(0.72); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* the right side */
-.side-pane { background-color: @bg; border-left: 1px solid @line; }
+.side-pane { background-color: @bg; border-left: 1px solid alpha(@line, 0.8); }
 .side { padding: 0 8px 20px 8px; }
 .sec { margin-top: 4px; }
 .sec-head { padding: 9px 10px; border-radius: 10px; min-height: 0; background: transparent; box-shadow: none; }

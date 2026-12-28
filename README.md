@@ -74,7 +74,7 @@ Asks several search engines, reads the pages and PDFs, and answers with links an
 <td valign="top">
 <img src="docs/readme/code.svg" width="40" alt=""><br>
 <b>Write and fix code</b><br>
-Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and looks at it, then goes over its own work for bugs.
+Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and looks at it. It plays your game on a screen of its own, finds out why it stutters, leaks or crashes, and does the very same once more after the fix.
 <br><sub><i>"The parser crashes on empty input. Fix it and add tests."</i></sub>
 </td>
 </tr>

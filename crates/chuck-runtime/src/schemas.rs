@@ -98,8 +98,12 @@ fn one(tag: &str) -> Option<Value> {
         "pull" => block("pull", "Copy a file from a device.", "device, path there, path here", "", &["arg"]),
         "check" => block("check", "Full health check of this computer or a device.", "the device (optional)", "", &[]),
         "screen" => block("screen", "See the desktop (or a phone's screen) and use it.", "`@<device>` for another one, or `record`, `record mic` (their voice too), `record stop` to film it (optional)",
-                          "optional action lines: click <x,y> or click \"words on it\" (double, right, move likewise), drag <x,y x,y>, type <text>, press <keys>, scroll <n>, \
+                          "optional action lines (arg `window <title>`: only that window; `windows`: which there are): click <x,y> or click \"words on it\" (double, right, move likewise), drag <x,y x,y>, type <text>, press <keys>, scroll <n>, \
                           wait <ms>, zoom <x,y x,y> (see that part from near)", &[]),
+        "try" => block("try", "Try a program out: it runs on a stage of its own and is played with a real mouse and keyboard; what each thing did, what it said, how fast it draws, what it takes, why it hangs or crashed all comes back.",
+                       "`start <command> [1280x720] [hidden] [trace]`, `again` (same command, same inputs), `inside`, `log <words>`, `report`, `stop`, `window <title>`; or nothing, with action lines",
+                       "action lines as for screen, and: hold <keys> <time>, down/up <key>, look <dx,dy> <time>, holdclick <x,y> <time>, until change|still|\"words\"|gone \"words\"|says \"text\" <time>, watch <time> [pictures], \
+                       when <x,y> dark|bright|changes|#rrggbb <action> for <time> (a reflex), wild <time> [seed]", &[]),
         "look" => block("look", "See a file as a person does: a picture, pages of a PDF, a Word document or slides, moments of a film.",
                         "the file, and optionally its pages: `report.pdf 3-5`", "", &["arg"]),
         "bg" => block("bg", "Keep a program running: a server, a watcher, or (in a terminal) one that asks and answers.", "`start <name> [terminal]`, `send <name>`, \

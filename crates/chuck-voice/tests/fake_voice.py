@@ -33,7 +33,8 @@ if script in ("kokoro_server.py", "veteran_server.py"):
             print(json.dumps({"id": req["id"], "ok": False, "error": "model exploded"}), flush=True)
             continue
         with open(req["out"], "wb") as f:
-            f.write(bytes([n % 256, 0]) * 2400)          # 0.1 s of sample value n
+            # 0.1 s of sample value n (FAKE_REAL: as long as it takes to say it)
+            f.write(bytes([n % 256, 0]) * (len(req["text"]) * 1500 if os.environ.get("FAKE_REAL") else 2400))
         with open(os.path.join(os.environ["HOME"], who + ".log"), "a") as f:
             f.write(req["text"] + "\n")
         with open(os.path.join(os.environ["HOME"], who + ".who"), "a") as f:

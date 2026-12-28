@@ -1,5 +1,33 @@
 # Changelog
 
+## 19.28.0
+
+**Chuck plays your games, and tells you what is wrong with them.**
+
+- **He tries a program out the way you would** (`try`): a game, an app, a tool. It gets a screen of its own, in a window you can watch, with its own mouse and
+  keyboard, so you go on working meanwhile. He clicks, types, holds keys, looks around with the mouse, drags and scrolls.
+- **After every step he knows what it did:** how much of the picture changed and where, or that nothing did; what the program printed and wrote into its log files, errors
+  first; how many pictures a second it draws, and where it stutters; processor, memory, threads, open files and the graphics card.
+- **He finds the reason, not only the fault.** A crash comes with its signal, where in the code it was, and the last things done before it. A program that hangs says where each of its
+  threads is. A leak is told in megabytes a minute. Files and servers it looks for in vain are listed.
+- **Reflexes.** What is too quick for any AI he sets up beforehand: "when it gets dark there, press space". That spot is watched hundreds of times a second, and the key is pressed
+  within a few milliseconds. He watches a film strip of what moves, waits for words on the screen, and plays at random to find crashes.
+- **The very same once more.** `try again` starts it anew and repeats every input with its timing: it shows that a crash happens each time, and after the fix that it is gone.
+- **Eyes and hands of his own on your desktop**, too. On KDE Plasma he sees the screen, or a single window behind others, in a few hundredths of a second, and uses mouse and keyboard with no extra program
+  and no question each time. X11 works the same way; other Wayland desktops ask you once. Every letter comes out right on your own keyboard layout.
+  `screen window <title>` stays with one window.
+
+**He talks at the speed he works.**
+
+- What he says while he works is one short sentence now, made ready while he still writes it. A newer one takes its place, and when the result is there, that is what you hear, not what he
+  was about to do a while ago. What he found out, and what you asked him in between, is still read in full.
+
+**Easier on the eyes, for long days.**
+
+- The buttons in the corner stay in the background until the pointer is on them, and the box you type in has a calm edge instead of a glowing one.
+- More air between the lines of an answer, and a hairline between the rows of a table.
+- A computer with something worth a look has the same orange dot on both sides of the window. On the right it was green.
+
 ## 19.27.0
 
 **Done means that it works.**
