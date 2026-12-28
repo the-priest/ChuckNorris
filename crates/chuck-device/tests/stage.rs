@@ -57,9 +57,9 @@ impl Game {
         let mut desk = self.stage.desk.lock().unwrap();
         let (d, view) = desk.look(None).unwrap();
         let seen = Shot { path: "".into(), width: d.w, height: d.h, scale: 1.0, words: vec![], read: false, view: Default::default() };
-        let (child, said) = (Mutex::new(&mut self.child), self.said.clone());
+        let (pid, child, said) = (self.child.id(), Mutex::new(&mut self.child), self.said.clone());
         let from = said.lock().unwrap().len();
-        play(&mut desk, &parse(lines).unwrap(), &Around { seen: &seen, view: &view, alive: &|| matches!(child.lock().unwrap().try_wait(), Ok(None)), stop: &|| false, read: &|_| String::new(),
+        play(&mut desk, &parse(lines).unwrap(), &Around { seen: &seen, view: &view, alive: &|| matches!(child.lock().unwrap().try_wait(), Ok(None)) && !chuck_device::desk::probe::dying(pid), stop: &|| false, read: &|_| String::new(),
             says: &|w| said.lock().unwrap()[from..].iter().any(|l| l.contains(w)) })
     }
     fn said(&self) -> Vec<String> {

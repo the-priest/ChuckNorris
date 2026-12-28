@@ -115,9 +115,8 @@ impl Trial {
     }
 
     /// How it runs, in a line or two.
-    fn state(&self, p: &Program, since: Instant) -> String {
+    fn state(&self, ended: Option<i32>, since: Instant) -> String {
         let all = self.probe.moments();
-        let ended = *p.ended.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = vec![match ended { Some(x) => probe::ended(x), None => format!("running for {}", crate::words::span(self.now() as u64)) }];
         if let Some(pace) = self.stage.as_ref().and_then(|s| s.beat.as_ref()).map(|b| b.since(since.max(Instant::now().checked_sub(Duration::from_secs(10)).unwrap_or(since)))).filter(|_| ended.is_none()) {
             out.push(drawn(&pace));
@@ -442,17 +441,37 @@ impl LeadRun<'_> {
         }
     }
 
+    /// It is dying, or was seen to be (`sure`): until its end is reported, which comes a moment after it.
+    fn see_its_end(&self, p: &Program, t: &Trial, sure: bool) {
+        let (t0, mut sure, mut quiet) = (Instant::now(), sure, Instant::now());
+        while p.running() && t0.elapsed() < Duration::from_secs(40) && !self.ctx.stop.load(Ordering::Relaxed) {
+            if t.probe.dying() {
+                (sure, quiet) = (true, Instant::now());
+            } else if !sure || quiet.elapsed() > Duration::from_secs(4) {
+                // (a helper of it died, and it goes on by itself)
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
     /// All there is to know after a step.
     fn after(&mut self, p: &Program, t: &Trial, since: Instant, played: Option<(Played, Shot)>, notes: Vec<String>) -> (bool, String, String) {
         // (what it says to the last thing done comes a moment after it)
         std::thread::sleep(Duration::from_millis(if p.running() { 90 } else { 250 }));
-        // (one that has crashed isn't "running" while the system writes that down: its end is waited for)
-        let t0 = Instant::now();
-        while p.running() && t.probe.dying() && t0.elapsed() < Duration::from_secs(30) && !self.ctx.stop.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(50));
+        // (one that has crashed isn't "running" while the system writes that down, nor in the moment until its end is reported)
+        let seen_to_end = played.as_ref().is_some_and(|(r, _)| r.stopped.as_deref() == Some("the program ended"));
+        self.see_its_end(p, t, seen_to_end);
+        // the picture before the verdict: what goes while it is taken has ended, too
+        let mut picture = if p.running() { Some(self.picture(t)) } else { None };
+        if picture.as_ref().is_some_and(Result::is_err) {
+            self.see_its_end(p, t, true);
+        }
+        if !p.running() {
+            picture = None;
         }
         let mut out = notes;
-        let ended = *p.ended.lock().unwrap_or_else(|e| e.into_inner());
+        let ended = p.over();
         let (mut missed, mut acts) = (0, 0);
         if let Some((r, on)) = &played {
             acts = r.did.iter().filter(|d| !d.act.starts_with("wait") && !d.act.starts_with("until")).count();
@@ -466,7 +485,7 @@ impl LeadRun<'_> {
                 }
             }
         }
-        out.push(format!("HOW IT RUNS: {}", t.state(p, since)));
+        out.push(format!("HOW IT RUNS: {}", t.state(ended, since)));
         let (news, wrong) = t.news(60);
         out.push(if news.is_empty() { "IT SAID nothing new".into() } else { format!("IT SAID{}\n{news}", if wrong > 0 { format!(" ({wrong} line{} that look{} like trouble, marked !!)", if wrong == 1 { "" } else { "s" }, if wrong == 1 { "s" } else { "" }) } else { String::new() }) });
         if let Some(x) = ended {
@@ -475,8 +494,8 @@ impl LeadRun<'_> {
             out.push(format!("{why}. Where it is now:\n{}", clip(&t.probe.main().map(probe::stacks).unwrap_or_default(), 6000)));
         }
         let mut shot = None;
-        if ended.is_none() {
-            match self.picture(t) {
+        if let Some(picture) = picture {
+            match picture {
                 Ok(s) => {
                     if !s.words.is_empty() {
                         out.push(format!("WORDS ON IT, with their middle (`click \"the words\"` clicks them): {}", s.words.iter().take(60).map(|w| format!("{:.0},{:.0} {}", w.x, w.y, clip(&w.text, 60))).collect::<Vec<_>>().join(" | ")));
@@ -542,7 +561,7 @@ impl LeadRun<'_> {
     fn inside(&mut self) -> (bool, String, String) {
         let bad = |t: String| (false, clip(t.trim_matches(['[', ']']), 120), t);
         let Some((p, t)) = self.trial() else { return bad("[try: nothing is being tried out]".into()) };
-        let mut out = vec![format!("HOW IT RUNS: {}", t.state(&p, t.began))];
+        let mut out = vec![format!("HOW IT RUNS: {}", t.state(p.over(), t.began))];
         let pids = t.probe.pids();
         out.push(format!("Its processes: {}", pids.iter().map(|p| format!("{} ({p})", probe::name(*p))).collect::<Vec<_>>().join(", ")));
         if p.running() {
@@ -583,7 +602,7 @@ impl LeadRun<'_> {
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         let n = all.len();
         let lines: Vec<String> = all.iter().skip(n.saturating_sub(80)).map(|(t, l)| format!("{t:7.2} s  {}", clip(l, 240))).collect();
-        let mut out = vec![format!("TRIED OUT: {} — {}", t.cmd, t.state(p, t.began)), format!("{} things done, {} lines said, {} of them trouble", done.len(), said.len(), said.iter().filter(|l| bad_line(&l.1)).count())];
+        let mut out = vec![format!("TRIED OUT: {} — {}", t.cmd, t.state(p.over(), t.began)), format!("{} things done, {} lines said, {} of them trouble", done.len(), said.len(), said.iter().filter(|l| bad_line(&l.1)).count())];
         if let Some(b) = t.stage.as_ref().and_then(|s| s.beat.as_ref()) { out.push(format!("All in all it {}", drawn(&b.since(t.began)))) }
         if t.trace.is_some() { out.push(self.not_found(t)) }
         if !lines.is_empty() { out.push(format!("What happened, in order{}:\n{}", if n > 80 { " (the last 80)" } else { "" }, lines.join("\n"))) }

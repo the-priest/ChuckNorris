@@ -71,6 +71,11 @@ impl Program {
         self.ended.lock().unwrap().is_none()
     }
 
+    /// How it ended, once it has.
+    pub(crate) fn over(&self) -> Option<i32> {
+        *self.ended.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(crate) fn state(&self) -> String {
         self.ended.lock().unwrap().map_or("running".to_string(), |x| format!("ended with {x}"))
     }

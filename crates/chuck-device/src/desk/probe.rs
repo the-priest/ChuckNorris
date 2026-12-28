@@ -70,6 +70,11 @@ fn a_shell(pid: u32) -> bool {
     matches!(name(pid).as_str(), "sh" | "bash" | "dash" | "zsh" | "timeout" | "env" | "strace" | "bwrap" | "sudo")
 }
 
+/// Has it crashed, and is only there until that is written down?
+pub fn dying(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(|s| on_its_way_out(&s))
+}
+
 /// Its memory is being written down.
 fn on_its_way_out(status: &str) -> bool {
     status.lines().any(|l| l.strip_prefix("CoreDumping:").is_some_and(|v| v.trim() == "1"))
@@ -132,7 +137,7 @@ impl Probe {
     /// It has crashed and is on its way out: the system writes down what was in its memory, which takes seconds for a large
     /// one. Whatever is done to it now reaches nobody.
     pub fn dying(&self) -> bool {
-        self.pids().iter().any(|p| std::fs::read_to_string(format!("/proc/{p}/status")).is_ok_and(|s| on_its_way_out(&s)))
+        self.pids().iter().any(|p| dying(*p))
     }
 
     /// The one of them that does the work.

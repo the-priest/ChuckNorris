@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.28.2
+
+- When a program crashes while Chuck plays it, he always tells the reason: also in the short moment in which its record is written but its end isn't reported yet. Until now he could take it for running.
+
 ## 19.28.1
 
 - A game that has just crashed takes a moment to go, while the system writes down what was in its memory. Chuck knows that now, waits for its end and tells the reason, and no longer goes on
