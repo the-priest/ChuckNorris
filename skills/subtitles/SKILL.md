@@ -6,7 +6,6 @@ metadata:
   title: Subtitles
   group: write
   credit: Chuck
-  hint: SRT files, timing, captions
   files: "*.srt, *.vtt"
   when: subtitles/subtitle/captions/srt/vtt/closed captions + @make/add/late/early/translate/film/video/sync/out of sync/seconds/burn/fix/for, subtitles/subtitle/captions/srt/closed captions + translate/add/make/sync/out of sync/video/german/english/burn/create/too early/too late
 ---

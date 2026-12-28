@@ -306,13 +306,18 @@ impl Exec<'_> {
         })
     }
 
+    /// An installer off the web, with full access, from a place the user spoke of, or that no stranger's text led to.
+    fn known_script(&self, cmd: &str) -> bool {
+        self.sandbox.access.full() && chuck_sandbox::only_off_the_web(cmd) && self.spoken_of(cmd)
+    }
+
     /// The user's yes for a command on the computer itself.
     fn ask_computer(&self, cmd: &str, why: &'static str, res: &mut StepResult) -> Result<(), String> {
         if self.sandbox.access.no_limits() {
             return Ok(());
         }
         let root = root_word(cmd).is_some();
-        if classify_command(cmd) == Level::Critical {
+        if classify_command(cmd) == Level::Critical && !self.known_script(cmd) {
             let why = &chuck_sandbox::critical_why(cmd);
             return self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res).map(|_| ());
         }
@@ -498,6 +503,12 @@ impl Exec<'_> {
     /// A command about to be left running: asked and jailed as one that runs
     /// now. -> (its jail, the script)
     pub(crate) fn clear(&self, cmd: &str, res: &mut StepResult) -> Result<(Option<Wrap>, Script), String> {
+        self.cleared(cmd, res, true)
+    }
+
+    /// `theirs`: a window it opens is the user's from then on, and nobody listens to it any more. (One that is tried out is
+    /// listened to until its end.)
+    pub(crate) fn cleared(&self, cmd: &str, res: &mut StepResult, theirs: bool) -> Result<(Option<Wrap>, Script), String> {
         self.allowed("bash", cmd)?;
         if root_word(cmd).is_some_and(|w| w != "sudo") {
             return Err(SUDO_ONLY.into());
@@ -506,7 +517,7 @@ impl Exec<'_> {
         self.first(cmd, &place, res).map_err(|(_, told)| told)?;
         let (wrap, _) = self.wrap_for("bash", cmd, &place, res).map_err(|(_, told)| told)?;
         let real = matches!(place, Place::Computer(_));
-        let runs = real.then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(cmd) } else { cmd.to_string() });
+        let runs = (real && theirs).then(|| crate::apps::kept(cmd, true)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(cmd) } else { cmd.to_string() });
         let script = if real && root_word(cmd).is_some() { self.as_root(&runs)? } else { runs.into() };
         Ok((wrap, script))
     }
@@ -575,7 +586,7 @@ impl Exec<'_> {
                 Ok((None, false))
             }
             Place::Project => {
-                if classify_command(cmd) == Level::Critical && !access.no_limits() {
+                if classify_command(cmd) == Level::Critical && !access.no_limits() && !self.known_script(cmd) {
                     let why = &chuck_sandbox::critical_why(cmd);
                     self.may(&Need { what: cmd, why, outside: &[], critical: true, always: "" }, res)
                         .map_err(|e| ("critical: not approved".to_string(), e))?;

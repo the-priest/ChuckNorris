@@ -6,7 +6,6 @@ metadata:
   title: Setting a price
   group: work
   credit: Chuck
-  hint: what to charge
   when: price/prices/pricing/charge/hourly rate/day rate/fee + should i/how much should/what should/set/for my work/for my course/plans/tiers/too low/raise/my hourly/calculate/freelance/my product/three plans, how much should + cost/charge/ask for/i take, raise my prices, euros/dollars/price/pounds/bucks + too much for/too expensive for/too cheap for/enough for/fair for + my/our/a/this
 ---
 

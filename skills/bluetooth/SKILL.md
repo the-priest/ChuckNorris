@@ -6,7 +6,6 @@ metadata:
   title: Bluetooth devices
   group: computer
   credit: Chuck
-  hint: pairing, dropouts
   when: bluetooth + @broken/pair/pairing/connect/find/found/set up/headset/mouse/keyboard/controller/headphones/speaker, cant pair, wont pair, pair + controller/headset/headphones/mouse/keyboard/earbuds, wireless mouse/wireless keyboard/wireless headset + @broken
 ---
 

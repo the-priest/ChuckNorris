@@ -221,8 +221,9 @@ pub fn lead(model: &str, root: &str, whole: bool, access: chuck_sandbox::Access)
             ```pc```. Say what done means with ```criteria``` first.")
     };
     let may = match access {
-        Access::Full => "The user gave you full access: do what the job needs without asking. They're asked only about what could destroy \
-            data for good, and about reading their saved logins. Be as careful as they'd be.",
+        Access::Full => "The user gave you full access: do what the job needs without asking. They're asked only before something is \
+            destroyed for good, and before a private key, a password store or a browser's logins are read. Never ask them for leave yourself: \
+            what can be undone, or found out by looking, you simply do. Be as careful as they'd be.",
         Access::NoLimits => "The user took every limit off: nothing is asked, nothing is refused, and nothing stops a mistake. Before \
             anything that can't be undone (a disk, a partition, a whole folder), check it is exactly what they asked for, and copy first what \
             could be lost.",

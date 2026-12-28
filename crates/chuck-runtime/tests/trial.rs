@@ -133,3 +133,30 @@ fn no_window_is_named_before_the_user_allowed_it() {
         assert!((h.contains("[refused") || h.contains("needs the user's yes")) && !h.contains("WINDOWS") && !h.contains("There are"), "{h}");
     }
 }
+
+/// The same key again and again is how a game is played, and no circle, as long as the game goes on.
+#[test]
+fn playing_on_is_no_circle() {
+    let Some(py) = python() else { return };
+    let mut replies = vec![format!("```try start {py} game.py 640x360 hidden```"), "```try\nclick 540,40\n```".into()];
+    replies.extend((0..7).map(|_| "```try\npress space\nwait 300ms\n```".to_string()));
+    replies.push("It gets far.".into());
+    let (_, _, heard) = play("circle", "how far does it get?", replies);
+    assert_eq!(heard.len(), 10);
+    assert!(heard.iter().all(|h| !h.contains("going in circles")), "{}", heard.iter().find(|h| h.contains("going in circles")).unwrap());
+}
+
+/// Keys that do nothing: why is looked up at once, so that nobody has to guess. And what is meant is understood.
+#[test]
+fn keys_that_do_nothing_are_explained() {
+    let Some(py) = python() else { return };
+    let (_, _, heard) = play("dead", "play it", vec![
+        format!("```try start {py} game.py 640x360 hidden```"),
+        "```try\npress k\npress k\n```".into(),
+        "```try look```\n```try\nlook\n```\n```bash\ntry report\n```\n```try window```".into(),
+        "It does nothing with k.".into(),
+    ]);
+    assert!(heard[2].contains("NO KEY CHANGED ANYTHING THAT CAN BE SEEN. Looked into: the keys do arrive"), "{}", heard[2]);
+    let h = &heard[3];
+    assert!(h.matches("HOW IT LOOKS NOW").count() == 3 && h.contains("TRIED OUT") && !h.contains("command not found") && !h.contains("say how far"), "{h}");
+}

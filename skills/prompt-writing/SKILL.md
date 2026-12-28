@@ -6,7 +6,6 @@ metadata:
   title: Writing prompts
   group: code
   credit: Chuck
-  hint: prompts that work every time
   when: prompt/system prompt/prompts/custom instructions/instructions for + @better/@make/for a bot/for chatgpt/for claude/for a support bot/for an ai/rewrite/for midjourney/bad results, prompt + good/write/for/better/improve/chatgpt/midjourney/claude/gemini/results
 ---
 

@@ -92,6 +92,8 @@ fn meant(t: &str) -> Vec<String> {
 
 /// Names of files say what kind they are, not what is wanted: "notes.txt" -> "txt".
 fn no_names(t: &str) -> String {
+    // (a program that is called like a file)
+    let t = t.to_lowercase().replace("llama.cpp", "llamacpp").replace("whisper.cpp", "whispercpp").replace("discord.py", "discordpy").replace("a/b test", "ab test");
     t.split_inclusive(char::is_whitespace).map(|w| {
         let bare = w.trim().trim_matches(|c: char| !c.is_alphanumeric());
         match bare.rsplit_once('.') {
@@ -240,6 +242,10 @@ fn a_small_thing(ask: &str) -> bool {
 fn its_purpose(said: &[Word]) -> Option<(std::ops::Range<usize>, usize, bool)> {
     let at = |from: usize, room: usize, v: &[&str]| (from..said.len().min(from + room)).find(|i| v.contains(&said[*i].said.as_str()));
     let made = at(0, 8, &["make", "build", "create", "write", "develop", "code", "program", "making", "building"])?;
+    // (a video, a play or a podcast has a script, too, and that is no program)
+    if said.iter().any(|w| ["video", "videos", "film", "movie", "youtube", "tiktok", "podcast", "play", "sketch", "scene", "trailer", "reel"].contains(&w.said.as_str())) && !said.iter().any(|w| ["app", "website", "game", "tool", "bot"].contains(&w.said.as_str())) {
+        return None;
+    }
     let thing = at(made + 1, 7, &["app", "application", "webapp", "website", "site", "webpage", "tool", "script", "bot", "program", "extension", "plugin", "game", "dashboard", "widget", "api",
         "tracker", "calculator", "timer", "generator", "converter"])?;
     let rest = at(thing + 1, 2, &["to", "for", "that", "which", "where", "so", "with", "about", "like"]).map_or(said.len(), |i| i + 1);

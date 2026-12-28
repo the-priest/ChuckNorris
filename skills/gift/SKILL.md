@@ -6,7 +6,6 @@ metadata:
   title: Presents
   group: life
   credit: Chuck
-  hint: what to give somebody
   when: gift/present/presents/gifts + for/idea/ideas/birthday/christmas/who has everything/my/what, give + for his birthday/for her birthday/for their birthday/for christmas/for their wedding/as a thank you/to my mum/to my dad, wedding present/birthday present/christmas present/secret santa, what do i get/what should i get/what to get/what can i get/something for/what do you give + christmas/birthday/anniversary/wedding/sister/brother/wife/husband/mum/mom/dad/girlfriend/boyfriend/colleague/teacher
 ---
 

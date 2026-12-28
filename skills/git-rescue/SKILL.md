@@ -6,7 +6,6 @@ metadata:
   title: Getting out of a git mess
   group: code
   credit: Chuck
-  hint: undo git accidents
   errors: you are in 'detached head' state, refusing to merge unrelated histories
   when: committed to the wrong branch/wrong branch, hard reset/reset hard/lost commit/lost commits/detached head/reflog/lost my stash/dropped my stash, undo + commit/merge/rebase/push/last commit, pushed + password/key/secret/token/by mistake/wrong/.env/env file, git + mess/lost/undo/work is gone/@broken/messed up/revert/went wrong/deleted branch, force pushed, revert + commit/merge, committed/pushed/commit + to main instead/on main instead/to the wrong branch/on the wrong branch/by mistake/by accident/wrong email/too early/a password/a secret/a big file
 ---

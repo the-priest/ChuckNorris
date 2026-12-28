@@ -6,7 +6,6 @@ metadata:
   title: Negotiating
   group: work
   credit: Chuck
-  hint: salary, prices, terms
   when: negotiate/negotiating/negotiation/haggle/bargain, ask + my boss/for a raise/for more money/for a pay rise/for a promotion/for a discount, raise/salary/pay rise + ask/how/more/boss/convince/increase/argue, price + down/lower/discount + get/car/house/flat/supplier/seller, counter offer/counteroffer/lowball, salary/raise/pay + talk/conversation/negotiation/discussion/interview/meeting + prepare/boss/monday/how/ask/tomorrow/practise/practice, seller/dealer/landlord/buyer/client/supplier + wants/asks/offers + down/lower/price/less/how do i get/more/counter
 ---
 

@@ -6,10 +6,9 @@ metadata:
   title: Databases and SQL
   group: code
   credit: Chuck
-  hint: SQL, tables, indexes, migrations
   files: "*.sql, schema.prisma, migrations/*"
   errors: deadlock detected, too many connections, database is locked
-  when: sql/query/queries/postgres/postgresql/mysql/mariadb/sqlite/database/db/schema/mongodb/redis + write/@make/index/fast/top/join/too many connections/normalize/for a/gives me/@broken/connections/migrate/migration/locked/backup/orm, sql query, foreign key, table/tables + rows/sql/index/locked/normalize/migration/partition/orm/postgres/mysql, add an index, table scan/full table scan/seq scan/query plan/execution plan/explain analyze/slow query log, tables/database/schema + design/model + for a/for my/for our/for the/app
+  when: query/queries/postgres/postgresql/mysql/mariadb/sqlite/database/db/schema/mongodb/redis + write/@make/index/fast/top/join/too many connections/normalize/for a/gives me/@broken/connections/migrate/migration/locked/backup/orm, foreign key, table/tables + rows/sql/index/locked/normalize/migration/partition/orm/postgres/mysql, add an index, table scan/full table scan/seq scan/query plan/execution plan/slow query log, tables/database/schema + design/model + for a/for my/for our/for the/app
 ---
 
 # Databases

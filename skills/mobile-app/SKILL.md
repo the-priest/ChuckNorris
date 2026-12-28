@@ -6,7 +6,6 @@ metadata:
   title: Phone apps
   group: code
   credit: Chuck
-  hint: Android, iOS, Flutter, app stores
   files: pubspec.yaml, androidmanifest.xml
   when: android app/ios app/iphone app/mobile app/phone app/flutter/react native/expo/android studio/jetpack compose/swiftui/xcode/play store/app store/apk + @make/for/get my app/into/publish/@broken/upload/emulator/sign, app + for my phone/play store/app store
 ---

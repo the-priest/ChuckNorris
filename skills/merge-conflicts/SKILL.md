@@ -6,7 +6,6 @@ metadata:
   title: Merge conflicts
   group: code
   credit: Chuck
-  hint: solve conflicts, keep both intentions
   errors: automatic merge failed, conflict (content), could not apply, fix conflicts and then
   when: merge conflict/merge conflicts/conflict/conflicts + git/fix/solve/resolve/merge/rebase/branch/in/pull/what now, rebase + stops/conflict/conflicts/onto/stuck, branch + far behind/diverged/out of date/drifted, automatic merge failed, both modified/both changed/both added/unmerged paths/needs merge
 ---

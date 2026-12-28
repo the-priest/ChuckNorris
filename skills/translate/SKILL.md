@@ -6,7 +6,6 @@ metadata:
   title: Translating
   group: write
   credit: Chuck
-  hint: documents and letters, layout kept
   when: translate/translation + contract/letter/document/this/page/website/manual/book/mail/text/article/cv/pdf/into, what does + german letter/french letter/letter say/mail say/italian/spanish/polish/turkish/russian/arabic, put this into + polish/german/english/french/italian/spanish/turkish/croatian/ukrainian/simple, in plain language/in simple language/easy language
 ---
 

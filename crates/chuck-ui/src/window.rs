@@ -894,6 +894,8 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             let _ = id;
             st.held.push(Entry::Browser(Box::new(chat::Browsed { url, title, size, ms, engine, errors, failed, warnings, steps, refused,
                                                            shot: shot.map(|p| p.display().to_string()), look })));
+            // (what is being tried out has a name by now)
+            refresh_programs(st, shared);
         }
         Event::Gallery { query, items } => {
             st.held.push(Entry::Gallery { query, items: items.into_iter().map(|p| chat::Picture {

@@ -167,7 +167,8 @@ at a time side by side, so that a click can name the words it is for. Commands t
 
 `desk` is the way to a desktop without other programs: `x11` and `way` speak to the X server and the Wayland compositor, `kwin` asks
 KWin for pictures and windows (it trusts a program that a desktop entry names), `portal` is for the other Wayland desktops, and `keys` finds each letter
-on the user's keyboard. `stage` opens a screen of its own for a program (Xwayland, Xephyr or Xvfb), `play` does what is to be
+on the user's keyboard. `stage` opens a screen of its own for a program (Xwayland, Xephyr or Xvfb) and makes sure that
+keys arrive on it, `lane` passes on what Xwayland and the desktop say to each other and keeps a game drawing whose window can't be seen, `play` does what is to be
 done and looks at what came of it, `probe` measures the program from outside. The runtime's `trial` puts these together: it
 is the tool `try`.
 

@@ -6,7 +6,6 @@ metadata:
   title: Taking payments
   group: code
   credit: Chuck
-  hint: Stripe, webhooks, subscriptions
   when: payment/payments/pay with/checkout/stripe/paypal/credit card/card payments/sepa/klarna/billing/subscription payments/subscriptions + @make/on my site/integrate/in my app/webhook/accept/take/let people/let customers/twice/refund/people pay/customers pay, stripe webhook, accept payments
 ---
 

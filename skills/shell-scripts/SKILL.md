@@ -6,7 +6,6 @@ metadata:
   title: Shell scripts
   group: code
   credit: Chuck
-  hint: bash that doesn't bite
   files: "*.sh, *.bash"
   when: bash/shell/zsh/sh + script/scripts/one liner/@make/safer/@check/fix/@broken/command that, shellcheck, script + bash/backs up/shell/terminal
 ---

@@ -71,11 +71,20 @@ impl Stage {
         let at = dir.join(format!("stage-{name}"));
         ticket(&at, &cookie).map_err(|e| e.to_string())?;
         let mut why = String::new();
-        for (program, args, seen, fast) in ways(size, hidden).into_iter().filter(|w| crate::screen::here(w.0)) {
+        let ways: Vec<_> = ways(size, hidden).into_iter().filter(|w| crate::screen::here(w.0)).collect();
+        let last = ways.len().saturating_sub(1);
+        for (n, (program, args, seen, fast)) in ways.into_iter().enumerate() {
             match start(program, &args, &at) {
                 Ok((server, display)) => {
                     let mut s = Kill(Some(server));
                     let desk = match Desk::of_display(&display, Some(&cookie)) { Ok(d) => d, Err(e) => { why = e; continue } };
+                    // (a screen where keys or clicks don't arrive is no use to anybody: the next way, and at the last one keys go straight
+                    // to the program)
+                    let desk = match (desk.arrives(), n < last) {
+                        ((true, true), _) => desk,
+                        (_, true) => { why = format!("no input arrives on a screen of {program}"); continue }
+                        ((keys, _), false) => { let mut d = desk; if !keys { d.straight() } d }
+                    };
                     let beat = Beat::of(&display, Some(&cookie)).ok();
                     let server = s.0.take().expect("just put there");
                     return Ok(Stage { display, ticket: at, size, seen, fast, desk: Mutex::new(desk), beat, server: Mutex::new(server) });
@@ -90,7 +99,7 @@ impl Stage {
     /// What a program has to know to go onto it.
     pub fn env(&self) -> Vec<(String, String)> {
         [("DISPLAY", self.display.as_str()), ("XAUTHORITY", self.ticket.to_str().unwrap_or("")), ("WAYLAND_DISPLAY", ""), ("WAYLAND_SOCKET", ""), ("XDG_SESSION_TYPE", "x11"), ("GDK_BACKEND", "x11"), ("QT_QPA_PLATFORM", "xcb"),
-         ("SDL_VIDEODRIVER", "x11"), ("SDL_VIDEO_DRIVER", "x11"), ("ELECTRON_OZONE_PLATFORM_HINT", "x11"), ("GLFW_PLATFORM", "x11"), ("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0"), ("vblank_mode", "0")]
+         ("SDL_VIDEODRIVER", "x11"), ("SDL_VIDEO_DRIVER", "x11"), ("ELECTRON_OZONE_PLATFORM_HINT", "x11"), ("GLFW_PLATFORM", "x11"), ("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0")]
             .map(|(k, v)| (k.to_string(), v.to_string())).to_vec()
     }
 
@@ -154,9 +163,14 @@ fn start(program: &str, args: &[String], ticket: &Path) -> Result<(Child, String
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(program);
     c.args(args).args(["-displayfd", "1", "-nolisten", "tcp", "-noreset", "-auth"]).arg(ticket).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
-    // SAFETY: one call that is safe after a fork: it ends when we do, however that comes.
-    unsafe { c.pre_exec(|| { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM); Ok(()) }) };
+    // (so that a game goes on when its window can't be seen; without it, it is on the desktop all the same)
+    let line = if program == "Xwayland" { super::lane::to_the_desktop().ok() } else { None };
+    let fd = line.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
+    if let Some(fd) = fd { c.env("WAYLAND_SOCKET", fd.to_string()); }
+    // SAFETY: calls that are safe after a fork: it ends when we do, however that comes, and its line stays open.
+    unsafe { c.pre_exec(move || { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM); if let Some(fd) = fd { libc::fcntl(fd, libc::F_SETFD, 0); } Ok(()) }) };
     let mut child = Kill(Some(spawn(c).map_err(|e| format!("{program}: {e}"))?));
+    drop(line);
     let mut out = child.0.as_mut().and_then(|c| c.stdout.take()).ok_or("no output")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

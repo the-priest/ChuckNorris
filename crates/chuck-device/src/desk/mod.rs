@@ -5,6 +5,7 @@
 pub mod bus;
 pub mod keys;
 pub mod kwin;
+pub mod lane;
 pub mod play;
 pub mod portal;
 pub mod probe;
@@ -252,6 +253,21 @@ impl Desk {
             let (x, y) = (x.round() as i32 - 2, y.round() as i32 - 2);
             Ok(match &mut self.kind { Kind::X11(d) => d.picture(Some((x, y, 5, 5)))?, Kind::Kwin(k) => k.part(x, y, 5, 5)?, Kind::Portal(_) => return Err(BLIND.into()) }.mean())
         }).collect()
+    }
+
+    /// Why keys do nothing here, and whether that was put right (None: that can't be told here).
+    pub fn why_no_keys(&mut self) -> Option<(String, bool)> {
+        if let Kind::X11(x) = &mut self.kind { Some(x.why_no_keys()) } else { None }
+    }
+
+    /// Do keyboard and mouse work here? -> (keys, mouse)
+    pub fn arrives(&self) -> (bool, bool) {
+        if let Kind::X11(x) = &self.kind { x.arrives() } else { (true, true) }
+    }
+
+    /// Hand keys to the program itself from now on.
+    pub fn straight(&mut self) {
+        if let Kind::X11(x) = &mut self.kind { x.direct = true }
     }
 
     /// Does the program on top still answer? (None: that can't be asked here.)

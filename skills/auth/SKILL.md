@@ -6,7 +6,6 @@ metadata:
   title: Sign-in and accounts
   group: code
   credit: Chuck
-  hint: login, sessions, OAuth, roles
   when: login/log in/sign in/sign up/signup/registration/user accounts/authentication/oauth/jwt/session/sessions/single sign on/sso/roles/permissions + add/@make/to my website/to my app/to the app/with google/with github/secure/implement/for my, passwords + store/hash/of my users, sign in with, password reset, jwt/oauth/session/sessions/login/logins/2fa/single sign on/sso/passkeys + expires/expire/logged out/add/implement/build/token/users/refresh/app/backend
 ---
 

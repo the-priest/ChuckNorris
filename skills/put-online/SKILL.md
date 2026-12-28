@@ -8,7 +8,7 @@ metadata:
   credit: Chuck
   hint: hosting, domain, HTTPS
   files: caddyfile, netlify.toml, vercel.json, fly.toml
-  when: put/get/bring/make + website online/site online/online/on the internet/public/live + website/site/page/app/this/project/it, host/hosting + website/site/app/this/free/where/for free/my, domain + connect/point/server/buy/dns/website/transfer/register, https/ssl/certificate/lets encrypt/certbot + get/for my/site/set up/expired/@broken/domain, vercel/netlify/cloudflare pages/github pages/hetzner/render, deploy/publish/host/upload + vps/server/app/site/website/page/hetzner/digitalocean/netlify/vercel/cloudflare/railway/fly
+  when: put/get/bring/make + website online/site online/online/on the internet/public/=live + website/site/page/app/this/project/it, host/hosting + website/site/app/this/free/where/for free/my, domain + connect/point/server/buy/dns/website/transfer/register, https/ssl/certificate/lets encrypt/certbot + get/for my/site/set up/expired/@broken/domain, vercel/netlify/cloudflare pages/github pages/hetzner/render, deploy/publish/host/upload + vps/server/app/site/website/page/hetzner/digitalocean/netlify/vercel/cloudflare/railway/fly
 ---
 
 # Putting it online

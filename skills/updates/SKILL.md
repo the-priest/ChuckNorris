@@ -6,7 +6,6 @@ metadata:
   title: Updates and upgrades
   group: computer
   credit: Chuck
-  hint: failed updates, new releases
   errors: dpkg was interrupted, unmet dependencies, held broken packages, unable to lock database, failed to commit transaction, exists in filesystem
   when: update/upgrade/updates/upgrading + failed/fails/broken/stuck/error/wont/cant/conflict/conflicting/ubuntu/mint/fedora/debian/my system/the system/system up to date/linux to/newest version of ubuntu/distro/release/interrupted, apt/dpkg/dnf/pacman/zypper/yay + broken/error/errors/lock/locked/conflict/conflicting files/held/unmet/dependencies/key/signature/stuck/says, system up to date, unmet dependencies, held broken packages, go to/move to/upgrade to/update to/switch to/upgrade/update + ubuntu/fedora/debian/mint/opensuse/new release/lts + safe/now/newest/latest/wait/how/should/to
 ---

@@ -6,7 +6,6 @@ metadata:
   title: Data from web pages
   group: code
   credit: Chuck
-  hint: web pages into tables
   when: scrape/scraping/scraper/crawl/crawler, get all the/collect/collect all/extract/pull all/download all + from this website/from this page/from that page/from the site/from the website/from this site/from that site/from their website/on this page, prices/listings/events/products/articles + from this website/from the website/into a table/every day + website/page/site/scrape, from this website/from the website/from this page/from this site/from that site/from their site/from the site/from this shop/off this website/off this site/of this website + get/collect/extract/pull/save/grab/into a table/into excel/list of all/every/all
 ---
 

@@ -7,15 +7,15 @@
 
 <br>
 
-**A free assistant that lives on your computer and gets things done.**<br>
-Say it in your own words. Chuck looks, does the work, checks what came out, and tells you plainly what it did.
+**The friend who's good with computers, and never gets tired. Free, and living on yours.**<br>
+Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
 [![tests](https://img.shields.io/github/actions/workflow/status/the-priest/ChuckNorris/ci.yml?branch=main&label=tests&style=for-the-badge&labelColor=161513&color=B47B0F)](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml)
 [![runs on](https://img.shields.io/badge/runs_on-Linux_%26_Windows-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[Get it](#get-chuck)** &nbsp;·&nbsp; **[Everything it can do](#everything-it-can-do)** &nbsp;·&nbsp; **[Good to work with](#good-to-work-with)** &nbsp;·&nbsp; **[Voices](#fourteen-voices)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
+**[Get it](#get-chuck)** &nbsp;·&nbsp; **[Try this first](#try-this-first)** &nbsp;·&nbsp; **[Everything it can do](#everything-it-can-do)** &nbsp;·&nbsp; **[It plays your games](#it-plays-your-games)** &nbsp;·&nbsp; **[Voices](#fourteen-voices)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
 
@@ -44,8 +44,25 @@ message to a friend, you can use it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/numbers-dark.webp">
-  <img src="docs/readme/numbers-light.webp" alt="169 skills built in. 14 voices, on your own machine. About 100 languages it writes down. 19 package managers it knows. More than 970 tests on every version. Half a second until it is open." width="100%">
+  <img src="docs/readme/numbers-light.webp" alt="238 skills built in. 14 voices, on your own machine. About 100 languages it writes down. 19 package managers it knows. More than 1,000 tests on every version. Half a second until it is open." width="100%">
 </picture>
+
+## Try this first
+
+Ten things to say in the first ten minutes. They're good to show somebody, too.
+
+| Say this | And watch |
+|:--|:--|
+| 🩺 *Click* **check it**, *bottom left* | Your whole computer looked over in seconds, without any AI: disk, memory, heat, updates, security. Then *Fix it* |
+| 🕹️ *"Make me a Tetris in one file, and play it before you give it to me."* | It writes the game, opens it, presses the keys, sees what's wrong, and hands it over when it works |
+| 👾 *"Play my game in ~/games/lantern until it breaks, then fix it."* | A window opens, the keys press themselves, and the bug is found with its line |
+| 🎙️ *Press* **Ctrl+T**: *"Start the screen recording and solve the puzzle on my screen."* | It films, looks, clicks, tells you what it's at, and saves the video |
+| 🧹 *"My Downloads folder is a disaster. Sort it."* | Everything in its place. What it throws out is kept for 30 days, in case you want it back |
+| 📄 *Drop a contract on it:* *"Is this fair? What should I ask about?"* | The clauses that matter, in plain words, and the questions to send |
+| 📊 *"Turn this Word file into slides, with a chart of the members per year."* | A finished PowerPoint file, looked at page by page before you get it |
+| 🎧 *"Make an audiobook of this book, with chapters, read by Fable."* | An audiobook file, made on your own machine |
+| 📰 *"Every morning at 8, tell me what's new about our bus line. Five sentences."* | It's in the inbox at 8, with links |
+| 🔊 *"The sound is gone since yesterday."* | It finds out why, puts it right, and plays a tone |
 
 ## Everything it can do
 
@@ -74,7 +91,7 @@ Asks several search engines, reads the pages and PDFs, and answers with links an
 <td valign="top">
 <img src="docs/readme/code.svg" width="40" alt=""><br>
 <b>Write and fix code</b><br>
-Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and looks at it. It plays your game on a screen of its own, finds out why it stutters, leaks or crashes, and does the very same once more after the fix.
+Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and uses it as you would. A "Done" that nobody tried out doesn't get through.
 <br><sub><i>"The parser crashes on empty input. Fix it and add tests."</i></sub>
 </td>
 </tr>
@@ -110,7 +127,7 @@ Finds a mail and the talk it belongs to, saves what's attached, says which of th
 <td valign="top">
 <img src="docs/readme/memory.svg" width="40" alt=""><br>
 <b>Know how it's done</b><br>
-169 skills for real life: a contract, a CV, taxes, a leaking tap, Docker, a boot that hangs. The right one is used by itself. Thousands more fit in, in the open format of Claude Code, Codex and Cursor. It remembers what you want remembered, too.
+238 skills for real life: a contract, a CV, taxes, a leaking tap, Godot, Docker, a boot that hangs, an exam on Friday. The right one is used by itself. Thousands more fit in, in the open format of Claude Code, Codex and Cursor. It remembers what you want remembered, too.
 <br><sub><i>"Is this contract fair?"</i></sub>
 </td>
 <td valign="top">
@@ -133,6 +150,45 @@ Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. P
 </tr>
 </table>
 
+## It plays your games
+
+Give Chuck a game, an app or a tool, and it gets **a screen, a mouse and a keyboard of its own**. You go on working, and watch if you like.
+
+<img src="assets/screenshots/game.png" alt="Chuck plays a small game with a lantern at night: the card says two errors, names the function and the line, shows the picture of the game, and below it Chuck repairs the line and does all of it once more" width="100%">
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<b>👀 It sees what every key does</b><br>
+What changed on the screen and where, or that nothing did. What the game printed in that moment. How many pictures a second it draws, and where it stutters.
+</td>
+<td width="33%" valign="top">
+<b>⚡ It has reflexes</b><br>
+<i>"When it gets dark there, press space."</i> That spot is watched hundreds of times a second, and the key is down within a few milliseconds.
+</td>
+<td width="33%" valign="top">
+<b>🔎 It finds the reason</b><br>
+A crash comes with its cause and the last things done before it. A program that hangs says which part of it is stuck. A leak is told in megabytes a minute.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<b>🔁 It does the very same again</b><br>
+Every key and click with its timing: to show that a bug happens each time, and after the fix that it's gone.
+</td>
+<td valign="top">
+<b>🎲 It tries what nobody would</b><br>
+Random play that hunts for crashes, and remembers its dice: what broke the game once breaks it again, until it's fixed.
+</td>
+<td valign="top">
+<b>🖱️ It uses your desktop, too</b><br>
+On KDE Plasma and X11 it sees the screen or a single window at once, and types on your own keyboard layout, every letter right.
+</td>
+</tr>
+</table>
+
+For anything that opens a window: Godot, Unity, pygame, Electron, GTK, Qt. And *"is it any fun?"* gets an honest answer, too.
+
 ## Good to work with
 
 <table>
@@ -140,7 +196,7 @@ Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. P
 <td width="33%" valign="top">
 <img src="docs/readme/done.svg" width="40" alt=""><br>
 <b>It sees things through</b><br>
-What you asked for is written down first, and each point gets a real check. If one doesn't pass, Chuck goes back to it. When it's stuck, it steps back and tries another way.
+What you asked for is written down first, and ticked off point by point, each with a real check. If one doesn't pass, Chuck goes back to it. When it's stuck, it steps back and tries another way.
 </td>
 <td width="33%" valign="top">
 <img src="docs/readme/undo.svg" width="40" alt=""><br>
@@ -183,6 +239,7 @@ Free and open source. No account, no ads, no telemetry. Your voice is heard and 
 
 ### Small things that help
 
+- **Talk to it while it works.** *"No, the other one."* It takes that in at once, by voice or typed.
 - **Several jobs at once.** Ctrl+N starts the next. Each has its own stop button and its own undo.
 - **Name a file with `@`** and it's read before the first word: *"Why does @report.xlsx not add up?"*
 - **Paste a screenshot** and ask what's wrong with it.
@@ -232,6 +289,32 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 <sub>The window opens on your Windows desktop, and <code>chuck</code> does the same work right in the Ubuntu window. Chuck lives in that Linux and
 works on your files from there. More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
 
+<details>
+<summary><b>All 238 skills</b>, each a short how-to by somebody who knows. Chuck reads the right one before it starts.</summary>
+<br>
+
+**🖥️ The computer** (58)<br>
+A better terminal · A computer for the family · A computer in the computer · A home server · A new computer · A program won't start · A slow computer · AI on this computer · Android phones · Arch, CachyOS and family · Backups · Battery and sleep · Being tracked less · Bluetooth devices · Browser trouble · Camera and video calls · Clouds on Linux · Disk space · E-books · Files and permissions · Games and Windows programs · Getting lost files back · Graphics and screens · Help with a Mac · Help with Windows · Installing programs · iPhone and iPad with Linux · Is it safe? · It won't start · KDE Plasma · Keyboard, mouse, touchpad · Let the computer do it · Linux and Windows side by side · Mail programs and spam · Make pictures with AI · Mods for games · Music collection · Network · New life for an old computer · Old games, emulators · Opening and converting files · Passwords and sign-in · Photo collection · Printing and scanning · Programs as services · Raspberry Pi and small boards · Reaching a computer from afar · Recording and streaming · Server trouble · Share files · Smart home · Sorting files and photos · Sound and microphones · Stream live · The desktop, your way · Updates and upgrades · USB sticks and disks · VPN
+
+**⌨️ Code and games** (75)<br>
+3D models and printing · Accessibility · Analyse data · API design · Apps with AI in them · Architecture · Arduino, ESP32, Raspberry Pi · Bring a game out · Browser extensions · C and C++ · C# and .NET · Changing old code safely · CI and deployment · Code review · Command line programs · Commits and pull requests · Data from web pages · Databases and SQL · Debugging · Dependencies in order · Desktop programs · Discord and chat bots · Docker and containers · Documentation · Fuzz and property tests · Getting out of a git mess · Getting to know a codebase · Go · Godot games · Going live · Icons and SVG · Java, Kotlin, Spring · Knowing what an app is doing · Kubernetes · Layout and CSS · Levels and difficulty · Live updates · Machine learning · Mails that arrive · Making games · MCP servers · Merge conflicts · Motion on the screen · Open source projects · Package an app for Linux · Performance · Phone apps · PHP and Laravel · Play a game to test it · Production is down · Putting a website online · Python projects · React, fast · Regular expressions · Rust · Security review · Shaders and effects · Shell scripts · Sign-in and accounts · Simpler code · Software in several languages · Sprites and game graphics · SQL queries · Taking payments · Test first (TDD) · Testing web apps · Threads, races, deadlocks · TypeScript · Upgrades and moves · Vue, Nuxt, Svelte · Web and app design · Web interface check · WordPress · Working out unknown files · Writing prompts
+
+**🧭 Thinking it through** (19)<br>
+A plan · A spec · Checking a claim · Find skills · Finding ideas · Grill me · Handoff · How long, how much · Is that a real difference? · Learn a language · Making a decision · Maths and reckoning · Plan the week · Prototype · Research · Study for an exam · Summarising · Teach me · Write a skill
+
+**✍️ Words and pictures** (25)<br>
+Art from code · Blog posts and articles · Charts · Complaints and refunds · Cutting and converting video · Diagrams and flowcharts · Difficult conversations · Editing photos · Everyday mails and messages · Letters that matter · Logos and icons · Making a book · Papers and theses · Posters and cards · Release notes, changelogs · Role-playing games · Scripts and dialogue · Songs and lyrics · Sound like a person · Sound recordings · Speeches · Stories, novels, poems · Subtitles · Translating · YouTube videos
+
+**💼 Work and business** (29)<br>
+A launch · Answering customers · Applying for a job · Bookkeeping for the small · Business plan and numbers · Cold emails · Copywriting · Courses and workshops · Data and spreadsheets · Going self-employed · Grants and funding · Hire somebody · Invoices and reminders · Looking at the competition · Meetings · Negotiating · Newsletters · Offers and grants · Online shops · Plan a project · Press and media · Privacy and imprint · Questionnaire · SEO check · Setting a price · Slides and talks · Social media posts · Talk to users · Updates and reports
+
+**🏡 Everyday life** (32)<br>
+A baby is coming · After a death · Bicycles · Buying advice · Cars · Cooking and meal plans · Family history · Finding a home · Forms and applications · Habits and getting started · Household money · Insurance · Is it a scam? · Know your rights · Lost your job · Moving house · Parties and events · Pets · Planning a trip · Plants and garden · Presents · Questions about health · Reading a contract · Ready for a power cut · Repairs at home · Save energy · Saving and investing · Selling second-hand · Sleep better · Tax returns · Things to do with children · Training plans
+
+You can add your own: *"Remember how we did this, as a skill."*
+
+</details>
+
 ## Fourteen voices
 
 All made on your own computer. Pick one in **Settings › Voice**, and press **Test** to hear it.
@@ -258,8 +341,8 @@ One click in the box you type in:
 | 🟦 | **Asks first** | every change to the computer is shown to you before it happens |
 | ⬛ | **Full access** | it gets on with it, and still stops before what can't be undone |
 
-- **The brakes are plain code.** Wiping a disk, dropping a database, running a script straight off the web: it stops and asks, and no clever
-  text on a web page can talk it out of that.
+- **The brakes are plain code.** Wiping a disk, dropping a database, running a script that a stranger's page led it to: it stops and asks, and no
+  clever text on a web page can talk it out of that.
 - **Your secrets stay secret.** A password you give it for a job goes where it's needed. The AI never sees it.
 - **It's careful with strangers.** Once Chuck has read what strangers wrote, sending something to a place you never mentioned waits for your yes.
 - **Everything is on record**, in a log that shows if somebody tampered with it.
@@ -275,7 +358,7 @@ One click in the box you type in:
 
 ## Tested with care
 
-A program that may work on your whole computer has to earn that. More than 970 tests run on every version, and the hard ones try their best to
+A program that may work on your whole computer has to earn that. More than 1,000 tests run on every version, and the hard ones try their best to
 break it:
 
 - One **destroys a whole home folder** with everything that can, then has Chuck bring it all back, and compares every byte.
@@ -283,6 +366,7 @@ break it:
 - One **plays an AI that has lost its mind**: broken orders, endless repeats, "done" when nothing was done.
 - One **takes away the disk, the memory and the home folder** while it works.
 - One **clicks, drags and types anywhere**, hundreds of times, like a cat on the keyboard.
+- One **asks 1,700 things the way people type them**, and wants the right skill for each, or none at all.
 
 Whole jobs were done on Alpine, Arch, CentOS 7, Debian, Fedora, openSUSE, Rocky, Ubuntu and Void. [What each test does, and what it found](docs/TESTING.md).
 

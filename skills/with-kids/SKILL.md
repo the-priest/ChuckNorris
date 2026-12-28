@@ -6,7 +6,6 @@ metadata:
   title: Things to do with children
   group: life
   credit: Chuck
-  hint: games, bedtime stories, explaining
   when: kids/kid/children/child/toddler/my son/my daughter/year old/year olds/grandson/granddaughter/grandchildren + rainy/what can i do/play/game/games/explain/story/bored/activity/activities/ideas/craft/crafts/weekend/experiment/learn to/keep busy/why, bedtime story/good night story, explain to + year old/kid/child/son/daughter, scavenger hunt/treasure hunt/colouring page/coloring page, with two kids, with three kids, with the kids, with my kids, with the children
 ---
 

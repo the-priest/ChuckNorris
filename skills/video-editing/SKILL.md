@@ -6,7 +6,6 @@ metadata:
   title: Cutting and converting video
   group: write
   credit: Chuck
-  hint: cut, join, shrink films
   when: video/videos/clip/clips/film/movie/mp4/footage/reel + cut/trim/first/seconds off/together/join/merge/smaller/compress/edit/shorten/music/speed up/slow motion/rotate/crop/convert/too big/subtitle/stabilize/so i can send/vertical/gif/sound off/without sound, ffmpeg
 ---
 

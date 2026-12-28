@@ -6,7 +6,6 @@ metadata:
   title: Java, Kotlin, Spring
   group: code
   credit: Chuck
-  hint: the JVM, Gradle, Maven, Spring
   files: build.gradle, build.gradle.kts, pom.xml
   errors: could not resolve all files for configuration, unsupported class file major version, application run failed, could not find or load main class
   when: java/kotlin/gradle/maven/spring boot/spring/jvm/jar/hibernate/junit + @make/@broken/project/build/doesnt start/version/error/program/run/slow/memory/app/upgrade, nullpointerexception/spring controller/spring boot/spring/hibernate/jpa/gradle/maven/junit/jvm/lombok

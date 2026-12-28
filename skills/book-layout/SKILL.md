@@ -6,8 +6,7 @@ metadata:
   title: Making a book
   group: write
   credit: Chuck
-  hint: e-books and print PDFs
-  when: ebook/e book/epub/manuscript/kindle/self publish/self publishing/print book/photo book/paperback/book cover/cookbook + @make/turn/into/print/layout/publish/convert/cover/typeset/from, book out of/make a book/a book from/publish my book/typesetting, novel/book/manuscript/ebook/memoir/cookbook + kindle/epub/kdp/print/printed/layout/typeset/format/amazon/cover/self publish/publish
+  when: ebook/e book/epub/manuscript/kindle/self publish/self publishing/print book/photo book/paperback/book cover/cookbook + @make/turn/into/print/layout/publish/cover/typeset/from, book out of/make a book/a book from/publish my book/typesetting, novel/book/manuscript/ebook/memoir/cookbook + kindle/epub/kdp/print/printed/layout/typeset/format/amazon/cover/self publish/publish
 ---
 
 # Making a book

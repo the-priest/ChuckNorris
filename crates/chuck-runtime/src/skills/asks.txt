@@ -112,8 +112,8 @@ remote-access: help my mum with her computer from here
 remote-access: set up ssh keys for the server
 remote-access: wake my desktop over the network
 tidy-files: my downloads folder is a mess, sort it
-tidy-files: find duplicate photos and get rid of them
-tidy-files: rename all these pictures by date
+tidy-files|photo-library: find duplicate photos and get rid of them
+tidy-files|photo-library: rename all these pictures by date
 tidy-files: organize my documents
 automate: do this every morning by itself
 automate: write a script that resizes all pictures i drop in a folder
@@ -134,7 +134,7 @@ family-computer: set up a computer for my grandma
 family-computer: limit how long my son can play
 family-computer: make an account for the kids on this pc
 screen-recording: record my screen with sound
-screen-recording: i want to stream on twitch with obs
+live-streaming: i want to stream on twitch with obs
 screen-recording: make a video of how to use this program
 convert-files: turn these heic pictures into jpg
 convert-files: i cant open this .pages file
@@ -214,7 +214,7 @@ kubernetes: my pod is in crashloopbackoff
 kubernetes: deploy this to our k8s cluster
 kubernetes: write a helm chart for the api
 databases: design the tables for a library app
-databases: write a sql query that gives me the top 10 customers
+databases|sql: write a sql query that gives me the top 10 customers
 databases: add an index so this query is fast
 databases: postgres says too many connections
 python-project: set up a new python project
@@ -328,9 +328,9 @@ summarize: give me the main points of this pdf
 summarize: tldr of this article
 summarize: what does this 80 page report say, i dont have time to read it
 teach-me: i want to understand how electricity works
-teach-me: test me on chapter 3
-teach-me: help me learn spanish
-teach-me: i have a maths exam in two weeks
+teach-me|exam-prep: test me on chapter 3
+teach-me|learn-a-language: help me learn spanish
+teach-me|exam-prep: i have a maths exam in two weeks
 write-plan: how would you build this, step by step, before we start
 write-plan: make a roadmap for the next three months
 write-spec: write down exactly what the app should do
@@ -380,7 +380,7 @@ launch: we release the app next week, plan the launch
 seo-audit: my site doesnt show up on google
 seo-audit: we lost half our visitors from search
 social-posts: write an instagram post about the new cake
-social-posts: ideas for tiktok videos for my gym
+social-posts|youtube-video: ideas for tiktok videos for my gym
 social-posts: post about my new job on linkedin
 cold-email: write to companies that dont know me yet and offer my service
 copywriting: the text on my homepage doesnt sell
@@ -393,7 +393,7 @@ humanizer: make this text sound more like me
 humanizer: correct my text
 spreadsheets: make an excel table of my expenses
 spreadsheets: clean up this csv
-spreadsheets: what does this data tell me
+data-analysis|spreadsheets: what does this data tell me
 spreadsheets: add a formula that sums per month
 charts: make a graph of these numbers
 charts: draw a bar chart from the csv
@@ -401,7 +401,7 @@ charts: show the sales as a nice diagram
 official-letter: write a letter to my landlord about the heating
 official-letter: cancel my gym membership
 official-letter: write to the tax office that i need more time
-official-letter: i have to quit my job, write the resignation
+official-letter|lost-job: i have to quit my job, write the resignation
 complaint: the shop wont give me my money back
 complaint: my flight was cancelled, do i get money
 complaint: the washing machine broke after 3 months and they wont fix it
@@ -428,7 +428,7 @@ podcast-audio: remove the noise from this recording
 podcast-audio: cut the silence out of this recording
 podcast-audio: make my podcast louder and even
 logo: make a logo for my brewery
-logo: i need an icon for my app
+logo|icons-and-svg: i need an icon for my app
 book-layout: turn my manuscript into an ebook
 book-layout: make a book out of these texts that i can print
 subtitles: add subtitles to this film
@@ -439,7 +439,7 @@ poster: make a menu for my restaurant
 generative-art: make me an abstract picture with code
 email-reply: answer this mail, politely but no
 email-reply: write a friendly mail to my kids teacher
-email-reply: how do i answer this angry customer
+email-reply|customer-support: how do i answer this angry customer
 hard-conversation: i have to tell my roommate to move out
 hard-conversation: how do i tell my parents im dropping out
 travel: we want to go to portugal for 10 days in may
@@ -723,7 +723,7 @@ css: how do i center this damn div
 react-best-practices: my react component renders 40 times
 api-design: how should the endpoints for bookings look
 architecture: how should i structure this project
-migration: move us from vue 2 to vue 3
+migration|vue-and-svelte: move us from vue 2 to vue 3
 ci-cd: run the tests on every push
 pull-request: write the pr description
 documentation: this project has no readme
@@ -733,7 +733,7 @@ merge-conflicts: git says both modified, what now
 docker: my docker container exits immediately
 docker: dockerize this flask app
 kubernetes: my pods are stuck in pending
-databases: this sql join returns too many rows
+databases|sql: this sql join returns too many rows
 databases: which index do i need here for postgres
 python-project: ModuleNotFoundError: No module named requests but i installed it
 typescript: get rid of all the anys
@@ -780,7 +780,7 @@ summarize: whats this 60 page report say in short
 summarize: tl;dr of this article please
 grill-me: poke holes in my plan
 teach-me: i want to understand how neural networks work, step by step
-teach-me: quiz me on the french revolution
+teach-me|exam-prep: quiz me on the french revolution
 write-plan: plan how to build this feature before we start
 write-spec: write the requirements for the booking system
 meetings: write the minutes from these notes
@@ -815,7 +815,7 @@ fiction: write a funny poem for my boss
 fiction: help me with chapter 3 of my novel
 blog-post: write a blog article about our trip to the factory
 email-reply: how do i politely decline this invitation
-email-reply: answer this angry customer
+email-reply|customer-support: answer this angry customer
 hard-conversation: how do i tell my parents i quit university
 photo-editing: cut out the background of this picture
 video-editing: cut the first 20 seconds off this clip
@@ -996,7 +996,7 @@ merge-conflicts: rebase gives me conflicts in 12 files
 docker: my docker build takes 10 minutes
 docker: write a docker compose file with postgres and redis
 kubernetes: CrashLoopBackOff, help
-databases: slow postgres query
+databases|sql: slow postgres query
 databases: design a database for a dentist
 python-project: set up a new python project properly
 typescript: Type 'string | undefined' is not assignable to type 'string', typescript hates me
@@ -1045,7 +1045,7 @@ negotiate: prepare me for the salary talk on monday
 presentation: make a powerpoint about climate change
 presentation: my slides are boring
 newsletter: what should i put into this months newsletter
-proposal: we need funding for our youth club
+grant-application: we need funding for our youth club
 invoice: make a bill for the wedding photos i took
 online-shop: people put stuff in the cart but dont buy
 seo-audit: get my site higher on google
@@ -1056,7 +1056,7 @@ spreadsheets: whats wrong with this excel formula
 spreadsheets: my csv is a mess, fix the dates
 charts: turn this table into a nice diagram
 official-letter: my landlord doesnt fix the heating, write him a letter
-official-letter: write my resignation
+official-letter|lost-job: write my resignation
 complaint: my package never arrived and the seller ignores me
 translate: translate my cv into english
 speech: a toast for my parents golden wedding
@@ -1068,7 +1068,7 @@ photo-editing: crop these pictures to a square
 photo-editing: restore this old photo of my grandma
 video-editing: make this mp4 smaller so i can send it by whatsapp
 podcast-audio: cut the silence out of my voice memo
-logo: draw me an icon for my app
+logo|icons-and-svg: draw me an icon for my app
 book-layout: format my novel for kindle
 subtitles: translate these subtitles to german
 poster: make a birthday invitation for my daughter
@@ -1243,7 +1243,7 @@ open-source: i want to publish my library for others to use
 localize: extract all the strings so the app can be translated
 concurrency: two threads write to the same list and it breaks
 incident: everything is offline since 10 minutes, customers complain
-research: whats the best way to learn a language according to research
+research|learn-a-language: whats the best way to learn a language according to research
 brainstorm: brainstorm names for a dog walking app
 decide: pros and cons of a masters degree for me
 fact-check: do vaccines cause autism
@@ -1260,7 +1260,7 @@ pricing: what price should i set for my online course
 negotiate: the seller wants 12000 for the car, how do i get him down
 presentation: turn this report into slides
 newsletter: write our christmas newsletter
-proposal: write a grant application for our sports club
+grant-application: write a grant application for our sports club
 press-release: write a press release about our new product
 invoice: write an invoice for 12 hours of consulting
 online-shop: set up a shopify store for my jewelry
@@ -1277,7 +1277,7 @@ charts: plot temperature over time from this csv
 official-letter: write to the city about the broken street lamp
 complaint: my flight was delayed 5 hours, i want compensation
 translate: translate this contract to polish
-speech: write a eulogy for my grandfather
+speech|after-a-death: write a eulogy for my grandfather
 academic-writing: how do i cite this website in apa
 fiction: i am stuck in the middle of my short story
 blog-post: write a blog post about composting
@@ -1357,3 +1357,394 @@ contract-check: check my employment contract
 -: which train goes to vienna at 8
 
 sound: my laptop speakers dont make any sound
+
+# And the fifth: for the seventy that came with 19.29.
+godot: my godot game says null instance on every second start
+godot: the player falls through the floor in godot 4
+godot: export my godot project for windows and linux
+godot: write a gdscript for an enemy that follows the player
+godot: characterbody2d jitters when it touches a wall
+playtest: playtest my game and tell me whats wrong
+playtest: play my game until it crashes and tell me why
+playtest: test my game for bugs
+playtest: can you play the game in ~/games/box-runner and see if level 3 works
+playtest: find all the glitches in my game
+game-art: draw me a sprite sheet for the hero, 16x16
+game-art: i need pixel art tiles for a cave
+game-art: where do i get free game assets
+game-art: make a walk cycle for my game character
+game-balance: my game is too easy after level 5
+game-balance: balance the weapons, nobody takes the bow
+game-balance: help me with the level design of my platformer
+game-balance: the boss is unfair, how do i fix the difficulty curve
+game-release: put my game on itch.io
+game-release: i want to publish my game on steam, what do i need
+game-release: write the store page for my game
+game-release: what do i need to get on steam with my game
+shaders: write a water shader for godot
+shaders: my fragment shader is all black
+shaders: make a dissolve effect for the enemies in my game
+shaders: explain this glsl to me
+chat-bot: make me a discord bot that plays rock paper scissors
+chat-bot: my telegram bot stops answering after a day
+chat-bot: add slash commands to the bot
+chat-bot: i want a twitch bot for my channel
+desktop-app: build a gui for this script
+desktop-app: make a small desktop app with gtk that shows my notes
+desktop-app: the pyside window freezes while it downloads
+desktop-app: should i use tauri or electron
+package-for-linux: make an appimage of my app
+package-for-linux: how do i get my program on flathub
+package-for-linux: write a pkgbuild for it
+package-for-linux: package the app so my friends on linux can install it
+regex: write a regex for dates like 2027-01-05
+regex: why does this regular expression match too much
+regex: explain this regexp
+regex: a pattern that matches phone numbers in this text
+sql: write a sql query that shows the top ten customers
+sql: why does my left join return duplicates
+sql: this query on postgres is slow
+sql: help me with a group by
+data-analysis: analyze this csv and tell me what stands out
+data-analysis: what do these numbers tell us about the last year
+data-analysis: load it into pandas and find outliers
+data-analysis: look for trends in the sales data
+csharp: fix this nullreferenceexception in my unity script
+csharp: the dotnet build fails after the update
+csharp: write a blazor page for it
+csharp: my linq query is slow
+php: the laravel app shows a white page
+php: bring this old php script up to php 8
+php: composer install fails
+vue-and-svelte: my vue component doesnt update when the prop changes
+vue-and-svelte|migration: port this to svelte 5
+vue-and-svelte: nuxt says hydration mismatch
+vue-and-svelte: set up pinia
+realtime: add multiplayer to my game
+realtime: the websocket closes after a minute
+realtime: i want live updates on the dashboard without reloading
+realtime: build a realtime chat into the app
+icons-and-svg: draw me an svg icon of a bell
+icons-and-svg: i need a favicon
+icons-and-svg: make an icon set for my app
+icons-and-svg: this svg is cut off on the right
+animations: the menu animation is janky
+animations: animate the cards when they come into view
+animations: add a page transition with framer motion
+animations: css keyframes for a loading dot
+release-notes: write the release notes for version 2
+release-notes: turn these commits into a changelog
+release-notes: draft the patch notes for the players
+diagram: draw a flowchart of the order process
+diagram: make a mermaid sequence diagram of the login
+diagram: i need an org chart for the club
+diagram: draw a diagram of how the servers talk to each other
+local-ai: which local model can i run with 16 gb ram
+local-ai: install ollama
+local-ai: i want to run an llm locally
+local-ai: llama.cpp is really slow on my laptop
+ai-pictures: install stable diffusion on this pc
+ai-pictures: write me a midjourney prompt of a lighthouse at dusk
+ai-pictures: comfyui runs out of memory
+ai-pictures: generate an ai image of a red fox
+smart-home: set up home assistant
+smart-home: my zigbee lamps keep dropping out
+smart-home: i want to automate the lights in the hall
+smart-home: which smart plugs work without a cloud
+raspberry-pi: my raspberry pi doesnt start
+raspberry-pi: set up a raspberry pi without a screen
+raspberry-pi: blink an led on the gpio pins
+terminal: make my terminal pretty
+terminal: set up zsh with autosuggestions
+terminal: explain this command to me: tar xzf a.tgz -C /opt
+terminal|teach-me: i want to learn the command line
+terminal: install starship and a nerd font
+kde-plasma|desktop: the plasma panel is gone
+kde-plasma: kwin crashes when i plug in the second monitor
+kde-plasma: my taskbar disappeared
+kde-plasma: how do i set up window rules in kde
+arch-linux: pacman says failed to commit transaction
+arch-linux: pacman unable to lock database
+arch-linux: how do i merge pacnew files
+arch-linux: cachyos update broke my system
+arch-linux: this aur package doesnt build
+services: run my bot in the background and at boot
+services: write a systemd service for this script
+services|server-trouble: my service fails with exit code 203
+services|desktop: start the script automatically at startup
+file-permissions: permission denied when i save the file
+file-permissions: i cant delete this folder
+file-permissions: these files belong to root now, fix it
+file-permissions: what chmod does a private key need
+vpn: set up wireguard so i can reach home from outside
+vpn: tailscale doesnt connect
+vpn: import this ovpn file
+vpn: is a vpn worth it in hotels
+share-files: how do i send a big file to a friend
+share-files: set up a samba share for the family
+share-files: copy files from this pc to my other laptop over the network
+share-files|android: get this video to my phone over wifi
+cloud-sync: mount my google drive as a folder
+cloud-sync: onedrive doesnt sync since yesterday
+cloud-sync: move everything from dropbox to nextcloud
+cloud-sync: set up rclone
+live-streaming: set up obs for streaming on twitch
+live-streaming: my stream has dropped frames
+live-streaming: i want to start streaming on youtube
+photo-library: sort my photos by year
+photo-library: find duplicate photos on the big disk
+photo-library: my photos are all over the place, bring them in order
+photo-library: set up immich
+music-library: fix the tags of my mp3 collection
+music-library: rip my cds to flac
+music-library: half my music shows unknown artist
+music-library: navidrome doesnt find the albums
+ebooks: convert this epub for my kindle
+ebooks: calibre doesnt see my reader
+ebooks: put these ebooks on the kobo
+browser-trouble: firefox is so slow
+browser-trouble: chrome keeps crashing
+browser-trouble: i get popups in my browser all the time
+browser-trouble: my homepage was changed to some weird search engine
+browser-trouble: move my bookmarks from chrome to firefox
+windows-help: windows update fails with 0x80070002
+windows-help: my moms windows laptop is slow
+windows-help: blue screen on windows 11 since tuesday
+windows-help: what does sfc do in powershell
+mac-help: my macbook is full
+mac-help|file-permissions: homebrew says permission denied on my mac
+mac-help: the mac is slow since the macos update
+emulators: play old ps2 games on this laptop
+emulators: set up retroarch with my controller
+emulators: which emulator for gamecube
+emulators: run monkey island with scummvm
+game-mods: install skyrim mods on linux
+game-mods: my minecraft modpack crashes at startup
+game-mods: stardew valley with smapi doesnt start
+game-mods: which mod breaks my game, i have 80 mods
+song: write a birthday song for my dad
+song: help me finish the chorus of my song
+song: rap verse about my cat
+song: which chords for a sad song
+screenplay: write a screenplay for a short film in a kitchen
+screenplay: a comedy sketch about a bank for the school evening
+screenplay: make the dialogue in this film script more natural
+youtube-video: write a script for my youtube video about bread
+youtube-video: i need a better title and thumbnail for this video on youtube
+youtube-video: video ideas for a woodworking channel
+youtube-video: nobody watches my youtube shorts, why
+tabletop-rpg: be the dungeon master for me and two friends
+tabletop-rpg: write a one-shot adventure for d&d
+tabletop-rpg: i need ten npcs for my campaign, the players reach a harbour
+tabletop-rpg: help me with my character sheet
+hiring: write a job ad for a baker
+hiring|questionnaire: interview questions for a junior developer
+hiring: write a friendly rejection letter to the applicants
+hiring: we want to hire somebody for the office
+customer-support: a customer is angry because the parcel came late, what do i answer
+customer-support: answer this one star review
+customer-support: write an faq for our shop
+customer-support: a client wants his money back
+bookkeeping: sort these receipts for my accountant
+bookkeeping: do the bookkeeping for january
+bookkeeping: set up hledger for my small business
+bookkeeping: make a profit and loss statement
+privacy-policy: write a privacy policy for my website
+privacy-policy: do i need a cookie banner
+privacy-policy: somebody sent me a gdpr request
+privacy-policy: i need an imprint for my page
+project-plan: make a project plan for the renovation of the school
+project-plan: our project is two months late, what now
+project-plan|diagram: make a gantt chart
+project-plan: help me set okrs for the team
+user-interviews: prepare a user interview about our app
+user-interviews: how do i validate my business idea before building
+user-interviews: plan a usability test with five people
+grant-application: write a grant application for our youth club
+grant-application: i want to start a kickstarter for my board game
+grant-application: help me apply for a scholarship
+grant-application: which funding is available for our association
+online-course: plan a workshop day about woodworking
+online-course: create an online course on photography
+online-course: i need a lesson plan for monday
+online-course: write a curriculum for beginners
+exam-prep: my exam is in two weeks, help me
+exam-prep|teach-me: quiz me on the periodic table
+exam-prep: make anki cards from this script
+exam-prep: i need a study plan for the finals
+exam-prep|teach-me: help me study for my test on friday
+learn-a-language: i want to learn spanish before the summer
+learn-a-language: practice french with me
+learn-a-language: talk to me in german and correct my mistakes
+learn-a-language: help me with my japanese vocabulary
+math-help: solve this quadratic equation
+math-help: help me with my math homework
+math-help: whats the derivative of x^2 sin x, explain it
+math-help: i dont understand fractions
+statistics: is this difference statistically significant
+statistics: how big does my sample size have to be
+statistics: evaluate the a/b test
+statistics: what does a p-value of 0.04 mean for my study
+estimate: how long will it take to build this app
+estimate: give me a rough estimate of the effort
+estimate: make a cost estimate for the garden house
+weekly-plan: plan my week
+weekly-plan: i have too much to do, help me sort it
+weekly-plan: i keep procrastinating
+weekly-plan: help me prioritize my to-do list
+investing: should i invest in etfs
+investing: what should i do with my savings
+investing: explain index funds to me
+investing: reckon what 150 a month becomes in 25 years with compound interest
+insurance: which insurance do i really need
+insurance: the insurer refuses to pay for the water damage
+insurance: go through my insurances
+save-energy: my electricity bill is way too high
+save-energy: do solar panels pay off on our roof
+save-energy: how can i save on heating
+save-energy: is a heat pump worth it in an old house
+pets: my dog ate chocolate
+pets: my cat pees next to the litter box
+pets: how do i train my puppy not to bite
+pets: we want to adopt a rabbit
+sleep-better: i cant sleep
+sleep-better: i wake up at 3 every night
+sleep-better: how do i beat jet lag on the way to tokyo
+sleep-better: fix my sleep schedule
+baby: my wife is pregnant, what do we have to do
+baby: the baby doesnt sleep
+baby: what goes into the hospital bag
+baby: baby names that work in croatian and german
+bicycle: my bike chain keeps skipping
+bicycle: fix a flat tyre on my bicycle
+bicycle|buy-something: which e-bike should i buy
+bicycle: the disc brakes squeak
+lost-job: i got fired today, what do i do
+lost-job: write my resignation letter
+lost-job: they want me to sign a severance agreement
+lost-job|forms: how do i get unemployment benefits
+after-a-death: my father died last night
+after-a-death: write a eulogy for my grandma
+after-a-death: what do i write in a sympathy card
+after-a-death: my uncle has died and left debts
+emergency-kit: what do i need at home for a power outage
+emergency-kit: put together an emergency kit for four people
+emergency-kit: storm warning for tonight, what should i prepare
+# close, and still none of these
+-: open the game
+-: what is godot
+-: is the vpn on
+-: thanks, the song was great
+-: turn off the lights in the function that draws them
+-: rename the baby.png file to b.png
+-: who won the first world war
+-: when was php invented
+-: show me the last ten commits
+-: the estimate function returns nan
+-: delete the file diagram.svg
+-: how many players are in a football team
+-: what is the capital of france
+-: the variable stock is never used
+-: rename class Pet to Animal
+-: which day is it
+-: how tall is the eiffel tower
+-: open spotify
+-: add a column called insurance to the table
+-: commit this
+-: the button should say sleep
+-: put the word investment in the title
+-: what is the weather in split
+-: remove the unused import
+-: convert 5 miles to km
+-: how old is the universe
+-: make it shorter
+-: go on
+-: good morning chuck
+-: is it raining
+# somebody else's words for them
+godot: gdscript error invalid call, nonexistent function
+playtest: try my game out and give me honest feedback, find the bugs too
+kde-plasma: plasma keeps crashing since the update
+arch-linux: yay fails to build a package
+arch-linux: after pacman -Syu nothing works
+local-ai: whats the best local llm for coding on a ryzen laptop
+local-ai: run ai offline on my own pc
+services: keep my python server running after i log out
+terminal: my zshrc is a mess and the shell starts slowly
+file-permissions: operation not permitted when i delete it, even as root
+vpn: which vpn should i take
+browser-trouble: youtube doesnt play in firefox
+emulators: ps1 games on linux, how
+game-mods: how do i install mods for stardew on linux
+live-streaming: obs captures only a black screen on wayland
+photo-library: i have 40000 photos on five disks, help me organize the photos
+exam-prep: i have to pass the driving theory test next week
+weekly-plan: im overwhelmed, where do i even start
+insurance: do i need travel insurance for spain
+pets: the cat hasnt eaten since yesterday
+baby: the baby has a fever
+bicycle: my bike gears dont shift properly
+lost-job: how long is my notice period
+save-energy: my heating costs too much
+emergency-kit: how do i prepare for a blackout
+diagram: visualize the workflow of our onboarding
+animations: the page transition feels laggy
+realtime: sync the game state between two players over websockets
+desktop-app: write a qt app with a list and a search box
+chat-bot: the bot should post in discord when somebody joins twitch
+data-analysis: here is a csv with sensor measurements, analyze the data for patterns
+estimate: roughly how much work is it to develop this
+math-help: explain how to solve this equation step by step
+statistics: do i have enough people for a t-test
+song: write a song for my girlfriend
+tabletop-rpg: run a dungeons and dragons session for us
+youtube-video: hook for the first ten seconds of my youtube video
+customer-support: how do i reply to a bad review
+hiring: how do i check the references of applicants
+-: the player has 3 lives, make it 5
+-: rename mods folder to addons
+-: what does vpn stand for
+-: print the invoice number in the header
+-: which song is this
+-: sort the list by age
+-: the baby blue color looks better
+-: set the service name to backup
+-: is the exam table empty
+-: what is a diagram
+-: remove the animation class
+# (and again, by somebody in a hurry)
+godot: my rigidbody2d goes through walls at high speed
+game-art: find free sprites for a top down game
+shaders: add an outline shader to the selected unit
+playtest: test the game properly and write down every bug
+package-for-linux: i want to give my python app to people on linux, bundle the app somehow
+raspberry-pi: raspberry pi shows a red light only
+kde-plasma: kwallet asks for a password every time
+arch-linux|updates: my pacman keys are broken
+windows-help: my dads windows pc shows a blue screen
+share-files: transfer 200 gigabytes to my other pc
+cloud-sync: nextcloud shows conflicts everywhere
+music-library: put album covers into my mp3 files
+smart-home: my shelly plug is offline
+icons-and-svg|logo: convert this png logo to svg
+release-notes: semver, is this a minor or a major
+user-interviews: i want to do customer interviews next week
+grant-application: is there funding for solar on a school roof
+project-plan: what goes into a risk register
+learn-a-language: conversation practice in italian please
+math-help: prove that the square root of 2 is irrational
+investing: etf or savings account
+sleep-better: my husbands snoring keeps me awake
+after-a-death: my grandmother passed away, what has to be done
+bookkeeping: match my bank statements with the receipts
+weekly-plan: do a weekly review with me
+-: put the logo on the left
+-: is the shader file still there
+-: the bank account number is wrong in the footer
+-: what is an etf
+-: how far is the moon
+-: add german to the language list
+-: the order of the songs is wrong
+-: my name is not baby
+-: open the third link
+translate: this sentence is about sleep, translate it

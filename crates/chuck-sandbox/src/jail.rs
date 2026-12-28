@@ -153,6 +153,19 @@ pub fn secret_path(p: &Path) -> bool {
     })
 }
 
+/// Logins that tools keep in plain settings, and that work with them reads all the time.
+const TOOLS: &[&str] = &[".aws", ".kube", ".docker", ".config/gh", ".config/chucknorris", ".config/gcloud", ".azure", ".config/rclone", ".config/glab-cli",
+    ".config/doctl", ".config/hcloud", ".config/heroku", ".config/flyctl", ".fly", ".oci", ".config/github-copilot"];
+
+/// Is it what a person keeps locked away: a private key, a password store, a browser's logins, a wallet? (Not a tool's
+/// settings with a token in them, nor what lies beside the keys: `~/.ssh/config`, a public one.)
+pub fn jewel(p: &Path) -> bool {
+    let (rp, h) = (real(p), home());
+    let under = |rel: &str| rp.starts_with(real(&h.join(rel)));
+    let beside = under(".ssh") && rp.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.ends_with(".pub") || n.starts_with("known_hosts") || matches!(&*n, "config" | "authorized_keys" | "config.d") });
+    secret_path(p) && !beside && !TOOLS.iter().chain(HIDE_FILES).any(|rel| under(rel))
+}
+
 /// The first credential inside the folder `p` (`~`, `~/.config`): who copies it away copies that, too.
 pub fn holds_secret(p: &Path) -> Option<PathBuf> {
     let (rp, h) = (real(p), home());

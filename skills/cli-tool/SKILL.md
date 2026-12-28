@@ -6,7 +6,6 @@ metadata:
   title: Command line programs
   group: code
   credit: Chuck
-  hint: options, help and output of a CLI
   when: command line tool/command line program/command line app/cli tool/cli app/cli program/terminal program/terminal app/terminal tool/tui, cli + @make/@better/subcommands/help text/options/flags/for my/nice
 ---
 

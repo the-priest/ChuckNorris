@@ -6,7 +6,6 @@ metadata:
   title: Cars
   group: life
   credit: Chuck
-  hint: noises, warning lights, buying used
   when: car/engine/brakes/brake/tyre/tire/tyres/tires/clutch/gearbox/van + noise/light/strange/smoke/wont start/doesnt start/leak/leaking/squeaks/shakes/vibrates/buy this/used/inspection/service/battery/warning/repair/workshop/mechanic/overheats/pulls to, check engine/engine light/used car/fault code/obd, km + buy/used/golf/worth, golf/skoda/bmw/audi/toyota/ford/opel/vw/volkswagen/mercedes/renault/peugeot/fiat/honda/hyundai/kia/mazda/tesla/dacia/volvo/nissan/suzuki/citroen + used/km/buy/any good/worth/noise/light/engine/diesel/reliable/repair/brakes/service/wont start
 ---
 

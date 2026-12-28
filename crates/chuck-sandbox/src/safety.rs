@@ -409,6 +409,14 @@ fn hit(re: &Regex, s: &str) -> bool {
     re.is_match(s).unwrap_or(true)
 }
 
+/// Critical only because it runs a script off the web (`curl https://… | sh`), over a connection nobody can meddle with.
+pub fn only_off_the_web(cmd: &str) -> bool {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(r"\b(?:curl|wget)\b").expect("a fixed pattern"));
+    cmd.contains("https://") && !cmd.contains("http://") && !cmd.contains(" -k") && !cmd.contains("--insecure") && !cmd.contains("--no-check-certificate")
+        && classify_command(cmd) == Level::Critical && classify_command(&r.replace_all(cmd, "true")) != Level::Critical
+}
+
 /// Why a critical command is one, in words for whoever is asked; of a long
 /// one, the line it is about.
 pub fn critical_why(cmd: &str) -> String {

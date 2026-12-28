@@ -6,7 +6,6 @@ metadata:
   title: Recording and streaming
   group: computer
   credit: Chuck
-  hint: screen videos, OBS
   when: record + screen/desktop/my screen/gameplay/game/tutorial/this window, screen + recording/recorder/video/capture, stream/streaming + twitch/obs/youtube/live/game/set up, obs + @broken/black/set up/settings/record, video of + how to use/this program/how it works/my screen, screencast/tutorial video, record/capture/film + gameplay/my screen/the screen/my desktop/a window/a tutorial/what i do/clips
 ---
 

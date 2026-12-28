@@ -6,9 +6,8 @@ metadata:
   title: Making games
   group: code
   credit: Chuck
-  hint: small games, Godot, game feel
   files: project.godot
-  when: make a game/make games/write a game/build a game/browser game/create a game/code a game/program a game/godot/unity/pygame/phaser/unreal/game engine/platformer/roguelike/tower defense/tower defence/game jam/game design, snake/tetris/pong/breakout/flappy bird/chess/sudoku/memory game/minesweeper/asteroids/pacman/wordle + @make/game/like/clone, game/tetris/snake/platformer/pong/chess/quiz/puzzle + browser/little/own/python/javascript/godot/two players/my kids/html/simple, my game/the game im making/our game + feels/jump/level/levels/enemies/enemy/player/score/controls/physics/better/fun/fps/sprite/sprites/collision
+  when: make a game/make games/write a game/build a game/browser game/create a game/code a game/program a game/pygame/phaser/unreal/game engine/platformer/roguelike/tower defense/tower defence/game jam/game design, snake/tetris/pong/breakout/flappy bird/chess/sudoku/memory game/minesweeper/asteroids/pacman/wordle + @make/game/like/clone, game/tetris/snake/platformer/pong/chess/quiz/puzzle + browser/little/own/python/javascript/godot/two players/my kids/html/simple, my game/the game im making/our game + feels/jump/level/levels/enemies/enemy/player/score/controls/physics/better/fun/fps/collision
 ---
 
 # Making games

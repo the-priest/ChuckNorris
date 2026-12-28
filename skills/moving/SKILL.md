@@ -6,7 +6,6 @@ metadata:
   title: Moving house
   group: life
   credit: Chuck
-  hint: checklist, addresses, handover
   when: moving house/moving flat/moving out/move out in/we move/i move/relocate/relocating/our move/my move/moving to a new/moving checklist/moving company/movers, we are moving/were moving/im moving/i am moving/we will move/we move/i move + flat/apartment/house/city/to a/abroad/@month, boxes + pack/packing/moving
 ---
 

@@ -6,7 +6,6 @@ metadata:
   title: Press and media
   group: work
   credit: Chuck
-  hint: getting into the newspaper
   when: press release/press kit/media kit/press statement/pressemitteilung, newspaper/journalist/journalists/local news/the press/radio/media coverage/magazine + get into/in the local/contact/pitch/write to/article about us/interview/report about, how do i get into + newspaper/news/press
 ---
 

@@ -6,7 +6,6 @@ metadata:
   title: Being tracked less
   group: computer
   credit: Chuck
-  hint: tracking, metadata in files
   when: tracking me/track me/being tracked/tracked/spying on me/ads follow/following me/collect my data/collecting my data, privately/private/anonymous/anonymously + internet/browse/use/browser/search/phone, privacy, location/metadata/exif/gps/hidden data + remove/from/photo/photos/pictures/before i post/strip/document, google/facebook + delete my data/knows about me/less/without/degoogle, delete my account/delete all my accounts, send home/sends home/phone home/phones home/telemetry/about me/data + linux/ubuntu/mint/windows/firefox/chrome/browser/apps + send/sends/know/knows/collect/collects/home
 ---
 

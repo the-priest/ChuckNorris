@@ -6,7 +6,6 @@ metadata:
   title: Charts
   group: write
   credit: Chuck
-  hint: the right graph, honestly drawn
   when: chart/graph/diagram/bar chart/line chart/pie chart/plot/histogram/infographic/data visualization/data visualisation/dashboard of + @make/of/from/show/these numbers/csv/data/nice/numbers/sales/excel/better, show + as a chart/as a diagram/as a graph/as a nice diagram/visually, visualize/visualise + data/numbers/this/results
 ---
 

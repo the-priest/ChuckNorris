@@ -6,7 +6,6 @@ metadata:
   title: Meetings
   group: work
   credit: Chuck
-  hint: agendas, minutes, who does what
   when: meeting/workshop/standup/conference call/phone call/zoom call/board meeting/team meeting + agenda/minutes/notes/summarise/summarize/write up/decided/prepare/protocol/who has to do/action items/follow up/transcribe/recording, make an agenda/an agenda for, action items, this call/our call/the call/that call + summarise/summarize/minutes/who has to do/has to do what/decided/write up, write the minutes/take minutes/take the minutes/minutes from/minutes of, transcript/recording/protocol + decided/action items/who said/meeting/call/tasks/todos
 ---
 

@@ -6,7 +6,6 @@ metadata:
   title: Forms and applications
   group: life
   credit: Chuck
-  hint: fill in, understand, hand in
   when: form/forms/questionnaire from/application form/pdf form/child benefit/housing benefit/unemployment benefit/visa/residence permit/passport/kindergarten place/student loan/parental leave/disability/pension/benefits + fill/fill in/fill out/filling/understand/apply/application/help/what do i/how do i/need/for, form/application form/questionnaire + asking me/fill/fill out/fill in/what goes/understand/where do i put/complete/tax office
 ---
 

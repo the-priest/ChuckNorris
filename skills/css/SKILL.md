@@ -6,7 +6,6 @@ metadata:
   title: Layout and CSS
   group: code
   credit: Chuck
-  hint: centring, responsive, broken layouts
   when: css/flexbox/tailwind/sass/scss + @broken/@make/fix/layout/how/center/animation, center/centre/align + div/button/text/this/image/element/box, responsive + make/page/site/not/design/layout/table, layout + breaks/@broken/on my phone/on mobile/small screens/jumps/shifts, overlaps/overlap/overflows/overflow/cut off/z index + text/sidebar/screen/menu/header/image/page/button/fix, on small screens/on mobile + looks/breaks/broken/overlaps/fix/wrong, media query/media queries, covers/cover/hides/on top of/behind/hidden behind/too wide/scroll sideways/scrolls sideways/horizontal scrollbar/jumps/shifts/wraps/squashed + navbar/header/menu/footer/sidebar/heading/button/page/modal/dropdown/image/mobile/title/logo, center/centre + div/this, footer/header/sidebar/menu/button/text/image/table/box/box/modal + stay at the bottom/stick to/stays at/sticky/out of the box/runs out/on my phone/next to each other/side by side/same height/squeezed/off the screen/on small, grid/layout/columns/cards/design + falls apart/breaks/messed up/collapses/wraps + screen/screens/phone/mobile/small/tablet/safari
 ---
 

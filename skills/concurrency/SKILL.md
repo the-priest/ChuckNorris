@@ -6,7 +6,6 @@ metadata:
   title: Threads, races, deadlocks
   group: code
   credit: Chuck
-  hint: threads, locks, async, all cores
   when: deadlock/deadlocks/race condition/race conditions/data race/thread safe/thread safety/multithreaded/multithreading/multi threaded/mutex/parallelize/parallelise, threads/thread/processes/workers + two/same file/lock/write the same/at the same time/safely/@broken/pool, run/make + in parallel/on all cores/all cores/multiple cores/concurrently, all cores, threads/thread/goroutines/tasks/processes/workers + same + write/list/file/time/variable/at once/update/breaks
 ---
 

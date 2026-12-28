@@ -152,6 +152,8 @@ pub fn parse(body: &str) -> Result<Vec<Act>, String> {
                 let p: Vec<f64> = rest.split([',', ' ']).filter(|s| !s.is_empty()).take(2).filter_map(|s| s.parse().ok()).collect();
                 match p[..] { [x, y] => Act::HoldClick(x, y, ms), _ => return Err(format!("`{l}`: say where and how long, e.g. `holdclick 640,360 800ms`")) }
             }
+            // (only a look at how it is now: that comes at the end of everything)
+            "look" | "screenshot" | "see" if rest.trim().is_empty() || rest.trim_start().starts_with("at ") => continue,
             "look" | "turn" | "mouserel" => {
                 let p: Vec<f64> = rest.split([',', ' ']).filter(|s| !s.is_empty()).take(2).filter_map(|s| s.parse().ok()).filter(|n: &f64| n.is_finite()).collect();
                 let ms = rest.split([',', ' ']).filter(|s| !s.is_empty()).nth(2).and_then(time).unwrap_or(200).min(20_000);
@@ -802,7 +804,7 @@ pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<Option<cr
         let view = if on.view.k > 0.0 { on.view.clone() } else { crate::desk::View { k: 1.0, ..Default::default() } };
         let stop = || hands.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed));
         let read = |d: &Dots| words_on(d);
-        match crate::desk::with(|d| Ok(crate::desk::play::play(d, acts, &crate::desk::play::Around { seen: on, view: &view, alive: &|| true, says: &|_| false, stop: &stop, read: &read }))) {
+        match crate::desk::with(|d| Ok(crate::desk::play::play(d, acts, &crate::desk::play::Around { seen: on, view: &view, alive: &|| true, says: &|_| false, stop: &stop, read: &read, drawn: &|_| None }))) {
             Ok(p) if p.stopped.is_none() => return Ok(Some(p)),
             Ok(p) => return Err(format!("{}{}", p.stopped.clone().unwrap_or_default(), if p.did.is_empty() { String::new() } else { format!(". Until then:\n{}", crate::desk::play::report(&p, on)) })),
             // (what only his own hands can do has no other way)

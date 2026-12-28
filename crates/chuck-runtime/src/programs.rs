@@ -71,6 +71,11 @@ impl Program {
         self.ended.lock().unwrap().is_none()
     }
 
+    /// What one that Chuck tries out calls itself (None: it is no such program).
+    pub fn tried(&self) -> Option<String> {
+        self.trial.as_ref().map(|t| t.known_as())
+    }
+
     /// How it ended, once it has.
     pub(crate) fn over(&self) -> Option<i32> {
         *self.ended.lock().unwrap_or_else(|e| e.into_inner())

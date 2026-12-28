@@ -561,7 +561,7 @@ pub(super) fn files_back(st: &mut State, shared: &Shared, f: impl FnOnce() -> (&
 /// What jobs left running, in the panel: this conversation's first.
 pub(super) fn refresh_programs(st: &State, shared: &Shared) {
     let mut rows: Vec<crate::panel::Left> = st.programs.iter().flat_map(|(talk, all)| {
-        all.running().into_iter().map(|(name, p)| crate::panel::Left { talk: talk.clone(), name, cmd: p.cmd.clone(), address: p.address(), here: *talk == st.file })
+        all.running().into_iter().map(|(name, p)| crate::panel::Left { talk: talk.clone(), name, cmd: p.cmd.clone(), tried: p.tried(), address: p.address(), here: *talk == st.file })
     }).collect();
     rows.sort_by(|a, b| b.here.cmp(&a.here).then_with(|| a.name.cmp(&b.name)));
     let w = Rc::downgrade(shared);

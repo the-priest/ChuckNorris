@@ -60,7 +60,7 @@ impl Game {
         let (pid, child, said) = (self.child.id(), Mutex::new(&mut self.child), self.said.clone());
         let from = said.lock().unwrap().len();
         play(&mut desk, &parse(lines).unwrap(), &Around { seen: &seen, view: &view, alive: &|| matches!(child.lock().unwrap().try_wait(), Ok(None)) && !chuck_device::desk::probe::dying(pid), stop: &|| false, read: &|_| String::new(),
-            says: &|w| said.lock().unwrap()[from..].iter().any(|l| l.contains(w)) })
+            says: &|w| said.lock().unwrap()[from..].iter().any(|l| l.contains(w)), drawn: &|t| self.stage.beat.as_ref().map(|b| b.count(t)) })
     }
     fn said(&self) -> Vec<String> {
         self.said.lock().unwrap().clone()

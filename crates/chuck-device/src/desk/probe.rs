@@ -212,6 +212,37 @@ fn said(program: &str, args: &[&str], secs: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&o.stdout).into_owned()).filter(|s| !s.trim().is_empty())
 }
 
+/// What gdb says of many threads: those that do something first, then the first one of all; those that only wait, by name.
+fn busy_first(gdb: &str) -> String {
+    let mut all: Vec<Vec<String>> = Vec::new();
+    for l in gdb.lines() {
+        if l.starts_with("Thread ") {
+            all.push(vec![l.trim_end_matches(':').to_string()]);
+        } else if let Some(t) = all.last_mut().filter(|_| l.starts_with('#')) {
+            // (what was handed over is long, and seldom says anything)
+            let short = match (l.find(" ("), l.rfind(") ")) { (Some(a), Some(b)) if b > a + 60 => format!("{} (…{}", &l[..a], &l[b..]), _ => l.to_string() };
+            t.push(short.replace("0x0000", "0x"));
+        }
+    }
+    const WAITS: &[&str] = &["futex", "pthread_cond", "poll", "epoll", "nanosleep", "select", "accept", "sigwait", "sem_wait", "recvmsg", "__read", "clock_nanosleep", "io_getevents"];
+    let waits = |t: &[String]| t.iter().skip(1).take(4).any(|l| WAITS.iter().any(|w| l.contains(w)));
+    let name = |t: &[String]| t[0].split('"').nth(1).unwrap_or("?").to_string();
+    let first = |t: &[String]| t[0].starts_with("Thread 1 ");
+    let (busy, idle): (Vec<_>, Vec<_>) = all.into_iter().partition(|t| !waits(t));
+    let (main, rest): (Vec<_>, Vec<_>) = idle.into_iter().partition(|t| first(t));
+    let mut out: Vec<String> = busy.iter().take(6).map(|t| format!("WORKS: {}", t.join("\n"))).collect();
+    out.extend(main.iter().map(|t| format!("WAITS (the main one): {}", t.join("\n"))));
+    if !rest.is_empty() {
+        let mut names: Vec<(String, usize)> = Vec::new();
+        for t in &rest {
+            let n = name(t).trim_end_matches(|c: char| c.is_ascii_digit() || c == '-').to_string();
+            match names.iter_mut().find(|x| x.0 == n) { Some(x) => x.1 += 1, None => names.push((n, 1)) }
+        }
+        out.push(format!("{} more only wait: {}", rest.len(), names.iter().map(|(n, c)| if *c > 1 { format!("{n} ×{c}") } else { n.clone() }).collect::<Vec<_>>().join(", ")));
+    }
+    out.join("\n")
+}
+
 /// Where every thread of it is now. For a program that hangs: why.
 pub fn stacks(pid: u32) -> String {
     let p = pid.to_string();
@@ -221,8 +252,8 @@ pub fn stacks(pid: u32) -> String {
         if let Some(t) = said("py-spy", &["dump", "--pid", &p], 8) { return t }
     }
     if let Some(t) = said("gdb", &["-p", &p, "-batch", "-nx", "-ex", "set pagination off", "-ex", "thread apply all bt 14"], 20) {
-        let t: Vec<&str> = t.lines().filter(|l| l.starts_with('#') || l.starts_with("Thread ")).collect();
-        if !t.is_empty() { return t.join("\n") }
+        let t = busy_first(&t);
+        if !t.is_empty() { return t }
     }
     if let Some(t) = said("eu-stack", &["-p", &p], 10) { return t }
     // what the system itself knows: what each thread waits for
@@ -293,6 +324,14 @@ pub fn ended(exit: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thread_that_works_stands_first() {
+        let t = "Thread 3 (Thread 0x7f (LWP 9) \"pool-1\"):\n#0  __futex_abstimed_wait_common64 (private=0) at x.c:57\n#1  start_thread ()\n\nThread 2 (LWP 8) \"pool-2\"):\n#0  0x1 in poll () from libc\n\n\
+            Thread 1 (LWP 7) \"game\"):\n#0  0x00000000031f8e8f in step (a_very_long_argument_list=0x26163ab8, another_one=0x26163ab8, and_more=12) at main.c:40\n#1  main () at main.c:9\n";
+        assert_eq!(busy_first(t), "WORKS: Thread 1 (LWP 7) \"game\")\n#0  0x0000031f8e8f in step (…) at main.c:40\n#1  main () at main.c:9\n2 more only wait: pool ×2");
+        assert_eq!(busy_first("nothing"), "");
+    }
 
     #[test]
     fn one_that_is_written_down_is_as_good_as_gone() {

@@ -215,11 +215,22 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
 /// The first file or folder `cmd` names that holds the user's logins (keys,
 /// tokens, browser profiles). A public key isn't one.
 pub fn secrets_named(cmd: &str, root: &Path) -> Option<PathBuf> {
+    secrets(cmd, root).into_iter().next()
+}
+
+/// Is one of them what a person keeps locked away ([`crate::jail::jewel`])? Seeing what it is called reads nothing of it.
+pub fn jewels_named(cmd: &str, root: &Path) -> bool {
+    let names_only = |p: &str| matches!(p.split_whitespace().next(), Some("ls" | "stat" | "test" | "[" | "mkdir" | "chmod" | "glob" | "echo" | "true")) && !p.contains(['*', '$', '`', '|']);
+    let rest = cmd.split(['\n', ';', '&']).filter(|p| !names_only(p)).collect::<Vec<_>>().join("\n");
+    secrets(&rest, root).iter().any(|p| p.to_string_lossy().contains(['*', '?', '[']) || crate::jail::jewel(p))
+}
+
+fn secrets(cmd: &str, root: &Path) -> Vec<PathBuf> {
     let h = home();
     // (ssh-keygen makes a key, or shows the public one)
     static MAKES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let makes = MAKES.get_or_init(|| regex::Regex::new(r"\bssh-keygen\b[^\n;&|<>`$]*").expect("a fixed pattern"));
-    words(&makes.replace_all(&without_data_heredocs(cmd), " ")).into_iter().find_map(|w| {
+    words(&makes.replace_all(&without_data_heredocs(cmd), " ")).into_iter().filter_map(|w| {
         let w = w.replace("${HOME}", "~").replace("$HOME", "~");
         let w = w.split_once('=').map_or(w.as_str(), |(_, v)| v).trim_start_matches('@');
         if w.contains("://") {
@@ -232,7 +243,7 @@ pub fn secrets_named(cmd: &str, root: &Path) -> Option<PathBuf> {
         // a glob's fixed part, and never the whole home for a word that only starts there
         let p = PathBuf::from(p.to_string_lossy().split(['*', '?', '[']).next().unwrap_or(""));
         (p != h && crate::jail::secret_path(&p)).then_some(p)
-    })
+    }).collect()
 }
 
 /// A path an agent wrote (absolute, `~/…`, or relative to `root`), resolved

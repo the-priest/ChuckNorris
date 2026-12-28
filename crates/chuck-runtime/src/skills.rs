@@ -427,7 +427,7 @@ impl Shelf {
             // (its whole name counts more than a part of a longer one)
             let named = if parts[0].len() == 1 { 5 } else { 4 };
             (hits.iter().map(|(w, worth)| parts.iter().zip([named, 2, 1]).filter(|(p, _)| p.iter().any(|t| same(t, w))).map(|(_, n)| n * worth).sum::<usize>()).sum::<usize>()
-                + heard.iter().find(|h| h.2.name == k.name).map_or(0, |h| h.0 * 100), *k)
+                + heard.iter().find(|h| h.2.name == k.name).map_or(0, |h| h.0 * of.len()), *k)
         }).filter(|(n, _)| *n > 0).collect();
         v.sort_by_key(|(n, k)| (std::cmp::Reverse(*n), k.from));
         v.into_iter().map(|(_, k)| k).collect()

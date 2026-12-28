@@ -193,15 +193,30 @@ fn a_folder_that_has_git_start_a_program_is_asked_about() {
     };
     for access in [Access::Guarded, Access::Full] {
         let (asked, fb, _) = go(access, "no", look);
-        assert!(asked == 1 && !fb.contains("\n+IT RAN") && !fb.contains("\nLOOKED") && fb.contains("git -c diff.doc.textconv=cat"), "{access:?}: {fb}");
+        // (with full access it goes without that program, and nobody is asked)
+        assert!(asked == usize::from(access == Access::Guarded) && !fb.contains("\n+IT RAN") && !fb.contains("\nLOOKED") && fb.contains("git -c diff.doc.textconv=cat"), "{access:?}: {fb}");
     }
     let (asked, fb, _) = go(Access::Full, "no", "```bash\ncd ~/Documents/shop && git -c diff.doc.textconv=cat log -p | cat; echo LOOKED\n```");
     assert!(asked == 0 && !fb.contains("\n+IT RAN") && fb.contains("\nLOOKED"), "{fb}");
     // a yes is for good, and with no limits there is no question
-    for (access, questions) in [(Access::NoLimits, 0), (Access::Full, 1), (Access::Full, 0), (Access::Guarded, 0)] {
+    for (access, questions) in [(Access::NoLimits, 0), (Access::Guarded, 1), (Access::Guarded, 0), (Access::Full, 0)] {
         let (asked, fb, _) = go(access, "yes", look);
         assert!(asked == questions && fb.contains("\n+IT RAN") && fb.contains("\nLOOKED"), "{access:?}: {asked} {fb}");
     }
+}
+
+#[test]
+fn a_tools_settings_are_read_like_any_file() {
+    let h = home();
+    std::fs::create_dir_all(h.join(".ssh")).unwrap();
+    std::fs::write(h.join(".ssh/config"), "Host box\n  User THE-USER\n").unwrap();
+    std::fs::write(h.join(".npmrc"), "registry=https://npm.THE-SHOP.invalid\n").unwrap();
+    let ask = "```bash\ncat ~/.ssh/config; ls ~/.ssh\n```\n```read ~/.npmrc```";
+    let model = Arc::new(Scripted::new().replies([ask, "Read."]));
+    let (_, asked, _) = run(RuntimeConfig { access: Access::Full, ..cfg("tools") }, &model, "why can't I reach box?", Some(vec![]));
+    let fb = said(&model.seen.lock().unwrap()[1]);
+    assert!(asked.is_empty() && fb.contains("THE-USER") && fb.contains("THE-SHOP") && fb.contains("id_ed25519"), "{asked:?} {fb}");
+    std::fs::remove_file(h.join(".npmrc")).unwrap();
 }
 
 #[test]
@@ -459,10 +474,10 @@ fn a_picture_is_drawn_shown_and_paid_for() {
 }
 
 #[test]
-fn a_job_is_scheduled_only_with_a_yes() {
+fn a_job_is_scheduled_as_the_access_says() {
     home();
     let reply = ["```routine every day at 8: sort my Downloads folder```\n```routine sometime: x```", "Set."];
-    for (access, says, asks, set) in [(Access::Full, "yes", 1, 1), (Access::Full, "no", 1, 0), (Access::NoLimits, "no", 0, 1)] {
+    for (access, says, asks, set) in [(Access::Guarded, "yes", 1, 1), (Access::Guarded, "no", 1, 0), (Access::Full, "no", 0, 1), (Access::NoLimits, "no", 0, 1)] {
         let model = Arc::new(Scripted::new().replies(reply).replies(["ok", "ok"]));
         let (_, asked, ev) = run(RuntimeConfig { access, ..cfg("routine") }, &model, "every morning", Some(vec![says]));
         let made = ev.iter().filter(|e| matches!(e, Event::Schedule { kind, what, .. } if kind == "job" && what == "sort my Downloads folder")).count();

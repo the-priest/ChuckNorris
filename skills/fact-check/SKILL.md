@@ -6,7 +6,6 @@ metadata:
   title: Checking a claim
   group: think
   credit: Chuck
-  hint: is it true?
   when: is it true/is that true/is this true/true or false/fact check/factcheck/check the facts/debunk/hoax/myth/fake news/misinformation/verify this claim, is this picture/is this photo/is this video/is this image + real/fake/ai generated/edited, anything to it + claims/says/my, did + really say/really happen, really say/ever say/actually say/really said/ever said/said that/really happen/actually happen/a real quote + did/einstein/is it/gandhi/quote/churchill/lincoln, do/does/can/are/is + vaccines/5g/fluoride/chemtrails/homeopathy/microwaves/gmos/msg/detox/aspartame/moon landing + cause/really/true/dangerous/work/fake/cancer/harmful/autism
 ---
 

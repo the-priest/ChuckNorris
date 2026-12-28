@@ -49,6 +49,8 @@ pub struct Around<'a> {
     pub stop: &'a dyn Fn() -> bool,
     /// Reads what is written on a picture (which stands for `seen`'s scale).
     pub read: &'a dyn Fn(&Dots) -> String,
+    /// How many pictures the program has drawn since then (None: nobody tells).
+    pub drawn: &'a dyn Fn(Instant) -> Option<usize>,
 }
 
 /// Two pictures of the same place.
@@ -87,6 +89,7 @@ struct Hand<'a> {
     down: Vec<Key>,
     buttons: Vec<u8>,
     at: Option<(f64, f64)>,
+    drawn: &'a dyn Fn(Instant) -> Option<usize>,
 }
 
 impl Hand<'_> {
@@ -118,11 +121,21 @@ impl Hand<'_> {
         if down { self.down.push(*k) }
         self.desk.key(k, down)
     }
+    /// Down for as long as a finger is, and until the program has drawn so many pictures with it: many games look once for
+    /// each picture what is pressed, and one that is slow just now would miss it. (One that draws nothing by itself isn't waited for.)
+    fn seen(&self, pictures: usize) {
+        let t = Instant::now();
+        std::thread::sleep(if pictures > 1 { TAP } else { Duration::from_millis(15) });
+        let lively = (self.drawn)(t.checked_sub(Duration::from_secs(3)).unwrap_or(t)).is_some_and(|n| n >= 3);
+        while lively && t.elapsed() < Duration::from_millis(1500) && (self.drawn)(t).is_some_and(|n| n < pictures) {
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
     fn click(&mut self, n: u8, times: u32) -> Result<(), String> {
         for i in 0..times {
             if i > 0 { std::thread::sleep(Duration::from_millis(70)) }
             self.button(n, true)?;
-            std::thread::sleep(TAP);
+            self.seen(2);
             self.button(n, false)?;
         }
         Ok(())
@@ -133,9 +146,9 @@ impl Hand<'_> {
             self.key(k, true)?;
             std::thread::sleep(Duration::from_millis(8));
         }
-        std::thread::sleep(TAP);
+        self.seen(2);
         for k in ks.iter().rev() { self.key(k, false)? }
-        std::thread::sleep(Duration::from_millis(15));
+        self.seen(1);
         Ok(())
     }
 }
@@ -202,7 +215,7 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
     }
     let k = a.seen.scale * view.k;
     let at = |x: f64, y: f64| (view.x + x * k, view.y + y * k);
-    let mut hand = Hand { desk, down: vec![], buttons: vec![], at: None };
+    let mut hand = Hand { desk, down: vec![], buttons: vec![], at: None, drawn: a.drawn };
     for (nth, act) in acts.iter().enumerate() {
         // (reflexes work together: the first of them does it for all)
         if matches!(act, Act::When { .. }) && nth > 0 && matches!(acts[nth - 1], Act::When { .. }) {
@@ -318,8 +331,8 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
                 }
                 Act::When { .. } => {
                     looks = false;
-                    struct Rule<'r> { at: (f64, f64), is: Is, act: &'r Act, ms: u64, was: Option<[u8; 3]>, on: bool, last: Option<Instant>, n: usize }
-                    let mut rules: Vec<Rule> = acts[nth..].iter().map_while(|x| if let Act::When { x, y, is, act, ms } = x { Some(Rule { at: at(*x, *y), is: *is, act, ms: *ms, was: None, on: false, last: None, n: 0 }) } else { None }).collect();
+                    struct Rule<'r> { at: (f64, f64), is: Is, act: &'r Act, ms: u64, was: Option<[u8; 3]>, on: bool, last: Option<Instant>, n: usize, saw: Vec<([u8; 3], u32)> }
+                    let mut rules: Vec<Rule> = acts[nth..].iter().map_while(|x| if let Act::When { x, y, is, act, ms } = x { Some(Rule { at: at(*x, *y), is: *is, act, ms: *ms, was: None, on: false, last: None, n: 0, saw: vec![] }) } else { None }).collect();
                     let (t, mut looked, mut slowest) = (Instant::now(), 0u32, Duration::ZERO);
                     let most = Duration::from_millis(rules.iter().map(|r| r.ms).max().unwrap_or(0));
                     while t.elapsed() < most && (a.alive)() && !(a.stop)() {
@@ -333,6 +346,7 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
                             let near = |x: [u8; 3], y: [u8; 3], by: u8| x.iter().zip(&y).all(|(p, q)| p.abs_diff(*q) <= by);
                             let is = match r.is { Is::Dark => light < 90, Is::Bright => light > 165, Is::Colour(w) => near(c, w, 40), Is::Not(w) => !near(c, w, 40), Is::Changes => r.was.is_some_and(|w| !near(c, w, 24)) };
                             r.was = Some(c);
+                            match r.saw.iter().position(|s| near(c, s.0, 24)) { Some(i) => r.saw[i].1 += 1, None if r.saw.len() < 40 => r.saw.push((c, 1)), None => {} }
                             // (once when it becomes so, and again while it stays so)
                             if is && (!r.on && r.last.is_none_or(|l| l.elapsed() > Duration::from_millis(40)) || r.last.is_none_or(|l| l.elapsed() > Duration::from_millis(250))) {
                                 slowest = slowest.max(began.elapsed());
@@ -352,6 +366,12 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
                         std::thread::sleep(Duration::from_millis(3).saturating_sub(began.elapsed()));
                     }
                     note = format!("watched live, {:.0} times a second; {}", f64::from(looked) / t.elapsed().as_secs_f64().max(0.001), rules.iter().map(|r| format!("`{}` {} time{}", told(r.act), r.n, if r.n == 1 { "" } else { "s" })).collect::<Vec<_>>().join(", "));
+                    // (one that never came: what was there instead, so that the next one is set up right)
+                    for r in rules.iter_mut().filter(|r| r.n == 0) {
+                        r.saw.sort_by_key(|s| std::cmp::Reverse(s.1));
+                        let all: u32 = r.saw.iter().map(|s| s.1).sum();
+                        note.push_str(&format!("; `{}` never came: that spot was {}", told(r.act), r.saw.iter().take(4).map(|(c, n)| format!("#{:02x}{:02x}{:02x} {}% of the time", c[0], c[1], c[2], (n * 100).div_ceil(all.max(1)))).collect::<Vec<_>>().join(", ")));
+                    }
                     if slowest > Duration::ZERO { note.push_str(&format!(", {} ms after it showed at most", slowest.as_millis().max(1))) }
                     Ok(())
                 }
@@ -438,7 +458,7 @@ pub fn report(p: &Played, on: &Shot) -> String {
     for d in &p.did {
         let pt = |v: u32| (f64::from(v) / on.scale).round();
         let came = match &d.change {
-            Some(c) if c.share <= (p.moves * 1.5).max(0.00002) => if p.moves > 0.001 { "nothing more moved than does by itself".to_string() } else { "NOTHING changed on the screen".into() },
+            Some(c) if c.share <= (p.moves * 1.5).max(0.00002) => if p.moves > 0.0001 && c.share < 0.00002 { "NOTHING changed any more, though it moved by itself before".to_string() } else if p.moves > 0.0001 { "nothing more moved than does by itself".to_string() } else { "NOTHING changed on the screen".into() },
             Some(c) => format!("{} of the screen changed{}", if c.share < 0.001 { "a little".into() } else if c.share < 0.1 { format!("{:.1}%", c.share * 100.0) } else { format!("{:.0}%", c.share * 100.0) },
                 if c.share < 0.6 { format!(", within {:.0},{:.0} to {:.0},{:.0}", pt(c.at.0), pt(c.at.1), pt(c.at.2), pt(c.at.3)) } else { String::new() }),
             None => String::new(),
@@ -446,7 +466,7 @@ pub fn report(p: &Played, on: &Shot) -> String {
         let what = [came, d.note.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("; ");
         out.push(format!("+{:.2} s  {}{}", d.at as f64 / 1000.0, d.act, if what.is_empty() { String::new() } else { format!("  -> {what}") }));
     }
-    if p.moves > 0.001 {
+    if p.moves > 0.0001 {
         out.push(format!("(by itself, {:.1}% of it moves from one moment to the next)", p.moves * 100.0));
     }
     out.join("\n")
@@ -521,6 +541,7 @@ mod tests {
         }
         assert_eq!(crate::screen::parse("hold w for 1.5s\nuntil still max 3s\nwait 2s\nwild 20").unwrap(), [Act::Hold(vec!["w".into()], 1500), Act::Until(Until::Still, 3000), Act::Wait(2000), Act::Wild(20_000, 0)]);
         assert_eq!(taps("up up space x3 ctrl+s"), ["up", "up", "space", "space", "space", "ctrl+s"]);
+        assert_eq!(crate::screen::parse("look\npress a\nlook at it now").unwrap().len(), 1);
         assert!(crate::screen::parse("hold").is_err() && crate::screen::parse("look left").is_err() && crate::screen::parse("until").is_err());
     }
 }

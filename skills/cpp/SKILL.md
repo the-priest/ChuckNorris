@@ -6,7 +6,6 @@ metadata:
   title: C and C++
   group: code
   credit: Chuck
-  hint: segfaults, sanitizers, CMake
   files: cmakelists.txt, meson.build
   errors: undefined reference to, segmentation fault (core dumped), addresssanitizer
   when: cpp/cmake/valgrind/undefined behaviour/undefined behavior/clang/gcc/makefile/linker error/undefined reference/memory leak in c, c code/c program/in c/c library/in cpp + @check/@make/@broken/segfaults/undefined/leak/fix, cmake + set up/project/error/@broken

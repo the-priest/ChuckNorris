@@ -6,7 +6,6 @@ metadata:
   title: Opening and converting files
   group: computer
   credit: Chuck
-  hint: any format into any other
   when: convert/turn + heic/jpg/jpeg/png/webp/flac/mp3/wav/mkv/mp4/epub/mobi/odt/docx/xls/svg/avif/tiff/dwg/pages/m4a/opus + into/to/all/these, cant open/what opens/how do i open/nothing opens/open this + file/pages/dwg/heic/psd/key/numbers/pub/vsd/djvu/cbr/rar/dat/bin/ai/one, unknown file/strange file/file format, winmail, one pdf/single pdf/one file + out of/from/make/these/put/into, merge/combine/join/split/put together + pdf/pdfs, too big/smaller/shrink/compress + pdf
 ---
 

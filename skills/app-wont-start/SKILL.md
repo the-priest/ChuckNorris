@@ -7,7 +7,7 @@ metadata:
   group: computer
   credit: Chuck
   hint: apps that crash or don't open
-  when: firefox/chrome/chromium/brave/discord/spotify/libreoffice/thunderbird/steam/gimp/vlc/telegram/signal/slack/obs/zoom/blender/krita/app/program/application/browser + wont open/doesnt open/wont start/not open/not opening/doesnt launch/wont launch/closes by itself/crashes on start/crashes right after/crashes when i open/nothing happens/disappears/not responding/keeps crashing/quits by itself, i click on + nothing happens, segmentation fault + when i open/start, closes/closing/quits/crashes/exits/vanishes/disappears + right after/immediately/at once/again/when i open/on start/on startup/straight away/as soon as/after opening + firefox/chrome/brave/spotify/discord/steam/app/program/window/libreoffice/gimp/it
+  when: firefox/chrome/chromium/brave/discord/spotify/libreoffice/thunderbird/steam/gimp/vlc/telegram/signal/slack/obs/zoom/blender/krita/app/program/application/browser + wont open/doesnt open/wont start/not open/not opening/doesnt launch/wont launch/closes by itself/crashes on start/crashes right after/crashes when i open/nothing happens/disappears/not responding/quits by itself, i click on + nothing happens, segmentation fault + when i open/start, closes/closing/quits/crashes/exits/vanishes/disappears + right after/immediately/at once/again/when i open/on start/on startup/straight away/as soon as/after opening + firefox/chrome/brave/spotify/discord/steam/app/program/window/libreoffice/gimp/it, discord/spotify/libreoffice/thunderbird/gimp/vlc/telegram/signal/slack/zoom/blender/krita/app/program/application + keeps crashing
 ---
 
 # A program won't start

@@ -80,14 +80,15 @@ Neither is a backup: it all lies on the same disk. Snapshots nobody used for 90 
 
 Chuck starts with **full access**. It still asks before:
 
-- anything nothing could bring back, such as wiping a disk, deleting backups or running a script straight off the web;
+- anything nothing could bring back, such as wiping a disk, deleting backups or force-pushing over other people's work;
 - restarting the computer or shutting it down, because everything open goes with it;
-- reading your saved logins, or typing a password or key into a website;
+- reading your private keys, your password store or your browser's logins, or typing a password of yours into a website you never mentioned;
 - reading your mail or calendar, once for a job;
-- setting up a job that will run later by itself;
 - sending something from your computer to a place you never mentioned, once Chuck has read what strangers wrote (a web page, a mail);
-- installing a package that is only days old, or whose name is one letter off a well-known one;
 - publishing a key or a password with `git push`.
+
+Everything else he just does. A package that is only days old, or one letter off a well-known name, he checks for himself before
+he installs it. An installer straight off the web runs when you named the place, or when nothing strangers wrote led him to it.
 
 | Access | What it means |
 |---|---|
@@ -138,7 +139,7 @@ doctor` names the one line for it. Until then "asks first" goes on without those
 | **Code** | your language servers, search by meaning, renames, patches that apply whole or not at all, and a second look at its own work for bugs |
 | **Pictures** | it sees what you paste, checks its own pages by eye, and draws pictures where your AI service offers it |
 | **Several at once** | helpers look into different questions at the same time and report back |
-| **Skills** | 169 how-tos built in, used by themselves, and as many more as you like: see below |
+| **Skills** | 238 how-tos built in, used by themselves, and as many more as you like: see below |
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month. Say the time as you would to a person: "in 2 weeks at 9", "friday at 3pm", "christmas eve at 18:00" |
 | **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works, tells you what it is at and hears you all the while. Sources, addresses and code stay on the screen. All on your machine |
@@ -184,21 +185,24 @@ You can start one yourself, too: type `/` and its name, then what it's about.
 /grill-me I want to open a bike shop
 ```
 
-**169 are built in.** Some of them:
+**238 are built in.** Some of them:
 
-- **The computer (37):** no sound, Wi-Fi, a slow or full computer, won't start, printers, Bluetooth, battery, lost files,
+- **The computer (58):** no sound, Wi-Fi, a slow or full computer, won't start, printers, Bluetooth, battery, lost files,
   backups, games, updates, Windows beside Linux, Android and iPhone, passwords, privacy, sorting photos, a computer for the
-  family, a home server
-- **Code (57):** debugging, tests first, reviews, security, performance, web and app design, databases, Docker, Kubernetes, CI,
+  family, a home server, KDE, Arch, the terminal, services, permissions, VPN, clouds, smart home, a Raspberry Pi, AI on your own machine,
+  streaming, old games, mods, e-books, music, and the relatives' Windows PC or Mac
+- **Code (75):** debugging, tests first, reviews, security, performance, web and app design, databases, Docker, Kubernetes, CI,
   Python, TypeScript, Rust, Go, Java, C++, shell, games, phone apps, machine learning, apps with AI in them, Arduino, 3D
-  printing, a git mess, old code, "production is down"
-- **Thinking it through (13):** research, checking a claim, a decision, ideas, a plan, being taught, being grilled
-- **Words and pictures (19):** letters, complaints, translating, stories, speeches, papers, sounding like a person, logos,
-  posters, photos, video, subtitles, charts, a book
-- **Work and business (21):** job applications, spreadsheets, slides, meetings, invoices, offers, prices, negotiating, a business
-  plan, going self-employed, an online shop, SEO, social media
-- **Everyday things (22):** a trip, meals, money, taxes, a flat, moving, repairs, plants, a car, a present, children, health
-  questions, your rights, a contract, "is this a scam?"
+  printing, a git mess, old code, "production is down"; Godot, playing a game to test it, levels, sprites, shaders, bringing it out; chat bots,
+  desktop programs, packages for Linux, SQL, regular expressions, data, live updates, C#, PHP, Vue and Svelte, icons, motion
+- **Thinking it through (19):** research, checking a claim, a decision, ideas, a plan, being taught, being grilled, an exam, a language,
+  maths, statistics, an estimate, the week
+- **Words and pictures (25):** letters, complaints, translating, stories, speeches, papers, sounding like a person, logos,
+  posters, photos, video, subtitles, charts, a book, diagrams, songs, scenes, YouTube, release notes, an evening of role-playing
+- **Work and business (29):** job applications, spreadsheets, slides, meetings, invoices, offers, prices, negotiating, a business
+  plan, going self-employed, an online shop, SEO, social media, hiring, customers, the books, a privacy policy, a project, talking to users, grants, a course
+- **Everyday things (32):** a trip, meals, money, taxes, a flat, moving, repairs, plants, a car, a present, children, health
+  questions, your rights, a contract, "is this a scam?", savings, insurance, energy, pets, sleep, a baby, the bicycle, a lost job, a death in the family, a power cut
 
 They are how-tos, not experts. For health, the law and money they tell Chuck to check with official sources, and to say when a
 doctor, a lawyer or an adviser is needed. `chuck skills` or Settings › Skills lists them all, with their text.

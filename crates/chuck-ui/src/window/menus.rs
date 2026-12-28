@@ -8,7 +8,7 @@ use chuck_sandbox::Access;
 
 /// What Chuck may do, in words for a list: (the choice, its name, what it means).
 pub(super) const ACCESS: &[(Access, &str, &str)] = &[
-    (Access::Full, "Full access", "Works without asking. Asks only before what could destroy data for good, or reading your saved logins"),
+    (Access::Full, "Full access", "Works without asking. Asks only before something is destroyed for good, or your private keys and passwords are read"),
     (Access::NoLimits, "No limits", "Asks nothing, ever. A mistake can wipe a disk"),
     (Access::Guarded, "Asks first", "Looks freely. Asks before it changes this computer"),
     (Access::ReadOnly, "Look only", "Reads and looks; changes nothing"),

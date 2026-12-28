@@ -6,7 +6,6 @@ metadata:
   title: Invoices and reminders
   group: work
   credit: Chuck
-  hint: bills, late payers
   when: invoice/invoices/bill for/billing a customer + write/@make/for/hours/customer/template/unpaid/overdue/reminder/correct/late, customer/client/they + hasnt paid/has not paid/didnt pay/doesnt pay/wont pay/owes me/not paid/late with, payment reminder/dunning/overdue
 ---
 

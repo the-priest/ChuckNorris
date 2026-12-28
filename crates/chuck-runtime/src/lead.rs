@@ -1398,7 +1398,7 @@ impl<'a> LeadRun<'a> {
                     || !chuck_tools::tool_blocks(part, &["bash", "sh", "pc", "test"]).is_empty();
                 // anything this reply runs could change the folder: the first checkpoint (taken while it thought)
                 // is in place first. A reply that only reads or talks doesn't wait for it
-                if acts || !chuck_tools::tool_blocks(part, &["rename", "mcp"]).is_empty() {
+                if acts || !chuck_tools::tool_blocks(part, &["rename", "mcp", "bg", "try"]).is_empty() {
                     self.checkpointed();
                     self.snapped();
                 }
@@ -1530,6 +1530,7 @@ impl<'a> LeadRun<'a> {
             // something went wrong this turn (a check failed, a call missed or was refused): the next one thinks
             think_next = r.malformed || r.feedback.iter().any(|l| crate::exec::friction(l).is_some()
                 || l.contains("→ exit ") && !l.contains("→ exit 0")) || fb.iter().any(|l| l.contains("REFUSED"));
+            think_next |= fb.iter().any(|l| crate::trial::went_wrong(l).is_some());
             think_next |= !r.actions.is_empty() && std::mem::take(&mut diagnose);
             // every criterion verified since the last change: a finished job, whatever words end it
             let verified = {
@@ -1656,7 +1657,7 @@ impl<'a> LeadRun<'a> {
             tried.drain(..from);
             // (the same key pressed again is no circle while the screen goes on changing)
             let mut steps: Vec<String> = acts.clone();
-            if r.lead_calls.iter().any(|c| c.tag == "screen") {
+            if acts.iter().any(|a| a.starts_with("screen") || a.starts_with("try")) {
                 steps.push(format!("screen {:x}", self.held.screen));
             }
             if let Stall::Replan(why) = progress.turn(r.mutated || r.computer > 0 || r.changes > 0, r.verified, &steps) {
@@ -1679,7 +1680,9 @@ impl<'a> LeadRun<'a> {
             notes.extend(self.how_tos_now(&acts, &fb, room));
             if ctx.cfg.find_cause {
                 let changed = !self.whole && r.mutated || crate::guess::altered(&acts, &fb);
-                let turn = crate::guess::Turn { changed, verified: r.verified, acts: &acts, results: &fb };
+                // (a program that was tried out again and does what it should has shown that the change was right)
+                let shown = fb.iter().any(|l| crate::trial::went_well(l));
+                let turn = crate::guess::Turn { changed, verified: r.verified || shown && !changed, acts: &acts, results: &fb };
                 match self.guesses.turn(&turn, r.waiting > 0, trouble, ctx.cfg.web.is_some()) {
                     crate::guess::Say::Nothing => {}
                     crate::guess::Say::Cause(why) => {

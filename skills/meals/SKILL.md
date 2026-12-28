@@ -6,7 +6,6 @@ metadata:
   title: Cooking and meal plans
   group: life
   credit: Chuck
-  hint: recipes, week plans, shopping lists
   when: cook/recipe/recipes/dinner/lunch/meal/meals/meal plan/meal prep/leftovers/bake/baking/breakfast + what can i/ideas/plan/week/with/for/easy/quick/vegan/vegetarian/people/kids/cheap/healthy/gluten/dishes, what should i cook/what can i cook/what to cook/something to eat/whats for dinner
 ---
 

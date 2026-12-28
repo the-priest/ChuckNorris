@@ -6,7 +6,6 @@ metadata:
   title: Blog posts and articles
   group: write
   credit: Chuck
-  hint: articles with a point
   when: blog post/blog posts/blog article/article for/article about/blog about/guest post/how to article/write an article/listicle
 ---
 

@@ -6,8 +6,7 @@ metadata:
   title: Training plans
   group: life
   credit: Chuck
-  hint: running, strength, losing weight
-  when: training plan/workout/workouts/fitness plan/marathon/half marathon/couch to 5k/gym plan/get fit/get in shape/exercise plan/home workout/build muscle/six pack, lose + kilos/kg/pounds/weight/belly, i want to run/start running/start jogging, strength training, get stronger/build muscle/gain muscle/lose weight/get fit/get in shape/lose 10 kilos/marathon/half marathon/first 10k/pull up/pull ups/push ups + week/plan/how/i want to/train/weeks/months/home/my first
+  when: training plan/workout/workouts/fitness plan/marathon/half marathon/couch to 5k/gym plan/get fit/get in shape/exercise plan/home workout/build muscle/six pack, lose + kilos/kg/pounds/weight/belly, start running/start jogging, want to run + marathon/half marathon/5k/10k/race/km/kilometers/regularly/again, strength training, get stronger/build muscle/gain muscle/lose weight/get fit/get in shape/lose 10 kilos/marathon/half marathon/first 10k/pull up/pull ups/push ups + week/plan/how/i want to/train/weeks/months/home/my first
 ---
 
 # Training plans

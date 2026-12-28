@@ -6,7 +6,6 @@ metadata:
   title: Logos and icons
   group: write
   credit: Chuck
-  hint: logos, app icons, favicons
   when: logo/logos/app icon/favicon/icon for/icon/icons/emblem/brand mark/icon set/coat of arms/monogram/mascot + @make/need/design/draw/idea/ideas/new/vector/svg/for my/for our/for the/sketch, brand identity, brand mark, app icon, favicon
 ---
 

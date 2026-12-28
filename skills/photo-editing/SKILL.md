@@ -6,7 +6,6 @@ metadata:
   title: Editing photos
   group: write
   credit: Chuck
-  hint: crop, brighten, cut out, restore
   when: photo/photos/picture/pictures/image/images/selfie/portrait + crop/brighter/brighten/darker/edit/retouch/resize/smaller/enhance/sharpen/sharper/blurry/background/straighten/rotate/watermark/restore/black and white/colorize/colourise/collage/filter/contrast/red eyes/remove the/cut out/square, remove the background/transparent background, old photo/old photos + restore/scan/repair
 ---
 

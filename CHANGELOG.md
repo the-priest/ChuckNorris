@@ -1,5 +1,39 @@
 # Changelog
 
+## 19.29.0
+
+**Every key reaches your game, also when you can't see it.**
+
+- **A game behind another window is played at full speed.** A desktop stops telling a window to draw when it can't be seen, and the game on it then drew one picture a second: a quick key came and went between
+  two of them, and Chuck was stuck in the main menu. Now it goes on at 60 pictures a second behind Chuck's own window, put away or on another desktop.
+- A key or click is held until the game has drawn with it, however slow it is just then.
+- Each screen for a game is tried out before the game gets it: keys and mouse have to arrive. If they don't, the next kind of screen is taken.
+- When no key does anything, he looks into why at once, puts it right where he can, and says what he found instead of guessing.
+- The keyboard belongs to the game from its first moment, so none pauses on the first key.
+
+**He gets on with it.** With full access he asks before something is destroyed for good, before your private keys and passwords are read, before your files go to a place you never mentioned, and little else. The settings
+of your tools (`~/.ssh/config`, `~/.npmrc`, `gh`, Docker …), jobs for later, unusual packages, pushing to GitHub and installers from a place you named need no yes any more. What looks odd he checks for himself.
+
+**238 skills, 69 of them new.**
+
+- **Games:** Godot, playing a game to test it, levels and balance, sprites, shaders, bringing a game out.
+- **Code:** chat bots, desktop programs, packages for Linux, SQL, regular expressions, data, live updates, C#, PHP, Vue and Svelte, icons, motion.
+- **The computer:** KDE Plasma, Arch and CachyOS, the terminal, services, permissions, VPN, sharing files, clouds, AI on your own machine, smart home, Raspberry Pi, streaming, photos,
+  music, e-books, browser trouble, Windows and Mac, old games, mods.
+- **Life and work:** exams, languages, maths, statistics, estimates, the week, savings, insurance, energy, pets, sleep, a baby, the bicycle, a lost job, a death in the family, a power cut; hiring, customers, the
+  books, privacy, projects, users, grants, courses; diagrams, songs, scenes, YouTube, release notes, role-playing.
+- **The right one is picked.** That is tried with more than 1,700 things people ask, as they type them, and with everyday ones that need none.
+
+**The game harness, tried out on a real engine.**
+
+- What a game says is heard until its end. Until now a program that Linux has in its menu was let go after three seconds, and what it said after that was lost, the reason of a crash with it.
+- A game that moved all the time and stands still is known to hang, with a guess at why. Of its threads those that work come first, the waiting ones in a line.
+- A reflex that never came tells which colours were there instead.
+- An error comes with its place in the code, the same one many times over is said once, and noise of the sound driver isn't taken for trouble. The card carries the game's own name.
+- Pressing the same key again and again is how a game is played: Chuck no longer takes that for going in circles, as long as something comes of it.
+- The same crash after each change makes him stop and look for its cause, and a clean run after a fix counts as one.
+- The first checkpoint is in place before a program is started in the background or tried out.
+
 ## 19.28.2
 
 - When a program crashes while Chuck plays it, he always tells the reason: also in the short moment in which its record is written but its end isn't reported yet. Until now he could take it for running.

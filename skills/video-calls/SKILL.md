@@ -6,7 +6,6 @@ metadata:
   title: Camera and video calls
   group: computer
   credit: Chuck
-  hint: webcam, screen sharing
   when: webcam/camera + @broken/zoom/teams/meet/call/calls/not found/dark/upside down/blurry/quality/linux/laptop, screen sharing/share my screen/screen share/sharing my screen + black/teams/zoom/meet/@broken/wayland/discord, video call/video calls/zoom call/teams call/online meeting/video conference + look/sound/dark/echo/@broken/set up/better/light/background, zoom/teams/google meet + @broken/picture/no picture, hears me/hear me/sees me/see me/my camera/my mic/my picture + teams/zoom/meet/skype/jitsi/webex/call/calls/meeting/facetime
 ---
 

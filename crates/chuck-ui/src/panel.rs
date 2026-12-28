@@ -224,6 +224,8 @@ pub struct Left {
     pub talk: std::path::PathBuf,
     pub name: String,
     pub cmd: String,
+    /// Chuck is trying it out: what it calls itself.
+    pub tried: Option<String>,
     pub address: Option<String>,
     /// It belongs to the conversation on the screen.
     pub here: bool,
@@ -821,11 +823,10 @@ impl Panel {
             let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
             col.set_hexpand(true);
             // (one that Chuck tries out has no name that he gave it)
-            let tried = r.name == "tried-out";
-            let name = label(&if tried { chuck_runtime::words::called(&r.cmd) } else { r.name.clone() }, &["panel-text"]);
+            let name = label(r.tried.as_ref().unwrap_or(&r.name), &["panel-text"]);
             name.set_tooltip_text(Some(&r.cmd));
             col.append(&name);
-            let what = r.address.as_deref().map(|a| a.split_once("://").map_or(a, |x| x.1).trim_end_matches('/')).unwrap_or(if tried { "Chuck is trying it out" } else { &r.cmd });
+            let what = r.address.as_deref().map(|a| a.split_once("://").map_or(a, |x| x.1).trim_end_matches('/')).unwrap_or(if r.tried.is_some() { "Chuck is trying it out" } else { &r.cmd });
             let meta = label(&format!("{}{}", one_line(what, 60), if r.here { "" } else { " · another conversation" }), &["panel-meta"]);
             meta.set_wrap(false);
             meta.set_ellipsize(pango::EllipsizeMode::End);

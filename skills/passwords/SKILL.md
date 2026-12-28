@@ -6,7 +6,6 @@ metadata:
   title: Passwords and sign-in
   group: computer
   credit: Chuck
-  hint: password manager, two-factor, leaks
   when: password/passwords + in order/which/should i use/leak/leaked/safe/organize/organise/reuse/same/strong/export/import/store my/forgot/family/remember all, two factor/two-factor/2fa/authenticator/passkey/passkeys/yubikey + set up/how/which/for/lost/move/new phone/turn on, account/accounts + leak/leaked/breach/stolen/in order/secure my, password manager + @get/import/switch/export/which, bitwarden/keepass/keepassxc/1password/lastpass
 ---
 

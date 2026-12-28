@@ -6,7 +6,6 @@ metadata:
   title: Slides and talks
   group: work
   credit: Chuck
-  hint: slides, pitch decks
   when: slides/presentation/powerpoint/pptx/pitch deck/slide deck/keynote/slideshow + @make/about/for/turn/into/@better/school/shorter/design/my/investors, pitch deck, give a talk/hold a talk/give a presentation/hold a presentation/lecture about
 ---
 

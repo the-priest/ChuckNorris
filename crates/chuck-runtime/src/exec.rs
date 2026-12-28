@@ -451,7 +451,8 @@ impl<'a> Exec<'a> {
         match self.sandbox.access {
             Access::NoLimits => Ok(()),
             Access::Full | Access::Guarded => {
-                if self.grants.lock().unwrap().named.contains("logins") {
+                // (with full access: a tool's settings are read as any file; keys, password stores and browsers aren't)
+                if self.grants.lock().unwrap().named.contains("logins") || self.sandbox.access.full() && !chuck_sandbox::jewels_named(what, self.root) {
                     return Ok(());
                 }
                 if self.may(&Need { what, why: LOGINS, outside: &[], critical: false, always: "your saved logins, for this job" }, res)? == Grant::Always {
@@ -630,7 +631,14 @@ impl<'a> Exec<'a> {
                     self.file(&b, &all_criteria, &mut res);
                     in_turn(calls, &mut res, &mut now);
                 }
-                Item::Tool(t) => {
+                Item::Tool(mut t) => {
+                    // (`try report` as a shell command: the tool is meant)
+                    if matches!(t.tag.as_str(), "bash" | "sh" | "pc") && !t.body.trim().contains('\n') {
+                        let line = if t.body.trim().is_empty() { t.arg.trim() } else { t.body.trim() }.to_string();
+                        if let Some(rest) = line.strip_prefix("try ").filter(|r| ["start", "again", "inside", "log", "report", "stop", "window", "look", "press", "click"].iter().any(|v| r.split_whitespace().next() == Some(v))) {
+                            if !crate::hints::on_path("try") { (t.tag, t.arg, t.body) = ("try".into(), rest.to_string(), String::new()) }
+                        }
+                    }
                     let key = (res.changes, t.tag.clone(), t.arg.trim().to_string(), t.body.trim().to_string());
                     if t.tag != "snag" && !ran.insert(key) {
                         repeats += 1;

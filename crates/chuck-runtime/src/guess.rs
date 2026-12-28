@@ -209,7 +209,7 @@ fn looks(act: &str) -> bool {
     let (tag, rest) = act.split_once(' ').unwrap_or((act, ""));
     match tag {
         "read" | "grep" | "glob" | "map" | "def" | "refs" | "find" | "look" | "check" | "screen" | "recall" | "search" | "fetch" | "browse" | "team" | "review"
-            | "devices" | "skill" | "mail" | "calendar" | "hear" => true,
+            | "devices" | "skill" | "mail" | "calendar" | "hear" | "try" => true,
         "bash" | "sh" | "pc" => chuck_daemon::read_only_problem(rest, true).is_empty(),
         "bg" => rest.starts_with("log"),
         _ => false,
@@ -220,6 +220,9 @@ fn looks(act: &str) -> bool {
 /// the same without what differs from one time to the next.
 fn trouble_in(results: &[String]) -> Option<(String, String)> {
     static EXIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^(?:RAN|TEST|ON) .*→ exit (\d+)").expect("valid regex"));
+    if let Some(line) = results.iter().rev().find_map(|r| crate::trial::went_wrong(r)) {
+        return Some((line.clone(), keyed(&line)));
+    }
     let r = results.iter().rev().find(|r| EXIT.captures(r).is_some_and(|c| &c[1] != "0"))?;
     let c = EXIT.captures(r)?;
     let body = &r[c.get(0)?.end()..];
@@ -229,9 +232,14 @@ fn trouble_in(results: &[String]) -> Option<(String, String)> {
         lines.iter().find(|l| WRONG.is_match(l) && !l.starts_with("[")).or(lines.last())
     }.map_or_else(|| r.lines().next().unwrap_or("").to_string(), |l| l.to_string());
     let line = chuck_core::evidence::clip(&line.replace('`', "'"), 200);
-    static VARIES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"0x[0-9a-fA-F]+|(?:/[\w.@+-]+){2,}/?|\d+").expect("valid regex"));
-    let key = VARIES.replace_all(&line.to_lowercase(), "#").split_whitespace().collect::<Vec<_>>().join(" ");
+    let key = keyed(&line);
     Some((line, key))
+}
+
+/// The same without what differs from one time to the next.
+fn keyed(line: &str) -> String {
+    static VARIES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"0x[0-9a-fA-F]+|(?:/[\w.@+-]+){2,}/?|\d+").expect("valid regex"));
+    VARIES.replace_all(&line.to_lowercase(), "#").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -246,6 +254,15 @@ mod tests {
         let acts: Vec<String> = acts.iter().map(|s| s.to_string()).collect();
         let results: Vec<String> = results.iter().map(|s| s.to_string()).collect();
         g.turn(&Turn { changed, verified: false, acts: &acts, results: &results }, false, trouble, true)
+    }
+
+    /// A game is changed and played again, and it crashes the same way each time: that isn't put right by trying.
+    #[test]
+    fn the_same_crash_after_each_change_calls_for_its_cause() {
+        let crash = "WHAT EACH THING DID\nIT SAID\n   2.60 s  !! ERROR: null in hero.gd:41\nIT ENDED: it crashed (SIGSEGV), after 2.9 s";
+        let mut g = Guesses::about("my game crashes, fix it", false);
+        assert_eq!(turn(&mut g, &["edit hero.gd", "try again"], &["[changed hero.gd]", crash], true), Say::Nothing);
+        assert!(matches!(turn(&mut g, &["edit hero.gd", "try again"], &["[changed hero.gd]", crash], true), Say::Cause(w) if w.contains("null in hero.gd")));
     }
 
     #[test]

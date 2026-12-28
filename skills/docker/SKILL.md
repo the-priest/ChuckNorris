@@ -6,7 +6,6 @@ metadata:
   title: Docker and containers
   group: code
   credit: Chuck
-  hint: Dockerfiles, compose, containers that won't run
   files: dockerfile, *.dockerfile, docker-compose.yml, docker-compose.yaml, compose.yml, compose.yaml, containerfile
   when: docker/dockerfile/docker compose/podman/container/containers/containerize/containerise/dockerize/docker image + @make/app/in a/put/smaller/keeps restarting/restarting/@broken/image/network/volume/postgres/gb/build/slow/port/permission/clean up, docker, image/container/dockerfile/compose + gb/shrink it/smaller/layers/alpine/build takes/docker/wont start, docker + build/image/images/container + takes/slow/minutes/too big/faster/fails
 ---

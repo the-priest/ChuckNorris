@@ -6,7 +6,6 @@ metadata:
   title: A computer in the computer
   group: computer
   credit: Chuck
-  hint: VMs, Windows inside Linux
   when: virtual machine/virtual machines/virtualbox/vmware/qemu/kvm/virt-manager/gnome boxes/hyper-v, vm/vms + @broken/set up/network/slow/windows/@make/install/shared/clipboard, windows + inside linux/in a window/in linux/within linux, try other distros/try out other distros/try another distro, vm has no network, vm has no internet, in the vm + @broken, without touching/without changing/without risking/without installing + my system/my computer/my laptop/my pc/my setup/it, try/test + arch/another linux/a distro/windows/software/linux + safely/without/sandbox/throwaway
 ---
 

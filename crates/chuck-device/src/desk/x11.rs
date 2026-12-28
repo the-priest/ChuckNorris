@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::damage::{self, ConnectionExt as _};
-use x11rb::protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, ImageFormat, InputFocus, MapState, StackMode, Window};
+use x11rb::protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, ImageFormat, InputFocus, KeyPressEvent, MapState, StackMode, Window, WindowClass};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -26,6 +26,8 @@ pub struct X11 {
     keys: (u8, usize, Vec<u32>),
     atoms: [Atom; 5],
     red_first: bool,
+    /// Keys go to the program itself, past the server's own keyboard (which doesn't reach it).
+    pub direct: bool,
 }
 
 fn gone(e: impl std::fmt::Display) -> String {
@@ -56,7 +58,7 @@ impl X11 {
         c.xtest_get_version(2, 2).map_err(gone)?.reply().map_err(|_| "this X server takes no input from programs (XTEST)".to_string())?;
         let atom = |n: &str| Ok::<_, String>(c.intern_atom(false, n.as_bytes()).map_err(gone)?.reply().map_err(gone)?.atom);
         let atoms = [atom("_NET_CLIENT_LIST_STACKING")?, atom("_NET_ACTIVE_WINDOW")?, atom("_NET_WM_NAME")?, atom("_NET_WM_PID")?, atom("_NET_WM_STATE")?];
-        let mut x = X11 { c, root, keys: (8, 1, vec![]), atoms, red_first };
+        let mut x = X11 { c, root, keys: (8, 1, vec![]), atoms, red_first, direct: false };
         x.keys = x.keyboard()?;
         Ok(x)
     }
@@ -150,9 +152,13 @@ impl X11 {
             return;
         }
         let Ok(all) = self.windows() else { return };
-        // (a small one on top of it is a question, and comes first)
-        let Some(top) = all.iter().rfind(|w| w.w * w.h > 100 * 40) else { return };
-        if !top.active {
+        // (a small one on top of it is a question, and comes first; one that hears no keys only lies there)
+        let hears = |w: &&Win| w.id.parse().ok().and_then(|id| self.hears_keys(id, 0)).is_some();
+        let large = || all.iter().rev().filter(|w| !w.minimized && w.w * w.h > 100 * 40);
+        let Some(top) = large().find(hears).or_else(|| large().next()) else { return };
+        // (a part of it may have it: taken away and given back, a game would pause)
+        let focus = self.c.get_input_focus().ok().and_then(|r| r.reply().ok()).map_or(0, |r| r.focus);
+        if !top.active && !top.id.parse().is_ok_and(|w| self.inside(focus, w)) {
             let _ = self.focus(&top.id);
         }
     }
@@ -222,7 +228,96 @@ impl X11 {
     pub fn key(&self, k: &Key, down: bool) -> Result<(), String> {
         let small = k.ch.filter(char::is_ascii_uppercase).map(|c| super::keys::sym_of(c.to_ascii_lowercase()));
         let code = self.find(small.unwrap_or(k.sym)).map(|f| f.0).or((k.code > 0).then_some((k.code + 8) as u8)).ok_or("this keyboard has no such key")?;
-        self.fake(if down { PRESS.0 } else { PRESS.1 }, code, 0, 0)
+        self.stroke(code, down)
+    }
+
+    fn stroke(&self, code: u8, down: bool) -> Result<(), String> {
+        if !self.direct {
+            return self.fake(if down { PRESS.0 } else { PRESS.1 }, code, 0, 0);
+        }
+        let Some(to) = self.listener() else { return Err("no window here listens for keys".into()) };
+        let state = self.c.query_pointer(self.root).ok().and_then(|r| r.reply().ok()).map(|r| r.mask).unwrap_or_default();
+        let e = KeyPressEvent { response_type: if down { 2 } else { 3 }, detail: code, sequence: 0, time: x11rb::CURRENT_TIME, root: self.root, event: to, child: x11rb::NONE,
+                                root_x: 1, root_y: 1, event_x: 1, event_y: 1, state, same_screen: true };
+        self.c.send_event(false, to, if down { EventMask::KEY_PRESS } else { EventMask::KEY_RELEASE }, e).map_err(gone)?;
+        self.done()
+    }
+
+    /// Does this window, or one in it, want to hear of keys? -> which
+    fn hears_keys(&self, w: Window, deep: usize) -> Option<Window> {
+        if self.c.get_window_attributes(w).ok()?.reply().ok()?.all_event_masks.contains(EventMask::KEY_PRESS) {
+            return Some(w);
+        }
+        let inside = self.c.query_tree(w).ok()?.reply().ok()?.children;
+        (deep < 4).then(|| inside.iter().rev().take(20).find_map(|c| self.hears_keys(*c, deep + 1))).flatten()
+    }
+
+    /// Who hears keys of the windows there are, the one on top first.
+    fn listener(&self) -> Option<Window> {
+        self.windows().ok()?.iter().rev().filter(|w| !w.minimized && w.w * w.h > 100 * 40).find_map(|w| self.hears_keys(w.id.parse().ok()?, 0))
+    }
+
+    /// Why keys do nothing: is the keyboard heard here at all, who has the focus, does it listen? What can be put right is.
+    /// -> what was found, and whether something is different now
+    pub fn why_no_keys(&mut self) -> (String, bool) {
+        let (keys, mouse) = self.arrives();
+        let title = |w: Window| self.windows().ok().and_then(|all| all.iter().find(|x| x.id == w.to_string()).map(|x| x.title.clone())).filter(|t| !t.is_empty()).map_or_else(|| format!("window {w}"), |t| format!("“{t}”"));
+        let focus = self.c.get_input_focus().ok().and_then(|r| r.reply().ok()).map_or(0, |r| r.focus);
+        let Some(to) = self.listener() else { return (format!("keys arrive on this screen: {}; no window here listens for any", if keys { "yes" } else { "no" }), false) };
+        if !keys {
+            let said = format!("this screen's own keyboard isn't heard{}, so keys go straight to {} from now on", if mouse { ", its mouse is" } else { ", nor its mouse" }, title(to));
+            return (said, !std::mem::replace(&mut self.direct, true));
+        }
+        let heard = focus > 1 && (focus == to || self.inside(focus, to) || self.inside(to, focus));
+        if !heard {
+            let _ = self.c.set_input_focus(InputFocus::PARENT, to, x11rb::CURRENT_TIME);
+            let _ = self.done();
+            return (format!("the focus wasn't on the window that listens for keys: it is on {} now", title(to)), true);
+        }
+        (format!("the keys do arrive: the focus is on {}, and it listens for keys. So the program itself makes nothing of them at the moment", title(to)), false)
+    }
+
+    /// Is `w` somewhere inside `of`?
+    fn inside(&self, w: Window, of: Window) -> bool {
+        let mut at = w;
+        for _ in 0..8 {
+            match self.c.query_tree(at).ok().and_then(|r| r.reply().ok()) {
+                Some(r) if r.parent == of => return true,
+                Some(r) if r.parent != 0 && r.parent != self.root => at = r.parent,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Do keyboard and mouse work on this screen? Tried with a small window of our own, for a moment. -> (keys, mouse)
+    pub fn arrives(&self) -> (bool, bool) {
+        let Ok(w) = self.c.generate_id() else { return (true, true) };
+        let had = self.c.get_input_focus().ok().and_then(|r| r.reply().ok()).map_or(1, |r| r.focus);
+        let at = self.pointer();
+        let how = CreateWindowAux::new().override_redirect(1).event_mask(EventMask::KEY_PRESS | EventMask::BUTTON_PRESS);
+        let made = self.c.create_window(0, w, self.root, 0, 0, 24, 24, 0, WindowClass::INPUT_ONLY, 0, &how).is_ok() && self.c.map_window(w).is_ok() && self.done().is_ok();
+        if !made { return (true, true) }
+        let _ = self.c.configure_window(w, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+        let _ = self.c.set_input_focus(InputFocus::POINTER_ROOT, w, x11rb::CURRENT_TIME);
+        // (Shift, by itself: whoever hears it by mistake makes nothing of it)
+        let code = self.find(0xffe1).map_or(50, |f| f.0);
+        let _ = self.fake(MOTION, 0, 8, 8).and_then(|()| self.fake(PRESS.0, code, 0, 0)).and_then(|()| self.fake(PRESS.1, code, 0, 0)).and_then(|()| self.fake(BUTTON.0, 1, 0, 0)).and_then(|()| self.fake(BUTTON.1, 1, 0, 0));
+        let (mut keys, mut mouse, t) = (false, false, Instant::now());
+        while !(keys && mouse) && t.elapsed() < Duration::from_millis(600) {
+            match self.c.poll_for_event() {
+                Ok(Some(Event::KeyPress(e))) if e.event == w => keys = true,
+                Ok(Some(Event::ButtonPress(e))) if e.event == w => mouse = true,
+                Ok(Some(_)) => {}
+                _ => std::thread::sleep(Duration::from_millis(4)),
+            }
+        }
+        let _ = self.c.destroy_window(w);
+        let _ = self.c.set_input_focus(InputFocus::PARENT, if had == 0 { 1 } else { had }, x11rb::CURRENT_TIME);
+        if let Some((x, y)) = at { let _ = self.fake(MOTION, 0, x, y); }
+        let _ = self.done();
+        while let Ok(Some(_)) = self.c.poll_for_event() {}
+        (keys, mouse)
     }
 
     pub fn text(&mut self, text: &str, each: Duration) -> Result<(), String> {
@@ -246,11 +341,11 @@ impl X11 {
                 }
             };
             let held: Vec<u8> = [(level % 2 == 1).then_some(shift).flatten(), (level >= 2).then_some(altgr).flatten()].into_iter().flatten().collect();
-            for h in &held { self.fake(PRESS.0, *h, 0, 0)? }
-            self.fake(PRESS.0, code, 0, 0)?;
+            for h in &held { self.stroke(*h, true)? }
+            self.stroke(code, true)?;
             std::thread::sleep(each / 2);
-            self.fake(PRESS.1, code, 0, 0)?;
-            for h in held.iter().rev() { self.fake(PRESS.1, *h, 0, 0)? }
+            self.stroke(code, false)?;
+            for h in held.iter().rev() { self.stroke(*h, false)? }
             std::thread::sleep(each / 2);
         }
         if let Some(free) = lent {
@@ -301,6 +396,12 @@ impl Beat {
             }
         }).map_err(|e| e.to_string())?;
         Ok(Beat { at, stop })
+    }
+
+    /// How many pictures there were so far.
+    pub fn count(&self, from: Instant) -> usize {
+        let a = self.at.lock().unwrap_or_else(|e| e.into_inner());
+        a.len() - a.partition_point(|t| *t < from)
     }
 
     /// How it was drawn since then.

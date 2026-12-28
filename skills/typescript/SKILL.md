@@ -6,7 +6,6 @@ metadata:
   title: TypeScript
   group: code
   credit: Chuck
-  hint: type errors, strict mode, no any
   files: tsconfig.json
   errors: error ts2, error ts7, error ts1
   when: typescript/tsconfig/tsc + error/errors/fix/strict/types/any/config/@broken/convert/generic/@better, type error/type errors, any types/all the any/get rid of any, strict mode + tsconfig/typescript/turn on, no any/without any/no anys/generics/type guard/union type/type this/tsconfig + function/type/types/properly/ts/error/this

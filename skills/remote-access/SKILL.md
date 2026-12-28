@@ -8,7 +8,7 @@ metadata:
   credit: Chuck
   hint: SSH, remote desktop, helping from afar
   errors: permission denied (publickey
-  when: ssh + keys/key/set up/server/login/@broken/config/permission denied, from work/from afar/from outside/from anywhere/remotely/remote/from here/from my phone/over the internet + my pc/my computer/computer/get to/access/control/help my/connect/desktop/laptop/files at home, remote desktop/rdp/vnc/rustdesk/anydesk/teamviewer, help my mum/help my mom/help my dad/help my parents/help my mother/help my father + computer/pc/laptop, wake + over the network/lan/desktop/pc/computer, tailscale/wireguard, ssh + raspberry/raspberry pi/from outside/from the internet/router/into my/home, office computer/home computer/other computer/work computer/office pc/home pc/work pc + control/from/reach/connect/use/access, ssh + from outside/from the internet/from anywhere/from work + raspberry pi/home/server/pc/my
+  when: ssh + keys/key/set up/server/login/@broken/config/permission denied, from work/from afar/from outside/from anywhere/remotely/remote/from here/from my phone/over the internet + my pc/my computer/computer/get to/access/control/help my/connect/desktop/laptop/files at home, remote desktop/rdp/vnc/rustdesk/anydesk/teamviewer, help my mum/help my mom/help my dad/help my parents/help my mother/help my father + computer/pc/laptop, wake + over the network/lan/desktop/pc/computer, ssh + raspberry/raspberry pi/from outside/from the internet/router/into my/home, office computer/home computer/other computer/work computer/office pc/home pc/work pc + control/from/reach/connect/use/access, ssh + from outside/from the internet/from anywhere/from work + raspberry pi/home/server/pc/my
 ---
 
 # Reaching a computer from afar

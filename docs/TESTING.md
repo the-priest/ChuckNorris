@@ -65,7 +65,8 @@ in the last column makes them go on for hours.
 | [`along`](../crates/chuck-ui/tests/along.rs) | "Start the screen recording and solve the puzzle", said in a call; in the middle of the work somebody coughs, and then says "try slate instead". | The film is there and plays, he says what he is at while he does it, the word reaches the job at work, and the cough doesn't | |
 | [`keeps_up`](../crates/chuck-ui/tests/keeps_up.rs) | A puzzle is solved in two seconds, with a sentence at each step and a loudspeaker that takes as long as a real one. | The result is told when it is there; what was true a while ago isn't. *It began with* "I'll solve the Wordle", said when it was solved | |
 | [`stage`](../crates/chuck-device/tests/stage.rs), [`trial`](../crates/chuck-runtime/tests/trial.rs) | A real little game is played with real keys: it crashes on one, hangs on another, leaks on a third, and a rock comes that has to be jumped over. | Every key arrives once and in order; the crash comes with its line and is gone after the fix; the reflex jumps in time; in a sandbox, too | |
-| [`kde`](../crates/chuck-device/tests/kde.rs) | A real KWin on Wayland, with a window behind another one (by hand: `CHUCK_KDE=1`). | It is seen, brought to the front and typed into, every letter as on a Croatian keyboard, with no question asked | |
+| [`asks.txt`](../crates/chuck-runtime/src/skills/asks.txt) | More than 1,700 things people ask, as they type them, a good part written after the rules were. | Each gets the one skill it is about, and "is the exam table empty?" none | |
+| [`kde`](../crates/chuck-device/tests/kde.rs) | A real KWin on Wayland, with a window behind another one, and a game whose window is covered and put away (by hand: `CHUCK_KDE=1`). | It is seen, brought to the front and typed into, every letter as on a Croatian keyboard, with no question asked. The game goes on drawing 60 pictures a second, and every key reaches it. | |
 | [`rhythm`](../crates/chuck-voice/tests/rhythm.py), [`english`](../crates/chuck-voice/tests/english.py), [`cited`](../crates/chuck-voice/src/cited.rs) | Sentences of every kind, and a made-up voice that pauses in the wrong places; words and names that are said in two ways; about ninety ways to name a source. | A pause at every mark, as long as it should be, and none anywhere else; the right sounds; no source is read, and no word that isn't one is left out | |
 | [`moving`](../crates/chuck-runtime/tests/moving.rs), [`packed`](../crates/chuck-ui/tests/packed.rs) | Chuck is packed on one computer and brought in on another that has things of its own, twice, with keys and without, with wrong passwords, damaged files, and one made to do harm. Then all of it by hand in the window. | What was packed is there, what was there still is, no key can be read in the file, and nothing gained access or runs by itself | |
 | [`really`](../crates/chuck-runtime/tests/really.rs), [`done`](../crates/chuck-ui/tests/done.rs) | An AI that wants to be done: its check only prints "ok", the test in its way is gone, the button on its page does nothing, its calculator says that 1 and 2 are 12. | None of it is done before it works, and what nobody tried is told. The goals are ticked off one by one, and one that breaks again isn't reached. *It began with* a workout tracker that was "ready", and whose Add did nothing | |
@@ -122,3 +123,11 @@ test:
 - **That there are no more mistakes.** There are. If you find one, [say so](https://github.com/the-priest/ChuckNorris/issues).
 
 Nobody outside the project has checked Chuck. It is no replacement for the safeguards where somebody could get hurt.
+
+## Looking at the game harness by hand
+
+What the AI hears when it plays a program, without an AI: replies from a file, parted by lines of `=====`.
+
+```bash
+cargo run -p chuck-runtime --example harness -- ~/games/lantern replies.txt
+```

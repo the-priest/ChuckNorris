@@ -6,7 +6,6 @@ metadata:
   title: Mail programs and spam
   group: computer
   credit: Chuck
-  hint: Thunderbird, moving mail, spam
   when: thunderbird/evolution/kmail/outlook/geary/mail program/email program + set up/gmail/account/cant send/@broken/configure/add/password/calendar/sync/sent, gmail/outlook/gmx/icloud/yahoo/imap/smtp + in thunderbird/set up/password/server settings/@broken, spam + so much/do something/less/too much/stop/filter/inbox/get rid/newsletters, move/transfer + mails/emails/mailbox + to/new provider/from, inbox + full/thousands/overflowing/clean/zero, unsubscribe + newsletters/from all, mail/email/gmail/outlook/mailbox/account + thunderbird/geary/evolution/kmail
 ---
 

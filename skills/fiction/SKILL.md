@@ -6,7 +6,6 @@ metadata:
   title: Stories, novels, poems
   group: write
   credit: Chuck
-  hint: creative writing
   when: short story/story about/novel/poem/poems/haiku/limerick/screenplay/fairy tale/song lyrics/lyrics/fan fiction/scene + @make/chapter/about/for/boring/dialogue/character/plot/ending/feedback/funny/my, poem for/a poem/poem about/rhyme for, my novel/my book/my story + chapter/plot/character/help/stuck/feedback/boring
 ---
 

@@ -6,7 +6,6 @@ metadata:
   title: Tax returns
   group: life
   credit: Chuck
-  hint: tax return, receipts
   when: tax return/taxes/tax declaration/tax refund/tax office/tax assessment/income tax/tax deductible/deduct/write off/elster/finanzonline/receipts + help/sort/my/file/can i/how/do/prepare/check/what
 ---
 

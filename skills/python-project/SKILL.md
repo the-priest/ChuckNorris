@@ -6,7 +6,6 @@ metadata:
   title: Python projects
   group: code
   credit: Chuck
-  hint: uv, venv, pip trouble, packaging
   files: pyproject.toml, setup.py, requirements.txt
   errors: externally-managed-environment, no matching distribution found, resolutionimpossible
   when: python + project/set up/new/package/venv/environment/virtualenv/type hints/lint/structure/best practice/pip/publish/script into, pip/venv/virtualenv/virtual environment/conda/poetry/uv/pyenv + @broken/conflict/conflicts/dependency/install/error/set up/environment, pyproject, externally managed, modulenotfounderror/no module named

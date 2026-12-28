@@ -6,7 +6,6 @@ metadata:
   title: Newsletters
   group: work
   credit: Chuck
-  hint: one people open
   when: newsletter/newsletters/mailing list/mailchimp/substack/email marketing/buttondown + @make/our/monthly/start/for my/for/subject/subscribers/topics/for our, newsletter + put into/write/about/months/monthly/readers/subscribers/subject/topics/subject lines/open rate/start
 ---
 

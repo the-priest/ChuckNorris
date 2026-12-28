@@ -6,7 +6,6 @@ metadata:
   title: Summarising
   group: think
   credit: Chuck
-  hint: long texts, films, mail threads
   when: summarize/summarise/summary/tldr/tl dr/main points/key points/key takeaways/in a nutshell/gist of/sum up/short version of/boil down, what does + report say/book say/article say/paper say/study say/page report, dont have time to read, in short/in brief/in a few words/in a few sentences/in one paragraph/in five points/in 5 points/the short version + report/article/book/paper/text/pages/say/video/document/this
 ---
 

@@ -6,7 +6,6 @@ metadata:
   title: Dependencies in order
   group: code
   credit: Chuck
-  hint: outdated and vulnerable packages
   files: renovate.json, .github/dependabot.yml
   when: npm audit/dependabot/renovate/cargo audit/pip audit, packages/dependencies/package/libraries/library/node modules + outdated/vulnerabilities/vulnerable/update all/up to date/safe to use/safe/trustworthy/maintained/too many/unused/which/clean up/upgrade all
 ---

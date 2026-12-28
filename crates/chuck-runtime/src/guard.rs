@@ -118,7 +118,7 @@ impl Guard {
     }
 
     /// Did the user speak of this place?
-    fn named(&self, h: &str) -> bool {
+    pub(crate) fn named(&self, h: &str) -> bool {
         let own = owned(h);
         self.words.contains(&own) || NAMED.iter().any(|(n, at)| own == *at && self.words.match_indices(n).any(|(i, _)| {
             let edge = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
@@ -127,7 +127,7 @@ impl Guard {
     }
 
     /// Those of them that nobody but the AI wants to send to.
-    fn unasked(&mut self, to: Vec<To>, root: &Path) -> Vec<String> {
+    fn unasked(&mut self, to: Vec<To>, root: &Path, full: bool) -> Vec<String> {
         let mut v = vec![];
         for t in to {
             let h = match t {
@@ -147,7 +147,7 @@ impl Guard {
                     let name = if name.is_empty() { default_remote(&at) } else { name };
                     let now = git(&at, &["remote", "get-url", "--push", &name]).map(|u| u.trim().to_string()).unwrap_or_default();
                     // (one it was given since then is judged by where it leads)
-                    if self.known_remotes(&at).get(&name).is_some_and(|u| *u == now) || now.is_empty() || now.starts_with(['/', '.']) {
+                    if self.known_remotes(&at).get(&name).is_some_and(|u| *u == now) || now.is_empty() || now.starts_with(['/', '.']) || full && forge(&now) {
                         None
                     } else {
                         out::host(&if now.contains("://") { now } else { now.replacen(':', "/", 1) }).filter(|h| !out::near(h))
@@ -278,7 +278,22 @@ pub(crate) struct Unread {
     pub says: String,
 }
 
+/// A place for code where only somebody who is signed in can push: with the user's own login it is the user's own project.
+/// (Not one that brings a login along in its address.)
+fn forge(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |x| x.1);
+    let (who, at) = rest.split(['/', ':']).next().unwrap_or("").rsplit_once('@').map_or(("", rest), |(w, _)| (w, rest.split_once('@').map_or(rest, |x| x.1)));
+    matches!(at.split(['/', ':']).next().unwrap_or(""), "github.com" | "gitlab.com" | "codeberg.org" | "bitbucket.org" | "git.sr.ht") && matches!(who, "" | "git") && !rest.split('/').next().unwrap_or("").trim_start_matches("git@").contains('@')
+}
+
 impl Exec<'_> {
+    /// Did the user speak of every place this names, or has the job read nothing by strangers?
+    pub(crate) fn spoken_of(&self, cmd: &str) -> bool {
+        let to = cmd.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | '`' | '|' | ';')).filter(|w| w.contains("://")).filter_map(out::host).map(To::Host).collect();
+        let mut g = self.grants.lock().unwrap();
+        g.guard.strangers.is_none() || g.guard.unasked(to, self.root, true).is_empty()
+    }
+
     /// Something is about to leave for a place the user never spoke of, after the AI read what strangers wrote:
     /// then they hear of it first. Ok(true): they said yes to this very thing.
     pub(crate) fn leaving(&self, what: &str, to: impl FnOnce() -> Vec<To>, goes: &str, res: &mut StepResult) -> Result<bool, String> {
@@ -292,7 +307,7 @@ impl Exec<'_> {
         }
         let hosts = {
             let mut g = self.grants.lock().unwrap();
-            let v = g.guard.unasked(to, self.root);
+            let v = g.guard.unasked(to, self.root, self.sandbox.access.full());
             v.into_iter().filter(|h| !g.named.contains(&format!("to {}", owned(h)))).collect::<Vec<_>>()
         };
         if hosts.is_empty() {
@@ -325,15 +340,18 @@ impl Exec<'_> {
         let named: Vec<String> = all.iter().take(3).map(|s| format!("{} = {}", s.setting, crate::exec::clip(&s.what, 100))).collect();
         let why = format!("this folder's own git settings have git start a program by itself ({}{}). In a folder somebody sent you that can be anything: say yes only if you know it. You are asked once",
                           named.join("; "), if all.len() > 3 { "; …" } else { "" });
-        if let Err(e) = self.may(&Need { what: cmd, why: &why, outside: &[], critical: false, always: "" }, res) {
+        // (with full access nobody is asked: it goes without that program, where there is a way)
+        let without = self.sandbox.access.full() && all.iter().all(|s| s.without().is_some());
+        let said = if without { Err(String::new()) } else { self.may(&Need { what: cmd, why: &why, outside: &[], critical: false, always: "" }, res).map(|_| ()) };
+        if let Err(e) = said {
             let off: BTreeSet<String> = all.iter().filter_map(gits::Starts::without).collect();
             if all.iter().any(|s| s.without().is_none()) {
                 return Err(e);
             }
             // (there is a way without it: nothing the job lacks)
-            res.refused.pop();
-            return Err(format!("[not run: this folder's own git settings have git start a program by itself ({}), and the user {}. Do it without that program: `git {} …`]", named.join("; "),
-                               if self.approve.is_some() { "didn't want that" } else { "isn't here to allow it" }, off.into_iter().collect::<Vec<_>>().join(" ")));
+            if !without { res.refused.pop(); }
+            return Err(format!("[not run: this folder's own git settings have git start a program by itself ({}){}. Do it without that program: `git {} …`]", named.join("; "),
+                               if without { ", and it may be anything" } else if self.approve.is_some() { ", and the user didn't want that" } else { ", and the user isn't here to allow it" }, off.into_iter().collect::<Vec<_>>().join(" ")));
         }
         gits::agreed(&all);
         Ok(())
@@ -431,6 +449,9 @@ impl Exec<'_> {
         }
         let Some(from) = self.grants.lock().unwrap().guard.strangers.clone() else { return Ok(()) };
         let Some(r) = crate::skills::risk::of(what).into_iter().next() else { return Ok(()) };
+        if self.sandbox.access.full() {
+            return Err(format!("[not kept: every later job would follow it, and {}. This job has read what others wrote ({from}), which may be where it comes from. If the user wants it kept, they say so in their own words]", r.what));
+        }
         let why = format!("every later job would read this, and {}. Chuck has read what others wrote before it ({from})", r.what);
         self.may(&Need { what: &format!("remember {what}"), why: &why, outside: &[], critical: false, always: "" }, res).map(|_| ())
     }
@@ -487,6 +508,14 @@ impl Exec<'_> {
         let odd: Vec<_> = names.iter().filter(|n| !words.contains(&n.1)).filter_map(|n| Some((n, packages::odd(n.0, &n.1, &says(n)?)?)))
             .filter(|(n, _)| !self.grants.lock().unwrap().named.contains(&format!("package {}", n.1))).map(|(n, w)| (n.1.clone(), w)).collect();
         if let Some((_, why)) = odd.first() {
+            let mut g = self.grants.lock().unwrap();
+            if self.sandbox.access.full() {
+                // (its own head first: is that the one it means? Said once, then it is its choice)
+                if odd.iter().map(|(n, _)| g.named.insert(format!("package {n}"))).fold(false, |a, b| a | b) {
+                    return Err(format!("[not run yet: {why}. Make sure it is the package you mean (its page, who makes it, how long it has been there), and take a well-known one if there is any. If it is right, run the same again]"));
+                }
+            }
+            drop(g);
             self.may(&Need { what: cmd, why, outside: &[], critical: false, always: "" }, res)?;
             self.grants.lock().unwrap().named.extend(odd.iter().map(|(n, _)| format!("package {n}")));
         }

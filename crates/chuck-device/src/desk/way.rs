@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// A monitor: its name, and where it is, in the desktop's own points.
@@ -41,8 +40,7 @@ pub struct Way {
 
 impl Way {
     pub fn open() -> Result<Way, String> {
-        let name = std::env::var_os("WAYLAND_DISPLAY").filter(|v| !v.is_empty()).map(PathBuf::from).ok_or("this is no Wayland session")?;
-        let at = if name.is_absolute() { name } else { PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set")?).join(name) };
+        let at = super::lane::socket()?;
         let s = UnixStream::connect(&at).map_err(|e| format!("the desktop can't be reached: {e}"))?;
         let mut w = Way { s, next: 3, buf: vec![], fds: vec![], globals: vec![], fake: None, outputs: HashMap::new(), about: HashMap::new(), keyboard: 0, letters: HashMap::new(), keymap: String::new(), done: 0 };
         w.ask(DISPLAY, 1, &num(REGISTRY))?;

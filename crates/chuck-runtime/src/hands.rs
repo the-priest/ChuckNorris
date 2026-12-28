@@ -284,7 +284,14 @@ impl LeadRun<'_> {
             Access::Full | Access::Guarded => {}
         }
         // a device's own setting comes before this computer's
-        if match kind { Asks::Change(Trust::Full) => true, Asks::Change(Trust::Same) => access.full(), _ => false } {
+        if match kind {
+            Asks::Change(Trust::Full) => true,
+            Asks::Change(Trust::Same) => access.full(),
+            // (what runs by itself later is the user's to know of where a stranger's text may have led to it)
+            Asks::Schedule => access.full() && self.grants.lock().unwrap().guard.strangers.is_none(),
+            Asks::Logins => access.full() && key == "logins" && !chuck_sandbox::jewels_named(what, &self.root),
+            _ => false,
+        } {
             return Ok(());
         }
         let critical = kind == Asks::Critical;
@@ -331,7 +338,7 @@ impl LeadRun<'_> {
                 let Some(v) = self.keys.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()) else {
                     return Ok(None);
                 };
-                if let Some(site) = site(url) {
+                if let Some(site) = site(url).filter(|s| !(self.ctx.cfg.access.full() && self.grants.lock().unwrap().guard.named(s))) {
                     self.allow(&format!("type your {name} into the page at {site}"), "that site gets it", Asks::Logins, &format!("key:{name}:{site}"),
                                &format!("{name} on {site}, for this job")).map_err(bare)?;
                 }
