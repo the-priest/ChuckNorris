@@ -45,12 +45,28 @@ pub fn shared_client(s: &Settings) -> Result<(Account, Arc<dyn ChatModel>), Stri
     Ok((account, client))
 }
 
+/// Its server is up, and still busy with loading its model (503, for a big one a minute and more).
+fn loading(e: &ModelError) -> bool {
+    matches!(e, ModelError::Http { status: 503, .. })
+}
+
+/// Asked again while it loads, for so many times: a program just started is no broken one.
+fn once_loaded<T>(times: u32, pause: Duration, ask: impl Fn() -> Result<T, ModelError>) -> Result<T, ModelError> {
+    for _ in 0..times {
+        match ask() {
+            Err(e) if loading(&e) => std::thread::sleep(pause),
+            r => return r,
+        }
+    }
+    ask()
+}
+
 /// The account's models (asked at most once an hour; a server on this
 /// computer every time: its list changes with every download).
 fn live_models(account: &Account, client: &Arc<dyn ChatModel>) -> Result<Vec<String>, ModelError> {
     let ask = || client.list_models();
     if account.local() && !cfg!(test) {
-        return ask();
+        return once_loaded(20, Duration::from_millis(500), ask);
     }
     {
         let w = WARM.lock().unwrap_or_else(|e| e.into_inner());
@@ -387,6 +403,12 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
             silent = true;
             Vec::new()
         }
+        // still loading its model: the job begins, and waits for it as for any AI that is away for a moment
+        Err(e) if account.local() && loading(&e) && !cfg.models.main.is_empty() => {
+            notes.push(format!("{} is still loading its model: I go on as soon as it's there", account.name()));
+            silent = true;
+            Vec::new()
+        }
         // nothing on this computer answers: said now, not after hours of waiting for it
         Err(e) if (account.local() || matches!(e, ModelError::Unauthorized)) && !covered => return Err(account.explain(&e)),
         Err(_) => {
@@ -465,6 +487,20 @@ mod tests {
     use super::*;
 
     /// Every level by its own name and as people say it, kept in the settings and found there again.
+    #[test]
+    fn a_server_that_still_loads_its_model_is_waited_for() {
+        let n = std::cell::Cell::new(0);
+        let busy = || ModelError::Http { status: 503, message: "Loading model".into() };
+        let ask = |after: u32| { n.set(0); let n = &n; move || { n.set(n.get() + 1); if n.get() > after { Ok(n.get()) } else { Err(busy()) } } };
+        assert_eq!(once_loaded(5, Duration::ZERO, ask(3)).unwrap(), 4);
+        assert!(once_loaded(5, Duration::ZERO, ask(99)).is_err_and(|e| loading(&e)));
+        assert_eq!(n.get(), 6);
+        // (anything else is said at once)
+        let t = std::cell::Cell::new(0);
+        assert!(once_loaded(5, Duration::ZERO, || { t.set(t.get() + 1); Err::<(), _>(ModelError::Unauthorized) }).is_err());
+        assert_eq!(t.get(), 1);
+    }
+
     #[test]
     fn how_hard_it_thinks_is_said_and_kept() {
         let mut s = Settings::default();

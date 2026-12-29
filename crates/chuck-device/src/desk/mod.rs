@@ -85,6 +85,13 @@ pub struct View {
     pub y: f64,
     pub k: f64,
     pub window: Option<Win>,
+    /// Which windows there were, the one on top last.
+    pub there: Vec<Win>,
+}
+
+/// Whose is this point of the desktop? (`all`: the one on top last.)
+pub fn whose(all: &[Win], (x, y): (f64, f64)) -> Option<&Win> {
+    all.iter().rev().find(|w| !w.minimized && x >= f64::from(w.x) && y >= f64::from(w.y) && x < f64::from(w.x + w.w) && y < f64::from(w.y + w.h))
 }
 
 pub const BLIND: &str = "this desktop shows its pictures only through another program";
@@ -178,6 +185,16 @@ impl Desk {
 
     /// `aim`: only this window's inside.
     pub fn look(&mut self, aim: Option<&str>) -> Result<(Dots, View), String> {
+        self.look_at(aim)
+    }
+
+    /// The same, and which windows there are at that moment: what a click a while later is held against.
+    pub fn look_well(&mut self, aim: Option<&str>) -> Result<(Dots, View), String> {
+        let there = self.windows().unwrap_or_default();
+        self.look_at(aim).map(|(d, v)| (d, View { there, ..v }))
+    }
+
+    fn look_at(&mut self, aim: Option<&str>) -> Result<(Dots, View), String> {
         let window = match aim {
             Some(a) => {
                 let all = self.windows()?;
@@ -193,20 +210,20 @@ impl Desk {
                     std::thread::sleep(Duration::from_millis(300));
                 }
                 let d = x.picture(w.map(|w| (w.x, w.y, w.w, w.h)))?;
-                Ok((d, View { x: w.map_or(0.0, |w| f64::from(w.x.max(0))), y: w.map_or(0.0, |w| f64::from(w.y.max(0))), k: 1.0, window }))
+                Ok((d, View { x: w.map_or(0.0, |w| f64::from(w.x.max(0))), y: w.map_or(0.0, |w| f64::from(w.y.max(0))), k: 1.0, window, there: vec![] }))
             }
             Kind::Kwin(k) => match window {
                 Some(w) => {
                     let (d, _) = k.picture(Some(&w.id), None)?;
                     // (of a screen drawn larger, a dot of the picture is less than one of the desktop's points)
                     let s = f64::from(w.w) / f64::from(d.w.max(1));
-                    Ok((d, View { x: f64::from(w.x), y: f64::from(w.y), k: s, window: Some(w) }))
+                    Ok((d, View { x: f64::from(w.x), y: f64::from(w.y), k: s, window: Some(w), there: vec![] }))
                 }
                 None => {
                     let (d, screen) = k.picture(None, None)?;
                     let m = k.monitor(&screen).unwrap_or(way::Monitor { w: d.w as i32, h: d.h as i32, ..Default::default() });
                     let s = f64::from(m.w) / f64::from(d.w.max(1));
-                    Ok((d, View { x: f64::from(m.x), y: f64::from(m.y), k: s, window: None }))
+                    Ok((d, View { x: f64::from(m.x), y: f64::from(m.y), k: s, window: None, there: vec![] }))
                 }
             },
             Kind::Portal(_) => Err("this desktop shows its pictures through another program".into()),

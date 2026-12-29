@@ -219,7 +219,13 @@
       if (cell) return cell;
       const mine = all.filter(e => at(e).includes(a));
       const some = mine.length ? mine : all.filter(e => at(e).some(x => x.includes(a)));
-      const far = e => { if (whose(e).toLowerCase().includes(b)) return -1; for (let p = e.parentElement, i = 0; p && i < 14; p = p.parentElement, i++) if (tidy(p.innerText).toLowerCase().includes(b)) return i; return 99; };
+      // ("beta" is the row of beta before that of beta-old)
+      const own = t => new RegExp(`(?:^|[\\s"'(,:;/])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[\\s"'),:;!?/]|\\.(?:\\s|$))`).test(t);
+      const far = e => {
+        const all = [];
+        for (let p = e.parentElement, i = 0; p && i < 14 && p.tagName !== 'BODY'; p = p.parentElement, i++) { const t = tidy(p.innerText).toLowerCase(); if (t.includes(b)) { all.push(i + (own(t) ? 0 : 0.5)); if (own(t)) break; } }
+        return all.length ? Math.min(...all) : 99;
+      };
       const best = some.map(e => [e, far(e)]).sort((x, y) => x[1] - y[1]);
       if (best.length && best[0][1] < 99 && (best.length < 2 || best[0][1] < best[1][1])) return best[0][0];
     }
@@ -490,6 +496,18 @@
         // (a date picker's field is often read-only by hand and set by its own script)
         throw `\`${t}\` can't be typed in (it is read-only): click it and choose from what opens`;
       }
+      // a slider the page draws itself: where its handle is, and where that value lies
+      if (e.getAttribute('role') === 'slider' && !('value' in e) || !('value' in e) && e.closest('[role=slider]')) {
+        const s = e.closest('[role=slider]'), [lo, hi, now] = ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map(a => +s.getAttribute(a)), to = +v.replace(',', '.').replace(/[^\d.-]/g, '');
+        if (!(hi > lo) || !(to >= lo && to <= hi)) throw `\`${v}\` isn't between ${lo} and ${hi}`;
+        view(s);
+        const r = s.getBoundingClientRect(), upright = s.getAttribute('aria-orientation') === 'vertical', small = Math.max(r.width, r.height) < 60;
+        // (the role is on the handle itself, or on all of the slider)
+        const track = small ? (() => { for (let p = s.parentElement; p; p = p.parentElement) { const q = p.getBoundingClientRect(); if ((upright ? q.height : q.width) > 80) return q; } return r; })() : r;
+        const at = x => upright ? [track.left + track.width / 2, track.bottom - (x - lo) / (hi - lo) * track.height] : [track.left + (x - lo) / (hi - lo) * track.width, small ? r.top + r.height / 2 : track.top + track.height / 2];
+        window.__chuck_slider = s;
+        return { slide: [small ? [r.left + r.width / 2, r.top + r.height / 2] : at(now), at(to)], to, each: (upright ? -track.height : track.width) / (hi - lo), upright };
+      }
       if (e.tagName === 'SELECT') throw `\`${t}\` is a choice: use \`select ${t} <option>\``;
       if (/^(date|time|month|week|datetime-local|color|range)$/.test(e.type)) {
         const old = e.value; set(e, v);
@@ -505,6 +523,7 @@
       return e.tagName === 'TEXTAREA' || e.isContentEditable ? 2 : 1;
     },
     // what the field holds now, when that isn't what was typed
+    slid() { return +window.__chuck_slider.getAttribute('aria-valuenow'); },
     parts() { return (window.__chuck_parts || []).map(x => tidy(x.innerText || x.getAttribute('aria-valuetext'))).join(' '); },
     holds(v) {
       const e = window.__chuck_last, bare = x => (x || '').replace(/\s+/g, '').toLowerCase();

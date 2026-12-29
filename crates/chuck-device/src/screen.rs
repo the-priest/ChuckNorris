@@ -551,7 +551,7 @@ pub fn shot(hands: &Hands, dir: &Path, part: Option<(&Shot, Corners)>, aim: Opti
     // with his own eyes, where they are open; else another program takes the picture
     if hands.dev.link == Link::Local {
         let aim = part.as_ref().and_then(|(s, _)| s.view.window.as_ref()).map(|w| w.id.clone()).or_else(|| aim.map(String::from));
-        match crate::desk::see(|d| d.look(aim.as_deref())) {
+        match crate::desk::see(|d| d.look_well(aim.as_deref())) {
             Ok((all, view)) => {
                 let mut s = match part { Some((s, corners)) => closer(&all, &path, s, corners, true)?, None => seen(&all, &path, true)? };
                 s.view = view;
@@ -804,7 +804,7 @@ pub fn act(hands: &Hands, acts: &[Act], seen: Option<&Shot>) -> Result<Option<cr
         let view = if on.view.k > 0.0 { on.view.clone() } else { crate::desk::View { k: 1.0, ..Default::default() } };
         let stop = || hands.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed));
         let read = |d: &Dots| words_on(d);
-        match crate::desk::with(|d| Ok(crate::desk::play::play(d, acts, &crate::desk::play::Around { seen: on, view: &view, alive: &|| true, says: &|_| false, stop: &stop, read: &read, drawn: &|_| None }))) {
+        match crate::desk::with(|d| Ok(crate::desk::play::play(d, acts, &crate::desk::play::Around { seen: on, view: &view, alive: &|| true, says: &|_| false, stop: &stop, read: &read, drawn: &|_| None, sure: true }))) {
             Ok(p) if p.stopped.is_none() => return Ok(Some(p)),
             Ok(p) => return Err(format!("{}{}", p.stopped.clone().unwrap_or_default(), if p.did.is_empty() { String::new() } else { format!(". Until then:\n{}", crate::desk::play::report(&p, on)) })),
             // (what only his own hands can do has no other way)

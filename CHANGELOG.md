@@ -1,5 +1,19 @@
 # Changelog
 
+## 19.32.0
+
+**His hands on your own screen are as careful as in the browser, and the benchmark is half as large again.**
+
+- **A click on your screen only goes where there still is what he saw there.** If a window has come over it, or it moved away since he looked, nothing is clicked and nothing typed. He looks again, and goes on from there.
+- **Sliders that a page draws itself** are set to a value: `fill Warmth = 21.5`.
+- `Restart in beta` is the row of beta, and not that of beta-old.
+- **On a call, "how far are you?" is answered and doesn't disturb the work any more.** Until now it could reach the work as well, as if it were an order.
+- What he says about the work on a call goes by what was done last, and not by what he had said about it earlier.
+- **An AI on your own computer that is still loading its model is waited for.** Until now the job ended at once with "error 503".
+- What small AIs leave of their own writing in something to be remembered is taken off.
+
+**[The benchmark](benchmark/README.md)** has 37 rooms now: a price that rises at the last step, a page that says "Saved!" and didn't, somebody else who writes in the same note, a field that only machines fill, lamps that are only painted, and more. And it has 30 jobs: a payment that says it failed and didn't, a commit that is in no branch any more, a counter that is wrong only sometimes. An agent that couldn't start is told apart from one that got it wrong.
+
 ## 19.31.0
 
 **His hands in the browser, tried on the hardest pages there are.**

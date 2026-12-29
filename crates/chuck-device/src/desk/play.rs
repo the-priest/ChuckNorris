@@ -51,6 +51,34 @@ pub struct Around<'a> {
     pub read: &'a dyn Fn(&Dots) -> String,
     /// How many pictures the program has drawn since then (None: nobody tells).
     pub drawn: &'a dyn Fn(Instant) -> Option<usize>,
+    /// The user's own desktop: a click only goes where there still is what was seen there. (A game moves all the time.)
+    pub sure: bool,
+}
+
+/// Is there still at that point what the picture shows there? Something may have come over it since, or moved away. (A button
+/// that lights up under the mouse is still that button.)
+pub fn still_there(was: &Dots, now: &Dots, (x, y): (f64, f64)) -> bool {
+    if (was.w, was.h) != (now.w, now.h) { return true }
+    let (half_w, half_h) = (34i64, 15i64);
+    let (x, y) = (x as i64, y as i64);
+    let light = |d: &Dots, x: i64, y: i64| { let i = (y as usize * d.w as usize + x as usize) * 3; f64::from(d.rgb[i]) * 0.3 + f64::from(d.rgb[i + 1]) * 0.6 + f64::from(d.rgb[i + 2]) * 0.1 };
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    for v in (y - half_h).max(0)..(y + half_h).min(i64::from(was.h)) {
+        for u in (x - half_w).max(0)..(x + half_w).min(i64::from(was.w)) {
+            a.push(light(was, u, v));
+            b.push(light(now, u, v));
+        }
+    }
+    if a.len() < 40 { return true }
+    let n = a.len() as f64;
+    let off = a.iter().zip(&b).filter(|(p, q)| (*p - *q).abs() > 28.0).count() as f64 / n;
+    if off < 0.3 { return true }
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / n;
+    let (ma, mb) = (mean(&a), mean(&b));
+    let (sa, sb) = (a.iter().map(|p| (p - ma).powi(2)).sum::<f64>(), b.iter().map(|p| (p - mb).powi(2)).sum::<f64>());
+    let both = a.iter().zip(&b).map(|(p, q)| (p - ma) * (q - mb)).sum::<f64>();
+    // (the same shapes in another light: a highlight, a colour turned round. Plain areas: how far apart they are)
+    if sa / n > 30.0 && sb / n > 30.0 { both.abs() / (sa * sb).sqrt() > 0.55 } else { (ma - mb).abs() < 45.0 }
 }
 
 /// Two pictures of the same place.
@@ -213,6 +241,7 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
             last = Some(n);
         }
     }
+    let pictured = if a.sure && sees { Dots::open(&a.seen.path).ok() } else { None };
     let k = a.seen.scale * view.k;
     let at = |x: f64, y: f64| (view.x + x * k, view.y + y * k);
     let mut hand = Hand { desk, down: vec![], buttons: vec![], at: None, drawn: a.drawn };
@@ -224,6 +253,29 @@ pub fn play(desk: &mut Desk, acts: &[Act], a: &Around) -> Played {
         if (a.stop)() {
             out.stopped = Some("stopped".into());
             break;
+        }
+        if let Some((was, p)) = pictured.as_ref().zip(match act { Act::Click(x, y) | Act::Double(x, y) | Act::Right(x, y) | Act::Drag(x, y, ..) => Some((*x, *y)), _ => None }) {
+            // (whose it is comes first: two dark windows look the same where nothing is written)
+            let to = at(p.0, p.1);
+            let was_in = view.window.as_ref().or_else(|| super::whose(&view.there, to));
+            if let (Some(w), Ok(all)) = (was_in, hand.desk.windows()) {
+                match super::whose(&all, to) {
+                    Some(n) if n.id != w.id => {
+                        out.stopped = Some(format!("“{}” lies at {:.0},{:.0} now, and not “{}” as in the picture you go by, so nothing was clicked or typed. Look again", n.title, p.0, p.1, w.title));
+                        break;
+                    }
+                    None => {
+                        out.stopped = Some(format!("“{}” isn't at {:.0},{:.0} any more, so nothing was clicked or typed. Look again", w.title, p.0, p.1));
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let now = look(hand.desk).map(|n| if n.w == was.w { n } else { n.sized(f64::from(was.w) / f64::from(n.w)) });
+            if now.as_ref().is_some_and(|n| !still_there(was, n, p)) {
+                out.stopped = Some(format!("at {:.0},{:.0} there is something else now than in the picture you go by (it moved, or something came over it), so nothing was clicked. Look again", p.0, p.1));
+                break;
+            }
         }
         let began = Instant::now();
         let mut note = String::new();
@@ -532,6 +584,26 @@ mod tests {
         assert_eq!((compare(&a, &a).share, blank(&a), blank(&b)), (0.0, Some([10; 3]), None));
         let (s, cols) = sheet(&[a.clone(), b.clone(), a, b]);
         assert!(cols == 3 && s.w == 312 && s.h == 106 && s.rgb.len() == (312 * 106 * 3) as usize);
+    }
+
+    /// A button that lights up is still there; a window that came over it, or a list that moved on, isn't.
+    #[test]
+    fn a_click_goes_only_where_what_was_seen_still_is() {
+        let paint = |back: u8, ink: u8, word: &[(u32, u32)]| {
+            let mut d = Dots { w: 200, h: 100, rgb: vec![240; 200 * 100 * 3] };
+            let mut dot = |x: u32, y: u32, c: u8| { let i = ((y * 200 + x) * 3) as usize; d.rgb[i..i + 3].fill(c) };
+            for y in 35..65 { for x in 60..140 { dot(x, y, back) } }
+            for (a, b) in word { for y in 42..58 { for x in *a..*b { dot(x, y, ink) } } }
+            d
+        };
+        let save = [(70, 73), (80, 84), (90, 92), (96, 104), (110, 113), (120, 128)];
+        let other = [(66, 78), (86, 89), (99, 101), (107, 109), (116, 118), (131, 134)];
+        let was = paint(200, 20, &save);
+        let at = (100.0, 50.0);
+        assert!(still_there(&was, &was, at) && still_there(&was, &paint(140, 5, &save), at) && still_there(&was, &paint(40, 250, &save), at), "lit up, and turned round");
+        assert!(!still_there(&was, &paint(60, 220, &other), at), "another button");
+        assert!(!still_there(&was, &Dots { w: 200, h: 100, rgb: vec![30; 200 * 100 * 3] }, at), "a dark window over it");
+        assert!(still_there(&was, &paint(60, 220, &other), (10.0, 10.0)), "elsewhere nothing changed");
     }
 
     #[test]

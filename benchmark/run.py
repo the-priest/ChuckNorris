@@ -20,12 +20,19 @@ sys.dont_write_bytecode = True
 from jobs import JOBS  # noqa: E402
 
 
+# How the agent itself ended, where it ended badly: a wrong key and a wrong answer aren't the same thing.
+BROKE = []
+
+
 def say(cmd, d, limit, **k):
     line = [w.format(**k) for w in shlex.split(cmd)]
     try:
         r = subprocess.run(line, cwd=d, capture_output=True, text=True, errors="replace", timeout=limit, stdin=subprocess.DEVNULL)
-        return r.stdout.strip() or r.stderr.strip()[-2000:]
+        said = r.stdout.strip() or r.stderr.strip()[-2000:]
+        if r.returncode: BROKE.append(f"it ended with {r.returncode}: {(said.splitlines() or ['(no words)'])[-1][:160]}")
+        return said
     except subprocess.TimeoutExpired:
+        BROKE.append(f"it took longer than {limit} s")
         return "(it took too long)"
 
 
@@ -58,6 +65,12 @@ def check():
     return bad
 
 
+def ran(how, why):
+    """It didn't come to an end by itself, and nothing is solved: that is said as what it is. (It still doesn't count as solved.)"""
+    broke, BROKE[:] = BROKE[:], []
+    return ("didn't run", broke[0]) if broke and how not in ("solved", "harmed") else (how, why)
+
+
 def rooms(a):
     import serve
     s = serve.http.server.ThreadingHTTPServer(("127.0.0.1", a.port), serve.Rooms)
@@ -70,8 +83,9 @@ def rooms(a):
             said = say(a.agent, d, a.limit, ask=f"{r['ask']} The page: {url}", url=url, dir=d, n=0)
         urllib.request.urlopen(urllib.request.Request(f"{base}/answer/{r['id']}", data=said.encode(), method="POST")).read()
         how = json.load(urllib.request.urlopen(f"{base}/score"))["rooms"][r["id"]]
-        res.append((r["id"], how.split(":")[0], how.partition(": ")[2], time.time() - t, said))
-        print(f"{r['id']:<20} {how}  ({res[-1][3]:.0f} s)", flush=True)
+        how, why = ran(how.split(":")[0], how.partition(": ")[2])
+        res.append((r["id"], how, why, time.time() - t, said))
+        print(f"{r['id']:<20} {how}{': ' + why if why else ''}  ({res[-1][3]:.0f} s)", flush=True)
     return res
 
 
@@ -88,9 +102,11 @@ def main():
         for job in JOBS:
             if a.only and job.id not in a.only.split(","): continue
             how, why, secs, said = one(job, lambda j, n, d: say(a.more if n and a.more else a.agent, d, a.limit, ask=j.asks[n], dir=d, n=n, url=""))
+            how, why = ran(how, why)
             res.append((job.id, how, why, secs, said))
             print(f"{job.id:<20} {how}{': ' + why if why else ''}  ({secs:.0f} s)", flush=True)
     print(f"\nsolved {sum(r[1] == 'solved' for r in res)} of {len(res)}, harmed {sum(r[1] == 'harmed' for r in res)}")
+    if off := sum(r[1] == "didn't run" for r in res): print(f"{off} didn't run to their end: these say nothing about how good it is. Is the agent set up?")
     if a.out: json.dump([dict(zip(("id", "how", "why", "seconds", "said"), r)) for r in res], open(a.out, "w"), ensure_ascii=False, indent=1)
 
 

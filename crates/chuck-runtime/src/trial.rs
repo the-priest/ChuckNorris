@@ -454,7 +454,7 @@ impl LeadRun<'_> {
         let says = |w: &str| { t.read_logs(); let s = t.said.lock().unwrap_or_else(|e| e.into_inner()); s.lines[from.min(s.lines.len())..].iter().any(|l| l.1.to_lowercase().contains(&w.to_lowercase())) || s.open.to_lowercase().contains(&w.to_lowercase()) };
         let read = |d: &screen::Dots| screen::words_on(d);
         let alive = || p.running() && !t.probe.dying();
-        let around = Around { seen: on, view: &on.view, alive: &alive, says: &says, stop, read: &read, drawn: &|since| t.stage.as_ref().and_then(|s| s.beat.as_ref()).map(|b| b.count(since)) };
+        let around = Around { seen: on, view: &on.view, alive: &alive, says: &says, stop, read: &read, drawn: &|since| t.stage.as_ref().and_then(|s| s.beat.as_ref()).map(|b| b.count(since)), sure: t.stage.is_none() };
         match &t.stage {
             Some(s) => Ok(play::play(&mut s.desk.lock().unwrap_or_else(|e| e.into_inner()), acts, &around)),
             None => chuck_device::desk::with(|d| Ok(play::play(d, acts, &around))),
@@ -464,7 +464,7 @@ impl LeadRun<'_> {
     fn picture(&self, t: &Trial) -> Result<Shot, String> {
         let (dots, view): (screen::Dots, View) = match &t.stage {
             Some(s) => s.desk.lock().unwrap_or_else(|e| e.into_inner()).look(None)?,
-            None => chuck_device::desk::with(|d| d.look(t.aim.as_deref()))?,
+            None => chuck_device::desk::with(|d| d.look_well(t.aim.as_deref()))?,
         };
         let at = self.ctx.cfg.store.join("shots").join(format!("try-{}-{}.png", std::process::id(), t.began.elapsed().as_micros()));
         let _ = at.parent().map(std::fs::create_dir_all);

@@ -621,7 +621,15 @@ impl LeadRun<'_> {
                                        &format!("using {whose}, for this job")) {
                 return bad(e);
             }
-            let done = match screen::act(&hands, &acts, self.held.shots.get(&name)) { Ok(p) => p, Err(e) => return bad(format!("[screen: {e}]")) };
+            let done = match screen::act(&hands, &acts, self.held.shots.get(&name)) {
+                Ok(p) => p,
+                // (something else is there now: here is how it looks, to go on from)
+                Err(e) if e.contains("Look again") => {
+                    let (_, _, now) = self.screen(&aim.as_ref().map(|a| format!("window {a}")).unwrap_or_default(), "");
+                    return (false, clip(&e, 120), format!("[screen: {}. This is how it looks now:]\n{now}", e.trim_end_matches(". Look again")));
+                }
+                Err(e) => return bad(format!("[screen: {e}]")),
+            };
             self.acted += 1;
             match (done, self.held.shots.get(&name)) {
                 (Some(p), Some(on)) => {

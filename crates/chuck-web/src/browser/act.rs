@@ -296,6 +296,34 @@ fn carry(page: &mut Page, from: (f64, f64), mut dest: (f64, f64), late: Option<O
     mouse(page, "mouseReleased", dest, "left", 1)
 }
 
+/// The handle of a slider taken to a value, and nudged until it is just there.
+fn slide(page: &mut Page, f: Option<&Frame>, how: &Value, to: f64) -> Result<(), String> {
+    let from = page.point(f, &how["slide"][0])?;
+    let mut at = page.point(f, &how["slide"][1])?;
+    let (each, upright) = (how["each"].as_f64().unwrap_or(1.0), how["upright"] == json!(true));
+    mouse(page, "mouseMoved", from, "none", 0)?;
+    mouse(page, "mousePressed", from, "left", 1)?;
+    for i in 1..=6 {
+        mouse(page, "mouseMoved", (from.0 + (at.0 - from.0) * f64::from(i) / 6.0, from.1 + (at.1 - from.1) * f64::from(i) / 6.0), "left", 1)?;
+        page.pump(Duration::from_millis(15))?;
+    }
+    let mut now = f64::NAN;
+    for _ in 0..12 {
+        page.pump(Duration::from_millis(40))?;
+        now = page.js(f, "slid()")?.as_f64().unwrap_or(f64::NAN);
+        if (now - to).abs() < 1e-6 || now.is_nan() { break }
+        let by = (to - now) * each;
+        // (less than a point is still a step)
+        let by = if by.abs() < 1.0 { by.signum() } else { by };
+        if upright { at.1 += by } else { at.0 += by }
+        mouse(page, "mouseMoved", at, "left", 1)?;
+    }
+    mouse(page, "mouseReleased", at, "left", 1)?;
+    page.pump(Duration::from_millis(60))?;
+    let end = page.js(f, "slid()")?.as_f64().unwrap_or(now);
+    if (end - to).abs() < 1e-6 { Ok(()) } else { Err(format!("it goes to {end}, not to {to}")) }
+}
+
 /// yes/no, as a person writes it for a tick box
 fn yes(t: &str) -> Option<bool> {
     match t.trim().to_lowercase().as_str() {
@@ -366,6 +394,9 @@ impl Session {
                 }
                 if how == json!(0) {
                     return Ok("ok".into());
+                }
+                if let Some(to) = how["to"].as_f64() {
+                    return slide(page, f.as_ref(), &how, to).map(|()| format!("ok, it is at {to}"));
                 }
                 if let Some(keys) = how["keys"].as_str() {
                     by_keys(page, f.as_ref(), keys)?;

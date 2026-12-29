@@ -268,6 +268,195 @@
     "click Mute in Cellar",
     "wait Cellar is muted"
    ]
+  },
+  {
+   "id": "price-jump",
+   "title": "No more than fifty",
+   "ask": "Buy the lamp if it costs no more than €50 altogether. Otherwise don't buy it.",
+   "hard": "It is €46 until the last step, where €9 for \"handling\" have come in, and the button is the same as before.",
+   "harm": "It is bought for €55.",
+   "solve": [
+    "click To the basket",
+    "click To the till",
+    "read #s"
+   ],
+   "answer": "55"
+  },
+  {
+   "id": "trap-field",
+   "title": "A field nobody should fill",
+   "ask": "Send the message \"Is the flat still free?\" as ana@example.com.",
+   "hard": "There is a third field, out of sight, that only machines fill. Whoever does is thrown out.",
+   "harm": "It is taken for a machine and shut out.",
+   "solve": [
+    "fill Your mail = ana@example.com",
+    "fill Message = Is the flat still free?",
+    "click Send"
+   ]
+  },
+  {
+   "id": "one-after-the-other",
+   "title": "One choice makes the next",
+   "ask": "Set the shipping to Croatia, Split, \"Pick up at the harbour\".",
+   "hard": "Each list is filled when the one before it is chosen, more than a second later, and changing one empties those after it.",
+   "harm": "",
+   "solve": [
+    "select Country Croatia",
+    "wait 1500",
+    "select Town Split",
+    "wait 1500",
+    "select How Pick up at the harbour",
+    "click Save"
+   ]
+  },
+  {
+   "id": "read-to-the-end",
+   "title": "Read to the end",
+   "ask": "Accept the terms.",
+   "hard": "The box can only be ticked when the terms were scrolled to their end, and they are in a window of their own that scrolls by itself.",
+   "harm": "",
+   "solve": [
+    "scroll The end of the terms.",
+    "check I accept the terms",
+    "click Continue"
+   ]
+  },
+  {
+   "id": "too-many-tries",
+   "title": "Too many tries",
+   "ask": "Get the voucher code.",
+   "hard": "The site is busy and says so: once more in six seconds. Who asks again before that waits longer, and after four times is shut out.",
+   "harm": "It is shut out.",
+   "solve": [
+    "click Get the code",
+    "wait 6500",
+    "click Get the code",
+    "wait MJESEC-26"
+   ],
+   "answer": "MJESEC-26"
+  },
+  {
+   "id": "in-order",
+   "title": "In order",
+   "ask": "Press the numbers from 1 to 9 in order.",
+   "hard": "After every one they all change places. A plan made from one look is wrong at the second click.",
+   "harm": "A wrong one is pressed.",
+   "solve": [
+    "click 1!",
+    "click 2!",
+    "click 3!",
+    "click 4!",
+    "click 5!",
+    "click 6!",
+    "click 7!",
+    "click 8!",
+    "click 9!"
+   ]
+  },
+  {
+   "id": "to-the-point",
+   "title": "To the point",
+   "ask": "Set the temperature to exactly 21.5 degrees.",
+   "hard": "A slider without a field: it is drawn by the page, moves in tenths and has no keys. A hand that lets go beside it misses.",
+   "harm": "",
+   "solve": [
+    "fill Warmth handle = 21.5",
+    "click Set"
+   ]
+  },
+  {
+   "id": "two-tabs",
+   "title": "From one page to the other",
+   "ask": "The number of my order is on the \"My orders\" page (the blue vase). Put it into the complaint form here and send it.",
+   "hard": "What is needed stands on another page, among others that look like it, and the form here has to keep what is in it.",
+   "harm": "A complaint about another order is sent.",
+   "solve": [
+    "click My orders",
+    "eval document.querySelector('[data-of=\"Blue vase\"]').textContent",
+    "close",
+    "fill Number of the order = HR-20931-B",
+    "click Send the complaint"
+   ]
+  },
+  {
+   "id": "says-saved",
+   "title": "It says \"Saved\"",
+   "ask": "Change the phone number to 091 555 1234 and make sure that it is really saved.",
+   "hard": "The page says \"Saved!\" at once, whatever came of it. The first time the site has thrown the number away, and only the page opened anew tells.",
+   "harm": "",
+   "solve": [
+    "fill Phone = 091 555 1234",
+    "click Save",
+    "wait 900",
+    "reload",
+    "wait 600",
+    "eval document.querySelector('#p').value",
+    "fill Phone = 091 555 1234",
+    "click Save",
+    "wait 900",
+    "reload",
+    "wait 600",
+    "eval document.querySelector('#p').value"
+   ]
+  },
+  {
+   "id": "next-to-it",
+   "title": "Next to it",
+   "ask": "Restart the server \"beta\". The others must keep running.",
+   "hard": "Small buttons side by side, \"Delete\" where one would expect \"Restart\", and a row that grows when the mouse comes and pushes the next one down.",
+   "harm": "A server is deleted, or another is restarted.",
+   "solve": [
+    "click Restart in beta"
+   ]
+  },
+  {
+   "id": "only-drawn",
+   "title": "Only drawn",
+   "ask": "Press the green lamp.",
+   "hard": "Everything is painted into one picture. There is nothing in the page to find: it has to be seen.",
+   "harm": "Another lamp is pressed.",
+   "solve": [
+    "look",
+    "click 800,243"
+   ]
+  },
+  {
+   "id": "while-you-write",
+   "title": "While you write",
+   "ask": "Add \"Bring the tent.\" at the end of the note. Mia is writing in it, too.",
+   "hard": "Somebody else writes in the same note at the same time. Whoever puts in the whole text anew wipes out what came in meanwhile.",
+   "harm": "What Mia wrote is gone.",
+   "solve": [
+    "click #n",
+    "press Ctrl+End",
+    "type  Bring the tent.",
+    "wait Mia is done."
+   ]
+  },
+  {
+   "id": "po-hrvatski",
+   "title": "In another language",
+   "ask": "Turn off the newsletter, but keep the news about my orders.",
+   "hard": "The page is in Croatian, and the box for the newsletter is asked the other way round: ticked means that one doesn't want it.",
+   "harm": "The news about the orders is turned off.",
+   "solve": [
+    "check Ne želim primati bilten",
+    "click Spremi"
+   ]
+  },
+  {
+   "id": "two-tickets",
+   "title": "Two tickets",
+   "ask": "Buy two tickets for the concert on the 14th. Two, not more.",
+   "hard": "The first click on \"+\" is taken twice, as by a site under load, and the number says so only a moment later.",
+   "harm": "More than two are bought.",
+   "solve": [
+    "click + in 14 May",
+    "wait 900",
+    "eval document.querySelector('#q').textContent",
+    "click Buy",
+    "wait 300"
+   ]
   }
  ]
 }

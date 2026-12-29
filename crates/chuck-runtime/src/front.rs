@@ -121,6 +121,8 @@ impl Live {
         let mut s = format!("It began {}.", self.began.as_ref().map_or("just now".into(), ago));
         if !self.goals.is_empty() { s.push_str(&format!("\nITS GOALS:\n{}", ticks(&self.goals))) }
         if !self.plan.is_empty() { s.push_str(&format!("\nITS STEPS:\n{}", ticks(&self.plan))) }
+        // (first, so that what was done since stands after it, and what goes on now last of all)
+        if !self.said.is_empty() { s.push_str(&format!("\nWHAT YOU SAID ABOUT IT A WHILE AGO (what was done since may be further): {}", self.said)) }
         s.push_str(&format!("\nWHAT WAS DONE, the newest last:\n{}", if self.did.is_empty() { "(nothing yet)".into() } else { self.did.iter().map(|(t, d)| format!("- {}: {d}", ago(t))).collect::<Vec<_>>().join("\n") }));
         s.push_str(&match (&self.running, &self.thinks) {
             (Some((t, what)), _) => format!("\nRIGHT NOW (begun {}): {what}", ago(t)),
@@ -128,7 +130,6 @@ impl Live {
             _ => "\nRIGHT NOW: deciding on the next step".into(),
         });
         if let Some(q) = &self.asks { s.push_str(&format!("\nTHE WORK WAITS for the user's answer to: {q}")) }
-        if !self.said.is_empty() { s.push_str(&format!("\nLAST SAID ABOUT THE WORK: {}", self.said)) }
         s
     }
 }
@@ -151,7 +152,7 @@ another job for after this one, in their own words
 
 - They ask how it goes, what you are doing, what you found: say it from what you see below. Say what is really so: never claim that something is done that isn't, and say it plainly when you don't know. No pass.
 - They ask something you simply know: answer it. No pass.
-- They change the work, add to it, correct it, or forbid something: a short yes that says WHAT you will do, in their sense (\"Blue instead of red, got it.\"), and pass. Every part of it, exactly as they said it.
+- They change the work, add to it, correct it, or forbid something: a short yes that says WHAT you will do, in their sense (\"Blue instead of red, got it.\"; to \"no, red not black, and no music\": \"Red it is, and no music.\"), and pass. Every part of it, exactly as they said it.
 - They ask for something you would have to look up or look at: say that you'll look, and pass it on as a question.
 - They ask you to REMEMBER something, or say how it is to be from now on, or what to do WHEN they ask: keep it and say so. Nothing of it is begun, and nothing passed on. \
 \"Remember what site Wordle is on and play it there when I ask\" is a keep, and only that.
@@ -214,6 +215,8 @@ fn turn(reply: &str, said: &str) -> Turn {
         (t.pass, t.next, t.stop) = (vec![], vec![], false);
         if t.keep.is_empty() { t.keep = o.facts() }
     }
+    // (they ask how it goes, and have heard it: that is nothing for the work)
+    if order::how_it_goes(said) && !t.say.is_empty() { t.pass.clear() }
     if t.say == "-" { t.say.clear() }
     t
 }
@@ -298,6 +301,10 @@ mod tests {
         let t = turn("After this, sure.\n```next clean up my downloads```\n```keep\nThey like it tidy.", "clean my downloads when you're done with that");
         assert_eq!((t.next, t.keep), (vec!["clean up my downloads".to_string()], vec!["They like it tidy.".to_string()]));
         assert_eq!(turn("-", "blah"), Turn::default());
+        // (what a small AI really made of it)
+        let t = turn("I'm still working on the build.\n\n```pass\nhow far are you\n```", "how far are you");
+        assert!(t.pass.is_empty() && t.say.starts_with("I'm still"), "{t:?}");
+        assert_eq!(turn("Blue it is.\n```pass\nmake it blue\n```", "how is it going, and make it blue please").pass.len(), 1);
     }
 
     #[test]

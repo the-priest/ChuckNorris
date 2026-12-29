@@ -264,7 +264,9 @@ fn window(seed: u64) {
             // (each message carries the first of its conversation, as far as the hands know it)
         }
         let firsts: BTreeSet<String> = r.messages.iter().map(|m| m["content"].to_string()).flat_map(|t| t.split("first:").skip(1)
-            .map(|w| w.chars().take_while(char::is_ascii_alphanumeric).collect::<String>()).collect::<Vec<_>>()).collect();
+            .map(|w| w.chars().take_while(char::is_ascii_alphanumeric).collect::<String>())
+            // (the word "first:" may stand anywhere; the mark has something right after it)
+            .filter(|w| !w.is_empty()).collect::<Vec<_>>()).collect();
         if firsts.len() > 1 {
             let f: Vec<&String> = firsts.iter().collect();
             n3("mixed", f[0], f[1]);

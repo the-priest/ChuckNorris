@@ -44,7 +44,7 @@ fn a_kde_desktop_is_seen_and_used() {
     let seen = Shot { path: "".into(), width: p.w, height: p.h, scale: 1.0, words: vec![], read: false, view: Default::default() };
     let text = "Hello, World! čćžšđ ČŽ 100% (a@b.hr) [x] {y} ~ | \\ €";
     let r = play(&mut d, &parse(&format!("click 100,60\ntype {text}\npress enter\ntype second\npress enter\nwait 200\npress ctrl+d")).unwrap(),
-                 &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|_| None });
+                 &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|_| None, sure: false });
     assert!(r.stopped.is_none(), "{:?} {:?}", r.stopped, r.did);
     println!("{:?}", r.did.iter().map(|d| (d.act.clone(), d.at, d.change.map(|c| c.share))).collect::<Vec<_>>());
     assert!(r.did[1].change.is_some_and(|c| c.share > 0.0), "what was typed was seen to appear");
@@ -56,6 +56,41 @@ fn a_kde_desktop_is_seen_and_used() {
     for _ in 0..40 { if a.try_wait().unwrap().is_some() { break } std::thread::sleep(Duration::from_millis(50)); }
     assert_eq!(std::fs::read_to_string(&to).unwrap_or_default(), format!("{text}\nsecond\n"), "every letter, on the keyboard this user has");
     let _ = (b.kill(), b.wait(), a.kill(), std::fs::remove_file(&to));
+}
+
+/// Between the look and the click a window came over it: nothing is clicked, and nothing typed into whatever that is.
+#[test]
+fn what_came_over_it_meanwhile_is_not_clicked() {
+    if std::env::var_os("CHUCK_KDE").is_none() {
+        return;
+    }
+    let mut d = Desk::own().unwrap();
+    let to = std::env::temp_dir().join(format!("chuck-kde-over-{}", std::process::id()));
+    let _ = std::fs::remove_file(&to);
+    let term = |title: &str, size: &str, sh: &str| Command::new("foot").args(["-T", title, "-W", size, "sh", "-c", sh]).env("OUT", &to).spawn().unwrap();
+    let mut below = term("below", "70x20", "for i in $(seq 18); do echo \"line $i of the one that is meant\"; done; cat");
+    std::thread::sleep(Duration::from_millis(1300));
+    let (p, v) = d.look_well(None).unwrap();
+    let shot = std::env::temp_dir().join(format!("chuck-kde-over-{}.png", std::process::id()));
+    chuck_device::screen::keep(&p, &shot).unwrap();
+    let w = pick(&d.windows().unwrap(), "below").unwrap().clone();
+    let at = (w.x + w.w / 2 - 60, w.y + w.h / 2);
+    let seen = Shot { path: shot.clone(), width: p.w, height: p.h, scale: 1.0, words: vec![], read: false, view: v.clone() };
+    let acts = parse(&format!("click {},{}\ntype rm -rf everything\npress enter", at.0, at.1)).unwrap();
+    let go = |d: &mut Desk| play(d, &acts, &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|_| None, sure: true });
+    let mut over = term("over", "90x26", "for i in $(seq 24); do echo \"######## $i\"; done; cat > $OUT");
+    std::thread::sleep(Duration::from_millis(1300));
+    let r = go(&mut d);
+    println!("covered: {:?} {:?}", r.stopped, r.did);
+    assert!(r.stopped.as_ref().is_some_and(|s| s.contains("“over” lies at")) && r.did.is_empty(), "{:?}", r.stopped);
+    let _ = (over.kill(), over.wait());
+    assert_eq!(std::fs::read_to_string(&to).unwrap_or_default(), "", "nothing was typed into it");
+    std::thread::sleep(Duration::from_millis(600));
+    // (gone again: as it was)
+    let r = go(&mut d);
+    println!("free: {:?} {:?}", r.stopped, r.did.len());
+    assert!(r.stopped.is_none() && r.did.len() == 3, "{:?}", r.stopped);
+    let _ = (below.kill(), below.wait(), std::fs::remove_file(&shot), std::fs::remove_file(&to));
 }
 
 /// The stage as the user sees it: a window on their desktop, that the program inside knows nothing of.
@@ -76,7 +111,7 @@ fn a_stage_on_a_kde_desktop() {
     let mut desk = s.desk.lock().unwrap();
     let (p, v) = desk.look(None).unwrap();
     let seen = Shot { path: "".into(), width: p.w, height: p.h, scale: 1.0, words: vec![], read: false, view: Default::default() };
-    let r = play(&mut desk, &parse("click 540,40\npress space\nwait 900ms").unwrap(), &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|_| None });
+    let r = play(&mut desk, &parse("click 540,40\npress space\nwait 900ms").unwrap(), &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|_| None, sure: false });
     println!("{:?} {:?}", r.stopped, r.did.iter().map(|d| (d.act.clone(), d.change.map(|c| c.share))).collect::<Vec<_>>());
     println!("{:?}", s.beat.as_ref().map(|b| b.since(from)));
     assert!(r.did[0].change.is_some_and(|c| c.share > 0.01));
@@ -168,7 +203,7 @@ fn a_game_that_is_covered_is_played_all_the_same() {
         let (p, v) = desk.look(None).unwrap();
         let seen = Shot { path: "".into(), width: p.w, height: p.h, scale: 1.0, words: vec![], read: false, view: Default::default() };
         let (was, from) = (g.taps.load(Ordering::Relaxed), Instant::now());
-        let r = play(&mut desk, &parse("press down\npress down\npress enter\npress up").unwrap(), &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|t| s.beat.as_ref().map(|b| b.count(t)) });
+        let r = play(&mut desk, &parse("press down\npress down\npress enter\npress up").unwrap(), &Around { seen: &seen, view: &v, alive: &|| true, stop: &|| false, read: &|_| String::new(), says: &|_| false, drawn: &|t| s.beat.as_ref().map(|b| b.count(t)), sure: false });
         assert!(r.stopped.is_none(), "{:?}", r.stopped);
         println!("  4 taps in {} ms", from.elapsed().as_millis());
         std::thread::sleep(Duration::from_millis(100));

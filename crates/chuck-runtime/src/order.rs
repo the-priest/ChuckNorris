@@ -109,6 +109,16 @@ pub fn parse(reply: &str) -> Option<Order> {
     (o != Order::default()).then_some(o)
 }
 
+/// They only want to know how it goes: nothing in it changes the work.
+pub fn how_it_goes(said: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?ix)^\W*(?:(?:hey|ok(?:ay)?|so|chuck|and|well|yo|hi|hello|tell\ me)[\s,]+)*(?:
+        how\ (?:far|long|is\ it|['’]?s\ it|are\ (?:you|things)|much\ (?:longer|more|is\ left))\b.*|how['’]?s\ (?:it|that|everything)\b.*|what\ (?:are\ you\ (?:doing|up\ to|working\ on)|have\ you\ (?:done|found)|did\ you\ (?:do|find)|is\ (?:it|happening|going\ on)|['’]?s\ (?:happening|going\ on|the\ status))\b.*|
+        (?:are|is)\ (?:you|it|that)\ (?:done|ready|finished|there)\b.*|status\b.*|any\ (?:news|progress|luck)\b.*|wie\ weit\b.*|was\ machst\ du\b.*|kako\ ide\b.*|dokle\ si\b.*|što\ radiš\b.*|sta\ radis\b.*)$").expect("valid regex"));
+    // (a wish beside it is one)
+    static MORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:and|then|but|also|please)\b.*\b(?:make|add|change|use|stop|do|put|remove|fix|build|don['’]?t|instead|start|try)\b").expect("valid regex"));
+    said.split_whitespace().count() < 16 && R.is_match(said.trim()) && !MORE.is_match(said)
+}
+
 /// Is anything ruled out in these words? An AI that sorts them likes to add what they don't want where they never said so.
 pub fn rules_out(said: &str) -> bool {
     static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:no|not|don['’]?t|do not|never|without|only|just|except|but|instead|nothing|none|stop|avoid|leave|keep|skip|hate|\w+n['’]t|nicht|kein\w*|ohne|nur|nemoj|ne|bez|samo|sin|solo|pas|sans|non|senza)\b").expect("valid regex"));
