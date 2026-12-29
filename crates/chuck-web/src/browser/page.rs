@@ -79,6 +79,10 @@ pub(crate) const NO_SOCKETS: &str = "(() => { const no = (k, value) => { try { O
         send() {} close() {} }); \
     for (const k of ['WebSocketStream', 'WebTransport', 'RTCPeerConnection', 'webkitRTCPeerConnection']) no(k); })()";
 
+/// What a component keeps to itself for good (`mode: 'closed'`) is on the screen like everything else: open, so that it can be used.
+const OPEN_UP: &str = "(() => { const was = Element.prototype.attachShadow; if (!was) return; const now = { attachShadow(o) { return was.call(this, { ...o, mode: 'open' }) } }.attachShadow; \
+    try { now.toString = () => 'function attachShadow() { [native code] }'; Element.prototype.attachShadow = now } catch (_) {} })()";
+
 fn text<'a>(v: &'a Value, at: &str) -> &'a str {
     v.pointer(at).and_then(Value::as_str).unwrap_or("")
 }
@@ -160,8 +164,9 @@ impl Page {
             // unanswered, a dialog stops the page for good
             "Page.javascriptDialogOpening" => {
                 let what = p.get("type").and_then(Value::as_str).unwrap_or("alert");
-                let (yes, words) = if what == "alert" { (true, String::new()) } else { self.answer.clone() };
-                self.asked.push(format!("{what} \"{}\" → {}", html::cut(text(p, "/message"), 200), if !yes { "Cancel" } else { "OK" }));
+                // (what it asks may be anything: "Send this to all 4,000?". Nobody has said yes to that yet. Leaving a page is no such thing)
+                let (yes, words) = if matches!(what, "alert" | "beforeunload") { (true, String::new()) } else { self.answer.clone() };
+                self.asked.push(format!("{what} \"{}\" → {}", html::cut(text(p, "/message"), 200), if yes { "OK" } else { "Cancel. If that is what the user wants: `dialog ok`, and then the same action once more" }));
                 self.tell(&from, "Page.handleJavaScriptDialog", json!({"accept": yes, "promptText": words}))?;
             }
             "Target.attachedToTarget" => {
@@ -203,6 +208,10 @@ impl Page {
             } else {
                 self.tell(&session, "Runtime.evaluate", json!({"expression": NO_SOCKETS}))?;
             }
+        }
+        if kind == "page" || kind == "iframe" {
+            self.tell(&session, "Page.enable", json!({}))?;
+            self.tell(&session, "Page.addScriptToEvaluateOnNewDocument", json!({"source": OPEN_UP, "runImmediately": true}))?;
         }
         if let Some(a) = self.agent.clone().filter(|_| kind == "page" || kind == "iframe") {
             self.tell(&session, "Network.setUserAgentOverride", a)?;
@@ -345,6 +354,15 @@ impl Page {
 
     /// A script, in the page or in a frame of another site: the browser's whole answer.
     pub fn run(&mut self, f: Option<&Frame>, expr: &str, value: bool) -> Result<Value, String> {
+        self.run_for(f, expr, value, Duration::from_secs(15))
+    }
+
+    /// One of the page's own helpers that may take its time.
+    pub fn js_within(&mut self, f: Option<&Frame>, call: &str, most: Duration) -> Result<Value, String> {
+        self.run_for(f, &script(call), true, most).map(|r| r.pointer("/result/value").cloned().unwrap_or(Value::Null))
+    }
+
+    fn run_for(&mut self, f: Option<&Frame>, expr: &str, value: bool, most: Duration) -> Result<Value, String> {
         let mut p = json!({"expression": expr, "returnByValue": value, "awaitPromise": true, "userGesture": true});
         let s = match f {
             Some(f) => {
@@ -358,7 +376,7 @@ impl Page {
         if s.is_empty() {
             return Err("no page is open any more".into());
         }
-        let r = self.call_at(&s, "Runtime.evaluate", p, Duration::from_secs(15))?;
+        let r = self.call_at(&s, "Runtime.evaluate", p, most)?;
         if let Some(d) = r.get("exceptionDetails") {
             let msg = d.pointer("/exception/description").and_then(Value::as_str)
                 .or_else(|| d.pointer("/exception/value").and_then(Value::as_str)).or_else(|| d.get("text").and_then(Value::as_str)).unwrap_or("error");
@@ -552,6 +570,18 @@ impl Page {
             });
         }
         self.retry(wait, |p| {
+            // (the button in a frame called just so, before a heading on the page that has the word in it)
+            let frames = p.frames();
+            if !frames.is_empty() && !target.is_empty() {
+                let rank = |p: &mut Page, f: Option<&Frame>| p.js(f, &format!("rank({})", super::lit(target))).ok().and_then(|v| v.as_i64()).unwrap_or(0);
+                let here = rank(p, None);
+                if here < 4 {
+                    let best = frames.into_iter().map(|f| (rank(p, Some(&f)), f)).fold(None, |b: Option<(i64, Frame)>, x| if b.as_ref().is_none_or(|b| x.0 > b.0) { Some(x) } else { b });
+                    if let Some((_, f)) = best.filter(|b| b.0 > here) {
+                        return p.js(Some(&f), call).map(|v| (v, Some(f)));
+                    }
+                }
+            }
             let first = match p.js(None, call) {
                 Err(e) if e.starts_with("nothing here") => e,
                 r => return r.map(|v| (v, None)),
@@ -567,10 +597,11 @@ impl Page {
     }
 
     fn retry<T>(&mut self, wait: Duration, mut f: impl FnMut(&mut Page) -> Result<T, String>) -> Result<T, String> {
-        let end = Instant::now() + wait;
+        let (begun, mut end) = (Instant::now(), Instant::now() + wait);
         loop {
             match f(self) {
-                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && Instant::now() < end => self.pump(Duration::from_millis(150))?,
+                // (a page that is still loading, and says so, is given its time)
+                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && (Instant::now() < end || !wait.is_zero() && begun.elapsed() < Duration::from_secs(20) && self.js(None, "busy()") == Ok(json!(true)) && { end = Instant::now() + Duration::from_millis(600); true }) => self.pump(Duration::from_millis(150))?,
                 r => return r,
             }
         }

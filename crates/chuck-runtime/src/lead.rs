@@ -1262,6 +1262,7 @@ impl<'a> LeadRun<'a> {
         // what's in the folder, up front: the first reply builds instead of spending a round trip on `ls`
         system.push_str("\n\n");
         system.push_str(&if self.whole { prompts::home_view(&self.root) } else { prompts::folder_view(&self.root) });
+        system.push_str(&format!("\n\n{}", prompts::today()));
         // `/debugging it crashes`: the user picked the skill; else the one that is plainly about this is put with it
         for name in self.resume.iter().flat_map(|r| &r.skills) {
             if let Some(t) = shelf.get(name).and_then(|k| k.told("", crate::agent::room(ctx, &model) / 3)) {

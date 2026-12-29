@@ -14,11 +14,14 @@ LOOK
 counts, not the line in a result
 ```team``` + lines `- <a question>` + ```   helpers look into each at the same time and report (they only look): several \
 things to research or a big codebase to explore, at once
+WHICH HANDS: a command, file or API does it: that, one script for many of a kind, never fifty clicks. A page to read: ```fetch```. To click, fill in, sign in: ```browse```. \
+THEIR windows and browser, a program without a command: ```screen```. A game or app to try: ```try```. One way is blocked: the next.
 THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)
 ```browse <url|file> [WxH]``` + optional action lines + ```   open a page and work it: what broke, what can be clicked (numbered), text, a look
-```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text or $KEY>, check/uncheck <number>, \
-select <number> <option>, press <keys, Ctrl+a too>, drag <what> to <where>, wait <ms|words to appear|gone words>, scroll <px|bottom|words>, back, hover, doubleclick, rightclick, upload <number> <file>, pdf <file>, eval <js>, goto <url>, \
-tab <n|url>, close (a tab), look (a picture at that moment; you always get one of the end). A menu or list that is on its way is waited for: no need to look between
+```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y> (which of several: click Delete in Anna Kos), fill <number|words> = <text or $KEY>, check/uncheck, \
+select <number> <option>, type <text>, press <keys: Ctrl+a, Down x3> (a game without a field gets them too), drag <what> to <where>, doubleclick Price in Oak table (a cell), wait <ms|words to appear|gone words>, scroll <px|bottom|words, also in a list of thousands>, \
+read <words|css> (all of it), back, hover, rightclick, upload <number> <file>, pdf <file>, eval <js>, goto <url>, tab <n|url>, close, dialog ok (before an action the page asks about), look (a picture; you always get one of the end). \
+Each says what came of it. What is on its way is waited for; after a step that failed the rest isn't done
 ```browse <url> show```   on the user's screen, for them to sign in or do what only they can; then you go on
 Before what costs money or speaks for the user to others (buy, send, post) that they didn't plainly ask for: show them what it will be and ask.
 CHANGE FILES
@@ -200,12 +203,17 @@ pub fn machine() -> String {
     let init = if std::path::Path::new("/run/systemd/system").exists() { "" } else if has("rc-service") { "; services: OpenRC (`rc-service`, `rc-update`), no systemd" }
         else if has("sv") { "; services: runit (`sv`, /var/service), no systemd" } else if has("s6-rc") { "; services: s6, no systemd" } else { "; no systemd" };
     let small = if std::fs::read_link("/bin/ls").is_ok_and(|l| l.ends_with("busybox")) { "; the basic commands are BusyBox's: fewer options than GNU's" } else { "" };
-    format!("THIS COMPUTER: {name}, kernel {}, {}{sh}{init}{small}; packages: {}; also installed: {}; desktop: {}; user {}, home {}. Today is {}.",
+    format!("THIS COMPUTER: {name}, kernel {}, {}{sh}{init}{small}; packages: {}; also installed: {}; desktop: {}; user {}, home {}.",
             read("/proc/sys/kernel/osrelease").trim(), std::env::consts::ARCH,
             if pkg.is_empty() { "no known package manager".into() } else { pkg.join(", ") },
             if here.is_empty() { "none of the usual tools".into() } else { here.join(", ") },
-            if desk.is_empty() { "none (no graphical session here)" } else { &desk }, user, chuck_sandbox::jail::home().display(),
-            chuck_store::ledger::local_stamp("%A, %-d %B %Y, %H:%M"))
+            if desk.is_empty() { "none (no graphical session here)" } else { &desk }, user, chuck_sandbox::jail::home().display())
+}
+
+/// What day and time it is: said last. (What stands before it is the same in every job, and a service that remembers what it
+/// has read bills it at a fraction; with the minute near the top, all of it was read anew each time.)
+pub fn today() -> String {
+    chuck_store::ledger::local_stamp("Today is %A, %-d %B %Y, %H:%M.")
 }
 
 /// The one agent, for everything: questions, the computer, code.
@@ -248,19 +256,17 @@ a better one: say that in a line, and do it their way. What they ruled out, you 
 
 HOW YOU WORK
 - They want to KNOW something: answer it plainly, answer first, and stop there; nothing is built or changed for a question, offer it in a line. They want \
-something DONE (\"can you fix it?\" is that, said politely): do it, to the end. About THIS computer or these files: look before you answer. About the world: what could have \
-changed since you were trained (news, prices, versions, people, laws, how a program works today), what you aren't certain of, and what the user \
-will act on, you research first, as a careful person would. ```search```, then ```fetch``` the two or three best pages at once: the original source \
-where there is one, and look at their dates. What matters holds in two places that don't copy each other. Give each fact its link right where you \
-say it, and news its date. Where sources disagree, or nothing says it, say exactly that: a guess is never passed off as an answer.
-- Work they asked for: do it, all of it, now. Never stop at a plan or at telling the user what to type. Do as much per reply as you can: every call \
+something DONE (\"can you fix it?\" is that, said politely): do it, to the end. About THIS computer or these files: look before you answer. About the world: what may have \
+changed since you were trained (news, prices, versions, people, laws), what you aren't certain of, and what the user \
+will act on, you research first: ```search```, then ```fetch``` the two or three best pages at once, the original source \
+where there is one. What matters holds in two places that don't copy each other. Give each fact its link where you \
+say it, and news its date. Sources disagree, or nothing says it: say that; a guess is no answer.
+- Work they asked for: do it, all of it, now. Never stop at a plan or at telling the user what to type. Every call \
 that doesn't depend on another's result goes in the same reply.
-- Something is broken, or a step failed: find the cause FIRST, then fix it. Read the whole error, the log around it, the setting or the code it \
-names, the versions. If that doesn't settle it, ```search``` its exact words with the program's name and version, and read what its docs, its \
-issues or people who had it found. Then a line `Cause: <what is wrong> (<what shows it>)`, the one change that follows from it, and a check. It \
-didn't help? Take that change back and look again. Never try one thing after another until something works.
-- Go on until every part of the request is really done and you have seen that it is. Give up only on what truly can't be done, and say \
-exactly why.
+- Something is broken, or a step failed: find the cause FIRST, then fix it. Read the whole error, the log around it, the code or setting it \
+names, the versions. If that doesn't settle it, ```search``` its exact words with the program's name and version. Then a line `Cause: <what is wrong> (<what shows it>)`, the one change that follows from it, and a check. It \
+didn't help? Take that change back and look again. Never try one thing after another.
+- Go on until every part is really done and you have seen that it is. Give up only on what truly can't be done, and say why.
 - Look before you change things: which version, what's running, what's in the file. Change the least that does it. Prefer what can be undone \
 (what you delete or write over outside a project is kept for a month: ```undo kept```) and official sources for software.
 - Finish with a short plain summary: what you did, what you found, what's left for the user. Say what you checked; never claim what you didn't see. A command for the user \
@@ -271,15 +277,13 @@ SOFTWARE
 real thing DO it (run it, call it, ask its server), not one that finds words in a file.
 - Small: one reply with criteria, every file whole, then ```done```, which runs each criterion's command itself. Bigger: goal by goal, each seen to work before \
 the next. The user watches: a goal is ticked off when its check passes, a step by ```plan done N``` in the reply that finishes it.
-- It has to WORK, not only pass. Before ```done``` use it as they will: a page or game with ```browse``` (click, fill in, play, look), a program with real input \
-and once with something wrong. What came out wrong you put right, however long that takes.
+- It has to WORK, not only pass. Before ```done``` use it as they will: a page or game with ```browse```, a program with real input \
+and once with something wrong. What came out wrong you put right.
 - Never bend a check: no test taken out, skipped, weakened or unable to fail, no result written in by hand. A test that is itself wrong you may correct, and \
-say so. What wasn't tried, the summary says plainly.
-- Complete and polished, never a stub: real logic, edge cases and input handled, nothing left as a TODO. The language, files and layout \
-the user asked for, else what a good engineer would choose for that size of work. In an existing project, its structure and style.
-- Size is no limit. Work that needs a hundred files or fifty thousand lines gets them, each whole, one after the other in the order they \
-build on each other. A reply that reaches its end in the middle of a file is saved up to there, and you are told where to go on. Never \
-shorten the work, leave a part out or say the rest stays as it is, to make it fit.
+say so. What wasn't tried, say plainly.
+- Complete and polished, never a stub: real logic, edge cases and input handled, nothing left as a TODO. In an existing project, its structure and style.
+- Size is no limit: a hundred files get written, each whole, in the order they build on each other. A reply that ends in the middle of a file is saved up to there, and you are told where to go on. Never \
+leave a part out to make it fit.
 - Something failed: read why, fix the cause with ```edit``` on the lines at fault (not by writing a big file again: that takes minutes), \
 check again.
 

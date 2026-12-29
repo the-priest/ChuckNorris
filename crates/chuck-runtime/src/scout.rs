@@ -238,7 +238,7 @@ pub fn team(ctx: &Ctx, lead: AgentId, root: &Path, call: &LeadCall) -> String {
                 let id = ctx.kernel.spawn(SpawnSpec::new(name.clone(), Role::Daemon).parent(lead).caps(Caps::READ | Caps::EXEC | Caps::NET)
                     .quota(Quota { tokens: None, usd: None, seconds: Some(1800.0) }).brief(clip(q, 160)));
                 ctx.events.emit(Event::AgentStarted { id, role: Role::Daemon, name, model: ctx.cfg.models.main.clone(), task: Some(q.clone()) });
-                let first = format!("{q}\n\n(It is part of this job: {job}\nYou are in {}. {})", root.display(), crate::prompts::machine());
+                let first = format!("{q}\n\n(It is part of this job: {job}\nYou are in {}. {})", root.display(), crate::prompts::machine() + " " + &crate::prompts::today());
                 let (st, rep) = scout(ctx, id, root, HELPER, &first, HELPER_STEPS, 0);
                 ctx.kernel.exit(id, st, Some(clip(rep.lines().next().unwrap_or(""), 120)));
                 ctx.events.emit(Event::AgentEnded { id, status: if st == 0 { "reported".into() } else { "stopped".into() } });

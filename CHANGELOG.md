@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.31.0
+
+**His hands in the browser, tried on the hardest pages there are.**
+
+- **He sees what every click did**: a window opened, new words, another page, something sent and no answer yet, or nothing at all. Until now it said "ok" to all of that.
+- **He can't hit the wrong one.** Lists use their buttons again for other rows. The click is looked at in the page in the moment it arrives: if it would hit another row by now, it hits nothing, and he aims anew.
+- **After a step that failed, nothing more is sent or typed.** Until now what came after it went wherever the cursor was.
+- "Really send this to all 4,000?" is answered with no, until it is clear that you want it. Something that was sent isn't sent again while its answer is on the way.
+- **He means what you mean**: `Delete in Anna Kos`, `Price in Oak table`. The list of a page says whose each button is, a window that is open comes first, and the same word somewhere else on the page isn't taken for a suggestion.
+- **Letters reach games and puzzles that have no field**, codes in six boxes, dates in three parts, and frames of other sites (a bank's).
+- Questions about cookies are turned down by themselves. A list of ten thousand is gone through until the right row is there. Sealed components open up. Pages that take their time are waited for.
+- `read` gives all the words of a part of a page. What isn't found comes with what is called nearly so.
+- He knows when a command does it better than fifty clicks, and which hands are for your windows and which for his own.
+
+**[The benchmark](benchmark/README.md)**: 23 rooms and 18 jobs, for any agent, that count what was solved and what was broken on the way.
+
+- A job costs less to begin: what an AI service has read before stays in its memory from one job to the next.
+
 ## 19.30.0
 
 **He does what you say, and only that.**

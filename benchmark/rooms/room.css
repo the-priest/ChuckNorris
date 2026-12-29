@@ -1,0 +1,5 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; color: #1c1c22; background: #fff }
+button, input, select { font: inherit; padding: 6px 12px } table { border-collapse: collapse } td, th { border: 1px solid #ccd; padding: 6px 12px; text-align: left }
+.over { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 9 } .over > div { background: #fff; padding: 24px; max-width: 460px; border-radius: 10px }
+.list { height: 300px; overflow: auto; border: 1px solid #ccd; position: relative } .row { position: absolute; left: 0; right: 0; height: 36px; display: flex; gap: 12px; align-items: center; padding: 0 10px; box-sizing: border-box }
+.col { display: inline-block; vertical-align: top; width: 180px; min-height: 160px; border: 2px dashed #ccd; margin: 6px; padding: 8px } .card { background: #e8ecff; padding: 8px; margin: 6px 0; cursor: grab }

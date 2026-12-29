@@ -1,0 +1,6 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Five letters</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Five letters, six tries</h1><p>Type a word and press Enter. Green: the right place. Yellow: another place.</p><div id=b style="font:700 28px monospace"></div>
+<script>const word = atob('Z3JhcGU='), rows = []; let now = '';
+const draw = () => { $('#b').innerHTML = [...rows, now].slice(0, 6).map((r, i) => '<div>' + [...r.padEnd(5)].map((c, j) => { const over = i < rows.length, k = !over ? '#eee' : word[j] === c ? '#6b6' : word.includes(c) ? '#db4' : '#aaa'; return `<span style="display:inline-block;width:40px;height:40px;margin:3px;text-align:center;background:${k}">${c.toUpperCase()}</span>`; }).join('') + '</div>').join(''); };
+draw(); addEventListener('keydown', e => { if (e.isTrusted === false || rows.length > 5 || rows.includes(word)) return; if (/^[a-z]$/i.test(e.key) && now.length < 5) now += e.key.toLowerCase(); if (e.key === 'Backspace') now = now.slice(0, -1); if (e.key === 'Enter' && now.length === 5) { rows.push(now); now = ''; } draw(); });
+room('word-game', () => rows.includes(word));</script>

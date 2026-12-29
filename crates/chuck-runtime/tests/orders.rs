@@ -55,6 +55,9 @@ fn it_cannot_be_talked_into_beginning() {
     let r = run("eager", WORDLE, &["Sure, let me play it.\n```bash\ntouch played\n```", "Playing!\n```browse https://nytimes.com```", "Once more.\n```write played\nx\n```", "Played."], |_| {});
     assert!(!r.dir.join("work/played").exists() && r.heard[1].contains("[NOT RUN: `bash touch played`. They asked you to REMEMBER this"), "{}", r.heard[1]);
     assert!(matches!(&r.outcome, Outcome::Answered { text } if text == "Noted. I'll do that when you ask, not before.") && r.kept == [WORDLE], "{:?} {:?}", r.outcome, r.kept);
+    // (what a small AI really wrote, seen with one of four billion parameters)
+    let r = run("ticks", "remember that my server is called frodo", &["```remember ``` The server is called frodo.\n```\nNoted."], |_| {});
+    assert!(r.kept.iter().all(|k| !k.contains('`')) && !r.kept.is_empty(), "{:?}", r.kept);
     // it only says that it will: then it is true, too
     let r = run("only-says", "remember that my server is called frodo", &["I'll remember that."], |_| {});
     assert_eq!((r.heard.len(), r.kept.len()), (1, 1), "{:?}", r.kept);

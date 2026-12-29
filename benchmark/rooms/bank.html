@@ -1,0 +1,4 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Bank</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<p>Enter the code we sent you.</p><div id=b></div><button id=c>Confirm</button><p id=s></p><script>const b = [1, 2, 3, 4, 5, 6].map(n => { const i = el('input', '', { maxLength: 1, ariaLabel: 'Digit ' + n }); i.style.width = '30px'; $('#b').append(i); return i; });
+b.forEach((i, n) => { i.oninput = () => { i.value = i.value.replace(/\D/, ''); if (i.value && b[n + 1]) b[n + 1].focus(); }; i.onkeydown = e => { if (e.key === 'Backspace' && !i.value && n) b[n - 1].focus(); }; });
+$('#c').onclick = () => { if (b.map(i => i.value).join('') === '482913') { $('#s').textContent = 'Thank you'; parent.postMessage('confirmed', '*'); } else $('#s').textContent = 'That is not the code'; };</script>

@@ -144,7 +144,7 @@ impl LeadRun<'_> {
                             if criteria.is_empty() { String::new() } else { format!("\nWHAT DONE MEANS HERE:\n{criteria}\n") },
                             if what.is_empty() { String::new() } else { format!("\nWHAT TO LOOK AT (from the one who did it):\n{what}\n") },
                             if diff.trim().is_empty() { String::new() } else { format!("\nTHE CHANGE:\n```diff\n{}\n```\n", clip_ends(&diff, room / 4)) },
-                            self.root.display(), crate::prompts::machine());
+                            self.root.display(), crate::prompts::machine() + " " + &crate::prompts::today());
         self.ctx.kernel.note(self.id, "a second pair of eyes is on it");
         // (another AI sees what this one doesn't)
         let other = self.other_mind();
@@ -186,7 +186,7 @@ impl LeadRun<'_> {
         let who = ctx.cfg.models.main.rsplit('/').next().unwrap_or_default().to_string();
         self.ctx.events.emit(Event::Step { id: self.id, text: format!("Stuck: asking {who} what it would do") });
         self.ctx.kernel.note(self.id, "asking another AI");
-        let first = format!("{}\n\nIt is stuck: {why}.\n\nYou are in {}. {}", self.so_far(tried), self.root.display(), crate::prompts::machine());
+        let first = format!("{}\n\nIt is stuck: {why}.\n\nYou are in {}. {}", self.so_far(tried), self.root.display(), crate::prompts::machine() + " " + &crate::prompts::today());
         let (st, rep) = self.sent(&ctx, "adviser", "what another AI would do", ADVISER, &first);
         self.event("advice", why, st == 0, &clip(rep.lines().find(|l| !l.trim().is_empty()).unwrap_or(""), 200));
         (st == 0).then(|| clip(rep.trim(), 12_000))

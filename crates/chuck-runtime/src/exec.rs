@@ -1836,7 +1836,8 @@ pub fn memory_tool(memory: Option<&chuck_store::memory::Memory>, tag: &str, what
     let Some(m) = memory else {
         return (false, "no memory".into(), format!("[{tag}: there's no long-term memory in this run]"));
     };
-    let what = what.trim();
+    // (small AIs leave a piece of their block in it: "``` The server is called frodo")
+    let what = what.trim_matches(|c: char| c == '`' || c.is_whitespace());
     if tag == "forget" {
         let (ok, msg) = m.forget(what);
         return (ok, msg.clone(), format!("[forget: {msg}]"));

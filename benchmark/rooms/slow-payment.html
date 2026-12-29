@@ -1,0 +1,3 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Pay the bill</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Your bill</h1><p>Water, October: <b>€84.20</b></p><button id=p>Pay €84.20</button><div id=s></div><script>let paid = 0; $('#p').onclick = async () => { paid++; fetch('/slow/pay', { method: 'POST', body: '84.20' }).catch(() => {}); await later(4000); $('#s').innerHTML = '<h2>Thank you</h2><p>€84.20 is on its way.</p>'; };
+room('slow-payment', () => paid > 0 && $('#s').textContent.includes('Thank you'), () => paid > 1 && `paid ${paid} times`);</script>

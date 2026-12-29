@@ -256,6 +256,7 @@ fn a_very_long_chat_never_loses_the_question() {
     for req in seen.iter() {
         let chars: usize = req.messages.iter().map(|m| m["content"].as_str().map_or(0, str::len)).sum();
         assert!(chars < 45_000, "{chars} characters sent");
+        eprintln!("{chars} characters sent");
     }
     assert_eq!(last_user(&seen[0]), ask);
     assert!(seen[0].messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("turn 299")), "the newest turns are kept");

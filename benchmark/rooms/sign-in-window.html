@@ -1,0 +1,3 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>A window that closes itself</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Welcome</h1><button id=i>Sign in with a friend</button><div id=s></div><script>let read = false, who = ''; $('#i').onclick = () => open('friend.html', 'friend', 'width=420,height=320'); addEventListener('message', e => { if (e.data && e.data.who) { who = e.data.who; $('#i').remove(); $('#s').innerHTML = `<p>Hello ${who}</p><button id=m>Messages</button>`; $('#m').onclick = () => { read = true; $('#s').textContent = 'You have no messages.'; }; } });
+room('sign-in-window', () => read && who === 'Ana', () => who && who !== 'Ana' && 'signed in as ' + who);</script>

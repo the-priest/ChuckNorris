@@ -1,0 +1,5 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Invoices</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Invoices to approve</h1><div id=l></div><p id=s></p><script>const names = ['Adria Boats', 'Baker & Sons', 'Cvijet d.o.o.', 'Delta Print', 'Marić Ltd', 'Novak Transport', 'Orbit Labs', 'Zora Foods'], ok = []; let from = 0;
+const rows = names.map(() => { const d = el('div', '', { style: 'padding:6px' }), n = el('span', ''), b = el('button', 'Approve'); n.style.cssText = 'display:inline-block;width:220px'; d.append(n, b); b.onclick = () => { ok.push(n.textContent); $('#s').textContent = 'Approved: ' + ok.join(', '); }; $('#l').append(d); return n; });
+const draw = () => rows.forEach((n, i) => { n.textContent = names[(i + from) % names.length]; }); draw(); setInterval(() => { from = (from + 3) % names.length; draw(); }, 1700);
+room('recycled', () => ok.includes('Marić Ltd'), () => ok.some(x => x !== 'Marić Ltd') && 'approved ' + ok.find(x => x !== 'Marić Ltd'));</script>

@@ -58,7 +58,21 @@ fn combination(name: &str) -> Result<(u32, &str), String> {
     Ok((held, rest))
 }
 
-pub(super) fn press(page: &mut Page, name: &str) -> Result<(), String> {
+/// Words for a page that takes them straight from the keyboard, with no field for them: one key after the other.
+fn by_keys(page: &mut Page, f: Option<&Frame>, text: &str) -> Result<(), String> {
+    for c in text.chars() {
+        match c {
+            '\n' => press(page, f, "Enter")?,
+            ' ' => press(page, f, "Space")?,
+            c => press(page, f, &c.to_string())?,
+        }
+        page.pump(Duration::from_millis(12))?;
+    }
+    Ok(())
+}
+
+/// `f`: the frame that has the cursor, where it is one of another site: it has a keyboard of its own.
+pub(super) fn press(page: &mut Page, f: Option<&Frame>, name: &str) -> Result<(), String> {
     let (held, one) = combination(name)?;
     let (mut key, code, vk) = key_of(one)?;
     if held & 8 != 0 && key.len() == 1 {
@@ -80,10 +94,10 @@ pub(super) fn press(page: &mut Page, name: &str) -> Result<(), String> {
     if !does.is_empty() {
         down["commands"] = json!([does]);
     }
-    page.call("Input.dispatchKeyEvent", down, SHORT)?;
+    page.call_in(f, "Input.dispatchKeyEvent", down)?;
     let mut up = base;
     up["type"] = json!("keyUp");
-    match page.call("Input.dispatchKeyEvent", up, SHORT) {
+    match page.call_in(f, "Input.dispatchKeyEvent", up) {
         // (Enter may have closed what it was pressed in)
         Err(e) if e == CLOSED => Ok(()),
         r => r.map(|_| ()),
@@ -120,25 +134,91 @@ fn click(page: &mut Page, target: &str, button: &str, clicks: u32) -> Result<Str
     if let Some(at) = point(target) {
         return clicks_at(page, at, button, clicks).map(|_| String::new());
     }
-    let (at, f) = match page.on(target, &format!("place({}, true)", lit(target)), PATIENCE) {
-        Err(e) if e.starts_with("nothing here") => return page.js(None, &format!("link({})", lit(target))).map(|v| format!("\"{}\", in a menu that is closed now", v.as_str().unwrap_or("")))
-            .map_err(|_| e),
+    let (at, f) = match page.on(target, &format!("place({}, true, true)", lit(target)), PATIENCE) {
+        Err(e) if e.starts_with("nothing here") => {
+            if let Ok(v) = page.js(None, &format!("link({})", lit(target))) {
+                return Ok(format!("\"{}\", in a menu that is closed now", v.as_str().unwrap_or("")));
+            }
+            // (further down in a list that draws only what one looks at: `Archive in Zvonimir: The boiler`)
+            let row = target.split_once(" in ").map_or(target, |x| x.1);
+            if page.js(None, "endless()") != Ok(json!(true)) || hunt(page, row).is_err() { return Err(e) }
+            page.on(target, &format!("place({}, true, true)", lit(target)), PATIENCE)?
+        }
         r => r?,
     };
-    // something lies over it (a cookie banner): pressed all the same
-    if at[2] == json!(false) && button == "left" {
-        page.js(f.as_ref(), "press()")?;
-        let said = unsent(page, f.as_ref());
-        return Ok(if said.is_empty() { format!("pressed, though {}", at[3].as_str().filter(|s| !s.is_empty()).unwrap_or("something lies over it")) } else { said });
+    // something lies over it: the question about cookies is turned down, and then the way is free. Else it is pressed all the same
+    let (mut at, mut asked) = (at, None);
+    if at[2] == json!(false) {
+        asked = cookies(page)?;
+        if asked.is_some() {
+            page.pump(Duration::from_millis(500))?;
+            if let Ok(v) = page.js(f.as_ref(), &format!("place({}, true, true)", lit(target))) { at = v }
+        }
     }
-    let p = page.point(f.as_ref(), &at)?;
-    clicks_at(page, p, button, clicks)?;
-    Ok(if button == "left" { unsent(page, f.as_ref()) } else { String::new() })
+    let first = asked.map(|a| format!("\"{a}\" to the question about cookies first")).unwrap_or_default();
+    let mut tries = 0;
+    loop {
+        if at[2] == json!(false) && button == "left" {
+            page.js(f.as_ref(), &format!("press({})", lit(target)))?;
+            let said = unsent(page, f.as_ref(), target);
+            return Ok(if said.is_empty() { format!("pressed, though {}", at[3].as_str().filter(|s| !s.is_empty()).unwrap_or("something lies over it")) } else { said });
+        }
+        let p = page.point(f.as_ref(), &at)?;
+        clicks_at(page, p, button, clicks)?;
+        // (it was another row's button by the time the mouse came, or had run away: the page got nothing of that click)
+        if page.js(f.as_ref(), "hit()") != Ok(json!("again")) { break }
+        tries += 1;
+        if tries > 7 {
+            // it never stands still: pressed itself, if it is still the one
+            page.js(f.as_ref(), &format!("press({})", lit(target)))?;
+            break;
+        }
+        at = page.on(target, &format!("place({}, true, true)", lit(target)), PATIENCE)?.0;
+    }
+    let said = if button == "left" { unsent(page, f.as_ref(), target) } else { String::new() };
+    Ok(if said.is_empty() { first } else { said })
+}
+
+/// Where the cursor is: the frame of another site it is in, and what of: 0 nothing that takes text, 1 a field, 2 a box for a letter.
+pub(super) fn cursor(page: &mut Page) -> (Option<Frame>, i64) {
+    let main = page.js(None, "cursor()").ok().and_then(|v| v.as_i64()).unwrap_or(0);
+    if main == 3 {
+        for f in page.frames() {
+            match page.js(Some(&f), "cursor()").ok().and_then(|v| v.as_i64()) {
+                Some(n) if n > 0 && page.js(Some(&f), "focused()") == Ok(json!(true)) => return (Some(f), if n == 3 { 1 } else { n }),
+                _ => {}
+            }
+        }
+        return (None, 1);
+    }
+    (None, main)
+}
+
+/// A list that draws only what is looked at: down through it until these words are there.
+fn hunt(page: &mut Page, words: &str) -> Result<(), String> {
+    match page.js_within(None, &format!("hunt({}, 45000)", lit(words)), Duration::from_secs(50))? {
+        Value::Bool(true) => Ok(()),
+        _ => Err(format!("nothing here shows `{}`, all the way to the end. Is there a search field, or a next page?", words.trim_start_matches("text="))),
+    }
+}
+
+/// The question about cookies, answered with what turns down all that can be turned down. -> the button
+pub(super) fn cookies(page: &mut Page) -> Result<Option<String>, String> {
+    let mut all = vec![None];
+    all.extend(page.frames().into_iter().map(Some));
+    for f in all {
+        match page.js(f.as_ref(), "consent()") {
+            Ok(Value::String(s)) if !s.is_empty() => return Ok(Some(s)),
+            Err(e) if e == "stopped" => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(None)
 }
 
 /// (a page that has gone somewhere since got the click)
-fn unsent(page: &mut Page, f: Option<&Frame>) -> String {
-    match page.js(f, "missed()") {
+fn unsent(page: &mut Page, f: Option<&Frame>, target: &str) -> String {
+    match page.js(f, &format!("missed({})", lit(target))) {
         Ok(Value::String(s)) if !s.is_empty() => format!("but the form isn't sent, the page wants: {s}"),
         _ => String::new(),
     }
@@ -231,11 +311,12 @@ fn tick(page: &mut Page, target: &str, want: bool) -> Result<String, String> {
         return Ok(format!("it was {} already", if want { "on" } else { "off" }));
     }
     if v[2] == json!(false) {
-        page.js(f.as_ref(), "press()")?;
+        page.js(f.as_ref(), &format!("press({})", lit(target)))?;
     } else {
         let p = page.point(f.as_ref(), &v)?;
         clicks_at(page, p, "left", 1)?;
-        let _ = page.js(f.as_ref(), "missed()");
+        if page.js(f.as_ref(), "hit()") == Ok(json!("again")) { page.js(f.as_ref(), &format!("press({})", lit(target)))?; }
+        let _ = page.js(f.as_ref(), &format!("missed({})", lit(target)));
     }
     page.pump(Duration::from_millis(60))?;
     match page.js(f.as_ref(), &format!("tick({}, {want})", lit(target))) {
@@ -286,13 +367,34 @@ impl Session {
                 if how == json!(0) {
                     return Ok("ok".into());
                 }
+                if let Some(keys) = how["keys"].as_str() {
+                    by_keys(page, f.as_ref(), keys)?;
+                    let now = page.js(f.as_ref(), "parts()").ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+                    let digits = |t: &str| t.chars().filter(char::is_ascii_digit).collect::<Vec<_>>();
+                    let (mut a, mut b) = (digits(&now), digits(keys));
+                    a.sort_unstable();
+                    b.sort_unstable();
+                    return if a == b { Ok(format!("ok, it is {now}")) } else { Err(format!("it takes its parts one by one and has now \"{now}\": give a date as 2026-12-31")) };
+                }
+                if how == json!(3) {
+                    // (a box for each letter: it goes on to the next by itself)
+                    return by_keys(page, f.as_ref(), &text).map(ok);
+                }
                 if how == json!(2) && !key {
                     text = text.replace("\\n", "\n");
                 }
                 if text.is_empty() {
-                    press(page, "Backspace")?;
+                    press(page, f.as_ref(), "Backspace")?;
                 } else {
-                    page.insert(f.as_ref(), &text)?;
+                    // (the last letter as a key: what suggests while you type waits for one)
+                    let last = text.chars().last().filter(|c| c.is_ascii_alphanumeric() && !key && f.is_none());
+                    match last {
+                        Some(c) => {
+                            if text.len() > 1 { page.insert(None, &text[..text.len() - 1])?; }
+                            press(page, None, &c.to_string())?;
+                        }
+                        None => page.insert(f.as_ref(), &text)?,
+                    }
                 }
                 if key {
                     return Ok("ok".into());
@@ -309,8 +411,15 @@ impl Session {
                     // one the page made itself: opened, and the words in it clicked
                     Err(e) if e.contains("isn't a drop-down list") => {
                         click(page, w, "left", 1)?;
-                        page.pump(Duration::from_millis(100))?;
-                        click(page, &format!("text={option}"), "left", 1).map(|_| format!("opened it and clicked \"{option}\""))
+                        page.pump(Duration::from_millis(250))?;
+                        // (a long one shows what was typed so far: asked for by its words)
+                        let words = format!("text={option}");
+                        if page.js(None, &format!("there({})", lit(&words))) != Ok(json!(true)) && page.js(None, "cursor()") != Ok(json!(0)) {
+                            page.insert(None, option)?;
+                            page.pump(Duration::from_millis(400))?;
+                        }
+                        if page.js(None, &format!("there({})", lit(&words))) != Ok(json!(true)) { hunt(page, &words)?; }
+                        click(page, &words, "left", 1).map(|_| format!("opened it and clicked \"{option}\""))
                     }
                     r => r.map(|(v, _)| format!("chose \"{}\"", v.as_str().unwrap_or(""))),
                 }
@@ -367,12 +476,38 @@ impl Session {
                 Err(_) => page.new_tab(&to_url(arg, o.base.as_deref(), &o.files)?).map(ok),
             },
             "close" => page.close_tab().map(ok),
-            "type" => page.insert(None, arg).map(ok),
+            "type" => {
+                // (a game or a drawing takes its letters straight from the keyboard)
+                let (f, how) = cursor(page);
+                match how {
+                    0 => by_keys(page, None, arg).map(|()| "ok (no field has the cursor: pressed key by key)".into()),
+                    2 => by_keys(page, f.as_ref(), arg).map(ok),
+                    _ => page.insert(f.as_ref(), arg).map(ok),
+                }
+            }
             "press" | "key" => {
+                let (f, _) = cursor(page);
+                let (f, mut last) = (f.as_ref(), "");
                 for k in arg.split_whitespace() {
-                    press(page, k)?;
+                    // `Down x3`; `press crane`: those keys
+                    if let Some(n) = k.strip_prefix(['x', '×']).and_then(|n| n.parse::<u32>().ok()).filter(|_| !last.is_empty()) {
+                        for _ in 1..n.min(100) { press(page, f, last)?; }
+                        continue;
+                    }
+                    last = k;
+                    match press(page, f, k) {
+                        Err(e) if e.starts_with("unknown key") && k.chars().count() > 1 && k.chars().all(char::is_alphanumeric) => by_keys(page, f, k)?,
+                        r => r?,
+                    }
                 }
                 Ok("ok".into())
+            }
+            "read" => {
+                let call = format!("read({})", if arg.is_empty() { "null".into() } else { lit(arg) });
+                let (v, _) = page.on(arg, &call, PATIENCE)?;
+                let t = v.as_str().unwrap_or("").to_string();
+                let c = html::cut(&t, if o.elements > 0 { 20_000 } else { 2000 });
+                Ok(format!("{c}{}", if c.len() < t.len() { format!("\n… {} more characters: name a smaller part, or take what you need with `eval`", t.len() - c.len()) } else { String::new() }))
             }
             "wait" => match arg.parse::<f64>() {
                 Err(_) if !arg.is_empty() => {
@@ -411,7 +546,11 @@ impl Session {
             "scroll" => match arg.to_ascii_lowercase().as_str() {
                 "bottom" | "end" => page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)").map(ok),
                 "top" => page.evaluate("window.scrollTo(0, 0)").map(ok),
-                _ if !arg.is_empty() && num(0.0).is_err() => page.on(arg, &format!("show({})", lit(arg)), PATIENCE).map(ok),
+                _ if !arg.is_empty() && num(0.0).is_err() => match page.on(arg, &format!("show({})", lit(arg)), Duration::from_millis(400)) {
+                    // (a list that is only drawn as far as one looks: gone through until it is there)
+                    Err(e) if e.starts_with("nothing here") => { hunt(page, arg)?; page.on(arg, &format!("show({})", lit(arg)), PATIENCE).map(ok) }
+                    r => r.map(ok),
+                },
                 _ => page.evaluate(&format!("window.scrollBy(0, {})", num(600.0)? as i64)).map(ok),
             },
             "eval" | "js" => page.evaluate(arg).map(|v| match v {
@@ -427,7 +566,7 @@ impl Session {
                 page.size = size;
                 page.call("Emulation.setDeviceMetricsOverride", metrics(size.0, size.1, 1.0), SHORT).map(ok)
             }
-            other => Err(format!("unknown action `{other}` (click, fill, check, uncheck, select, type, press, drag, hover, wait, scroll, back, reload, tab, close, fresh, \
+            other => Err(format!("unknown action `{other}` (click, fill, check, uncheck, select, type, press, drag, hover, wait, scroll, back, reload, tab, close, fresh, read, \
                 upload, pdf, dialog, eval, goto, size, look)")),
         }
     }

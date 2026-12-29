@@ -1,0 +1,2 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Friend</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h2>Who are you?</h2><button onclick="go('Boris')">Go on as Boris</button> <button onclick="go('Ana')">Go on as Ana</button><script>const go = who => { opener.postMessage({ who }, '*'); setTimeout(() => close(), 300); };</script>

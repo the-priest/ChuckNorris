@@ -1,0 +1,2 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Rules</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<label><input type=checkbox id=a> I agree to the house rules</label> <button id=g disabled>Go on</button><script>$('#a').onchange = () => { $('#g').disabled = !$('#a').checked; }; $('#g').onclick = () => top.postMessage('agreed', '*');</script>

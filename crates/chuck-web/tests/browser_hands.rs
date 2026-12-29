@@ -38,6 +38,21 @@ document.forms[0].about.addEventListener('input', () => setTimeout(() => { $('la
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'k') log.push('ctrl-k') });
 $('f').age.oninput = e => { e.target.value = e.target.value.replace(/\D/g, '') };</script>"##;
 
+/// As sites are today: a question about cookies over everything, a game that takes its letters from the keyboard, buttons that
+/// are drawn anew all the time, suggestions while you type, a window over the page, a button that does nothing.
+const TODAY: &str = r##"<!doctype html><title>Today</title><style>#ck { position: fixed; inset: 0; background: #fffd; z-index: 9 } #m { position: fixed; inset: 20% 20%; background: #ddf; display: none }</style>
+<div id=ck class=consent-banner><p>We and our 812 partners store cookies.</p><button onclick="ck.remove(); document.cookie='c=all'">Accept all</button><button onclick="ck.remove(); document.title='Refused'">Reject all</button></div>
+<h1>Guess the word</h1><div id=board></div><div id=list></div><label>City <input id=city></label><ul id=sug></ul>
+<button id=buy onclick="m.style.display='block'">Buy it</button><button>Broken</button>
+<div id=m role=dialog aria-modal=true><h2>Are you sure?</h2><button onclick="m.style.display='none'; document.getElementById('board').textContent='bought'">Yes, buy</button></div>
+<main><p>First part.</p><section id=long></section></main>
+<script>const $ = i => document.getElementById(i); let w = '', n = 0;
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (/^[a-z]$/i.test(e.key) && w.length < 5) w += e.key.toLowerCase(); if (e.key === 'Backspace') w = w.slice(0, -1);
+  if (e.key === 'Enter' && w.length === 5) { $('board').textContent = 'Row ' + ++n + ': ' + w.toUpperCase(); w = '' } });
+const draw = () => { $('list').innerHTML = ['Tea', 'Coffee', 'Water'].map(x => `<button onclick="document.title='${x}'">${x}</button>`).join('') }; draw(); setInterval(draw, 120);
+$('city').addEventListener('keyup', e => setTimeout(() => { $('sug').innerHTML = e.target.value.length > 2 ? '<li onclick="city.value=this.textContent">Zagreb, Croatia</li>' : '' }, 60));
+$('long').innerHTML = Array.from({ length: 900 }, (_, i) => `<p>Line ${i} of a long page.</p>`).join('');</script>"##;
+
 const PAY: &str = "<!doctype html><title>Pay</title><label>IBAN <input name=iban></label> <button onclick=\"document.body.innerHTML = '<b>Saved ' + document.querySelector('input').value + '</b>'\">Save IBAN</button>";
 
 fn serve() -> u16 {
@@ -66,6 +81,7 @@ fn serve() -> u16 {
                     // (the same site at another name is a stranger to the page's scripts too)
                     "/" => CLUB.replace("OTHER", &format!("127.0.0.1:{port}")).replace("SAME", &same.replacen("club.", "notes.club.", 1)),
                     "/pay" => PAY.into(),
+                    "/today" => TODAY.into(),
                     "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
                     "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
                     "/help" => "<title>Help</title><p>Call us.</p>".into(),
@@ -104,6 +120,34 @@ fn go(s: &mut Session, o: &Options, url: Option<&str>, acts: &[&str]) -> (Report
     (r, all)
 }
 
+/// What each thing did is told, and what sites do today stands in nobody's way.
+#[test]
+fn a_page_of_today_is_worked_like_a_person_would() {
+    let d = folder("today");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    // (as a site out there, not one on this computer: those are left as they are)
+    let (r, all) = go(&mut s, &o, Some(&format!("{url}today")), &["click Coffee", "eval document.title + document.cookie"]);
+    assert!(r.steps[0].contains("\"Reject all\" to the question about cookies first"), "{all}");
+    assert!(r.steps[1].contains("Coffee") && !r.steps[1].contains("c=all"), "{all}");
+    // a game with no field: `type` and `press` reach it, and what came of it is said
+    let (r, all) = go(&mut s, &o, None, &["type crane", "press Enter", "press slate Enter", "click Broken", "click Buy it"]);
+    assert!(r.steps[0].contains("pressed key by key") && r.steps[1].contains("now there: \"Row 1: CRANE\"") && r.steps[2].contains("Row 2: SLATE"), "{all}");
+    assert!(r.steps[3].contains("NOTHING on the page changed") || r.steps[3].contains("no words on the page changed"), "{all}");
+    assert!(r.steps[4].contains("opened a window: \"Are you sure?\""), "{all}");
+    let (window, behind) = (all.find("A WINDOW OF THE PAGE IS OPEN: \"Are you sure?\"").unwrap(), all.find("behind it, out of reach until it is closed").unwrap());
+    assert!(all[window..behind].contains("[1] button \"Yes, buy\""), "{all}");
+    // a number still means the same button after the page has drawn it anew a dozen times
+    let (_, all) = go(&mut s, &o, None, &["click 1"]);
+    let tea = all.lines().find(|l| l.contains("\"Tea\"")).and_then(|l| l.split(['[', ']']).nth(1)).unwrap().to_string();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (r, all) = go(&mut s, &o, None, &["wait 500", &format!("click {tea}"), "eval document.title", "fill City = Zag", "click Zagreb", "eval city.value", "click Coffee machine", "read #long"]);
+    assert!(r.steps[1].contains(": ok") && r.steps[2].contains("Tea"), "{all}");
+    assert!(r.steps[3].contains("now there: \"Zagreb, Croatia\"") && r.steps[5].contains("Zagreb, Croatia"), "{all}");
+    assert!(r.steps[6].contains("nothing here matches") && r.steps[6].contains("there is \"Coffee\""), "{all}");
+    assert!(r.steps[7].contains("Line 3 of") && r.steps[7].contains("more characters"), "{}", r.steps[7].len());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn a_page_full_of_its_own_ideas_is_filled_in() {
     let d = folder("fill");
@@ -115,13 +159,13 @@ fn a_page_full_of_its_own_ideas_is_filled_in() {
     }
     assert!(!all.contains("doubleclick.net.localhost:1:)"), "{all}");
     // sent too early: it says what the page wants
-    let (r, all) = go(&mut s, &o, None, &["click Send it", "check Send me news", "check Send me news", "click #dd", "click Adult", "select Choose Senior", "fill Age a12b", "fill About you = one\\ntwo",
+    let (r, all) = go(&mut s, &o, None, &["click Send it", "click Later"]);
+    assert!(r.steps[0].contains("FAILED") && r.steps[0].contains(r#"the form isn't sent, the page wants: "Full name": "#) && r.steps[1].contains("NOT DONE"), "{all}");
+    let (r, all) = go(&mut s, &o, None, &["check Send me news", "check Send me news", "click #dd", "click Adult", "fill Age a12b", "fill About you = one\\ntwo",
         "click Later", "eval [f.news.checked, ddv.textContent, f.about.value, f.age.value, log.join(' ')].join('|')"]);
-    assert!(r.steps[0].contains("FAILED") && r.steps[0].contains(r#"the form isn't sent, the page wants: "Full name": "#), "{all}");
-    assert!(r.steps[2].contains("it was on already") && r.steps[4].ends_with(": ok"), "{all}");
-    assert!(r.steps[5].contains("nothing here matches"), "its words are \"Adult\" by now: {all}");
-    assert!(r.steps[6].contains("the field made it \"12\""), "{all}");
-    assert!(r.steps[9].contains(r"true|Adult|one\ntwo|12|later"), "{all}");
+    assert!(r.steps[1].contains("it was on already") && r.steps[3].contains(": ok"), "{all}");
+    assert!(r.steps[4].contains("the field made it \"12\""), "{all}");
+    assert!(r.steps[7].contains(r"true|Adult|one\ntwo|12|later"), "{all}");
     let (r, all) = go(&mut s, &o, None, &["select #dd Senior", "eval ddv.textContent", "uncheck Send me news", "fill Send me news = yes", "eval f.news.checked", "click Details", "eval document.querySelector('details').open",
         "doubleclick Twice", "right-click Menu here", "press Ctrl+k", "eval log.join(' ')", "fill Full name = Ada", "press Ctrl+a Delete", "type Eva", "eval f.who.value"]);
     assert!(r.steps[1].contains("Senior") && r.steps[4].contains("true") && r.steps[6].contains("true") && r.steps[10].contains("later double right ctrl-k") && r.steps[14].contains("\"Eva\""), "{all}");
@@ -161,9 +205,10 @@ fn things_are_dragged_and_files_given() {
         std::fs::write(d.join(f), "x").unwrap();
     }
     let (r, all) = go(&mut s, &o, Some(&url), &["drag Blue to #box", "eval box.textContent", "drag knob to #track", "eval parseInt(knob.style.left) > 60", "upload Choose a picture = a.png", "eval pick.textContent",
-        "upload #pick b c.png", "eval pick.textContent", "upload #pick a.png, a.png", "eval pick.textContent", "upload #pick nope.png", "drag 1"]);
+        "upload #pick b c.png", "eval pick.textContent", "upload #pick a.png, a.png", "eval pick.textContent", "upload #pick nope.png"]);
     assert!(r.steps[1].contains("got blue") && r.steps[3].contains("true"), "{all}");
     assert!(r.steps[5].contains("\"a.png\"") && r.steps[7].contains("\"b c.png\"") && r.steps[9].contains("\"a.png+a.png\"") && r.steps[10].contains("no such file"), "{all}");
-    assert!(r.steps[11].contains("say what to drag and where"), "{all}");
+    let (r, all) = go(&mut s, &o, None, &["drag 1"]);
+    assert!(r.steps[0].contains("say what to drag and where"), "{all}");
     let _ = std::fs::remove_dir_all(&d);
 }

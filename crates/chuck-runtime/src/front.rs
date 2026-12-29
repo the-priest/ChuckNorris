@@ -59,7 +59,8 @@ pub(crate) fn read(ctx: &Ctx, id: AgentId, said: &str, before: &str) -> Option<O
     }
     let before = if before.trim().is_empty() { String::new() } else { format!("THE TALK BEFORE (only to understand the message by):\n{}\n\n", clip(before, 4000)) };
     let got = aside(ctx, id, order::READER, &format!("{before}THE MESSAGE:\n{}", clip(said, 8000)), 700, Duration::from_secs(12), &mut |_| {});
-    let got = got.and_then(|t| order::parse(&t));
+    let mut got = got.and_then(|t| order::parse(&t));
+    if let Some(o) = got.as_mut().filter(|_| !order::rules_out(said)) { o.not.clear() }
     match (got, plain) {
         // (plain words that ask for nothing but remembering are not to be read into work)
         (Some(o), Some(p)) if !o.waits() => Some(Order { how: o.how, not: o.not, ..p }),

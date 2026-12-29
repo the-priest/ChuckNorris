@@ -1,0 +1,3 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>A sealed component</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>How was the ride?</h1><x-stars></x-stars><script>let stars = 0; customElements.define('x-stars', class extends HTMLElement { connectedCallback() { const r = this.attachShadow({ mode: 'closed' }); for (let n = 1; n < 6; n++) { const b = el('button', '★', { ariaLabel: n + (n > 1 ? ' stars' : ' star') }); b.onclick = () => { stars = n; r.querySelectorAll('button').forEach((x, i) => { x.style.color = i < n ? '#d90' : '#bbb'; }); }; r.append(b); } } });
+room('closed-box', () => stars === 4);</script>

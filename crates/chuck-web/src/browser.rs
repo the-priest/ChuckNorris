@@ -1025,7 +1025,7 @@ impl Session {
         page.events.clear();
         page.asked.clear();
         page.judge.refused.clear();
-        page.answer = (true, String::new());
+        page.answer = (false, String::new());
         let before = files_in(self.downloads.as_deref());
         if target.is_some() && o.size != page.size && !self.shown {
             page.size = o.size;
@@ -1041,6 +1041,16 @@ impl Session {
         page.pump(if url.is_some() { o.settle } else { Duration::from_millis(100) })?;
         page.front()?;
         let (mut steps, mut wrote, mut looks) = (Vec::new(), Vec::new(), Vec::new());
+        // (somebody who only wants to use the page is asked about cookies by most of them)
+        if o.elements > 0 && url.as_ref().is_some_and(|u| !local(u)) && !self.shown {
+            if let Some(b) = act::cookies(page)? {
+                page.pump(Duration::from_millis(400))?;
+                steps.push(format!("(the page asked about cookies: \"{b}\")"));
+            }
+        }
+        // (what is typed after a click that failed would land wherever the cursor happens to be, and a form with a box that
+        // couldn't be unticked would be sent with it: after a step that failed only looking goes on)
+        let mut lost: Option<String> = None;
         for raw in actions.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
             if Instant::now() >= deadline {
                 steps.push(format!("{raw}: skipped (time limit)"));
@@ -1056,19 +1066,36 @@ impl Session {
                 });
                 continue;
             }
+            let verb = raw.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+            let looks_only = matches!(verb.as_str(), "wait" | "eval" | "js" | "read" | "look" | "size" | "pdf" | "dialog" | "scroll" | "tab" | "goto" | "open" | "back" | "forward" | "reload" | "fresh" | "close");
+            if let Some(l) = lost.as_ref().filter(|_| !looks_only) {
+                steps.push(format!("{raw}: NOT DONE, because `{l}` before it failed. Put that right first, then go on from there"));
+                continue;
+            }
             let (from, was, tab) = (self.page.events.len(), self.page.tab(), self.page.tab_id());
+            // (what does something is watched: whether anything came of it, and what)
+            let does = o.elements > 0 && ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click", "press", "key", "type", "select", "choose", "check", "tick", "uncheck", "untick", "drag", "hover", "upload", "fill"]
+                .iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
+            if does { let _ = self.page.js(None, "mark()"); }
             let r = self.act(raw, o, &mut wrote, asked);
             if r.as_ref().is_err_and(|e| e == "stopped") {
                 return Err("stopped".into());
             }
+            if r.is_err() && !looks_only || r.as_ref().is_ok_and(|s| s.starts_with("FAILED")) { lost = Some(raw.to_string()) }
+            // (another page: a new beginning)
+            if r.is_ok() && matches!(verb.as_str(), "goto" | "open" | "tab" | "back" | "forward" | "reload" | "fresh" | "close") { lost = None }
             self.arrive(from, &tab)?;
             let (at, now) = self.page.tab();
             let led = if tab == self.page.tab_id() || ["tab", "close", "back"].iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v))) { String::new() }
                 else if now > was.1 { format!(" → opened tab {at}, which you are on now (`close` goes back to tab {})", was.0) }
                 else { format!(" → that closed the tab: back on tab {at}") };
             // (what closed its own tab can't say how it went)
+            let mut came = String::new();
+            if does && led.is_empty() && r.is_ok() {
+                came = self.came(from, raw)?;
+            }
             let r = r.or_else(|e| if e.contains(page::CLOSED) && !led.is_empty() { Ok("ok".into()) } else { Err(e) });
-            steps.push(format!("{raw}: {}{led}", r.unwrap_or_else(|e| format!("FAILED: {e}"))));
+            steps.push(format!("{raw}: {}{led}{came}", r.unwrap_or_else(|e| format!("FAILED: {e}"))));
         }
         let page = &mut self.page;
         let size = page.size;
@@ -1110,6 +1137,41 @@ impl Session {
         Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot, looks,
                     status, ms: t0.elapsed().as_millis() as u64, size, engine: engine_name(&self.exe), elements: list.lines,
                     all_elements: list.all, hidden: list.hidden, tabs, downloaded, wrote, kept: self.kept })
+    }
+
+    /// What came of an action: another page, a window, new words; or nothing at all.
+    fn came(&mut self, from: usize, raw: &str) -> Result<String, String> {
+        let page = &mut self.page;
+        let fills = ["fill", "select", "choose", "check", "tick", "uncheck", "untick", "upload"].iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
+        let begun = Instant::now();
+        loop {
+            let v = match page.js(None, "came()") { Ok(v) => v, Err(e) if e == "stopped" => return Err(e), Err(_) => Value::Null };
+            let (t, settled) = (v[0].as_str().unwrap_or(""), v[1] == json!(true));
+            // (another page came: there is nothing of the old one to hold it against)
+            if t.is_empty() && page.events[from.min(page.events.len())..].iter().any(|e| page.is(e, "Page.frameNavigated") && e.pointer("/params/frame/parentId").is_none()) {
+                let at = page.evaluate("[document.title, location.href]").unwrap_or(Value::Null);
+                return Ok(format!(" → now on \"{}\" ({})", html::cut(at[0].as_str().unwrap_or(""), 80), html::cut(at[1].as_str().unwrap_or(""), 140)));
+            }
+            // (what is still being fetched is waited for; what moves by itself all the time isn't)
+            if v.is_null() || settled || begun.elapsed() > Duration::from_millis(if t.is_empty() || t.starts_with("no words") || t == "NOTHING" { 1000 } else { 4000 }) {
+                let _ = page.js(None, "unmark()");
+                let types = ["press", "key", "type"].iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
+                let plain = types && t == "NOTHING" && act::cursor(page).1 != 0 || fills && (t == "NOTHING" || t.starts_with("no words") || t.starts_with("the cursor is in") && !t.contains(';'));
+                // (in a frame of another site it can't be seen from here)
+                // (something went out and nothing has come of it yet: done twice, it is paid twice)
+                let sent = page.events[from.min(page.events.len())..].iter().filter(|e| page.is(e, "Network.requestWillBeSent")).rev()
+                    .find(|e| matches!(e.pointer("/params/request/method").and_then(Value::as_str), Some("POST" | "PUT" | "PATCH" | "DELETE")))
+                    .map(|e| (e.pointer("/params/request/method").and_then(Value::as_str).unwrap_or("").to_string(), e.pointer("/params/request/url").and_then(Value::as_str).unwrap_or("").to_string(), e.pointer("/params/requestId").cloned()));
+                if let Some((how, to, id)) = sent.filter(|_| t.is_empty() || t == "NOTHING" || t.starts_with("no words") || t.starts_with("the cursor")) {
+                    let over = page.events[from.min(page.events.len())..].iter().any(|e| (page.is(e, "Network.loadingFinished") || page.is(e, "Network.loadingFailed")) && e.pointer("/params/requestId") == id.as_ref());
+                    let to = to.split("://").last().unwrap_or("").split('?').next().unwrap_or("").to_string();
+                    return Ok(if over { format!(" → it sent something to the site ({how} {}), and nothing on the page tells of it: see whether it worked before you do it again", html::cut(&to, 80)) }
+                        else { format!(" → it sent something to the site ({how} {}) and the answer isn't there yet. DON'T do it again: `wait` for what comes of it", html::cut(&to, 80)) });
+                }
+                return Ok(if t.is_empty() || plain || t == "NOTHING" && !page.frames().is_empty() { String::new() } else if t == "NOTHING" { " → NOTHING on the page changed".into() } else { format!(" → {t}") });
+            }
+            page.pump(Duration::from_millis(50))?;
+        }
     }
 
     /// After an action: a moment, and if it led to another page, that page loaded.
@@ -1177,7 +1239,7 @@ fn is_name(n: &str) -> bool {
 /// Is this line something to do on a page (not a page to open)?
 pub fn is_action(line: &str) -> bool {
     let (verb, rest) = line.trim().split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
-    let bare = ["back", "forward", "reload", "fresh", "wait", "scroll", "pdf", "dialog", "look", "close"];
+    let bare = ["read", "back", "forward", "reload", "fresh", "wait", "scroll", "pdf", "dialog", "look", "close"];
     let with = ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click", "fill", "check", "tick", "uncheck", "untick", "drag", "select", "choose",
                 "type", "press", "key", "hover", "upload", "eval", "js", "goto", "open", "tab", "size", "unblock"];
     let v = verb.to_ascii_lowercase();

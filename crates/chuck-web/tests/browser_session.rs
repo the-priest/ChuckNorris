@@ -117,20 +117,22 @@ fn a_form_is_filled_sent_and_answered() {
     let n = |w: &str| number(&r, w);
     // the same page, a turn later: by number, by words, by selector
     let acts = [format!("fill {} Ada Lovelace", n("Full name")), format!("fill {} ada@example.org", n("Email address")), format!("select {} medium", n("Small")),
-                "fill #day 2026-12-24".into(), "fill #pw $SHOP_PASSWORD".into(), "fill #day tomorrow".into(), "click #terms".into(), "upload #cv cv.txt".into(),
-                "select #size Huge".into(), "eval [who.value, document.querySelector('[type=email]').value, size.value, day.value, pw.value, terms.checked, cv.files[0].name].join('|')"
+                "fill #day 2026-12-24".into(), "fill #pw $SHOP_PASSWORD".into(), "click #terms".into(), "upload #cv cv.txt".into(), "eval [who.value, document.querySelector('[type=email]').value, size.value, day.value, pw.value, terms.checked, cv.files[0].name].join('|')"
                     .replace("who.value", "document.querySelector('[name=who]').value").replace("size.value", "document.getElementById('size').value"),
-                "eval [...new Set(log)].join(' ')".into()];
+                "eval [...new Set(log)].join(' ')".into(), "fill #day tomorrow".into(), "click Place order".into()];
     let r = s.turn(None, acts.as_ref(), &o, &mut asked).unwrap();
     let said = r.steps.join("\n");
     assert!(said.contains("Ada Lovelace|ada@example.org|m|2026-12-24|hunter22|true|cv.txt"), "{said}");
-    assert!(said.contains("isn't a value for a date field") && said.contains("no option `Huge`; there are: Small | Medium | Large"), "{said}");
+    // (a form with a date that wasn't taken isn't sent with it)
+    assert!(said.contains("isn't a value for a date field") && said.contains("click Place order: NOT DONE, because `fill #day tomorrow` before it failed") && !said.contains("NOTHING"), "{said}");
+    let no = s.turn(None, &lines(&["select #size Huge"]), &o, &mut asked).unwrap().steps.join("\n");
+    assert!(no.contains("no option `Huge`; there are: Small | Medium | Large"), "{no}");
     assert!(said.contains("change:size") && said.contains("change:day") && said.contains("input:who"), "{said}");
     assert!(r.elements.iter().any(|l| l.contains("(filled)")) && !r.elements.iter().any(|l| l.contains("hunter22")), "{:#?}", r.elements);
     // under a banner, in a shadow root, in a frame, and a question of the page's
     let r = s.turn(None, &lines(&["click Under the banner", "eval document.title", "click In the shadow", "eval document.title", "click In the frame",
                                   "eval document.title", "dialog cancel", "click Delete", "eval document.title", "dialog ok", "click Delete", "eval document.title",
-                                  "click 99", "click Get the data", "pdf out.pdf"]), &o, &mut asked).unwrap();
+                                  "click Get the data", "pdf out.pdf", "click 99"]), &o, &mut asked).unwrap();
     let said = r.steps.join("\n");
     for t in ["pressed under", "shadow", "inside", "kept", "deleted", "there is no [99]", "confirm \"Really delete it?\" → Cancel", "→ OK"] {
         assert!(said.contains(t), "{t}: {said}");

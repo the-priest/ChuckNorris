@@ -1,0 +1,2 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Late</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Reports</h1><p id=s>Loading…</p><script>let open = false; later(9000).then(() => { $('#s').innerHTML = ''; const b = el('button', 'Open the report'); b.onclick = () => { open = true; $('#s').textContent = 'The report: all is well.'; }; $('#s').append(b); }); room('late', () => open);</script>

@@ -109,6 +109,12 @@ pub fn parse(reply: &str) -> Option<Order> {
     (o != Order::default()).then_some(o)
 }
 
+/// Is anything ruled out in these words? An AI that sorts them likes to add what they don't want where they never said so.
+pub fn rules_out(said: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:no|not|don['’]?t|do not|never|without|only|just|except|but|instead|nothing|none|stop|avoid|leave|keep|skip|hate|\w+n['’]t|nicht|kein\w*|ohne|nur|nemoj|ne|bez|samo|sin|solo|pas|sans|non|senza)\b").expect("valid regex"));
+    R.is_match(said)
+}
+
 /// What may be used where nothing is to be begun: keeping, asking, and finding out what it is about.
 const HARMLESS: &[&str] = &["remember", "forget", "remind", "routine", "daemon", "recall", "ask", "done", "plan", "read", "grep", "glob", "map", "find", "def", "refs", "search", "fetch", "skill", "calendar", "snag", "think"];
 

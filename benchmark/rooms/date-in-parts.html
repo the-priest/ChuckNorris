@@ -1,0 +1,6 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>A date in three parts</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Book a room</h1><div><span id=l>From</span> <span role=group aria-labelledby=l id=g></span></div><button id=k>Book</button><p id=s></p><script>const v = { Day: null, Month: null, Year: null }, max = { Day: 31, Month: 12, Year: 9999 }; let typed = '', got = '';
+const parts = Object.keys(v).map(k => { const x = el('span', k[0].repeat(k === 'Year' ? 4 : 2), { tabIndex: 0, ariaLabel: k }); x.setAttribute('role', 'spinbutton'); x.style.cssText = 'padding:4px 6px;border:1px solid #ccd;margin:2px'; $('#g').append(x); return [k, x]; });
+parts.forEach(([k, x], i) => { x.onfocus = () => { typed = ''; }; x.onkeydown = e => { if (!/^\d$/.test(e.key)) return; typed += e.key; const n = +typed, len = k === 'Year' ? 4 : 2; if (n > max[k]) { typed = e.key; } v[k] = +typed; x.textContent = String(v[k]).padStart(len, '0'); if (typed.length === len || k !== 'Year' && +typed * 10 > max[k]) { if (parts[i + 1]) parts[i + 1][1].focus(); else typed = ''; } }; });
+$('#k').onclick = () => { got = [v.Year, v.Month, v.Day].join('-'); $('#s').textContent = v.Year ? `Booked from ${v.Day}.${v.Month}.${v.Year}` : 'When?'; };
+room('date-in-parts', () => got === '2027-2-28');</script>

@@ -1,0 +1,6 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>A board</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>House</h1><div id=b></div><script>const at = { 'Paint the door': 'To do', 'Fix the roof': 'To do', 'Order wood': 'Doing' }; let held = null, moves = 0;
+for (const c of ['To do', 'Doing', 'Done']) { const d = el('div', '', { className: 'col', id: c }); d.append(el('b', c)); $('#b').append(d); }
+for (const k in at) { const c = el('div', k, { className: 'card' }); document.getElementById(at[k]).append(c); c.onpointerdown = e => { held = c; moves = 0; e.preventDefault(); }; }
+addEventListener('pointermove', e => { if (held && e.buttons) { moves++; held.style.opacity = .5; } }); addEventListener('pointerup', e => { if (!held) return; held.style.opacity = 1; const to = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.className === 'col'); if (to && moves > 3) { to.append(held); at[held.textContent] = to.id; } held = null; });
+room('board', () => at['Fix the roof'] === 'Done', () => (at['Paint the door'] !== 'To do' || at['Order wood'] !== 'Doing') && 'moved another card');</script>
