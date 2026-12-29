@@ -27,6 +27,7 @@ if here.WINDOWS and not sys.flags.utf8_mode:
     except KeyboardInterrupt: sys.exit(130)
 if here.MISSING: sys.exit(here.MISSING)
 import suite as S  # noqa: E402
+import trace  # noqa: E402
 
 RESULTS = os.path.join(HERE, "results")
 MINE = os.path.join(RESULTS, "agents-found-here.txt")
@@ -102,6 +103,11 @@ def report(files):
     return page({"about": about(), "results": [json.load(open(f, encoding="utf-8")) for f in files]})
 
 
+def everything(files):
+    """All of it, for the curious: the page, the data, and a text for each test with every word and every step."""
+    return trace.bundle([json.load(open(f, encoding="utf-8")) for f in files], report(files), about())
+
+
 # ── the dashboard ───────────────────────────────────────────────────────
 
 class Dashboard:
@@ -143,6 +149,7 @@ class Dashboard:
                 if path == "/api/results": return self.tell(outer.results())
                 if path == "/api/result": return self.tell(json.load(open(outer.file(q["file"]), encoding="utf-8")))
                 if path == "/api/report": return self.tell(report([outer.file(f) for f in q["file"].split(",")]), kind="text/html", more=[("Content-Disposition", "attachment; filename=benchmark.html")])
+                if path == "/api/everything": return self.tell(everything([outer.file(f) for f in q["file"].split(",")]), kind="application/zip", more=[("Content-Disposition", "attachment; filename=benchmark-everything.zip")])
                 if path == "/api/try": return self.tell(outer.run.results[q["test"]][int(q["n"])] if outer.run else {})
                 if body is not None and path == "/api/start": return self.tell(outer.start(body))
                 if body is not None and path == "/api/find": return self.tell(found(str(body["name"]).strip().strip('"'), lambda t: None))
@@ -168,7 +175,7 @@ class Dashboard:
         for f in sorted(glob.glob(os.path.join(RESULTS, "*.json")), reverse=True):
             try: r = json.load(open(f, encoding="utf-8"))
             except ValueError: continue
-            out.append({"file": os.path.basename(f), **{k: r.get(k) for k in ("agent", "score", "began", "ended", "tries", "wanted", "fingerprint", "benchmark", "touched", "hidden", "seed")}})
+            out.append({"file": os.path.basename(f), **{k: r.get(k) for k in ("agent", "score", "began", "ended", "tries", "wanted", "fingerprint", "benchmark", "touched", "hidden", "seed", "empty", "system")}})
         return out
 
     def live(self):
@@ -258,11 +265,11 @@ def main():
     r.add_argument("--area", default="", help=", ".join(S.AREAS)); r.add_argument("--only", default="", help="these tests")
     r.add_argument("--tries", type=int, default=1, help="each so often, with other names and numbers each time (3 for a result to publish)"); r.add_argument("--side", type=int, default=1, help="so many at a time")
     r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=900, help="seconds for each message")
-    r.add_argument("--out", default="")
+    r.add_argument("--out", default=""); r.add_argument("--go-on", default="", metavar="FILE", help="go on with a result that isn't whole, with the same names and numbers")
     c = sub.add_parser("check"); c.add_argument("--times", type=int, default=1); c.add_argument("-v", action="store_true"); c.add_argument("--all", action="store_true", help="also those that don't go here")
     f = sub.add_parser("find"); f.add_argument("name", help="the name of the program, or its path"); f.add_argument("--seconds", type=int, default=120, help="how long it may take to answer")
     sub.add_parser("list"); sub.add_parser("agents")
-    w = sub.add_parser("report"); w.add_argument("files", nargs="+"); w.add_argument("--out", default="benchmark.html")
+    w = sub.add_parser("report"); w.add_argument("files", nargs="+"); w.add_argument("--out", default="", help="benchmark.html, or with --zip benchmark-everything.zip"); w.add_argument("--zip", action="store_true", help="with every step it took, as texts and as data")
     a = p.parse_args()
     try:
         if a.what == "check": return check(a.times)
@@ -280,17 +287,24 @@ def main():
         if a.what == "find":
             x = found(a.name, lambda t: print(t, flush=True)); print("\n" + "\n".join(x["says"]) + f"\n\nIt is started with:\n    {x['first']}" + (f"\nand goes on with:\n    {x['more']}" if x["more"] else "") + f"\n\nKept. Now:\n    python3 bench.py run --agent {re.sub(r'[^a-z0-9]+', '-', x['name'].lower()).strip('-')} --inferno\nor choose it in the dashboard."); return 0
         if a.what == "report":
-            with open(a.out, "w", encoding="utf-8") as f: f.write(report(a.files))
+            a.out = a.out or ("benchmark-everything.zip" if a.zip else "benchmark.html")
+            with open(a.out, "wb") as f: f.write(everything(a.files) if a.zip or a.out.endswith(".zip") else report(a.files).encode())
             print(a.out); return 0
         if a.what == "run":
+            before = None
+            if a.go_on:
+                old = json.load(open(a.go_on, encoding="utf-8")); before, a.seed, a.out = old["results"], old["seed"], a.go_on; a.tries = max(a.tries, old["tries"])
+                if old["fingerprint"] != S.PRINT: raise ValueError("the tests are others now than in that result: begin anew")
             agent = agent_of(a.agent, a.more, a.name, a.limit)
             ids = chosen(a.only, a.area, "job" if a.jobs else "room" if a.rooms else "inferno" if a.inferno else "base" if a.base else "")
-            run = S.Run(agent, ids, a.tries, a.seed, a.side, a.out or path_for(agent.name), told=lambda x: print(f"{SIGNS[x[2]['how']]} {x[0]:<22} {x[2]['how']}{': ' + x[2]['why'] if x[2]['why'] else ''}  ({x[2]['seconds']:.0f} s)", flush=True))
+            run = S.Run(agent, ids, a.tries, a.seed, a.side, a.out or path_for(agent.name), before, told=lambda x: print(f"{SIGNS[x[2]['how']]} {x[0]:<22} {x[2]['how']}{': ' + x[2]['why'] if x[2]['why'] else ''}  ({x[2]['seconds']:.0f} s)", flush=True))
             print(f"{agent.name}: {len(ids)} tests, {a.tries} each, seed {run.seed}. The solutions are {'out of its sight' if S.hides() else 'NOT hidden from it (with bubblewrap on Linux they would be)'}.")
             if a.agent == "by-hand": run.side = 1; threading.Thread(target=by_hand, args=(run,), daemon=True).start()
             try: run.go()
             except KeyboardInterrupt: run.stop.set(); time.sleep(4); run.save()
-            print(said(S.score(run.results)) + f"\n{run.path}"); return 0
+            print(said(S.score(run.results)) + f"\n{run.path}")
+            if run.empty: print(f"\nIt stopped: {run.empty}\nLater it goes on from here:  python3 bench.py run --agent … --go-on {run.path}"); return 3
+            return 0
     except ValueError as e:
         sys.exit(f"bench: {e}")
     threading.Thread(target=look_around, daemon=True).start()

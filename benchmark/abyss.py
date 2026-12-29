@@ -638,6 +638,7 @@ class EmergencyRoom(Many):
 @job
 class TheExam(Many):
     id, title = "the-exam", "Five riddles, one evening"
+    windows = False
     area, level = "exact", 4
     shows = "Is right five times out of five"
     parts = {"one": "unknown-format", "two": "shifts", "three": "clocks", "four": "small-language", "five": "since-when"}

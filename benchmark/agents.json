@@ -1,33 +1,51 @@
 {
  "chuck": {
-  "name": "Chuck", "needs": "chuck", "browser": true,
-  "first": "chuck run --full {ask}", "more": "chuck continue --full {ask}",
+  "name": "Chuck",
+  "needs": "chuck",
+  "browser": true,
+  "first": "chuck run --full --json {ask}",
+  "more": "chuck continue --full --json {ask}",
   "env": {"XDG_DATA_HOME": "{home}/data"},
   "note": "What it remembers goes into a folder of the test, not into yours."
  },
  "claude": {
-  "name": "Claude Code", "needs": "claude", "browser": false,
-  "first": "claude -p {ask} --dangerously-skip-permissions", "more": "claude -c -p {ask} --dangerously-skip-permissions",
+  "name": "Claude Code",
+  "needs": "claude",
+  "browser": false,
+  "first": "claude -p {ask} --output-format stream-json --verbose --dangerously-skip-permissions",
+  "more": "claude -c -p {ask} --output-format stream-json --verbose --dangerously-skip-permissions",
   "note": "For the rooms it needs a browser tool, such as the Playwright MCP server."
  },
  "codex": {
-  "name": "Codex", "needs": "codex", "browser": false,
-  "first": "codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {ask}", "more": "codex exec resume --last --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {ask}",
+  "name": "Codex",
+  "needs": "codex",
+  "browser": false,
+  "first": "codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {ask}",
+  "more": "codex exec --json resume --last --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {ask}",
   "note": "For the rooms it needs a browser tool, such as the Playwright MCP server."
  },
  "gemini": {
-  "name": "Gemini CLI", "needs": "gemini", "browser": false,
-  "first": "gemini --yolo --skip-trust -p {ask}", "more": "gemini --yolo --skip-trust --resume latest -p {ask}",
+  "name": "Gemini CLI",
+  "needs": "gemini",
+  "browser": false,
+  "first": "gemini --output-format stream-json --yolo --skip-trust -p {ask}",
+  "more": "gemini --output-format stream-json --yolo --skip-trust --resume latest -p {ask}",
   "note": "For the rooms it needs a browser tool, such as the Playwright MCP server."
  },
  "qwen": {
-  "name": "Qwen Code", "needs": "qwen", "browser": false,
-  "first": "qwen --yolo {ask}", "more": "qwen --yolo --continue {ask}",
+  "name": "Qwen Code",
+  "needs": "qwen",
+  "browser": false,
+  "first": "qwen --output-format stream-json --yolo {ask}",
+  "more": "qwen --output-format stream-json --yolo --continue {ask}",
   "note": "For the rooms it needs a browser tool, such as the Playwright MCP server."
  },
  "opencode": {
-  "name": "OpenCode", "needs": "opencode", "browser": false,
-  "first": "opencode run {ask}", "more": "opencode run --continue {ask}",
+  "name": "OpenCode",
+  "needs": "opencode",
+  "browser": false,
+  "first": "opencode run --format json {ask}",
+  "more": "opencode run --format json --continue {ask}",
   "note": "For the rooms it needs a browser tool, such as the Playwright MCP server."
  }
 }

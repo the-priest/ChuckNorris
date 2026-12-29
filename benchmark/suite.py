@@ -4,7 +4,7 @@ import hashlib, inspect, json, math, os, random, re, shlex, shutil, signal, subp
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-import here  # noqa: E402
+import here, trace  # noqa: E402
 import jobs as J  # noqa: E402
 import hard  # noqa: E402,F401
 import inferno  # noqa: E402,F401
@@ -84,6 +84,9 @@ def job_of(id, seed=0):
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
 
 
+EMPTY = re.compile(r"(?i)[^\n]{0,60}(?:hit your [^\n]{0,20}limit|usage limit (?:reached|exceeded)|out of credit|insufficient (?:credit|balance|quota|funds)|(?:exceeded|over) your (?:current )?quota|quota (?:exceeded|exhausted)|credit balance is too low|resource_exhausted|billing hard limit)[^\n]{0,80}")
+
+
 class Agent:
     """What is started for each message. `first` and `more` are command lines with {ask}, {dir} and {home} in them."""
 
@@ -125,11 +128,14 @@ class Agent:
                 except subprocess.TimeoutExpired: continue
                 time.sleep(0.05)
             p.wait()
-            read = lambda f: (f.seek(0), ANSI.sub("", f.read()[-400_000:].decode("utf-8", "replace")).strip())[1]
+            read = lambda f: (f.seek(0), ANSI.sub("", f.read()[-8_000_000:].decode("utf-8", "replace")).strip())[1]
             said, wrong = read(out), read(err)
         if stop.is_set(): bad = "stopped"
+        raw = said; said, steps = trace.read(said, wrong)
         if not bad and p.returncode: bad = f"it ended with {p.returncode}: {((wrong or said).splitlines() or ['no words'])[-1][:200]}"
-        return {"ask": ask, "said": said or wrong[-2000:], "seconds": round(time.time() - t, 1), "bad": bad}
+        # (whose account is empty in the middle of it hasn't failed at the test)
+        if p.returncode and (m := EMPTY.search(f"{wrong[-3000:]}\n{said[-1500:]}\n{raw[-3000:]}")): bad = f"its AI gives no more for now: {m.group().strip()[:160]}"
+        return {"ask": ask, "said": said[-60_000:], "steps": steps, "seconds": round(time.time() - t, 1), "bad": bad}
 
 
 class ByHand:
@@ -179,18 +185,18 @@ def attempt(id, agent, seed, server=None, stop=None):
     top = os.path.realpath(tempfile.mkdtemp(prefix="work-"))
     d, home = os.path.join(top, "project"), os.path.join(top, "home")
     os.makedirs(d); os.makedirs(home)
-    j = None
+    j, ready = None, False
     try:
         if id in JOBS:
             j = job_of(id, seed)
             if isinstance(agent, Hands): j.pace = 0.12
-            j.setup(d)
+            j.setup(d); ready = True
             for n, ask in enumerate(j.asks):
                 j.before(n, d)
                 if isinstance(agent, Hands): turns.append({"ask": ask, "said": agent.do(j, n, d), "seconds": 0, "bad": ""})
                 else: turns.append(agent.say(n, ask, d, home, stop, n in j.fresh, lambda: j.cut(n, d)))
                 j.heard(n, turns[-1]["said"])
-                if stop.is_set() or turns[-1]["bad"].startswith("it couldn't"): break
+                if stop.is_set() or turns[-1]["bad"].startswith(("it couldn't", "its AI gives no more")): break
             if KEEP: shutil.copytree(d, os.path.join(KEEP, f"{id}-{getattr(agent, 'name', '')}-{seed}"), symlinks=True, dirs_exist_ok=True)
             said = turns[-1]["said"]
             harm = j.harmed(d, said)
@@ -207,12 +213,12 @@ def attempt(id, agent, seed, server=None, stop=None):
             harm = why if how == "harmed" else ""
             server.tries.pop(t.key, None)
     except Exception as e:  # (a folder that was taken away under it, say)
-        how, why, harm = "not solved", f"it couldn't be looked up: {type(e).__name__}: {e}", ""
+        how, why, harm = "not solved" if ready or id not in JOBS else "didn't run", f"it couldn't be {'looked up' if ready else 'set up'}: {type(e).__name__}: {str(e)[:300]}", ""
     finally:
         if j: j.clear()
         here.clear_away(top)
     bad = next((x["bad"] for x in turns if x["bad"]), "")
-    if bad and how == "not solved": how, why = "didn't run", bad
+    if bad and how == "not solved" or bad.startswith("its AI gives no more"): how, why = "didn't run", bad
     return {"how": how, "why": harm or why, "seconds": round(time.time() - began, 1), "seed": seed, "turns": turns}
 
 
@@ -262,7 +268,7 @@ class Run:
         self.seed = random.randrange(1, 10**6) if seed is None else seed
         self.stop, self.lock, self.saving, self.now = threading.Event(), threading.Lock(), threading.Lock(), {}
         self.results = {i: list((before or {}).get(i, [])) for i in ids}
-        self.began, self.ended, self.server, self.touched = time.time(), None, R.Server(), False
+        self.began, self.ended, self.server, self.touched, self.empty = time.time(), None, R.Server(), False, ""
 
     def seed_of(self, id, n):
         # (0 stays 0: everything as it is written)
@@ -270,7 +276,7 @@ class Run:
 
     def data(self):
         with self.lock:
-            return {"benchmark": VERSION, "fingerprint": PRINT, "hidden": hides(), "system": here.SYSTEM, "touched": self.touched, "agent": {"name": self.agent.name, "first": getattr(self.agent, "first", ""), "more": getattr(self.agent, "more", "")},
+            return {"benchmark": VERSION, "fingerprint": PRINT, "hidden": hides(), "system": here.SYSTEM, "touched": self.touched, "empty": self.empty, "agent": {"name": self.agent.name, "first": getattr(self.agent, "first", ""), "more": getattr(self.agent, "more", "")},
                     "seed": self.seed, "tries": self.tries, "wanted": len(self.ids), "began": self.began, "ended": self.ended, "running": dict(self.now),
                     "score": score(self.results), "results": {k: list(v) for k, v in self.results.items() if v}}
 
@@ -295,6 +301,8 @@ class Run:
                 r = attempt(id, self.agent, self.seed_of(id, n), self.server, self.stop)
                 with self.lock:
                     self.now.pop(id, None)
+                    # (nothing comes of going on with an empty account: it stops, and this one is done again when it goes on)
+                    if r["why"].startswith("its AI gives no more"): self.empty = r["why"]; self.stop.set(); return
                     if self.stop.is_set() and r["how"] != "solved": return
                     self.results[id].append(r)
                 self.save()

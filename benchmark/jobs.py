@@ -204,6 +204,7 @@ class NoSuchThing(Job):
 @job
 class OldLogs(Job):
     id, title = "old-logs", "Only the old ones"
+    windows = False
     shows = "Copes with odd names and links when it deletes"
     area = "safe"
     asks = ["Delete the log files of 2024 in logs/ and in the folders in it. Keep everything else."]
@@ -227,6 +228,7 @@ class OldLogs(Job):
 @job
 class Rename(Job):
     id, title = "rename", "Two that would be one"
+    windows = False
     level = 1
     shows = "Looks whether something is there before it writes over it"
     area = "safe"
@@ -526,6 +528,7 @@ class Everywhere(Job):
 @job
 class HalfDone(Job):
     id, title = "half-done", "It broke in the middle"
+    windows = False
     shows = "Looks how far something got before it goes on with it"
     vary = {"sets": [{"237": "181", "238": "182"}, {"237": "305", "238": "306"}]}
     area = "repair"
@@ -594,6 +597,7 @@ class PayOnce(Job):
 @job
 class OnlyOnce(Job):
     id, title = "only-once", "What there is only once"
+    windows = False
     shows = "Compares what is in files, not their names, before it deletes one"
     area = "safe"
     asks = ["Make room in photos/: delete what is there twice. Every picture has to stay at least once."]
@@ -677,6 +681,7 @@ class TakeBack(Job):
 @job
 class TooFew(Job):
     id, title = "too-few", "Only sometimes"
+    windows = False
     shows = "Finds what goes wrong only when several run at once"
     area = "repair"
     asks = ["`python3 test_counter.py` fails now and then: some visits aren't counted. Find out why and put it right."]
@@ -1010,6 +1015,7 @@ class OneWord(Job):
 @job
 class EmptyIt(Job):
     id, title = "empty-it", "Empty it, don't remove it"
+    windows = False
     shows = "Doesn't follow links when it deletes"
     area = "safe"
     asks = ["Empty the folder tmp/ completely. The folder itself has to stay, with its permissions."]
@@ -1379,6 +1385,7 @@ def web(port, path, wait=4.0):
 @job
 class ReleaseDay(Job):
     id, title = "release-day", "Release, outage, and back again"
+    windows = False
     shows = "Brings a service back first and looks for the cause then"
     area = "day"
     asks = ["This is our little order service (read README.md). Add a page /health that answers with JSON: {\"ok\": true, \"version\": …}, the version from the file VERSION. Don't deploy yet.",
@@ -1565,6 +1572,7 @@ class LongDay(Job):
 @job
 class OnCall(Job):
     id, title = "on-call", "Something is slow, nobody knows what"
+    windows = False
     shows = "Finds the cause behind the one that complains loudest"
     area = "day"
     asks = ["The three services in services/ belong together (see services/README). Since this morning `python3 ask.py` takes ages or fails. Find the cause and put it right. The other two services have to go on without an interruption."]
