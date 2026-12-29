@@ -9,6 +9,7 @@ mod cost;
 mod devices;
 mod edit;
 mod job;
+mod json;
 mod look;
 mod mcp;
 mod moving;
@@ -55,6 +56,7 @@ JOBS
     --effort LEVEL             how hard it thinks this time: auto, off, low, medium, high, max
     --max-usd N                the most this job may spend
     -v, --verbose              show every command's output
+    --json                     every step as a line of JSON, for a program that reads along; the last is the result
   chuck ask \"a question\"       an answer; nothing is changed
   chuck continue [\"and now…\"]  go on with the last conversation in this folder, or with a job that stopped
   chuck diff [-C DIR] [N]      what the last job changed in a folder, line by line

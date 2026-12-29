@@ -143,6 +143,12 @@ fn mouse(page: &mut Page, kind: &str, at: (f64, f64), button: &str, clicks: u32)
     page.call("Input.dispatchMouseEvent", json!({"type": kind, "x": at.0, "y": at.1, "button": button, "buttons": held, "clickCount": clicks, "modifiers": page.held}), SHORT).map(|_| ())
 }
 
+/// A click at a place and not on something with a name: where?
+pub(super) fn into_the_picture(line: &str) -> Option<(f64, f64)> {
+    let (verb, at) = line.trim().split_once(char::is_whitespace)?;
+    ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click"].iter().any(|v| verb.eq_ignore_ascii_case(v)).then(|| point(at)).flatten()
+}
+
 /// The mouse goes there and clicks. What there is to say about it comes back.
 fn click(page: &mut Page, target: &str, button: &str, clicks: u32) -> Result<String, String> {
     if let Some(at) = point(target) {

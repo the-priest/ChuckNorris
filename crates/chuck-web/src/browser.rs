@@ -21,6 +21,7 @@
 //! network at all.
 
 mod act;
+mod moved;
 mod page;
 
 use crate::{html, public_address, Proxy};
@@ -935,6 +936,8 @@ pub struct Session {
     downloads: Option<PathBuf>,
     /// The links in closed menus, as last told.
     hidden: Vec<String>,
+    /// The picture the one at the other end has seen last.
+    seen: Option<Vec<u8>>,
     // (last: the page's connection closes before the browser is ended)
     browser: Browser,
 }
@@ -979,7 +982,7 @@ impl Session {
         }
         let _ = page.call("Browser.setDownloadBehavior", down, SHORT);
         let kept = browser.kept.is_some();
-        Ok(Session { page, exe: exe.clone(), shown: o.show, kept, downloads: o.downloads.clone(), hidden: Vec::new(), browser })
+        Ok(Session { page, exe: exe.clone(), shown: o.show, kept, downloads: o.downloads.clone(), hidden: Vec::new(), seen: None, browser })
     }
 
     pub fn shown(&self) -> bool {
@@ -1051,6 +1054,7 @@ impl Session {
         // (what is typed after a click that failed would land wherever the cursor happens to be, and a form with a box that
         // couldn't be unticked would be sent with it: after a step that failed only looking goes on)
         let mut lost: Option<String> = None;
+        let mut untouched = url.is_none();
         for raw in actions.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
             if Instant::now() >= deadline {
                 steps.push(format!("{raw}: skipped (time limit)"));
@@ -1077,6 +1081,15 @@ impl Session {
             let does = o.elements > 0 && ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click", "press", "key", "type", "select", "choose", "check", "tick", "uncheck", "untick", "drag", "hover", "upload", "fill"]
                 .iter().any(|v| unheld(raw).split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
             if does { let _ = self.page.js(None, "mark()"); }
+            // a click into the picture goes to what was seen there, or nowhere (after something it did itself it knows of the change)
+            let own = untouched;
+            untouched &= matches!(verb.as_str(), "wait" | "read" | "dialog");
+            if own && o.elements > 0 && act::into_the_picture(raw).is_some_and(|at| self.moved_on(at)) {
+                steps.push(format!("{raw}: NOT DONE. Since the picture you saw, something else has come to that place: the page moves by itself. The picture at the end is how it is \
+                    now: go on from there at once, with several steps in one go; or first find what stays put (a search, a filter, a keyboard way)"));
+                lost = Some(raw.to_string());
+                continue;
+            }
             let r = self.act(raw, o, &mut wrote, asked);
             if r.as_ref().is_err_and(|e| e == "stopped") {
                 return Err("stopped".into());
@@ -1115,6 +1128,7 @@ impl Session {
         } else {
             None
         };
+        self.seen = shot.clone().or_else(|| looks.last().cloned());
         let mut list = if o.elements == 0 { page::Listing::default() } else { page.list(o.elements) };
         if url_changed || list.hidden != self.hidden {
             self.hidden = list.hidden.clone();
@@ -1137,6 +1151,16 @@ impl Session {
         Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot, looks,
                     status, ms: t0.elapsed().as_millis() as u64, size, engine: engine_name(&self.exe), elements: list.lines,
                     all_elements: list.all, hidden: list.hidden, tabs, downloaded, wrote, kept: self.kept })
+    }
+
+    /// Is something else at that place than in the picture that was seen? (Not where it is always in motion: a game, a film.)
+    fn moved_on(&mut self, at: (f64, f64)) -> bool {
+        let Some(was) = self.seen.as_deref().and_then(moved::Grey::of) else { return false };
+        let shown = self.shown;
+        let mut now = || picture(&mut self.page, shown).as_deref().and_then(moved::Grey::of);
+        let Some(a) = now().filter(|a| moved::another(&was, a, at)) else { return false };
+        std::thread::sleep(Duration::from_millis(90));
+        !now().is_some_and(|b| moved::in_motion(&a, &b, at))
     }
 
     /// What came of an action: another page, a window, new words; or nothing at all.

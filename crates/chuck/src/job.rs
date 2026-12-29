@@ -89,6 +89,8 @@ pub struct RunArgs {
     pub dir: PathBuf,
     pub max_usd: Option<f64>,
     pub verbose: bool,
+    /// Each step as a line of JSON (`--json`).
+    pub json: bool,
     /// This job's access, whatever the folder's is (`--full`, `--no-limits`, `--ask`, `--look`).
     pub access: Option<Access>,
     /// How hard it thinks this time (`--effort max`).
@@ -100,7 +102,7 @@ pub struct RunArgs {
 }
 
 pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> {
-    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, access: None, effort: None, plan: false, images: Vec::new(), task: String::new() };
+    let mut a = RunArgs { dir: PathBuf::from("."), max_usd: None, verbose: false, json: false, access: None, effort: None, plan: false, images: Vec::new(), task: String::new() };
     let mut words = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -131,6 +133,7 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
                 a.images.push(p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?);
             }
             "-v" | "--verbose" => a.verbose = true,
+            "--json" => a.json = true,
             "-y" | "--full" => a.access = Some(Access::Full),
             "--no-limits" => a.access = Some(Access::NoLimits),
             "--ask" => a.access = Some(Access::Guarded),
@@ -157,6 +160,7 @@ struct Session {
     folder: PathBuf,
     max_usd: Option<f64>,
     verbose: bool,
+    json: bool,
     access: Option<Access>,
     effort: Option<setup::Thinking>,
     /// What is asked is planned first, and done when the user says yes.
@@ -196,7 +200,7 @@ impl Session {
         watch_signals();
         let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
-        Session { folder, max_usd: a.max_usd, verbose: a.verbose, access: a.access, effort: a.effort, plan_first: a.plan, plan: None, history: Vec::new(), unheard: None, keys,
+        Session { folder, max_usd: a.max_usd, verbose: a.verbose, json: a.json, access: a.access, effort: a.effort, plan_first: a.plan, plan: None, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
                   lsp: Arc::new(setup::lsp(&s)), chat, stopped: false, paused: None, undo: None, begun: now(), told: String::new(),
                   // somebody at the terminal: a server it starts is there for them to open
@@ -286,7 +290,7 @@ impl Session {
         let worker = std::thread::spawn(move || rt.run(job));
 
         // (its output goes to a file or another program: that gets the answer, and whoever watches sees the steps)
-        let plain = !self.chat && !std::io::stdout().is_terminal();
+        let plain = !self.chat && (self.json || !std::io::stdout().is_terminal());
         let color = look::style().color;
         // (what is printed goes above the line being typed)
         let out: Box<dyn Write> = match &self.keys {
@@ -306,6 +310,7 @@ impl Session {
             None => println!("{t}"),
         };
         let mut now = term::Now::default();
+        let mut lines = crate::json::Lines::default();
         // (kept after each step: should the program be killed, `chuck continue` knows how far it was)
         let mut live = chuck_runtime::front::Live::default();
         let so_far = |live: &chuck_runtime::front::Live| {
@@ -332,7 +337,11 @@ impl Session {
             if let (Some(k), Event::Said { .. } | Event::Action { .. } | Event::Finished(_)) = (&self.keys, &e) {
                 k.goes_on();
             }
-            view.show(&e);
+            if self.json {
+                lines.of(&e).iter().for_each(|l| println!("{l}"));
+            } else {
+                view.show(&e);
+            }
             match (&e, &self.keys) {
                 (Event::Ask { question, options, .. }, Some(k)) => {
                     k.about(question, options);
@@ -367,7 +376,9 @@ impl Session {
         if !self.chat && self.programs.running().is_empty() {
             chuck_tools::kill_all();
         }
-        if plain {
+        if self.json {
+            println!("{}", lines.end(&report.outcome));
+        } else if plain {
             // the answer, and nothing but the answer
             match &report.outcome {
                 Outcome::Done { summary: t } | Outcome::Answered { text: t } => println!("{}", t.trim()),

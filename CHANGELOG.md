@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.36.0
+
+- **A click into a picture goes to what he saw there, or nowhere.** Between looking at a page and clicking lies a whole thought: a list has moved on by a line meanwhile, a window has come up. Until now the click went to whatever was there by then, and in a mail program that was another mail. Now he sees that it has changed, and looks again.
+- **`chuck run --json`**: every thought, word, step and result as a line of JSON, for a program that reads along. The last line is the result.
+- **The benchmark goes on Windows**, with Python and Git for Windows. It **finds the AI agents on a computer by itself**, and finds out how one is started that nobody has heard of; for one that is only a window, a person hands it the tasks. Its report shows **everything the agent thought, said, did and got back** for each test, to look at and to download. When the AI's limit is reached in the middle, it stops and goes on later.
+
 ## 19.35.1
 
 - His instructions are shorter again, so that a very long conversation keeps its room.

@@ -83,6 +83,8 @@ fn serve() -> u16 {
                     "/pay" => PAY.into(),
                     "/today" => TODAY.into(),
                     // its button is drawn anew a hundred times a second, and one that does its work at the press and is another one then
+                    // a list that moves on by a line when it is told to, and beside it something that never stands still
+                    "/moves" => "<title>-</title><style>body{margin:0}canvas{display:block}</style><canvas id=c width=800 height=300></canvas><script>const x = document.getElementById('c').getContext('2d'); let l = ['Marta Weiss: the photos', 'Ana Kos: about Friday', 'Otto: see you there', 'Bank: your statement'], t = 0; const draw = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 300); x.fillStyle = '#111'; x.font = '18px sans-serif'; l.forEach((n, i) => x.fillText(n, 20, 41 + i * 40)); t++; for (let i = 0; i < 40; i++) x.fillRect(310 + (i * 37 + t * 23) % 190, 60 + (i * 11 + t * 7) % 30, 9, 9); requestAnimationFrame(draw); }; draw(); window.later = () => setTimeout(() => { l.unshift('Zora Lind: a new mail for you'); l = [l[1], l[0], ...l.slice(2)]; }, 400); document.getElementById('c').onclick = e => { document.title = 'got ' + (e.offsetX > 300 ? 'game' : l[Math.floor((e.offsetY - 15) / 40)].split(':')[0]); };</script>".into(),
                     "/anew" => "<title>0</title><div id=l></div><div id=o><button>Open</button></div><p id=s></p><script>let n = 0, m = 0; const draw = () => { document.getElementById('l').innerHTML = '<button onclick=\"document.title = ++n\">Count</button>'; }; draw(); setInterval(draw, 9); const o = document.getElementById('o'); o.onmousedown = () => { m++; o.innerHTML = '<button>Open</button>'; document.getElementById('s').textContent = 'opened ' + m; };</script>".into(),
                     "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
                     "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
@@ -212,6 +214,27 @@ fn things_are_dragged_and_files_given() {
     assert!(r.steps[5].contains("\"a.png\"") && r.steps[7].contains("\"b c.png\"") && r.steps[9].contains("\"a.png+a.png\"") && r.steps[10].contains("no such file"), "{all}");
     let (r, all) = go(&mut s, &o, None, &["drag 1"]);
     assert!(r.steps[0].contains("say what to drag and where"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Between the picture he saw and his click a list moved on by a line: the click doesn't go to another line. In a game, where all of
+/// it moves all the time, it goes where he says.
+#[test]
+fn a_click_into_a_picture_goes_to_what_was_seen_there_or_nowhere() {
+    let d = folder("moves");
+    let Some((mut s, mut o, url)) = open(&d) else { return };
+    o.screenshot = true;
+    go(&mut s, &o, Some(&format!("{url}moves")), &["wait 50"]);
+    let (_, all) = go(&mut s, &o, None, &["click 100,75", "eval document.title"]);
+    assert!(all.contains("got Ana Kos"), "nothing has moved: {all}");
+    go(&mut s, &o, None, &["eval later()", "look"]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (_, all) = go(&mut s, &o, None, &["click 100,75", "press Delete", "eval document.title"]);
+    assert!(all.contains("something else has come to that place") && all.contains("press Delete: NOT DONE") && all.contains("got Ana Kos"), "{all}");
+    let (_, all) = go(&mut s, &o, None, &["click 100,75", "eval document.title"]);
+    assert!(all.contains("got Zora Lind"), "seen anew, it goes there: {all}");
+    let (_, all) = go(&mut s, &o, None, &["click 400,75", "eval document.title"]);
+    assert!(all.contains("got game"), "what is always in motion: {all}");
     let _ = std::fs::remove_dir_all(&d);
 }
 
