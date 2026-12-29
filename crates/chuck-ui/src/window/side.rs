@@ -67,16 +67,17 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
             Some(Mark::Paused) => "\nNot finished yet. Open it and press Keep going",
             None => "",
         };
-        if let Some(m) = mark.filter(|m| *m != Mark::Paused) {
+        let t = gtk::Label::builder().label(&*crate::shown(&crate::sentence(&l.title))).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
+        t.add_css_class("chat-title");
+        col.append(&t);
+        // (how it stands is on the right: the titles are one straight line)
+        if let Some(m) = mark.filter(|m| !matches!(m, Mark::Paused | Mark::Asks)) {
             let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             dot.set_valign(gtk::Align::Center);
             dot.add_css_class("chat-dot");
-            dot.add_css_class(match m { Mark::Works | Mark::Elsewhere => "dot-works", Mark::Asks => "dot-asks", _ => "dot-new" });
+            dot.add_css_class(if m == Mark::New { "dot-new" } else { "dot-works" });
             col.append(&dot);
         }
-        let t = gtk::Label::builder().label(&*crate::shown(&l.title)).xalign(0.0).ellipsize(pango::EllipsizeMode::End).hexpand(true).build();
-        t.add_css_class("chat-title");
-        col.append(&t);
         let place = if l.folder.is_empty() || Path::new(&l.folder) == home { "This computer".to_string() } else {
             Path::new(&l.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| l.folder.clone())
         };
@@ -88,12 +89,6 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
         if mark == Some(Mark::Paused) {
             let m = label("paused", &["chat-paused"]);
             m.set_wrap(false);
-            col.append(&m);
-        }
-        // (where it was only says something when it was a project)
-        if place != "This computer" && !matches!(mark, Some(Mark::Asks | Mark::Paused)) {
-            let m = crate::icons::image("folder");
-            m.add_css_class("chat-meta");
             col.append(&m);
         }
         open.set_child(Some(&col));
@@ -166,6 +161,18 @@ pub(super) fn refresh_chats(st: &State, shared: &Shared) {
 /// The conversations in the list, as they stand there.
 fn listed(words: &str) -> impl Iterator<Item = chat::Listed> + '_ {
     chat::list(400).into_iter().filter(|l| l.matches(words)).take(120)
+}
+
+/// All of them but the open one, for what finds anything.
+pub(super) fn as_found(shared: &Shared) -> Vec<crate::palette::Item> {
+    let (here, home) = (shared.borrow().file.clone(), chuck_sandbox::jail::home());
+    listed("").filter(|l| l.path != here).map(|l| {
+        let at = Path::new(&l.folder).file_name().filter(|_| Path::new(&l.folder) != home).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let when = if at.is_empty() { chat::ago(l.modified) } else { format!("{} · {}", crate::shown(&at), chat::ago(l.modified)) };
+        let sh = shared.clone();
+        crate::palette::Item { title: crate::shown(&crate::sentence(&l.title)).into_owned(), group: "Conversations", keywords: at, shortcut: "", when,
+                               run: Box::new(move || open_chat(&sh, &l)) }
+    }).collect()
 }
 
 /// The one above the one that is open, or below it.

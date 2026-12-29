@@ -86,32 +86,32 @@ fn main() {
         let is_open = |what: &str| open().is_some_and(|o| o.contains(what));
         let go = match step {
             // down the list and up again, and no further than it goes
-            0 => says("the bread recipe") && in_the_box() && open().is_none() && {
+            0 => says("The bread recipe") && in_the_box() && open().is_none() && {
                 key(gdk::Key::Up, ALT); // (nothing is above a new one)
                 key(gdk::Key::Down, ALT);
                 true
             },
-            1 => is_open("the bread recipe") && { key(gdk::Key::Down, ALT); true },
-            2 => is_open("the broken printer") && { key(gdk::Key::Down, ALT); true },
-            3 => is_open("the holiday photos") && { key(gdk::Key::Down, ALT); true },
-            4 => is_open("the holiday photos") && { key(gdk::Key::Up, ALT); true },
+            1 => is_open("The bread recipe") && { key(gdk::Key::Down, ALT); true },
+            2 => is_open("The broken printer") && { key(gdk::Key::Down, ALT); true },
+            3 => is_open("The holiday photos") && { key(gdk::Key::Down, ALT); true },
+            4 => is_open("The holiday photos") && { key(gdk::Key::Up, ALT); true },
             // a new one
-            5 => is_open("the broken printer") && { key(gdk::Key::n, CTRL); true },
+            5 => is_open("The broken printer") && { key(gdk::Key::n, CTRL); true },
             // found: a word of it, and Enter
             6 => open().is_none() && { key(gdk::Key::f, CTRL); true },
             7 => field().is_some_and(|f| typing_in(&f)) && { field().unwrap().set_text("holi"); true },
-            8 => !says("the bread recipe") && says("the holiday photos") && { field().unwrap().emit_activate(); true },
-            9 => is_open("the holiday photos") && in_the_box() && says("the bread recipe") && field().is_some_and(|f| f.text().is_empty()) && {
+            8 => !says("The bread recipe") && says("The holiday photos") && { field().unwrap().emit_activate(); true },
+            9 => is_open("The holiday photos") && in_the_box() && says("The bread recipe") && field().is_some_and(|f| f.text().is_empty()) && {
                 // Esc leaves it, and what was looked for with it; the arrow goes into the list
                 key(gdk::Key::f, CTRL);
                 field().unwrap().set_text("printer");
                 true
             },
-            10 => !says("the bread recipe") && { field().unwrap().emit_by_name::<()>("stop-search", &[]); true },
-            11 => says("the bread recipe") && in_the_box() && { key(gdk::Key::f, CTRL); press(field().unwrap().upcast_ref(), gdk::Key::Down, NONE); true },
+            10 => !says("The bread recipe") && { field().unwrap().emit_by_name::<()>("stop-search", &[]); true },
+            11 => says("The bread recipe") && in_the_box() && { key(gdk::Key::f, CTRL); press(field().unwrap().upcast_ref(), gdk::Key::Down, NONE); true },
             12 => {
                 let at = gtk::prelude::GtkWindowExt::focus(&root().unwrap()).unwrap();
-                assert!(at.has_css_class("chat-open") && words(&at).contains("the bread recipe"), "{}", words(&at));
+                assert!(at.has_css_class("chat-open") && words(&at).contains("The bread recipe"), "{}", words(&at));
                 // the sides go and come; looking for something brings the left one back
                 key(gdk::Key::F9, NONE);
                 true
@@ -141,11 +141,13 @@ fn main() {
                 true
             },
             21 => dialog().is_none() && { key(gdk::Key::k, CTRL); true },
-            22 => dialog().is_some_and(|d| d.title() == "Commands") && {
+            22 => dialog().is_some_and(|d| d.title() == "Commands")
+                // (the earlier conversations are found there too)
+                && on().iter().filter(|w| w.is::<gtk::ListBoxRow>()).map(words).any(|w| w.contains("The bread recipe")) && {
                 // each command has a picture of its own, and the keys it names are real ones
                 let bare: Vec<String> = on().iter().filter(|w| w.is::<gtk::ListBoxRow>()).map(words).filter(|w| w.contains("(chuck-right)")).collect();
                 assert!(bare.is_empty(), "no picture for {bare:?}");
-                // (Esc while it is still opening: the keyboard is in the window yet, and nothing that works is stopped)
+                // (Esc right away: nothing that works is stopped)
                 key(gdk::Key::Escape, NONE);
                 true
             },

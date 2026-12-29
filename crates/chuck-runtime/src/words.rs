@@ -353,7 +353,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         "screen" => d("computer", "Used the screen:", summary, ""),
         "skill" if first == "save" => d("book", either("Wrote down how to", "Couldn't write down how to"), rest, ""),
         "skill" if matches!(first, "find" | "list") => d("book", "Looked for a skill", rest, ""),
-        "skill" => d("book", either("Read the skill", "Found no skill"), first, rest),
+        "skill" => d("book", either("Read the skill", "Found no skill"), crate::skills::title(first), rest),
         "draw" => d("brush", "Drew", if ok && !summary.is_empty() { summary.trim_start_matches("made ") } else { arg }, if ok { "" } else { summary }),
         "secret" => d("key", either("Got", "Wasn't given"), arg, ""),
         "think" => d("spark", "Thought it over", "", ""),
@@ -543,6 +543,7 @@ mod tests {
         assert_eq!(did("plan", "done 1,2", true, "the page; the look — 2 of 4").what, "the page; the look");
         assert_eq!(did("read", "a.js", true, "a.js (1240 lines)").result, "1,240 lines");
         assert_eq!(did("read", "pay.xlsx", true, "pay.xlsx (6 lines)").result, "", "a sheet has no lines");
+        assert_eq!((did("skill", "game-dev", true, "").what, did("skill", "my-own", true, "").what), ("Making games".to_string(), "my-own".to_string()));
         assert_eq!(did("read", "a.js:3-9", true, "a.js (lines 3-9 of 1240)").result, "");
     }
 

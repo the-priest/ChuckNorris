@@ -13,10 +13,12 @@ pub struct Item {
     pub group: &'static str,
     pub keywords: String,
     pub shortcut: &'static str,
+    /// A conversation: how long ago it was ("": something else).
+    pub when: String,
     pub run: Box<dyn Fn()>,
 }
 
-pub const GROUPS: &[&str] = &["Chat", "Computer", "Project", "Voice", "View", "Settings", "Skills"];
+pub const GROUPS: &[&str] = &["Conversations", "Chat", "Computer", "Project", "Voice", "View", "Settings", "Skills"];
 
 /// How well `query` matches: 0 (not at all) to about 1000.
 pub fn score(query: &str, title: &str, group: &str, keywords: &str) -> i64 {
@@ -60,11 +62,20 @@ pub fn score(query: &str, title: &str, group: &str, keywords: &str) -> i64 {
 pub fn rank<K: AsRef<str>>(items: &[(String, &str, K)], query: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         let mut all: Vec<usize> = (0..items.len()).collect();
+        // (the last ones, to go back and forth: the others are found by typing)
+        let mut talks = 0;
+        all.retain(|&i| items[i].1 != "Conversations" || { talks += 1; talks <= 5 });
         all.sort_by_key(|&i| (GROUPS.iter().position(|g| *g == items[i].1).unwrap_or(GROUPS.len()), i));
         return all;
     }
     let mut hits: Vec<(i64, usize)> = items.iter().enumerate()
         .map(|(i, (t, g, k))| (score(query, t, g, k.as_ref()), i)).filter(|(s, _)| *s > 0).collect();
+    // (letters that merely appear in order are a guess: only where nothing has the word)
+    if hits.iter().any(|h| h.0 > 400) {
+        hits.retain(|h| h.0 > 400);
+    }
+    // (of two that fit as well: a command, then a conversation, then a skill)
+    hits.iter_mut().for_each(|h| h.0 -= match items[h.1].1 { "Skills" => 250, "Conversations" => 100, _ => 0 });
     hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     hits.into_iter().map(|(_, i)| i).collect()
 }
@@ -74,9 +85,13 @@ fn icon(i: &Item) -> &'static str {
     let named = [("New conv", "new"), ("Find a conv", "search"), ("Give this", "pencil"), ("All settings", "settings"), ("Stop", "stop"), ("Keep going", "play"), ("Save", "page"), ("Check this", "pulse"), ("Fix", "wrench"), ("Connect a phone", "phone"), ("What Chuck may", "shield"),
                  ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
                  ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
-                 ("What was spent", "list"), ("Does everything", "check"), ("Try the AI", "pulse"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send")];
+                 ("What was spent", "list"), ("Does everything", "check"), ("Try the AI", "pulse"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send"),
+                 ("Plan first", "plan"), ("Go on in a copy", "branch"), ("How hard", "flag"), ("A second AI", "people"), ("Skills", "book"), ("Take Chuck", "expand"), ("Bring in", "save")];
     if i.group == "Skills" {
         return "book";
+    }
+    if i.group == "Conversations" {
+        return "chat";
     }
     named.iter().find(|n| i.title.starts_with(n.0)).map_or("right", |n| n.1)
 }
@@ -86,7 +101,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
     let dialog = adw::Dialog::builder().title("Commands").content_width(600).content_height(480).build();
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
     col.add_css_class("palette");
-    let entry = gtk::SearchEntry::builder().placeholder_text("What do you want to do?").hexpand(true).build();
+    let entry = gtk::SearchEntry::builder().placeholder_text("A conversation, a command, a setting").hexpand(true).build();
     entry.add_css_class("palette-entry");
     col.append(&entry);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
@@ -121,9 +136,9 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
             let mut group = "";
             for i in &order {
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-                let (pic, title, key, of) = match i.map(|i| &items[i]) {
-                    Some(it) => (icon(it), it.title.clone(), it.shortcut, it.group),
-                    None => ("send", format!("Ask Chuck: {}", crate::shown(q.trim())), "", ""),
+                let (pic, title, key, of, when) = match i.map(|i| &items[i]) {
+                    Some(it) => (icon(it), it.title.clone(), it.shortcut, it.group, it.when.as_str()),
+                    None => ("send", format!("Ask Chuck: {}", crate::shown(q.trim())), "", "", ""),
                 };
                 row.append(&crate::icons::image(pic));
                 let t = words(&title, "palette-title");
@@ -131,6 +146,8 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
                 row.append(&t);
                 if !key.is_empty() {
                     row.append(&words(key, "key"));
+                } else if !when.is_empty() {
+                    row.append(&words(when, "palette-group"));
                 } else if !q.trim().is_empty() {
                     row.append(&words(of, "palette-group"));
                 }
@@ -231,6 +248,12 @@ mod tests {
         assert_eq!(rank(&items, "nwc")[0], 0, "letters in order");
         assert!(rank(&items, "zzz").is_empty());
         assert_eq!(rank(&items, "").len(), 5);
+        let both: Vec<(String, &str, &str)> = vec![("Docker and containers".into(), "Skills", ""), ("Does everything Chuck needs work?".into(), "Settings", ""), ("Letters that matter".into(), "Skills", "")];
+        assert_eq!((rank(&both, "do"), rank(&both, "docker")), (vec![1, 0], vec![0]), "commands before skills, and a skill is found by its name");
+        let mut talks: Vec<(String, &str, &str)> = (0..8).map(|i| (format!("Tax papers {i}"), "Conversations", "")).collect();
+        talks.push(("New conversation".into(), "Chat", ""));
+        assert_eq!(rank(&talks, ""), [0, 1, 2, 3, 4, 8], "the last five come first");
+        assert_eq!((rank(&talks, "papers 7"), rank(&talks, "tax").len()), (vec![7], 8));
         assert_eq!(score("new conversation", "New conversation", "Chat", ""), 1000 - 16);
     }
 }

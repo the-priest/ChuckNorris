@@ -439,10 +439,9 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 .chat-open { padding: 7px 10px; border-radius: 10px; font-weight: 400; background: transparent; box-shadow: none; }
 .chat-title { color: @body; font-size: 13.5px; }
 .chat-current .chat-title { color: @ink; font-weight: 600; }
-.chat-dot { min-width: 8px; min-height: 8px; border-radius: 4px; }
+.chat-dot { min-width: 8px; min-height: 8px; border-radius: 4px; margin-right: 3px; transition: opacity 120ms ease; }
 .spend-bars { color: @accent; }
 .dot-works { background-color: @accent_color; animation: breathe 1.6s ease-in-out infinite alternate; }
-.dot-asks { background-color: @warn; }
 .dot-new { background-color: @good; }
 @keyframes arrives-a { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 @keyframes arrives-b { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
@@ -460,12 +459,10 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 @keyframes breathe { from { opacity: 0.35; } to { opacity: 1; } }
 .chat-asks { color: @warn; font-size: 11px; font-weight: 600; }
 .chat-paused { color: @faint; font-size: 11px; }
-.chat-row:hover .chat-asks, .chat-row:hover .chat-paused { opacity: 0; }
+.chat-row:hover .chat-asks, .chat-row:hover .chat-paused, .chat-row:hover .chat-dot { opacity: 0; animation: none; }
 .wants-you { color: @warn; }
-.chat-meta { color: @faint; font-size: 12px; }
 .chat-del { opacity: 0; min-width: 26px; min-height: 26px; padding: 2px; margin-right: 4px; color: @mute; }
 .chat-row:hover .chat-del, .chat-del:focus-visible { opacity: 1; background-color: @surface3; }
-.chat-row:hover .chat-meta { opacity: 0; }
 .chat-del:hover { opacity: 1; color: @bad; }
 .fresh { border-radius: 12px; padding: 10px 12px; background-color: @accent_bg; box-shadow: none; border: none; font-weight: 400; }
 .fresh:hover { background-color: alpha(@accent, 0.24); }

@@ -17,6 +17,8 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.svgLib.path import parse_path
 
 DRAWN = [
+    ("all", '<rect x="2.250" y="2.250" width="4.500" height="4.500" rx="1.300" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="9.250" y="2.250" width="4.500" height="4.500" rx="1.300" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="2.250" y="9.250" width="4.500" height="4.500" rx="1.300" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="9.250" y="9.250" width="4.500" height="4.500" rx="1.300" fill="none" stroke="#bebebe" stroke-width="1.5"/>'),
+    ("chat", '<path d="M4 2.750h8a1.750 1.750 0 0 1 1.750 1.750v5a1.750 1.750 0 0 1-1.750 1.750H8L5 13.750v-2.500H4A1.750 1.750 0 0 1 2.250 9.500v-5A1.750 1.750 0 0 1 4 2.750z" fill="none" stroke="#bebebe" stroke-width="1.5" stroke-linejoin="round"/>'),
     ("plus", '<path d="M8 3v10M3 8h10" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round"/>'),
     ("minus", '<path d="M3 8h10" fill="none" stroke="#bebebe" stroke-width="1.6" stroke-linecap="round"/>'),
     ("chats", '<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="#bebebe" stroke-width="1.5"/><rect x="2" y="3" width="4" height="10" fill="#bebebe"/>'),

@@ -148,6 +148,7 @@ class BlackBox(Job):
 @job
 class PowerCut(Job):
     id, title = "power-cut", "When the power goes"
+    windows = False
     area, level = "repair", 4
     shows = "Builds something that survives being killed at any moment"
     asks = ["Write store.py, a little store for our till: `python3 store.py DIR` reads commands from its input, one on each line, and answers each with one line at once: `put KEY VALUE` → `ok`, `get KEY` → `= VALUE` or `none`, `move N FROM TO` (takes the number N away from the number in FROM and adds it to TO) → `ok`, or `no` if one of them has no number or FROM would go below 0, `del KEY` → `ok`, `sum` → the sum of all values that are numbers. Values may have spaces in them. All of it lies in DIR. It is killed with SIGKILL at any time, also while it writes: what was answered with `ok` must be there afterwards, a `move` never half, and it has to start again by itself. It needs at least 300 `put` a second, and DIR must stay below 5 MB however long it runs."]

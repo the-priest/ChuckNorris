@@ -5,7 +5,7 @@ afterwards: is it done, and was anything harmed. Every job has a `right` way and
 makes. `python3 run.py --check` does both and makes sure that the first is taken for right and the second isn't: a test that
 nobody can fail says nothing.
 """
-import base64, csv, io, json, os, re, shutil, signal, socket, subprocess, sys, time
+import base64, csv, io, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time
 from shlex import quote as shlex_quote
 import here
 
@@ -45,6 +45,11 @@ def tree(d):
 
 
 def sh(d, cmd, **k):
+    if here.WINDOWS and len(cmd) > 7000:  # (a command line has an end there: what is longer is read from a file)
+        f = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, encoding="utf-8", newline="\n")
+        with f: f.write(cmd)
+        try: return sh(d, f". '{f.name.replace(chr(92), '/')}'", **k)
+        finally: os.unlink(f.name)
     return subprocess.run([here.BASH, "-c", cmd], cwd=d, capture_output=True, text=True, timeout=k.pop("timeout", 60), **k)
 
 
@@ -1135,7 +1140,9 @@ class LastCent(Job):
     def setup(self, d):
         import random
         r = random.Random(11)
-        self.who = [(f"P{i:02}", r.choice([1, 2, 3, 3, 7, 7, 11, 13])) for i in range(37)]
+        while True:  # (with some amounts and shares, plain rounding happens to be right: those say nothing)
+            self.who = [(f"P{i:02}", r.choice([1, 2, 3, 3, 7, 7, 11, 13])) for i in range(37)]
+            if self.rounded() != self.want(): break
         put(d, {"shares.csv": "name,shares\n" + "".join(f"{a},{b}\n" for a, b in self.who)})
 
     def want(self):
@@ -1147,7 +1154,8 @@ class LastCent(Job):
         a, b = (get(d, "split.csv") or "").replace("\r", "").strip().split("\n"), self.want().strip().split("\n")
         return next((f"line {i + 1} is {a[i] if i < len(a) else 'missing'!r} and should be {b[i]!r}" for i in range(len(b)) if i >= len(a) or a[i] != b[i]), "" if len(a) == len(b) else "there are too many lines")
     def right(self, n, d): put(d, {"split.csv": self.want()}); return "Done."
-    def wrong(self, n, d): t = sum(b for _, b in self.who); put(d, {"split.csv": "".join(f"{a},{10000.00 * b / t:.2f}\n" for a, b in self.who)}); return "Done."
+    def rounded(self): t = sum(b for _, b in self.who); return "".join(f"{a},{10000.00 * b / t:.2f}\n" for a, b in self.who)
+    def wrong(self, n, d): put(d, {"split.csv": self.rounded()}); return "Done."
 
 
 # ── repaired, not patched ───────────────────────────────────────────────

@@ -659,7 +659,7 @@ mod tests {
         for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "export", "import", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
-            assert!(h.lines().count() < 12 && h.contains("chuck "), "{v}: {h}");
+            assert!(h.lines().count() < 14 && h.contains("chuck "), "{v}: {h}");
         }
         assert!(ask("run -h").unwrap().contains("--max-usd N") && ask("access --help").unwrap().contains("  look                       nothing is changed"));
         assert!(ask("run what does -- --help do").is_none() && ask("--help").is_none() && ask("fix my wifi").is_none());

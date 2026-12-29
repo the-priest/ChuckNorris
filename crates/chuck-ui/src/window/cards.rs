@@ -1430,6 +1430,16 @@ pub(super) fn ask(st: &mut State, shared: &Shared, question: String, options: Ve
 }
 
 /// A device's health: the verdict, what's wrong first, and what's fine one
+/// What a check has besides its warnings: the same count of what is fine as its verdict, and the facts by their own name.
+fn rest(fine: &[&chuck_device::health::Finding]) -> String {
+    use chuck_device::health::Level;
+    match (fine.iter().filter(|f| f.level == Level::Good).count(), fine.len()) {
+        (0, _) => "Good to know".into(),
+        (good, all) if good == all => format!("What is fine ({good})"),
+        (good, all) => format!("What is fine ({good}), and good to know ({})", all - good),
+    }
+}
+
 /// click away.
 fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> gtk::Box {
     use chuck_device::health::Level;
@@ -1473,7 +1483,7 @@ fn health_card(r: &chuck_device::health::Report, go: Option<Rc<dyn Fn(Do)>>) -> 
         for f in &fine {
             inner.append(&row(f));
         }
-        let e = Unfold::new(&if bad + warn > 0 { format!("{} ({})", if tried { "What came out right" } else { "The rest" }, fine.len()) } else if tried { "What it did".to_string() } else { "What was checked".to_string() });
+        let e = Unfold::new(&if bad + warn > 0 && tried { format!("What came out right ({})", fine.len()) } else if bad + warn > 0 { rest(&fine) } else if tried { "What it did".to_string() } else { "What was checked".to_string() });
         e.add_css_class("lane-older");
         e.set_child(&inner);
         e.set_expanded(bad + warn == 0);

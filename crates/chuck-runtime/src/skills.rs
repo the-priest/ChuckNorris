@@ -563,6 +563,11 @@ fn save(dir: &Path, name: &str, body: &str) -> (bool, String) {
     }
 }
 
+/// What people call a skill of Chuck's own: "Making games", for "game-dev". (Another one keeps its name.)
+pub fn title(name: &str) -> &str {
+    OWN.iter().find(|k| k.name == name).map_or(name, |k| k.title.as_str())
+}
+
 /// Switch one on or off.
 pub fn switch(name: &str, on: bool) -> Result<(), String> {
     let mut s = chuck_store::Settings::load();

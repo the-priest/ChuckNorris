@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.38.0
+
+- **He counts what there is only so much of.** "It can be asked 60 times", "three tries, then the card is blocked": he hears at the beginning that each one counts, keeps every answer, and holds some back for the end.
+- **"All done!" is not shown while something is still open.** It stood right above "Not finished yet".
+- **Ctrl+K finds anything.** Conversations as well as commands, settings and skills: the last five stand on top, so Ctrl+K and Enter goes back to the one before. What only happens to have the same letters is gone when something really fits.
+- **The list of conversations is calmer.** The titles stand in one line and begin with a capital letter, how each one stands is on the right, and the folders are gone from it (the folder is still shown when the mouse is over it).
+- A skill that is read goes by its name in the conversation ("Making games", not "game-dev"), and every command in Ctrl+K has a picture of its own.
+- The health check says how many checks are fine and how many are only good to know, and the numbers agree.
+
 ## 19.37.1
 
 - Tidied up inside, nothing that is seen.

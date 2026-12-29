@@ -1308,7 +1308,8 @@ impl<'a> LeadRun<'a> {
         });
         let given = self.given(&said_first);
         let pieces = self.order.as_ref().map(|o| format!("\n\n{}", o.note())).unwrap_or_default();
-        let first = &format!("{}{pieces}{}{}", with_skill.as_deref().unwrap_or(first), given.map(|g| format!("\n\n{g}")).unwrap_or_default(), self.programs.still());
+        let few = crate::few::note(&said_first).filter(|_| !waits).map(|n| format!("\n\n{n}")).unwrap_or_default();
+        let first = &format!("{}{pieces}{}{few}{}", with_skill.as_deref().unwrap_or(first), given.map(|g| format!("\n\n{g}")).unwrap_or_default(), self.programs.still());
         let mut convo = Convo::with_history(&system, history, first);
         if let Some(r) = self.resume.take() {
             // carry on where it stopped: same conversation, criteria, evidence and starting checkpoint
@@ -1768,7 +1769,7 @@ impl<'a> LeadRun<'a> {
             }
             if let Some(k) = kept_along { r.actions = k }
             // ("It is ready!", and it wasn't: that is said when it is true)
-            if unsaid && (self.doubted, self.asked_use) == doubted {
+            if unsaid && (self.doubted, self.asked_use) == doubted && !only_claims(&said) {
                 self.tell(&said);
             }
             let acts: Vec<String> = r.actions.iter().cloned()
@@ -1923,6 +1924,13 @@ impl Held {
     }
 }
 
+/// "All done!", "Everything is fixed and works now.": nothing but that it is ready. While something is still open, nobody has to read that.
+fn only_claims(said: &str) -> bool {
+    static CLAIM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:done|finished|ready|fixed|complete|completed|works|working)\b").unwrap());
+    static MORE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)[?:`/]|\b(?:but|not|n't|can't|cannot|except|need|needs|until|still|almost|half|when|if|you|your)\b|n't\b").unwrap());
+    said.split_whitespace().count() <= 10 && CLAIM.is_match(said) && !MORE.is_match(said)
+}
+
 /// "OK", "Done.", "I checked each of them, and it all holds": what it said
 /// before stands. (Asked for an OK, a model says it in many ways.)
 fn it_holds(word: &str) -> bool {
@@ -1988,6 +1996,13 @@ mod tests {
         for a in ["browse index.html 1024x640", "browse http://localhost:8642", "browse http://127.0.0.1:5000/x", "browse ./site/a.html", "browse file:///tmp/a.html", "browse", "read a.b", "browse http://pi.local/"] {
             assert!(!on_the_web(a), "{a}");
         }
+    }
+
+    #[test]
+    fn a_bare_claim_is_told_from_something_to_read() {
+        for t in ["All done!", "Done.", "Everything is fixed and works now.", "The parser is fixed.", "It's ready!"] { assert!(only_claims(t), "{t}") }
+        for t in ["Fixed, but the tests need pytest.", "Done? Say so and I go on.", "It doesn't work yet.", "The first part is done, I'm still at the second.", "I'll look at the parser first.",
+                  "The list is ready: `out.csv` has 41 rows.", "Done with the pictures; the films wait for your yes."] { assert!(!only_claims(t), "{t}") }
     }
 
     #[test]

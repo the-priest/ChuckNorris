@@ -1704,7 +1704,7 @@ fn open_palette(shared: &Shared, query: &str) {
     let with = |f: fn(&Shared)| -> Run { let sh = sh.clone(); Box::new(move || f(&sh)) };
     let type_in = |text: &'static str| -> Run { let sh = sh.clone(); Box::new(move || help::type_in(&sh, text)) };
     let it = |title: &str, group: &'static str, keywords: &'static str, shortcut: &'static str, run: Run| Item {
-        title: title.into(), group, keywords: keywords.into(), shortcut, run };
+        title: title.into(), group, keywords: keywords.into(), shortcut, when: String::new(), run };
     let mut items = vec![
         it("New conversation", "Chat", "clear fresh reset", "Ctrl+N", with(|sh| sh.borrow_mut().new_chat(sh))),
         it("Find a conversation", "Chat", "search history earlier old", "Ctrl+F", with(side::search)),
@@ -1751,8 +1751,9 @@ fn open_palette(shared: &Shared, query: &str) {
     ];
     for k in skills::commands().iter() {
         let (sh, typed) = (sh.clone(), format!("/{} ", k.name));
-        items.push(Item { title: k.title.clone(), group: "Skills", keywords: format!("skill {} {}", k.name, k.about), shortcut: "", run: Box::new(move || help::type_in(&sh, &typed)) });
+        items.push(Item { title: k.title.clone(), group: "Skills", keywords: format!("skill {} {}", k.name, k.about), shortcut: "", when: String::new(), run: Box::new(move || help::type_in(&sh, &typed)) });
     }
+    items.extend(side::as_found(sh));
     let win = sh.borrow().ui.window.clone();
     let sh = sh.clone();
     crate::palette::show(&win, items, query, move |said| start(&sh, said.into()));
@@ -2230,7 +2231,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     chats_box.set_margin_end(8);
     let new_btn = side_row("new", "New conversation", "Ctrl+N", "The one that's open is kept");
     chats_box.append(&new_btn);
-    let find_btn = side_row("search", "Find any command", "Ctrl+K", "Everything Chuck can do, found by typing");
+    let find_btn = side_row("all", "Find anything", "Ctrl+K", "A conversation, a command, a setting or a skill: type a word of it");
     chats_box.append(&find_btn);
     let chats_search = gtk::SearchEntry::builder().placeholder_text("Search conversations").build();
     chats_search.set_margin_top(8);

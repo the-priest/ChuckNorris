@@ -268,7 +268,7 @@ They are written down in `~/.config/chucknorris/mcp.json`, in the format the oth
 <img src="../assets/screenshots/chat.png" alt="An answer in light mode: the figure asked for in bold, the formula behind it drawn as one, and a table with its numbers lined up" width="100%">
 
 Dark, light or the same as your desktop, in five colours, with text as big as you like it: Settings › Look.
-Ctrl+K finds any command by what it does, and `/help` shows them all.
+Ctrl+K finds anything: a conversation, a command, a setting or a skill, and `/help` shows them all.
 
 **As many conversations as you like, at the same time.** Chuck opens with a new one; the earlier ones are in the list on
 the left. While one works, press Ctrl+N and give another task: each has its own job, its own stop button and its own
@@ -279,7 +279,7 @@ you asked nothing isn't kept, but what you had typed and not sent yet is still i
 |---|---|
 | Enter · Shift+Enter | send · new line |
 | Esc | stop everything (so does saying *stop*) |
-| Ctrl+K | find any command |
+| Ctrl+K | find anything; with Enter, back to the conversation before |
 | Ctrl+N · Ctrl+F | a new conversation · find an earlier one |
 | Alt+↑ · Alt+↓ | the conversation above, or below |
 | Ctrl+M | dictate: what you say is written into the box |

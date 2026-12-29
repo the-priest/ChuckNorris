@@ -58,7 +58,7 @@ class TheWorkbook(Job):
     def after(self): c = self.cost[:]; c[5] = self.new; return c, self.o + [(self.no, "Rope 12 mm", self.k)]
     def read(self, d):
         """What is in the file, however it was written."""
-        z = zipfile.ZipFile(os.path.join(d, "orders.xlsx")); n = z.namelist(); x = lambda p: ET.fromstring(z.read(p)); q = f"{{{M}}}"; o = {"sheets": {}}
+        z = zipfile.ZipFile(io.BytesIO(open(os.path.join(d, "orders.xlsx"), "rb").read())); n = z.namelist(); x = lambda p: ET.fromstring(z.read(p)); q = f"{{{M}}}"; o = {"sheets": {}}
         def near(p, kind):
             f = f"{os.path.dirname(p)}/_rels/{os.path.basename(p)}.rels"
             return {r.get("Id"): os.path.normpath(os.path.join(os.path.dirname(p), r.get("Target"))) if not r.get("Target").startswith("/") else r.get("Target")[1:] for r in x(f)} if f in n else {}
