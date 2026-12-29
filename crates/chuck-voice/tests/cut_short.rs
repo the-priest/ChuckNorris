@@ -21,6 +21,8 @@ fn a_set_up_cut_short_leaves_nothing() {
     let venv = d.join("voice");
     // cut at different moments: as it begins, and when pip is already at it
     for moment in ["-m venv", "runpy"] {
+        // (each from the beginning: `json` is in every Python, so that one made half would pass for whole)
+        let _ = std::fs::remove_dir_all(&venv);
         let v = venv.clone();
         let set_up = std::thread::spawn(move || chuck_voice::install::ensure_venv(&v, &[], "json", &|_| {}));
         let end = Instant::now() + Duration::from_secs(60);

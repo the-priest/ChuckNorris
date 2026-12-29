@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.34.2
+
+- In a folder with limited access a command always gets its turn: when a file that was to be hidden from it went away in that very moment, it didn't run at all.
+
 ## 19.34.1
 
 - **No click gets lost any more on a page that draws its buttons anew all the time.** When that happened between the press and the letting go, the page got nothing of it, and he took it for done. Now he sees whether the click arrived. It is made again only when nothing at all had come of the first, so that nothing is done twice.

@@ -126,7 +126,31 @@ pub fn call_myself(line: &str) {
     let _ = done();
 }
 
+/// Did only the sandbox not come up, because something it was to cover went away in that very moment? (Then nothing of the
+/// command has run.)
+fn never_began(cmd: &str, r: &RunResult) -> bool {
+    r.exit == 1 && !cmd.contains("bwrap") && r.output.trim().lines().count() == 1
+        && r.output.trim().strip_prefix("bwrap: Can't ").is_some_and(|w| w.starts_with("create file at ") || w.starts_with("find source path ") || w.starts_with("mkdir ") || w.starts_with("mount "))
+}
+
 pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
+    // (what is typed into it can't be given twice)
+    if o.wrap.is_none() || o.stdin.is_some() || o.input.is_some() || o.password.is_some() {
+        return once(cmd, o);
+    }
+    let mut told = o.on_chunk.take();
+    let first = RunOpts { cwd: o.cwd, timeout: o.timeout, wrap: o.wrap.clone(), stop: o.stop.clone(), on_chunk: told.as_mut().map(|f| &mut **f as &mut dyn FnMut(&str)), env: o.env.clone(),
+                          stdin: None, input: None, terminal: o.terminal, root: o.root, password: None, theirs: o.theirs, grace: o.grace };
+    let r = once(cmd, first);
+    if !never_began(cmd, &r) {
+        return r;
+    }
+    // (what there is to cover is looked up anew each time)
+    o.on_chunk = told;
+    once(cmd, o)
+}
+
+fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let t0 = Instant::now();
     let too_late = || RunResult { exit: 130, output: "(not run: Chuck is closing)".into(), timed_out: false, stopped: true, ms: 0, letters: None };
     if CLOSING.load(Ordering::SeqCst) {
@@ -783,6 +807,32 @@ mod tests {
         o.stop = Some(stop);
         let r = bash("sleep 20", o);
         assert!(r.stopped && !r.ok());
+    }
+
+    /// What the sandbox was to cover went away in the moment it was put up: the command never ran, and gets its turn. Any
+    /// other failure is the command's own, and isn't done twice.
+    #[test]
+    fn a_sandbox_that_did_not_come_up_is_put_up_again() {
+        let d = std::env::temp_dir().join(format!("chuck-again-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let go = |says: &'static str, cmd: &str| {
+            let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let m = n.clone();
+            let mut o = RunOpts::new(&d);
+            o.wrap = Some(Arc::new(move |argv| Some(if m.fetch_add(1, Ordering::SeqCst) == 0 && !says.is_empty() { vec!["sh".into(), "-c".into(), format!("echo \"{says}\" >&2; exit 1")] } else { argv })));
+            let mut heard = String::new();
+            let mut on = |c: &str| heard.push_str(c);
+            o.on_chunk = Some(&mut on);
+            let r = bash(cmd, o);
+            (n.load(Ordering::SeqCst), r.exit, r.output, heard)
+        };
+        let (n, exit, out, heard) = go("bwrap: Can't create file at /home/x/.npmrc: Read-only file system", "echo ran >> once; echo it ran");
+        assert!(n == 2 && exit == 0 && out.trim() == "it ran" && heard.contains("it ran"), "{n} {exit} {out} {heard}");
+        assert_eq!(std::fs::read_to_string(d.join("once")).unwrap(), "ran\n");
+        assert_eq!(go("bwrap: No permissions to create new namespace", "echo ran").0, 1);
+        assert_eq!(go("", "echo ran >> twice; exit 1").0, 1);
+        assert_eq!(std::fs::read_to_string(d.join("twice")).unwrap(), "ran\n");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
