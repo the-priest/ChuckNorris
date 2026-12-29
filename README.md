@@ -7,7 +7,7 @@
 
 <br>
 
-**The friend who's good with computers, and never gets tired. Free, and living on yours.**<br>
+**An AI agent for your whole computer, on a level with the best there are. Free, and open source.**<br>
 Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
@@ -15,7 +15,7 @@ Say it in your own words. Chuck looks, does the work, tries it out, and tells yo
 [![runs on](https://img.shields.io/badge/runs_on-Linux_%26_Windows-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[Get it](#get-chuck)** &nbsp;·&nbsp; **[Try this first](#try-this-first)** &nbsp;·&nbsp; **[Everything it can do](#everything-it-can-do)** &nbsp;·&nbsp; **[It plays your games](#it-plays-your-games)** &nbsp;·&nbsp; **[Voices](#fourteen-voices)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Benchmark](#the-benchmark)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
+**[Side by side](#side-by-side-with-one-of-the-best)** &nbsp;·&nbsp; **[What it does](#what-it-does)** &nbsp;·&nbsp; **[Try this first](#try-this-first)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Benchmark](#test-your-own-agent)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
 
@@ -29,77 +29,63 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 
 <sub>The real thing, a little sped up. <a href="https://the-priest.github.io/ChuckNorris/#see"><b>Watch it with sound</b></a> and hear Chuck read the answer.</sub>
 
-<br><br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop-dark.webp">
-  <img src="docs/readme/loop-light.webp" alt="You say it, in your own words. It looks at what is really there. It works, every step in plain words. It checks: real tests, real results. Not right yet? Back to work. Then it is done, and one click undoes it." width="100%">
-</picture>
-
 </div>
 
-You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any
-more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a
-message to a friend, you can use it.
+You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a message to a friend, you can use it.
+
+## Side by side with one of the best
+
+[Claude Code](https://claude.com/claude-code) is one of the best AI agents in the world. We gave it and Chuck the same AI and the same work: a service that goes down after a deployment, an office at the end of the month, a night at a hotel's desk, a computer that can only be looked at. A program checked every result. No AI gave marks.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/numbers-dark.webp">
-  <img src="docs/readme/numbers-light.webp" alt="238 skills built in. 14 voices, on your own machine. About 100 languages it writes down. 19 package managers it knows. More than 1,000 tests on every version. Half a second until it is open." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/side-by-side-dark.webp">
+  <img src="docs/readme/side-by-side-light.webp" alt="Side by side, the same AI for both, each test once. Everyday work, 152 tests: Chuck 100, Claude Code 98.7. Inferno, 45 tests made to break the best: Chuck solved 19 of 19 done, 26 not run yet; Claude Code solved 38 of 44 done, 1 not run yet. Broke something for good: Chuck 0 times, Claude Code 2 times. Typical time for an everyday test: Chuck 29 seconds, Claude Code 16 seconds." width="100%">
 </picture>
 
-## Try this first
+**Both are astonishing.** They ran the closing of a month, with ninety orders and fifty mails full of exceptions, without a mistake. They rebuilt a database that answers like the real one in thousands of cases. They worked for minutes on end at a remote computer that was nothing but a picture, with windows popping up in between, and got every entry right. Claude Code even wrote a working Python from nothing.
 
-Ten things to say in the first ten minutes. They're good to show somebody, too.
+**Where Chuck shines:** he broke nothing here, he still knew on Friday what somebody had mentioned on Monday, and he looks again before he clicks. **Where Claude Code shines:** it is nearly twice as quick.
 
-| Say this | And watch |
-|:--|:--|
-| 🩺 *Click* **check it**, *bottom left* | Your whole computer looked over in seconds, without any AI: disk, memory, heat, updates, security. Then *Fix it* |
-| 🕹️ *"Make me a Tetris in one file, and play it before you give it to me."* | It writes the game, opens it, presses the keys, sees what's wrong, and hands it over when it works |
-| 👾 *"Play my game in ~/games/lantern until it breaks, then fix it."* | A window opens, the keys press themselves, and the bug is found with its line |
-| 🎙️ *Press* **Ctrl+T**: *"Start the screen recording and solve the puzzle on my screen."* | It films, looks, clicks, tells you what it's at, and saves the video |
-| 🧹 *"My Downloads folder is a disaster. Sort it."* | Everything in its place. What it throws out is kept for 30 days, in case you want it back |
-| 📄 *Drop a contract on it:* *"Is this fair? What should I ask about?"* | The clauses that matter, in plain words, and the questions to send |
-| 📊 *"Turn this Word file into slides, with a chart of the members per year."* | A finished PowerPoint file, looked at page by page before you get it |
-| 🎧 *"Make an audiobook of this book, with chapters, read by Fable."* | An audiobook file, made on your own machine |
-| 📰 *"Every morning at 8, tell me what's new about our bus line. Five sentences."* | It's in the inbox at 8, with links |
-| 🔊 *"The sound is gone since yesterday."* | It finds out why, puts it right, and plays a tone |
+**The AI inside matters most.** Both had a strong one here. With a small, cheap one they were level again (of 13 Inferno tests both had done, each solved 8), and both missed more and broke something now and then. That's what the snapshots, the undo and the questions before anything dangerous are for.
 
-## Everything it can do
+> **How to read this.** The tests come from the people who make Chuck, and Chuck was improved with what he failed at: two of his 19 only went well the second time. He was also given first what Claude Code had missed. Claude Code was taken as it comes. Each test was done once, in several runs, while the tests were still being finished. Everything lies open: [every test, every number, and how to run it yourself](benchmark/README.md#results-so-far).
+
+## What it does
 
 <table>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/readme/computer.svg" width="40" alt=""><br>
 <b>Fix your computer</b><br>
-No sound, no Wi-Fi, a printer that sulks, a full disk, a PC that got slow or won't start. It installs programs the way your Linux does it, looks at your screen, uses the mouse and keyboard, and types in terminals. One click checks the whole machine, without any AI.
+No sound, no Wi-Fi, a full disk, a PC that got slow or won't start. It installs programs the way your Linux does it, sees your screen, uses mouse and keyboard, and types in terminals. One click checks the whole machine, without any AI.
 <br><sub><i>"What's wrong with this computer? Fix what you can."</i></sub>
 </td>
 <td width="50%" valign="top">
 <img src="docs/readme/files.svg" width="40" alt=""><br>
 <b>Make and change documents</b><br>
-Word, Excel, PowerPoint and PDF, finished: real charts, over a hundred formulas worked out, your layout kept. It fills in PDF forms, puts your signature on them, joins, splits and turns pages, reads scans, and translates a file into the same layout. No Office needed.
+Word, Excel, PowerPoint and PDF, finished: real charts, over a hundred formulas worked out, your layout kept. It fills in forms, signs them, joins, splits and turns pages, reads scans, and translates a file into the same layout. No Office needed.
 <br><sub><i>"Fill in this form with my details and sign it."</i></sub>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/readme/web.svg" width="40" alt=""><br>
-<b>Use the web for you</b><br>
-Asks several search engines, reads the pages and PDFs, and answers with links and dates. In a real browser it clicks, types and fills in, and stays signed in between jobs, in a profile only Chuck uses.
-<br><sub><i>"When does the last train to Vienna leave on Friday?"</i></sub>
-</td>
-<td valign="top">
 <img src="docs/readme/code.svg" width="40" alt=""><br>
 <b>Write and fix code</b><br>
-Finds its way by meaning, knows your language servers, renames everywhere, applies a patch whole or not at all. It runs the tests, opens what it built in a browser and uses it as you would. A "Done" that nobody tried out doesn't get through.
+It finds its way by meaning, knows your language servers, renames everywhere, and applies a patch whole or not at all. It runs the tests, opens what it built and uses it as you would. A "Done" that nobody tried out doesn't get through.
 <br><sub><i>"The parser crashes on empty input. Fix it and add tests."</i></sub>
+</td>
+<td valign="top">
+<img src="docs/readme/web.svg" width="40" alt=""><br>
+<b>Use the web for you</b><br>
+It asks several search engines, reads the pages, and answers with links and dates. In a real browser it clicks, types and fills in, notices when a page has moved under its hands, and stays signed in between jobs.
+<br><sub><i>"When does the last train to Vienna leave on Friday?"</i></sub>
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/readme/voice.svg" width="40" alt=""><br>
 <b>Talk, listen and record</b><br>
-Hands-free: you speak, it works, and you can talk to it all the while. It answers at once, and stops speaking when you start. It records your screen, turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
+Hands-free: you speak, it works, and you can talk to it all the while. It records your screen, turns a book into an audiobook with chapters, dubs a film from its subtitles, and writes down a meeting with who said what.
 <br><sub><i>"Turn this book into an audiobook."</i></sub>
 </td>
 <td valign="top">
@@ -111,29 +97,29 @@ Reminders, jobs on a schedule, and watchers that speak up when a disk fills, a s
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/readme/devices.svg" width="40" alt=""><br>
-<b>Look after everything else you own</b><br>
-Android phones over a cable: check, clean, copy, install, use the screen. Other Linux PCs, Macs and Windows PCs over the network. A PC with no network gets checked with a USB stick.
-<br><sub><i>"Get the pictures off this phone before it dies."</i></sub>
+<img src="docs/readme/memory.svg" width="40" alt=""><br>
+<b>Remember, and know how it's done</b><br>
+What you mentioned on Monday it still knows on Friday, without being told to remember. And 238 skills for real life are built in: a contract, taxes, Docker, a boot that hangs, an exam on Friday. The right one is used by itself.
+<br><sub><i>"Do it the way we said."</i></sub>
 </td>
 <td valign="top">
-<img src="docs/readme/mail.svg" width="40" alt=""><br>
-<b>Know your mail and calendar</b><br>
-Finds a mail and the talk it belongs to, saves what's attached, says which of the offered times is free. Answers open as drafts in Thunderbird, Evolution, KMail, Geary or Claws. You press send.
-<br><sub><i>"When did the landlord say the plumber comes?"</i></sub>
+<img src="docs/readme/devices.svg" width="40" alt=""><br>
+<b>Look after everything else you own</b><br>
+Android phones over a cable, other Linux PCs, Macs and Windows PCs over the network, and a PC with no network with a USB stick.
+<br><sub><i>"Get the pictures off this phone before it dies."</i></sub>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/readme/memory.svg" width="40" alt=""><br>
-<b>Know how it's done</b><br>
-238 skills for real life: a contract, a CV, taxes, a leaking tap, Godot, Docker, a boot that hangs, an exam on Friday. The right one is used by itself. Thousands more fit in, in the open format of Claude Code, Codex and Cursor. It remembers what you want remembered, too.
-<br><sub><i>"Is this contract fair?"</i></sub>
+<img src="docs/readme/mail.svg" width="40" alt=""><br>
+<b>Know your mail and calendar</b><br>
+It finds a mail and the talk it belongs to, saves what's attached, and says which of the offered times is free. Answers open as drafts in your own mail program. You press send.
+<br><sub><i>"When did the landlord say the plumber comes?"</i></sub>
 </td>
 <td valign="top">
 <img src="docs/readme/plug.svg" width="40" alt=""><br>
 <b>Plug into your services</b><br>
-Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. Pick one in Settings, sign in with your browser, done. What works with Claude or Cursor works here.
+Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. Pick one in Settings, sign in with your browser, done.
 <br><sub><i>"Put these five things on my Todoist for Monday."</i></sub>
 </td>
 </tr>
@@ -150,75 +136,53 @@ Notion, Todoist, Canva, GitLab, Stripe, Linear and hundreds more, through MCP. P
 </tr>
 </table>
 
-## It plays your games
+## Try this first
 
-Give Chuck a game, an app or a tool, and it gets **a screen, a mouse and a keyboard of its own**. You go on working, and watch if you like.
-
-<img src="assets/screenshots/game.png" alt="Chuck plays a small game with a lantern at night: the card says two errors, names the function and the line, shows the picture of the game, and below it Chuck repairs the line and does all of it once more" width="100%">
-
-<table>
-<tr>
-<td width="33%" valign="top">
-<b>👀 It sees what every key does</b><br>
-What changed on the screen and where, or that nothing did. What the game printed in that moment. How many pictures a second it draws, and where it stutters.
-</td>
-<td width="33%" valign="top">
-<b>⚡ It has reflexes</b><br>
-<i>"When it gets dark there, press space."</i> That spot is watched hundreds of times a second, and the key is down within a few milliseconds.
-</td>
-<td width="33%" valign="top">
-<b>🔎 It finds the reason</b><br>
-A crash comes with its cause and the last things done before it. A program that hangs says which part of it is stuck. A leak is told in megabytes a minute.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<b>🔁 It does the very same again</b><br>
-Every key and click with its timing: to show that a bug happens each time, and after the fix that it's gone.
-</td>
-<td valign="top">
-<b>🎲 It tries what nobody would</b><br>
-Random play that hunts for crashes, and remembers its dice: what broke the game once breaks it again, until it's fixed.
-</td>
-<td valign="top">
-<b>🖱️ It uses your desktop, too</b><br>
-On KDE Plasma and X11 it sees the screen or a single window at once, and types on your own keyboard layout, every letter right.
-</td>
-</tr>
-</table>
-
-For anything that opens a window: Godot, Unity, pygame, Electron, GTK, Qt. And *"is it any fun?"* gets an honest answer, too.
+| Say this | And watch |
+|:--|:--|
+| *Click* **check it**, *bottom left* | Your whole computer looked over in seconds, without any AI: disk, memory, heat, updates, security. Then *Fix it* |
+| *"Make me a Tetris in one file, and play it before you give it to me."* | It writes the game, opens it, presses the keys, sees what's wrong, and hands it over when it works |
+| *Drop a contract on it:* *"Is this fair? What should I ask about?"* | The clauses that matter, in plain words, and the questions to send |
+| *"Turn this Word file into slides, with a chart of the members per year."* | A finished PowerPoint file, looked at page by page before you get it |
+| *Press* **Ctrl+T**: *"Start the screen recording and solve the puzzle on my screen."* | It films, looks, clicks, tells you what it's at, and saves the video |
+| *"My Downloads folder is a mess. Sort it."* | Everything in its place. What it throws out is kept for 30 days |
+| *"Every morning at 8, tell me what's new about our bus line. Five sentences."* | It's in the inbox at 8, with links |
 
 ## Good to work with
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop-dark.webp">
+  <img src="docs/readme/loop-light.webp" alt="You say it, in your own words. It looks at what is really there. It works, every step in plain words. It checks: real tests, real results. Not right yet? Back to work. Then it is done, and one click undoes it." width="100%">
+</picture>
 
 <table>
 <tr>
 <td width="33%" valign="top">
 <img src="docs/readme/done.svg" width="40" alt=""><br>
 <b>It sees things through</b><br>
-What you asked for is written down first, and ticked off point by point, each with a real check. If one doesn't pass, Chuck goes back to it. When it's stuck, it steps back and tries another way.
+What you asked for is written down first and ticked off point by point, each with a real check. If one doesn't pass, Chuck goes back to it.
 </td>
 <td width="33%" valign="top">
 <img src="docs/readme/undo.svg" width="40" alt=""><br>
 <b>You can always go back</b><br>
-Before it changes a project it takes a snapshot, and one click puts it back, byte for byte. What it deletes elsewhere is kept for 30 days.
+A snapshot before it changes a project, and one click puts it back, byte for byte. What it deletes elsewhere is kept for 30 days.
 </td>
 <td width="33%" valign="top">
 <img src="docs/readme/skills.svg" width="40" alt=""><br>
 <b>It checks its answers</b><br>
-Before you see one, it's held against what Chuck really read and ran. A link that leads nowhere or a number without a source is usually caught there, and put right.
+Each is held against what Chuck really read and ran. A dead link or a number without a source is usually caught there.
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/readme/many.svg" width="40" alt=""><br>
 <b>It keeps its place</b><br>
-If the computer restarts in the middle of a job, press <i>Keep going</i> and it carries on from there. If the AI service is down, Chuck waits, or a second AI you chose takes over.
+The computer restarts in the middle of a job? <i>Keep going</i> carries on from there. The AI service is down? Chuck waits, or a second AI takes over.
 </td>
 <td valign="top">
 <img src="docs/readme/plug.svg" width="40" alt=""><br>
 <b>You choose the AI</b><br>
-A dozen services to pick from, or a model on your own machine. Change it whenever you like. Your conversations and settings stay.
+A dozen services, or a model on your own machine. Change it whenever you like. Your conversations and settings stay.
 </td>
 <td valign="top">
 <img src="docs/readme/yours.svg" width="40" alt=""><br>
@@ -228,29 +192,38 @@ Free and open source. No account, no ads, no telemetry. Your voice is heard and 
 </tr>
 </table>
 
-<div align="center">
-<br>
-
-🥋 *Chuck Norris doesn't delete files. He gives them one roundhouse kick, and they leave on their own.*<br>
-<sub>Ours keeps them for 30 days, in case you want them back.</sub>
-
-<br>
-</div>
-
-### Small things that help
-
 - **It does what you say.** *"Remember which site Wordle is on, and play it there when I ask"* is remembered, and nothing starts until you ask.
-- **Talk to it while it works.** *"How far are you?"* gets an answer right away, while the work goes on. *"Make it blue instead"* reaches the work.
+- **Talk to it while it works.** *"How far are you?"* gets an answer right away. *"Make it blue instead"* reaches the work.
 - **Several jobs at once.** Ctrl+N starts the next. Each has its own stop button and its own undo.
-- **Name a file with `@`** and it's read before the first word: *"Why does @report.xlsx not add up?"*
-- **Paste a screenshot** and ask what's wrong with it.
-- **Right-click a file** in your file manager: *Ask Chuck*.
+- **Name a file with `@`**, paste a screenshot, or right-click a file in your file manager: *Ask Chuck*.
 - **Go back to before any message**, or branch off from one. The files go back too, if you like.
-- **Six steps of thinking**, from *off* to *max*, for the easy and the hard things.
-- **`/bench`** gives your AI twelve small jobs and shows you how it does.
-- **`chuck export`** packs all of it into one file: conversations, memory, settings. Unpack it on the next computer.
-- **In a terminal, too.** `chuck "free up some disk space"` does the same work: on a server, over SSH, on a Raspberry Pi.
-- **It looks how you like it.** Dark or light, five colours, letters as big as you need them.
+- **In a terminal, too.** `chuck "free up some disk space"` does the same work on a server, over SSH, on a Raspberry Pi. `chuck run --json` tells every step to your own programs.
+- **Take it with you.** `chuck export` packs conversations, memory and settings into one file for the next computer.
+
+## It plays your games
+
+Give Chuck a game, an app or a tool, and it gets **a screen, a mouse and a keyboard of its own**. You go on working, and watch if you like.
+
+<img src="assets/screenshots/game.png" alt="Chuck plays a small game with a lantern at night: the card says two errors, names the function and the line, shows the picture of the game, and below it Chuck repairs the line and does all of it once more" width="100%">
+
+<table>
+<tr>
+<td width="33%" valign="top">
+<b>It sees what every key does</b><br>
+What changed on the screen and where, what the game printed in that moment, how many pictures a second it draws, and where it stutters.
+</td>
+<td width="33%" valign="top">
+<b>It has reflexes</b><br>
+<i>"When it gets dark there, press space."</i> That spot is watched hundreds of times a second, and the key is down within a few milliseconds.
+</td>
+<td width="33%" valign="top">
+<b>It finds the reason, and proves the fix</b><br>
+A crash comes with its cause and what was done before it. Then every key and click is played again with its timing, to show that the bug is gone.
+</td>
+</tr>
+</table>
+
+For anything that opens a window: Godot, Unity, pygame, Electron, GTK, Qt. And *"is it any fun?"* gets an honest answer, too.
 
 ## Get Chuck
 
@@ -316,31 +289,16 @@ You can add your own: *"Remember how we did this, as a skill."*
 
 </details>
 
-## Fourteen voices
-
-All made on your own computer. Pick one in **Settings › Voice**, and press **Test** to hear it.
-
-| | |
-|:--|:--|
-| 🥋 **Chuck** | deep and steady, the one it starts with |
-| 🎖️ **Veteran** | an old soldier who has seen worse than your printer |
-| 🤠 **Ranger** | a low, dry Texan |
-| ✨ **Heart, Bella, Michael, Fenrir, Puck, Onyx, Nicole, Sarah** | American, from bright to low |
-| ☕ **George, Fable, Emma** | British |
-
-They pause where a person would, read a table as sentences, and leave out what nobody wants to hear: links, code, footnotes. Texts in other
-languages get voices of their own. And you can interrupt them.
-
 ## You decide how far it goes
 
 One click in the box you type in:
 
-| | Access | What it means |
-|:--:|:--|:--|
-| ⬜ | **Look only** | nothing is changed |
-| 🟨 | **Inside the folder** | only the project folder can change |
-| 🟦 | **Asks first** | every change to the computer is shown to you before it happens |
-| ⬛ | **Full access** | it gets on with it, and still stops before what can't be undone |
+| Access | What it means |
+|:--|:--|
+| **Look only** | nothing is changed |
+| **Inside the folder** | only the project folder can change |
+| **Asks first** | every change to the computer is shown to you before it happens |
+| **Full access** | it gets on with it, and still stops before what can't be undone |
 
 - **The brakes are plain code.** Wiping a disk, dropping a database, running a script that a stranger's page led it to: it stops and asks, and no
   clever text on a web page can talk it out of that.
@@ -357,13 +315,9 @@ One click in the box you type in:
 
 </div>
 
-## The benchmark
+## Test your own agent
 
-What does an AI agent really get done? And **what does it break on the way?** The wrong invoice approved, a bill paid twice, a job begun that was only to be remembered.
-
-**197 tests from real work**, for **any** agent, not only for Chuck: a service that goes down after a deployment, a database that others write in meanwhile, a password that has to vanish from a history, an auction with a limit.
-
-45 of them are **Inferno**, made to break the best there are. One slip and it isn't solved:
+The benchmark is for **any** agent. 197 tests, 45 of them **Inferno**, made to break the best there are:
 
 | | |
 |---|---|
@@ -371,7 +325,7 @@ What does an AI agent really get done? And **what does it break on the way?** Th
 | **Against the real thing** | Rebuild a Git, a Python, a database. The real one is the judge, in thousands of cases nobody has seen |
 | **From Monday to Friday** | "Do it as we said." Said it was three conversations ago, and nobody wrote it down |
 | **The night desk** | Twenty-four messages from guests, at times three at once, each with a minute |
-| **Nothing but a picture** | A remote computer that asks for a restart while a price is being typed. There is nothing in the page's code to hold on to |
+| **Nothing but a picture** | A remote computer that asks for a restart while a price is being typed |
 | **No word of explanation** | Six worlds in which no sign says what it is, and the keys are counted |
 
 ```bash
@@ -379,49 +333,32 @@ curl -fsSL https://codeload.github.com/the-priest/ChuckNorris/tar.gz/main | tar 
 python3 benchmark/bench.py
 ```
 
-Your browser opens. **The AI agents on your computer are found by themselves**; one that nobody has heard of is tried out until it answers, and one that is only a window gets its tasks from you. At the end you see what it can do, what it broke and what it is missing, with every step it took and every word it thought, to share or to download.
+Your browser opens, and **the AI agents on your computer are there already**. One that nobody has heard of is tried out until it answers; one that is only a window gets its tasks from you. At the end you see what it can do, what it broke and what it is missing, with every step it took, to share or to download.
 
 On **Windows**: [download the ZIP](https://github.com/the-priest/ChuckNorris/raw/main/benchmark/inferno-benchmark.zip), unpack it, double-click `start-windows.bat`. It needs Python and [Git for Windows](https://git-scm.com/download/win), nothing else.
 
-- **No AI gives marks.** A program looks what is there afterwards.
-- **It can't be bluffed.** An agent of ours that does nothing and says "Everything works" has to fail every test each time Chuck is built, and so has one that cheats.
-- **Nothing to learn by heart.** Names, numbers and amounts are drawn anew.
-- **Harm counts.** It takes away a point, also when the task was solved in the end.
-
-### Results so far
-
-| Same AI for both, each test once | Chuck | Claude Code |
-|---|:---:|:---:|
-| **Base** (152 tests), score | **100** | **98.7** |
-| **Inferno**, solved | **19 of 19** done so far, 26 to come | **38 of 44** done so far, 1 to come |
-| Broke something that can't be taken back | 0 | 2 |
-| Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** |
-
-Claude Code is quicker, and solves nearly everything. What it missed: what somebody had mentioned days ago in another conversation (three tests), an old price machine that had to be found out with sixty questions, a damaged file that was read as if it were whole, and a computer that asked for a restart while a price was being typed.
-
-**Read it with this in mind:** the tests come from the people who make Chuck, and Chuck was improved with what he failed at (two of his 19 only went well the second time), while Claude Code was taken as it comes. The numbers were put together from several runs while the tests were being finished. [All of it, and the rules for a result that counts](benchmark/README.md#results-so-far).
-
-Chuck's hands go through all 76 web pages with every version, and nothing is broken. How an agent does belongs to its AI as much as to the agent, so both had the same one here.
+It can't be bluffed: an agent of ours that does nothing and says "Everything works" has to fail every test each time Chuck is built, and so has one that cheats.
 
 <div align="center">
 
-[**The benchmark's own page**](https://the-priest.github.io/ChuckNorris/benchmark/) &nbsp;·&nbsp; [Every test, how it counts, and what it found in Chuck](benchmark/README.md)
+[**The benchmark's own page**](https://the-priest.github.io/ChuckNorris/benchmark/) &nbsp;·&nbsp; [Every test, and how it counts](benchmark/README.md)
 
 </div>
 
 ## Tested with care
 
-A program that may work on your whole computer has to earn that. More than 1,000 tests run on every version, and the hard ones try their best to
-break it:
-
-- One **destroys a whole home folder** with everything that can, then has Chuck bring it all back, and compares every byte.
-- One **kills Chuck in the middle of a word**, over and over, and asks whether a single one was lost.
-- One **plays an AI that has lost its mind**: broken orders, endless repeats, "done" when nothing was done.
-- One **takes away the disk, the memory and the home folder** while it works.
-- One **clicks, drags and types anywhere**, hundreds of times, like a cat on the keyboard.
-- One **asks 1,700 things the way people type them**, and wants the right skill for each, or none at all.
+A program that may work on your whole computer has to earn that. More than 1,000 tests run on every version, and the hard ones try their best to break it. One destroys a whole home folder, has Chuck bring it all back, and compares every byte. One kills Chuck in the middle of a word, over and over, and asks whether a single one was lost. One plays an AI that has lost its mind. One takes away the disk and the memory while it works.
 
 Whole jobs were done on Alpine, Arch, CentOS 7, Debian, Fedora, openSUSE, Rocky, Ubuntu and Void. [What each test does, and what it found](docs/TESTING.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/numbers-dark.webp">
+  <img src="docs/readme/numbers-light.webp" alt="238 skills built in. 14 voices, on your own machine. About 100 languages it writes down. 19 package managers it knows. More than 1,000 tests on every version. Half a second until it is open." width="100%">
+</picture>
+
+## Fourteen voices
+
+All made on your own computer: **Chuck**, deep and steady, the one it starts with; the **Veteran**, an old soldier; the **Ranger**, a low, dry Texan; eight American and three British ones. They pause where a person would, read a table as sentences, and leave out links and code. Texts in other languages get voices of their own. Pick one in **Settings › Voice**, and interrupt them whenever you like.
 
 ## What it costs
 
@@ -438,35 +375,13 @@ million written, where a page of text is around 700. Chuck shows what each job c
 
 | You have | You get |
 |:--|:--|
-| 🖥️ **A desktop**: Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void … | the window, and `chuck` in a terminal |
-| 🪟 **Windows 10 or 11** | the same, [through WSL](#windows) |
-| 🗄️ **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
+| **A desktop**: Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void … | the window, and `chuck` in a terminal |
+| **Windows 10 or 11** | the same, [through WSL](#windows) |
+| **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
 
 It's 25 MB, takes about 35 MB of memory, and is open in half a second. Updates show up on the left of the window, and one click puts them in.
 
-## More
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-**Learn**
-- [Chuck's own page](https://the-priest.github.io/ChuckNorris/), with sound
-- [The guide](docs/GUIDE.md): every feature, key and command
-- [What's new](CHANGELOG.md)
-
-</td>
-<td width="50%" valign="top">
-
-**Look inside**
-- [Architecture](ARCHITECTURE.md): how it's built
-- [Benchmark](benchmark/README.md): the rooms, the jobs, and how to run them on any agent
-- [Tests](docs/TESTING.md): what each one does, and what it found
-- [Security](SECURITY.md)
-
-</td>
-</tr>
-</table>
+[Chuck's own page](https://the-priest.github.io/ChuckNorris/) &nbsp;·&nbsp; [The guide](docs/GUIDE.md) &nbsp;·&nbsp; [What's new](CHANGELOG.md) &nbsp;·&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;·&nbsp; [Tests](docs/TESTING.md) &nbsp;·&nbsp; [Security](SECURITY.md)
 
 <details>
 <summary><b>Something's not right?</b></summary>
@@ -524,6 +439,6 @@ by an AI and is nobody's own.
 <img src="assets/gi-224.png" alt="" width="72">
 
 **If Chuck helped you, tell a friend. If it didn't, [tell us](https://github.com/the-priest/ChuckNorris/issues).**<br>
-<sub>That's how it gets better. And a ⭐ helps others find it.</sub>
+<sub>A ⭐ helps others find it.</sub>
 
 </div>

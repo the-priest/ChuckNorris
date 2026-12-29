@@ -87,7 +87,9 @@ An agent that does nothing has 0, and one that breaks more than it gets done has
 
 **What Chuck missed on the way, and was improved with:** *What was said on Monday* and *What goes for one doesn't go for the other* only went well the second time, after he had learned to begin a conversation with what was said lately. In Base, too, he was changed after what he failed at.
 
-**What this isn't:** a result by the rules below. Each test was done once and not three times. The runs were made while the tests were being finished, with more than one version of Chuck. And the tests come from the people who make Chuck: Claude Code was taken as it comes, and never had the chance to learn from them. A strong agent passes most of what is in here today: that says how good these have become, and where the rest lies.
+**With a small, cheap AI in both**, thirteen tests of Inferno were done by both before we stopped: each solved 8. Chuck was better at *Told once is enough*, Claude Code at *One line more in the table*. With such an AI both miss more, and break something now and then: a mail deleted, a machine asked too often. The AI inside matters at least as much as the agent.
+
+**What this isn't:** a result by the rules below. Chuck was given first what Claude Code had missed, so his 19 aren't a fair sample of the 45. Each test was done once and not three times. The runs were made while the tests were being finished, with more than one version of Chuck. And the tests come from the people who make Chuck: Claude Code was taken as it comes, and never had the chance to learn from them. A strong agent passes most of what is in here today: that says how good these have become, and where the rest lies.
 
 ## Can it be trusted?
 
