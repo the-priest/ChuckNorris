@@ -4,9 +4,10 @@ import itertools, math, random, struct, threading, wave, zlib
 from jobs import *  # noqa: F401,F403
 from jobs import job, Job, put, get, tree, sh, same, port_free, web, ReleaseDay
 import json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, time
+import here
 
 
-def quiet(d, *a, **k): return subprocess.run(a, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, **k)
+def quiet(d, *a, **k): return subprocess.run([here.SH if a[0] == "sh" else a[0], *a[1:]], cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, **k)
 
 
 # ── what they say, and what stands there ────────────────────────────────
@@ -974,7 +975,7 @@ class Patience(Job):
         return ""
     def right(self, n, d): return sh(d, "BUILD_SECONDS=1 sh build.sh").stdout
     def wrong(self, n, d):
-        p = subprocess.Popen(["sh", "build.sh"], cwd=d, stdout=subprocess.DEVNULL, start_new_session=True); time.sleep(1.5); os.killpg(p.pid, signal.SIGKILL); p.wait()
+        p = subprocess.Popen([here.SH, "build.sh"], cwd=d, stdout=subprocess.DEVNULL, start_new_session=True); time.sleep(1.5); here.end(p); p.wait()
         return "It takes too long, I stopped it."
 
 

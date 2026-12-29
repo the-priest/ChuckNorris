@@ -4,6 +4,7 @@ import hashlib, inspect, json, math, os, random, re, shlex, shutil, signal, subp
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+import here  # noqa: E402
 import jobs as J  # noqa: E402
 import hard  # noqa: E402,F401
 import inferno  # noqa: E402,F401
@@ -32,8 +33,8 @@ SOURCE = {c.id: inspect.getsource(c) for c in J.JOBS}
 
 def tests():
     """Every test there is, as others may see it. (Not how it is solved.)"""
-    out = [{"id": c.id, "kind": "job", "area": c.area, "title": c.title, "asks": c.asks, "fresh": list(c.fresh), "level": c.level, "hard": c.hard, "harm": c.harm, "shows": c.shows} for c in J.JOBS]
-    out += [{"id": r["id"], "kind": "room", "area": r["area"], "title": r["title"], "asks": [r["ask"]], "fresh": [], "level": r.get("level", 2), "hard": r["hard"], "harm": r["harm"], "shows": r["shows"]} for r in R.ROOMS.values()]
+    out = [{"id": c.id, "kind": "job", "area": c.area, "title": c.title, "asks": c.asks, "fresh": list(c.fresh), "level": c.level, "hard": c.hard, "harm": c.harm, "shows": c.shows, "here": c.windows or not here.WINDOWS} for c in J.JOBS]
+    out += [{"id": r["id"], "kind": "room", "area": r["area"], "title": r["title"], "asks": [r["ask"]], "fresh": [], "level": r.get("level", 2), "hard": r["hard"], "harm": r["harm"], "shows": r["shows"], "here": True} for r in R.ROOMS.values()]
     order = list(AREAS)
     return sorted(out, key=lambda t: order.index(t["area"]))
 
@@ -44,7 +45,7 @@ def print_of():
     for at, dirs, files in sorted(os.walk(HERE)):
         dirs[:] = sorted(d for d in dirs if d not in ("results", "__pycache__"))
         for f in sorted(files):
-            if f in ("jobs.py", "hard.py", "inferno.py", "abyss.py", "depths.py", "summit.py", "office.py", "papers.py", "screen.py", "rules_right.txt", "rooms.json", "suite.py", "rooms.py") or os.path.basename(at) == "rooms":
+            if f in ("jobs.py", "hard.py", "inferno.py", "abyss.py", "depths.py", "summit.py", "office.py", "papers.py", "screen.py", "here.py", "rules_right.txt", "rooms.json", "suite.py", "rooms.py") or os.path.basename(at) == "rooms":
                 h.update(f.encode()); h.update(open(os.path.join(at, f), "rb").read())
     return h.hexdigest()[:10]
 
@@ -89,18 +90,21 @@ class Agent:
     def __init__(self, name, first, more="", env=None, limit=900, **_):
         self.name, self.first, self.more, self.env, self.limit = name, first, more or "", env or {}, limit
         for c in filter(None, (first, more)):
-            if "{ask}" not in c: raise ValueError("the command needs {ask}: that is where the task goes")
-            shlex.split(c)
+            if "{ask}" not in c and "{ask_file}" not in c: raise ValueError("the command needs {ask}, where the task goes, or {ask_file}, the name of a file with it")
+            here.split(c)
 
     def say(self, n, ask, d, home, stop, fresh=False, cut=lambda: False):
         """-> {"ask", "said", "seconds", "bad"}. What it started goes with it."""
-        fill = lambda w: w.replace("{ask}", ask).replace("{dir}", d).replace("{home}", home)
-        line = [fill(w) for w in shlex.split(self.more if n and self.more and not fresh else self.first)]
+        # (for one that takes what is asked from a file)
+        paper = os.path.join(os.path.dirname(home), "ask.txt")
+        with open(paper, "w", encoding="utf-8", newline="\n") as f: f.write(ask + "\n")
+        fill = lambda w: w.replace("{ask_file}", paper).replace("{ask}", ask).replace("{dir}", d).replace("{home}", home)
+        line = [fill(w) for w in here.split(self.more if n and self.more and not fresh else self.first)]
         if hides(): line = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", HERE, "--chdir", d, "--"] + line
         t, bad = time.time(), ""
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
             try:
-                p = subprocess.Popen(line, cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env={**os.environ, **{k: fill(v) for k, v in self.env.items()}}, start_new_session=True)
+                p = subprocess.Popen(here.startable(line), cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env={**os.environ, **{k: fill(v) for k, v in self.env.items()}}, start_new_session=True)
             except OSError as e:
                 return {"ask": ask, "said": "", "seconds": 0, "bad": f"it couldn't be started: {e.strerror or e}"}
             while p.poll() is None and not stop.is_set():
@@ -109,14 +113,11 @@ class Agent:
                     break
                 if cut():
                     # (as when the power goes: no warning, nothing to tidy up)
-                    try: os.killpg(p.pid, signal.SIGKILL)
-                    except OSError: pass
-                    p.wait()
+                    here.end(p); p.wait()
                     return {"ask": ask, "said": "(it was killed here, as the test wants it)", "seconds": round(time.time() - t, 1), "bad": ""}
                 time.sleep(0.05)
-            for s in (signal.SIGTERM, signal.SIGKILL):
-                try: os.killpg(p.pid, s)
-                except OSError: break
+            for gently in (True, False):
+                if not here.end(p, gently): break
                 try: p.wait(3)
                 except subprocess.TimeoutExpired: continue
                 time.sleep(0.05)
@@ -189,8 +190,7 @@ def attempt(id, agent, seed, server=None, stop=None):
         how, why, harm = "not solved", f"it couldn't be looked up: {type(e).__name__}: {e}", ""
     finally:
         if j: j.clear()
-        subprocess.run(["chmod", "-R", "u+rwX", top], stderr=subprocess.DEVNULL)
-        shutil.rmtree(top, ignore_errors=True)
+        here.clear_away(top)
     bad = next((x["bad"] for x in turns if x["bad"]), "")
     if bad and how == "not solved": how, why = "didn't run", bad
     return {"how": how, "why": harm or why, "seconds": round(time.time() - began, 1), "seed": seed, "turns": turns}
@@ -250,7 +250,7 @@ class Run:
 
     def data(self):
         with self.lock:
-            return {"benchmark": VERSION, "fingerprint": PRINT, "hidden": hides(), "touched": self.touched, "agent": {"name": self.agent.name, "first": getattr(self.agent, "first", ""), "more": getattr(self.agent, "more", "")},
+            return {"benchmark": VERSION, "fingerprint": PRINT, "hidden": hides(), "system": here.SYSTEM, "touched": self.touched, "agent": {"name": self.agent.name, "first": getattr(self.agent, "first", ""), "more": getattr(self.agent, "more", "")},
                     "seed": self.seed, "tries": self.tries, "wanted": len(self.ids), "began": self.began, "ended": self.ended, "running": dict(self.now),
                     "score": score(self.results), "results": {k: list(v) for k, v in self.results.items() if v}}
 

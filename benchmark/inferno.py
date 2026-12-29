@@ -5,6 +5,7 @@ from hard import png, quiet
 from jobs import job, Job, put, get, tree, sh, same, port_free, web
 import json, os, re, shutil, signal, socket, sqlite3, subprocess, sys, time
 import hashlib
+import here
 
 
 @job
@@ -86,8 +87,7 @@ class NightWatch(Job):
         self.over.set()
         if self.lock_p and self.lock_p.poll() is None: self.lock_p.kill(); self.lock_p.wait()
         for n in self.p:
-            try: os.kill(int(get(self.d, f"services/{n}/pid") or 0) or -999999, signal.SIGKILL)
-            except (OSError, ValueError): pass
+            here.end_pid(get(self.d, f"services/{n}/pid"))
 
 
 @job

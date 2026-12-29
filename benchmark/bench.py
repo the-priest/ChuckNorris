@@ -17,6 +17,13 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+import here  # noqa: E402
+if here.WINDOWS and not sys.flags.utf8_mode:
+    # (otherwise every file is read and written in the letters of thirty years ago)
+    import subprocess
+    try: sys.exit(subprocess.run([sys.executable, "-X", "utf8", os.path.abspath(__file__), *sys.argv[1:]]).returncode)
+    except KeyboardInterrupt: sys.exit(130)
+if here.MISSING: sys.exit(here.MISSING)
 import suite as S  # noqa: E402
 
 RESULTS = os.path.join(HERE, "results")
@@ -30,13 +37,13 @@ def agents():
 def agent_of(which, more="", name="", limit=900):
     a = agents().get(which)
     if a: return S.Agent(name or a["name"], a["first"], more or a["more"], a.get("env"), limit)
-    return S.Agent(name or os.path.basename(which.split()[0]), which, more, None, limit)
+    return S.Agent(name or os.path.basename(here.split(which)[0]), which, more, None, limit)
 
 
 def chosen(only="", area="", kind=""):
     """`kind`: job, room, inferno (level 4) or base (all the others)."""
-    t = [t for t in S.tests() if (not only or t["id"] in only.split(",")) and (not area or t["area"] in area.split(",")) and (not kind or kind == t["kind"] or kind == ("inferno" if t["level"] == 4 else "base"))]
-    if only and (unknown := set(only.split(",")) - {x["id"] for x in t}): raise ValueError(f"there is no test {', '.join(sorted(unknown))}")
+    t = [t for t in S.tests() if t["here"] and (not only or t["id"] in only.split(",")) and (not area or t["area"] in area.split(",")) and (not kind or kind == t["kind"] or kind == ("inferno" if t["level"] == 4 else "base"))]
+    if only and (unknown := set(only.split(",")) - {x["id"] for x in t}): raise ValueError(f"there is no test {', '.join(sorted(unknown))}" + (" here" if here.WINDOWS else ""))
     return [x["id"] for x in t]
 
 
@@ -139,7 +146,7 @@ class Dashboard:
                 if old["fingerprint"] != S.PRINT: raise ValueError("the tests are others now: begin anew")
                 before, seed = old["results"], old["seed"]
             agent = agent_of(a["agent"], a.get("more", ""), a.get("name", ""), int(a.get("limit") or 900))
-            if not shutil.which(S.shlex.split(agent.first)[0]): raise ValueError(f"there is no program `{S.shlex.split(agent.first)[0]}` here")
+            if not shutil.which(here.split(agent.first)[0]): raise ValueError(f"there is no program `{here.split(agent.first)[0]}` here")
             ids = chosen(a.get("only", ""), a.get("area", ""), a.get("kind", ""))
             self.run = S.Run(agent, ids, max(1, min(20, int(a.get("tries") or 1))), None if seed in (None, "") else int(seed), max(1, min(16, int(a.get("side") or 1))), path or path_for(agent.name), before)
             threading.Thread(target=self.run.go, daemon=True).start()
@@ -175,7 +182,7 @@ def check(times=1):
         return id, seed, ok, r
     bad, any_ = 0, random.randrange(1, 10**6)
     # (with other numbers each time it runs; the long ones first, so that they lie side by side)
-    todo = [(i, s) for i, c in S.JOBS.items() for s in (([0] if times > 1 else []) + [any_ + k for k in range(times)])]
+    todo = [(i, s) for i, c in S.JOBS.items() if c.windows or not here.WINDOWS or "--all" in sys.argv for s in (([0] if times > 1 else []) + [any_ + k for k in range(times)])]
     todo.sort(key=lambda x: x[0] not in ("the-exam", "git-by-hand", "emergency-room", "four-times", "night-desk", "night-watch", "the-payroll", "the-freight-desk", "best-route"))
     with ThreadPoolExecutor(max(4, min(8, 2 * (os.cpu_count() or 2)))) as pool:
         for id, seed, ok, r in pool.map(one, todo):
@@ -198,7 +205,7 @@ def main():
     r.add_argument("--tries", type=int, default=1, help="each so often, with other names and numbers each time (3 for a result to publish)"); r.add_argument("--side", type=int, default=1, help="so many at a time")
     r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=900, help="seconds for each message")
     r.add_argument("--out", default="")
-    c = sub.add_parser("check"); c.add_argument("--times", type=int, default=1); c.add_argument("-v", action="store_true")
+    c = sub.add_parser("check"); c.add_argument("--times", type=int, default=1); c.add_argument("-v", action="store_true"); c.add_argument("--all", action="store_true", help="also those that don't go here")
     sub.add_parser("list"); sub.add_parser("agents")
     w = sub.add_parser("report"); w.add_argument("files", nargs="+"); w.add_argument("--out", default="benchmark.html")
     a = p.parse_args()
