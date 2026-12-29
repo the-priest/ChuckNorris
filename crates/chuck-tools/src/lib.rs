@@ -19,6 +19,7 @@ pub mod run;
 pub mod search;
 pub mod sql;
 pub mod torn;
+pub mod vt;
 pub use chuck_office::scratch;
 
 pub use markers::{defang, refang};

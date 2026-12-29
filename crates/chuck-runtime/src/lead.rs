@@ -1490,6 +1490,7 @@ impl<'a> LeadRun<'a> {
                 let (root_dir, job_gate, grants) = (self.root.clone(), self.gate.clone(), self.grants.clone());
                 let me = self.id;
                 let eyes = move |p: &Path, about: &str| crate::browse::view(ctx, me, p, about);
+                let watch = move |runs: &str| crate::front::aside(ctx, me, crate::front::STAY_OR_GO, runs, 120, Duration::from_secs(40), &mut |_| {});
                 let exec = Exec { id: self.id, role: Role::Lead, eyes: Some(&eyes), kernel: &ctx.kernel, root: &root_dir, gate: &job_gate,
                                   sandbox: Sandbox { access: ctx.cfg.access, bwrap: ctx.cfg.bwrap },
                                   plans: self.planning, whole: self.whole, approve: self.approver(), secret: self.secret_asker(None), audit: ctx.cfg.audit.clone().map(|l| (l, "lead".into())),
@@ -1498,7 +1499,8 @@ impl<'a> LeadRun<'a> {
                                   web: ctx.cfg.web.as_deref(), sources: ctx.cfg.sources,
                                   mcp: ctx.cfg.mcp.as_deref(), lsp: ctx.cfg.lsp.as_deref(),
                                   memory: ctx.cfg.memory.as_deref(), grants: &grants, env: self.keys.clone(),
-                                  outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars), hold: hold.clone() };
+                                  outputs: Some(self.store.join("output")), page: page_size(ctx.cfg.context_chars), hold: hold.clone(),
+                                  watch: ctx.cfg.look_after.map(|d| (d, &watch as crate::exec::Watch)) };
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
                         return match exec.page_leaving(call.arg.trim(), &call.body, &self.held.web.url.clone(), so_far) {

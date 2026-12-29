@@ -40,6 +40,24 @@ pub struct Held {
 }
 
 /// "ctrl-c", "enter", "down": what a terminal is sent for it.
+/// "down x3 enter" -> each press by itself.
+fn presses(what: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for w in what.split_whitespace() {
+        match (w.strip_prefix(['x', '×']).and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=200).contains(n)), out.last().copied()) {
+            (Some(n), Some(k)) => out.extend(std::iter::repeat_n(k, n - 1)),
+            _ => out.push(w),
+        }
+    }
+    out
+}
+
+/// The screen of a program that draws one (a menu, an editor), as somebody in front of it would see it now.
+fn seen_on(r: &Program) -> Option<String> {
+    let l = r.log.lock().unwrap_or_else(|e| e.into_inner());
+    r.terminal.then(|| chuck_tools::vt::screen(&l.text)).flatten()
+}
+
 fn key_bytes(k: &str) -> Option<Vec<u8>> {
     if k.chars().count() == 1 {
         return Some(k.as_bytes().to_vec()); // (G isn't g)
@@ -64,21 +82,13 @@ fn key_bytes(k: &str) -> Option<Vec<u8>> {
         "left" => b"\x1b[D".to_vec(),
         "pageup" => b"\x1b[5~".to_vec(),
         "pagedown" => b"\x1b[6~".to_vec(),
-        "home" => b"\x1b[H".to_vec(),
-        "end" => b"\x1b[F".to_vec(),
-        "insert" => b"\x1b[2~".to_vec(),
+        "home" => b"\x1b[1~".to_vec(),
+        "end" => b"\x1b[4~".to_vec(),
         "delete" | "del" => b"\x1b[3~".to_vec(),
-        "shift-tab" | "shift+tab" | "backtab" => b"\x1b[Z".to_vec(),
-        "f1" => b"\x1bOP".to_vec(),
-        "f2" => b"\x1bOQ".to_vec(),
-        "f3" => b"\x1bOR".to_vec(),
-        "f4" => b"\x1bOS".to_vec(),
-        "f5" => b"\x1b[15~".to_vec(),
-        "f6" => b"\x1b[17~".to_vec(),
-        "f7" => b"\x1b[18~".to_vec(),
-        "f8" => b"\x1b[19~".to_vec(),
-        "f9" => b"\x1b[20~".to_vec(),
-        "f10" => b"\x1b[21~".to_vec(),
+        "f1" => b"\x1b[[A".to_vec(), "f2" => b"\x1b[[B".to_vec(), "f3" => b"\x1b[[C".to_vec(), "f4" => b"\x1b[[D".to_vec(), "f5" => b"\x1b[[E".to_vec(),
+        "f6" => b"\x1b[17~".to_vec(), "f7" => b"\x1b[18~".to_vec(), "f8" => b"\x1b[19~".to_vec(), "f9" => b"\x1b[20~".to_vec(), "f10" => b"\x1b[21~".to_vec(), "f11" => b"\x1b[23~".to_vec(), "f12" => b"\x1b[24~".to_vec(),
+        "insert" => b"\x1b[2~".to_vec(),
+        "shift-tab" | "shift+tab" | "backtab" => b"\x1b\t".to_vec(),
         _ => return None,
     })
 }
@@ -758,7 +768,8 @@ impl LeadRun<'_> {
                         }
                     }
                 }
-                let (end, said) = (*r.ended.lock().unwrap(), fit(&r.log.lock().unwrap().from(0), page / 2));
+                let end = *r.ended.lock().unwrap();
+                let said = seen_on(&r).filter(|_| end.is_none()).map_or_else(|| fit(&r.log.lock().unwrap().from(0), page / 2), |s| format!("ITS SCREEN (« » is drawn the other way round):\n{s}"));
                 if app && end == Some(0) {
                     self.acted += u32::from(self.whole);
                     return (true, "open".into(), format!("[{name}] {said}"));
@@ -778,6 +789,9 @@ impl LeadRun<'_> {
                 let Some(r) = known else { return missing() };
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(0));
                 self.looked = true;
+                if let Some(now) = seen_on(&r) {
+                    return (true, st.clone(), format!("BG {name} ({st}), ITS SCREEN NOW (what is drawn the other way round stands in « »):\n{now}"));
+                }
                 (true, st.clone(), format!("BG {name} ({st}):\n{}", fit(&said, page)))
             }
             ("send" | "key", _) if known.is_some() => {
@@ -788,7 +802,7 @@ impl LeadRun<'_> {
                     return bad(format!("[bg {name}: it {state}, so nothing reads that]"));
                 }
                 let (bytes, shown) = if verb == "key" {
-                    let keys: Option<Vec<Vec<u8>>> = what.split_whitespace().map(key_bytes).collect();
+                    let keys: Option<Vec<Vec<u8>>> = presses(what).into_iter().map(key_bytes).collect();
                     match keys.filter(|k| !k.is_empty()) {
                         Some(k) => {
                             // what they make together, key by key, is read as the line it is before Enter sends it
@@ -813,7 +827,7 @@ impl LeadRun<'_> {
                             *r.line.lock().unwrap_or_else(|e| e.into_inner()) = line;
                             (k.concat(), what.to_string())
                         }
-                        None => return bad("[bg key: enter, tab, esc, space, backspace, up, down, left, right, pageup, pagedown, ctrl-c, or one character]".into()),
+                        None => return bad("[bg key: enter, tab, esc, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1 to f12, ctrl-c, or one character; `down x3` for three]".into()),
                     }
                 } else {
                     // typed into a shell this is a command like any other
@@ -836,6 +850,9 @@ impl LeadRun<'_> {
                 r.settle(since, Duration::from_millis(500), Duration::from_secs(10), &stop);
                 let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
                 self.acted += 1;
+                if let Some(now) = seen_on(&r).filter(|_| r.running()) {
+                    return (true, st.clone(), format!("BG {name} ({st}), its screen after `{}` (« » is drawn the other way round):\n{now}", clip(&shown, 200)));
+                }
                 (true, st.clone(), format!("BG {name} ({st}) after `{}`:\n{}", clip(&shown, 200), if said.trim().is_empty() {
                     "(nothing yet: ```bg wait {name} <what it should say>``` waits for it)".replace("{name}", name) } else { fit(&said, page) }))
             }
@@ -863,12 +880,15 @@ impl LeadRun<'_> {
                     let over = !r.running();
                     let said = r.log.lock().unwrap().from(since);
                     line = line.or_else(|| rx.as_ref().and_then(|x| said.lines().find(|l| x.is_match(l)).map(String::from)));
+                    if line.is_none() && rx.is_some() {
+                        line = seen_on(&r).and_then(|s| rx.as_ref().and_then(|x| s.lines().find(|l| x.is_match(l)).map(String::from)));
+                    }
                     if line.is_some() || over || t0.elapsed() > most || self.ctx.stop.load(Ordering::Relaxed) || self.spoken_to() {
                         break over;
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 };
-                let (st, said) = (r.state(), r.log.lock().unwrap().from(since));
+                let (st, said) = (r.state(), seen_on(&r).filter(|_| r.running()).unwrap_or_else(|| r.log.lock().unwrap().from(since)));
                 let secs = t0.elapsed().as_secs();
                 // (no words asked for and it runs on: a server that is up, not a failure)
                 let ok = line.is_some() || rx.is_none();
@@ -1047,9 +1067,11 @@ mod tests {
 
     #[test]
     fn keys_are_the_ones_meant() {
-        for (k, b) in [("G", "G"), ("g", "g"), ("Enter", "\r"), ("ctrl-c", "\x03"), ("Alt-x", "\x1bx"), ("shift-tab", "\x1b[Z"), ("End", "\x1b[F"), ("ž", "ž")] {
+        for (k, b) in [("G", "G"), ("g", "g"), ("Enter", "\r"), ("ctrl-c", "\x03"), ("Alt-x", "\x1bx"), ("shift-tab", "\x1b\t"), ("End", "\x1b[4~"), ("home", "\x1b[1~"), ("f1", "\x1b[[A"), ("f12", "\x1b[24~"), ("up", "\x1b[A"), ("ž", "ž")] {
             assert_eq!(key_bytes(k).as_deref(), Some(b.as_bytes()), "{k}");
         }
+        // (as the system's own table has them for the terminal that programs get: `infocmp linux`)
+        assert_eq!(presses("down x3 enter x"), ["down", "down", "down", "enter", "x"]);
         assert!(key_bytes("rm").is_none() && key_bytes("").is_none());
     }
 }

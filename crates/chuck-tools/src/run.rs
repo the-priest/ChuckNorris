@@ -69,7 +69,7 @@ impl<'a> RunOpts<'a> {
 fn terminal(c: &mut Command) -> Option<std::fs::File> {
     use std::os::fd::{FromRawFd, OwnedFd};
     let (mut ours, mut theirs) = (0, 0);
-    let size = libc::winsize { ws_row: 50, ws_col: 160, ws_xpixel: 0, ws_ypixel: 0 };
+    let size = libc::winsize { ws_row: crate::vt::ROWS as u16, ws_col: crate::vt::COLS as u16, ws_xpixel: 0, ws_ypixel: 0 };
     let (ours, theirs) = unsafe {
         if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size) != 0 {
             return None;
@@ -89,6 +89,8 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     for quiet in ["CI", "npm_config_yes", "PIP_NO_INPUT", "GIT_TERMINAL_PROMPT", "DEBIAN_FRONTEND"] {
         c.env_remove(quiet); // its questions are wanted here
     }
+    // (one with arrow keys and a screen to draw on; these are the keys that ```bg key``` presses)
+    c.env("TERM", "linux");
     Some(ours)
 }
 

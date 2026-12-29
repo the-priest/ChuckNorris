@@ -227,7 +227,12 @@ pub struct Exec<'a> {
     pub page: usize,
     /// Changes wait: what each of them hears (see `guess`).
     pub hold: Option<crate::guess::Hold>,
+    /// Who thinks about a command that runs on and on, and from when.
+    pub watch: Option<(Duration, Watch<'a>)>,
 }
+
+/// What a command that still runs has done so far -> what the AI makes of it ("WAIT 5", "STOP it repeats itself").
+pub type Watch<'a> = &'a (dyn Fn(&str) -> Option<String> + Sync);
 
 /// What sort of snag a line of feedback is, if it is one.
 pub fn friction(line: &str) -> Option<&'static str> {
@@ -2018,7 +2023,7 @@ mod tests {
         let exec = Exec { id, role: Role::Lead, eyes: None, kernel: &kernel, root: &d, gate: &gate,
                           sandbox: Sandbox { access: Access::Full, bwrap: false }, plans: false, whole: false, approve: None, secret: None,
                           audit: None, stop: Arc::default(), events: &events, cmd_timeout: Duration::from_secs(10),
-                          web: None, sources: 0, mcp: None, lsp: None, memory: None, grants: &grants, env: Default::default(), outputs: None, page: 12_000, hold: None };
+                          web: None, sources: 0, mcp: None, lsp: None, memory: None, grants: &grants, env: Default::default(), outputs: None, page: 12_000, hold: None, watch: None };
         // sixty different checks, all failing: a few run
         let reply: String = (0..60).map(|i| format!("```bash\nfalse && echo {i}\n```\n")).collect();
         let r = exec.run(&reply);

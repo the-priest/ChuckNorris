@@ -161,6 +161,8 @@ pub struct RuntimeConfig {
     pub skills_auto: bool,
     /// What the user says is read piece by piece before anything is done, where it calls for that (see [`order`]).
     pub read_orders: bool,
+    /// A command that has run for that long is thought about: is it still worth waiting for? (None: it has all its time.)
+    pub look_after: Option<Duration>,
     /// Where new packages are asked about (None: PyPI, npm, crates.io and RubyGems themselves; see [`guard`]).
     pub registry: Option<String>,
 }
@@ -236,6 +238,7 @@ impl Default for RuntimeConfig {
             find_cause: false,
             skills_auto: false,
             read_orders: false,
+            look_after: None,
             registry: None,
         }
     }

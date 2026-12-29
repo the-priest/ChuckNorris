@@ -95,3 +95,38 @@ fn a_careful_order_is_read_and_held_against_the_result() {
     assert!((2..seen.len()).any(|i| last(i).contains("hold it against what they said, word for word") && last(i).contains("NOT: touch the menu")), "{:?}", r.outcome);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A program that draws a menu and is worked with the arrows: he sees its screen as it stands there, and his keys arrive.
+#[test]
+fn a_menu_is_worked_as_by_hand() {
+    if std::process::Command::new("python3").args(["-c", "import curses"]).status().map_or(true, |s| !s.success()) {
+        return eprintln!("skipped: no Python with curses");
+    }
+    let menu = "import curses, sys\nif not sys.stdin.isatty(): sys.exit('needs a terminal')\ndef main(w):\n    rows, at, n = ['paper', 'colour', 'save'], 0, 0\n    while True:\n        w.erase(); w.addstr(0, 0, 'Printer setup')\n        for i, r in enumerate(rows): w.addstr(2 + i, 2, f'{r} {n}' if r == 'colour' else r, curses.A_REVERSE if i == at else 0)\n        w.refresh(); k = w.getch()\n        if k == curses.KEY_DOWN: at += 1\n        elif k == curses.KEY_RIGHT: n += 1\n        elif k in (10, 13) and rows[at] == 'save':\n            open('saved', 'w').write(str(n)); return\ncurses.wrapper(main)\n";
+    let r = run("menu", "set up the printer", &[&format!("```write menu.py\n{menu}```\n```bg start m terminal\npython3 menu.py\n```\n```bg wait m Printer setup for 10s```"), "```bg key m down right x3```", "```bg key m down enter```\n```bash\nsleep 0.5; cat saved\n```", "It is set up."], |_| {});
+    let all = r.heard.join("\n");
+    assert!(all.contains("«paper»") && all.contains("«colour 3»") && all.contains("Printer setup\n\n  paper"), "{all}");
+    assert_eq!(std::fs::read_to_string(r.dir.join("work/saved")).unwrap_or_default(), "3", "{all}");
+}
+
+/// A command that runs on and on is thought about: one that never ends is stopped, one that only takes long isn't.
+#[test]
+fn a_command_that_never_ends_is_not_waited_for() {
+    let go = |name: &str, replies: &[&str]| {
+        let dir = std::env::temp_dir().join(format!("chuck-orders-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let model = Arc::new(Scripted::new().replies(replies.iter().copied()));
+        let cfg = RuntimeConfig { store: dir.join("store"), look_after: Some(std::time::Duration::from_millis(600)), ..RuntimeConfig::default() };
+        let t = std::time::Instant::now();
+        let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("run it and tell me what it says", &dir));
+        let seen: Vec<String> = model.seen.lock().unwrap().iter().map(|r| r.messages.last().unwrap()["content"].as_str().unwrap_or("").to_string()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        (r.outcome, seen, t.elapsed())
+    };
+    let (_, seen, took) = go("endless", &["```bash\necho KEY one; while :; do echo la; sleep 0.02; done\n```", "STOP it says the same without end", "It says KEY one, and then la for ever."]);
+    assert!(seen[1].contains("THE COMMAND, running for") && seen[1].contains("la\nla") && seen[1].contains("run it and tell me"), "{}", seen[1]);
+    assert!(seen[2].contains("KEY one") && seen[2].contains("with all it had started: it says the same without end") && took.as_secs() < 20, "{took:?} {}", seen[2]);
+    let (_, seen, _) = go("long", &["```bash\nsleep 1.5; echo the code is 4711\n```", "WAIT 5", "The code is 4711."]);
+    assert!(seen[1].contains("(nothing)") && seen[2].contains("the code is 4711") && !seen[2].contains("stopped after"), "{}", seen[2]);
+}

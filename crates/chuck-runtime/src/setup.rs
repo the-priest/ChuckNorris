@@ -442,6 +442,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.prove = true;
     cfg.find_cause = s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false);
     cfg.read_orders = true;
+    cfg.look_after = Some(std::time::Duration::from_secs(120));
     cfg.skills_auto = s.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false);
     cfg.persist = s.map.get("keep_going").and_then(|v| v.as_bool()).unwrap_or(true);
     let mut usd = max_usd.unwrap_or_else(|| s.num("fleet_job_usd", 2.0, 0.01, 1000.0));

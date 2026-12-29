@@ -649,8 +649,18 @@ impl Exec<'_> {
         let mut long = Long::new(self.outputs.as_deref(), self.shown());
         // (what is printed is shown and kept: the user's keys aren't)
         let mut veil = crate::make::Veil::new(&self.env);
+        // (the last of what it printed, how much that was, and when: for whoever thinks about it when it takes long)
+        let runs = std::sync::Mutex::new((String::new(), 0usize, std::time::Instant::now()));
         let mut on = |c: &str| {
             long.push(c);
+            if self.watch.is_some() {
+                let mut r = runs.lock().unwrap_or_else(|e| e.into_inner());
+                r.0.push_str(c);
+                let from = r.0.len().saturating_sub(3000);
+                let from = (from..=r.0.len()).find(|i| r.0.is_char_boundary(*i)).unwrap_or(0);
+                r.0.drain(..from);
+                (r.1, r.2) = (r.1 + c.len(), std::time::Instant::now());
+            }
             let chunk = veil.next(c);
             if !chunk.is_empty() {
                 ev.emit(Event::Output { id, chunk });
@@ -660,19 +670,72 @@ impl Exec<'_> {
         // a server or a watcher in front never ends: it holds the agent a little while, never half an hour
         o.timeout = if chuck_tools::run::serves(cmd) { self.cmd_timeout.min(chuck_tools::run::SERVER_WAIT) } else { self.cmd_timeout };
         o.wrap = wrap;
-        o.stop = Some(self.stop.clone());
+        let own = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        o.stop = Some(if self.watch.is_some() { own.clone() } else { self.stop.clone() });
         o.on_chunk = Some(&mut on);
         (o.stdin, o.root, o.password) = (script.stdin, script.root, script.password);
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
         o.env.extend(keeper.map(|k| k.env(self.sandbox.access.no_limits())).unwrap_or_default());
-        let r = bash(&script.text, o);
+        let r = match self.watch {
+            None => bash(&script.text, o),
+            Some((after, watch)) => {
+                let (over, why) = (std::sync::atomic::AtomicBool::new(false), std::sync::Mutex::new(None));
+                let ask = self.gate.lock().unwrap().ask.clone();
+                let mut r = std::thread::scope(|s| {
+                    s.spawn(|| self.stay_or_go(cmd, &ask, after, watch, &runs, (&over, &own), &why));
+                    let r = bash(&script.text, o);
+                    over.store(true, std::sync::atomic::Ordering::SeqCst);
+                    r
+                });
+                if let Some((secs, w)) = why.into_inner().unwrap_or_else(|e| e.into_inner()).filter(|_| r.stopped && !self.stop.load(std::sync::atomic::Ordering::Relaxed)) {
+                    (r.stopped, r.timed_out) = (false, true);
+                    r.output.push_str(&format!("\n(stopped after {secs} s, with all it had started: {w}. What it printed until then stands above, or in the file it wrote to. If it does have to run on, start it with ```bg start```)"));
+                }
+                r
+            }
+        };
         let rest = veil.rest();
         if !rest.is_empty() {
             ev.emit(Event::Output { id, chunk: rest });
         }
         let shown = r.output.len();
         (r, long.done(&self.env, shown))
+    }
+
+    /// While a command runs: the user's stop reaches it, and after a while the AI says whether waiting for it still makes sense.
+    #[allow(clippy::too_many_arguments)]
+    fn stay_or_go(&self, cmd: &str, ask: &str, after: Duration, watch: crate::exec::Watch, runs: &std::sync::Mutex<(String, usize, std::time::Instant)>, (over, own): (&std::sync::atomic::AtomicBool, &std::sync::atomic::AtomicBool), why: &std::sync::Mutex<Option<(u64, String)>>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (began, mut next, mut had) = (std::time::Instant::now(), after, 0);
+        while !over.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(25));
+            if self.stop.load(SeqCst) {
+                own.store(true, SeqCst);
+                return;
+            }
+            if began.elapsed() < next {
+                continue;
+            }
+            let secs = began.elapsed().as_secs();
+            let (end, all, silent) = { let r = runs.lock().unwrap_or_else(|e| e.into_inner()); (chuck_tools::readable(&r.0), r.1, r.2.elapsed().as_secs()) };
+            let told = format!("WHAT THE USER ASKED FOR: {}\n\nTHE COMMAND, running for {secs} s now:\n{}\n\nIt has printed {all} characters in all, {} of them since you looked last; the last {silent} s ago. The end of it:\n{}",
+                chuck_core::evidence::clip(ask, 1500), chuck_core::evidence::clip(cmd, 3000), all - had, if end.trim().is_empty() { "(nothing)".into() } else { chuck_core::evidence::clip_ends(&end, 2500) });
+            had = all;
+            // (nobody answers: it goes on, and is asked about again)
+            let said = watch(&told).unwrap_or_default();
+            let said = said.trim().trim_matches(['`', '*']);
+            if over.load(SeqCst) {
+                return;
+            }
+            if let Some(w) = said.strip_prefix("STOP") {
+                *why.lock().unwrap_or_else(|e| e.into_inner()) = Some((began.elapsed().as_secs(), chuck_core::evidence::clip(w.trim_start_matches([':', ' ', '-', '—']).lines().next().unwrap_or("it doesn't come to an end").trim_end_matches('.'), 300)));
+                own.store(true, SeqCst);
+                return;
+            }
+            let min = said.split_whitespace().nth(1).and_then(|n| n.trim_end_matches(|c: char| !c.is_ascii_digit()).parse::<u64>().ok()).unwrap_or(5).clamp(1, 60);
+            next = began.elapsed() + Duration::from_secs(min * 60).max(after);
+        }
     }
 
     /// How much of a command's output is handed back (all of it is kept, see [`Long`]).
@@ -684,7 +747,7 @@ impl Exec<'_> {
     fn aside<'b>(&'b self, events: &'b Events, within: Duration) -> Exec<'b> {
         Exec { id: self.id, role: self.role, kernel: self.kernel, root: self.root, gate: self.gate, sandbox: self.sandbox, plans: self.plans, whole: self.whole, approve: None, secret: None,
                audit: self.audit.clone(), stop: self.stop.clone(), events, cmd_timeout: within, web: None, sources: self.sources, eyes: None, mcp: None, lsp: None, memory: None, grants: self.grants,
-               env: self.env.clone(), outputs: None, page: self.page, hold: None }
+               env: self.env.clone(), outputs: None, page: self.page, hold: None, watch: None }
     }
 
     /// Something was changed: which of the goals are reached by now? Their own checks say so, those that take no time and

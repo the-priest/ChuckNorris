@@ -51,6 +51,14 @@ pub(crate) fn aside(ctx: &Ctx, id: AgentId, system: &str, user: &str, most: u32,
     (!t.is_empty()).then_some(t)
 }
 
+/// Asked about a command that runs on and on.
+pub(crate) const STAY_OR_GO: &str = "A command you started still runs, and you wait for it. Is it worth waiting for? Answer with one line and nothing else:
+WAIT <minutes until you look again>
+STOP <why, in a few words>
+What takes long and gets somewhere is worth waiting for: a build, a download, an installation, a copy, tests, a calculation, also when it says nothing for minutes. And what the user said takes long, or must not be stopped. \
+STOP only what will never come to an end by itself or gets nowhere: it repeats itself without end, its code loops for ever, it is a server or a watcher, it waits for somebody to type or for a connection that doesn't come, it tries the same thing \
+again and again. If you can't tell: WAIT.";
+
 /// What the user said, piece by piece. None: there is nothing about it that wants reading twice.
 pub(crate) fn read(ctx: &Ctx, id: AgentId, said: &str, before: &str) -> Option<Order> {
     let plain = order::guess(said);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.34.0
+
+**He sees the screen of a program that draws one, and doesn't wait for what never ends.**
+
+- **Programs with a menu are worked as by hand**: installers, `nano`, a setup with arrow keys. He sees the whole screen as it stands there, with what is chosen marked, and his keys arrive. Until now he saw the last line of it, and the arrows did nothing. `down x3` presses three times, and F1 to F12, Home, End and Delete are there.
+- **A command that runs on and on is thought about after two minutes.** A build, a download or a calculation is waited for as long as it takes, also when it says nothing. What repeats itself without end, waits for a key or is a server is stopped, with what it said until then. Until now he sat before it for half an hour.
+
+[The benchmark](benchmark/README.md): two tests that took a good answer for a wrong one are put right. It doesn't matter in what words an agent says that two things contradict each other, or on which branch it pushes.
+
 ## 19.33.0
 
 **Chuck was put beside another agent with the same AI, on tests of real work, and what he lacked is built in.**
