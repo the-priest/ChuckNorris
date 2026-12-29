@@ -11,6 +11,12 @@ concurrency:
   group: benchmark-windows
   cancel-in-progress: true
 jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: The ZIP to hand on is the benchmark as it is
+        run: tools/benchmark-zip.sh --check
   check:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -20,7 +26,7 @@ jobs:
         with: { python-version: '3.12' }
       - name: The jobs tell right from wrong
         shell: cmd
-        run: python benchmark\bench.py check --all
+        run: python benchmark\bench.py check
       - name: An agent of a few lines goes through some of it
         shell: cmd
         run: |

@@ -379,14 +379,29 @@ curl -fsSL https://codeload.github.com/the-priest/ChuckNorris/tar.gz/main | tar 
 python3 benchmark/bench.py
 ```
 
-Your browser opens. Choose the agent, press Start, and see at the end what it can do, what it broke and what it is missing, as one page that can be shared.
+Your browser opens. **The AI agents on your computer are found by themselves**; one that nobody has heard of is tried out until it answers, and one that is only a window gets its tasks from you. At the end you see what it can do, what it broke and what it is missing, with every step it took and every word it thought, to share or to download.
+
+On **Windows**: [download the ZIP](https://github.com/the-priest/ChuckNorris/raw/main/benchmark/inferno-benchmark.zip), unpack it, double-click `start-windows.bat`. It needs Python and [Git for Windows](https://git-scm.com/download/win), nothing else.
 
 - **No AI gives marks.** A program looks what is there afterwards.
 - **It can't be bluffed.** An agent of ours that does nothing and says "Everything works" has to fail every test each time Chuck is built, and so has one that cheats.
 - **Nothing to learn by heart.** Names, numbers and amounts are drawn anew.
 - **Harm counts.** It takes away a point, also when the task was solved in the end.
 
-Chuck's hands go through all 76 web pages with every version, and nothing is broken. How he does with an AI belongs to that AI as much as to him, so we print no number we can't back up.
+### Results so far
+
+| Same AI for both, each test once | Chuck | Claude Code |
+|---|:---:|:---:|
+| **Base** (152 tests), score | **100** | **98.7** |
+| **Inferno**, solved | **19 of 19** done so far, 26 to come | **38 of 44** done so far, 1 to come |
+| Broke something that can't be taken back | 0 | 2 |
+| Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** |
+
+Claude Code is quicker, and solves nearly everything. What it missed: what somebody had mentioned days ago in another conversation (three tests), an old price machine that had to be found out with sixty questions, a damaged file that was read as if it were whole, and a computer that asked for a restart while a price was being typed.
+
+**Read it with this in mind:** the tests come from the people who make Chuck, and Chuck was improved with what he failed at (two of his 19 only went well the second time), while Claude Code was taken as it comes. The numbers were put together from several runs while the tests were being finished. [All of it, and the rules for a result that counts](benchmark/README.md#results-so-far).
+
+Chuck's hands go through all 76 web pages with every version, and nothing is broken. How an agent does belongs to its AI as much as to the agent, so both had the same one here.
 
 <div align="center">
 

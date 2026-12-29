@@ -1,0 +1,22 @@
+What does your AI agent get done, and what does it break?
+197 tests, 45 of them (Inferno) made to break the best.
+
+WINDOWS   1. Python 3.9 or newer:   winget install Python.Python.3.12
+          2. Git for Windows:       winget install Git.Git
+          3. Double-click start-windows.bat
+LINUX, MAC   sh start.sh
+
+Your browser opens. The AI agents on your computer are found by themselves.
+Yours isn't there? "+ Add another AI", type its name, "Find it".
+It is only a window? "It is only a window" there: you hand it the tasks.
+
+For a first look choose "Inferno" and stop when you have seen enough: nothing
+is lost, "Go on with this one" takes up the rest later. All of it takes hours,
+and costs what your AI costs.
+
+The agent works WITHOUT ASKING, with all your rights. Use a virtual machine or
+a spare account.
+
+At the end: "Save as a page to share", or "Download everything" with every
+step it took. Every test and how it counts: README.md
+https://github.com/the-priest/ChuckNorris

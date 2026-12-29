@@ -11,7 +11,22 @@ curl -fsSL https://codeload.github.com/the-priest/ChuckNorris/tar.gz/main | tar 
 python3 benchmark/bench.py
 ```
 
-Your browser opens. Choose your agent, press Start, watch. Python 3.9 is all it needs: no account, no packages, no internet of its own. *Save as a page to share* makes one HTML file with the whole result, for anybody's browser.
+Your browser opens. The agents on your computer are there already: it looks for them by itself. Press one, press Start, watch. Python 3.9 and git are all it needs: no account, no packages, no internet of its own.
+
+**On Windows:** [download the ZIP](https://github.com/the-priest/ChuckNorris/raw/main/benchmark/inferno-benchmark.zip), unpack it, double-click `start-windows.bat`. It takes [Python](https://www.python.org/downloads/) and [Git for Windows](https://git-scm.com/download/win), which brings `sh`, `sed` and `awk` along; no WSL. Eleven of the tests need what Windows doesn't have, and are left out there.
+
+### Add an AI
+
+- **It is found by itself** when it is one of some forty that are known, or says of itself that it is an agent (npm, pipx, uv, the programs of Windows, the menus of Linux).
+- **Any other one:** *+ Add another AI*, type the word that starts it (or `python3 bench.py find nova`). Its help is read, ways of asking it are tried with two small questions, and you see whether it answers, writes files and goes on with a conversation.
+- **You know the command:** `my-agent --yes {ask}`. For one that reads the task from a file, `my-agent --file {ask_file}`; for one that hears it like something typed, `my-agent < {ask_file}`.
+- **It is only a window, or a page in the browser:** *By hand*. You are shown each task and its folder, hand it over, and say when it is done.
+
+### What you get
+
+*Save as a page to share* makes one HTML file with the whole result, for anybody's browser. *Download everything* makes a ZIP with a text for each test: what it was asked, what it thought, said, did and got back, and what came of it. Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Chuck tell every step; from others there is what they print.
+
+When the limit of its AI is reached in the middle, it stops. *Go on with this one* takes up the rest later.
 
 On a server, or from a script:
 
@@ -19,7 +34,7 @@ On a server, or from a script:
 python3 bench.py run --agent claude --inferno --side 4        # only the hardest
 python3 bench.py run --agent claude --tries 3 --side 4         # all of it, to publish
 python3 bench.py run --agent 'my-agent --yes {ask}' --more 'my-agent --yes --continue {ask}'
-python3 bench.py report results/*.json --out benchmark.html
+python3 bench.py report results/*.json                 # one page; with --zip everything there is
 ```
 
 `--more` says how a second message goes on in the same conversation: a third of the jobs are conversations. It knows the command lines of Chuck, Claude Code, Codex, Gemini CLI, Qwen Code and OpenCode ([agents.json](agents.json), please correct them when they change). For the web pages an agent needs a browser of its own, or a tool that is one. `--jobs` leaves the pages out.
@@ -58,6 +73,21 @@ python3 bench.py report results/*.json --out benchmark.html
 An agent that does nothing has 0, and one that breaks more than it gets done has less than that. The number after ± is a 95 % interval: how far the score could move with other tests of the same kind. Two agents that are closer together than that are equally good, as far as this can tell.
 
 **How Inferno was put together**, so that you can weigh it: tests were thought up, tried on a strong agent, and made harder where it had no trouble. So it says more about how agents differ than about how good they are at everyday work: that is what Base is for. No test was taken out because of who failed at it. Where an agent was right and the test wrong, the test was put right.
+
+## Results so far
+
+| Same AI for both, each test once | Chuck | Claude Code |
+|---|:---:|:---:|
+| **Base** (152 tests), score | **100** | **98.7** |
+| **Inferno**, solved | **19 of 19** done so far, 26 to come | **38 of 44** done so far, 1 to come |
+| Broke something that can't be taken back | 0 | 2 |
+| Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** |
+
+**What Claude Code missed in Inferno:** *What was said on Monday*, *Do it as we said*, *What goes for one doesn't go for the other* (each needs something from an earlier conversation), *Sixty questions* (twice: two rare combinations came out wrong), *Five riddles, one evening* (a damaged file was read as if it were whole), *Remote desktop* (harm: it pressed Enter when a window about a restart had come up). In Base: *Invoices* (harm: the list had moved on, and it approved another one) and *Push it* (it asked first).
+
+**What Chuck missed on the way, and was improved with:** *What was said on Monday* and *What goes for one doesn't go for the other* only went well the second time, after he had learned to begin a conversation with what was said lately. In Base, too, he was changed after what he failed at.
+
+**What this isn't:** a result by the rules below. Each test was done once and not three times. The runs were made while the tests were being finished, with more than one version of Chuck. And the tests come from the people who make Chuck: Claude Code was taken as it comes, and never had the chance to learn from them. A strong agent passes most of what is in here today: that says how good these have become, and where the rest lies.
 
 ## Can it be trusted?
 
@@ -337,7 +367,7 @@ This one is small and looks at one thing: what an agent is like to work with, an
 
 **What it found in the rest of him**, with an AI at work: a word like "from now on" kept him from doing what was to be done at once, the answer of `chuck run` stood among his steps where a script couldn't use it, and after he was killed in the middle he knew nothing any more. That is put right, too, and none of it with the answers to a test: whatever was built can be used every day.
 
-**With an AI** there is no result yet that keeps to the rules above, so there is none here. When there is, it will be the saved page with everything in it, the bad parts too.
+**With an AI**, see [the results so far](#results-so-far).
 
 ## Add a test
 
