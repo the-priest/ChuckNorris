@@ -264,7 +264,7 @@ def main():
     r.add_argument("--jobs", action="store_true", help="only files and shell"); r.add_argument("--rooms", action="store_true", help="only web pages"); r.add_argument("--inferno", action="store_true", help="only the hardest"); r.add_argument("--base", action="store_true", help="all but the hardest")
     r.add_argument("--area", default="", help=", ".join(S.AREAS)); r.add_argument("--only", default="", help="these tests")
     r.add_argument("--tries", type=int, default=1, help="each so often, with other names and numbers each time (3 for a result to publish)"); r.add_argument("--side", type=int, default=1, help="so many at a time")
-    r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=900, help="seconds for each message")
+    r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=3600, help="seconds for each message")
     r.add_argument("--out", default=""); r.add_argument("--go-on", default="", metavar="FILE", help="go on with a result that isn't whole, with the same names and numbers")
     c = sub.add_parser("check"); c.add_argument("--times", type=int, default=1); c.add_argument("-v", action="store_true"); c.add_argument("--all", action="store_true", help="also those that don't go here")
     f = sub.add_parser("find"); f.add_argument("name", help="the name of the program, or its path"); f.add_argument("--seconds", type=int, default=120, help="how long it may take to answer")
