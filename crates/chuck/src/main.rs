@@ -56,7 +56,7 @@ JOBS
     --max-usd N                the most this job may spend
     -v, --verbose              show every command's output
   chuck ask \"a question\"       an answer; nothing is changed
-  chuck continue [-C DIR]      carry on a job that wasn't finished, from where it stopped
+  chuck continue [\"and now…\"]  go on with the last conversation in this folder, or with a job that stopped
   chuck diff [-C DIR] [N]      what the last job changed in a folder, line by line
   chuck rewind [-C DIR] [--list | N]    put a folder back as it was before the last job
   chuck kept [N | drop N]      what it deleted or wrote over elsewhere, kept for a month: bring it back

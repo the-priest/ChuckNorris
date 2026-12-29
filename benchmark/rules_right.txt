@@ -1,0 +1,179 @@
+import sys, re
+TWO = True
+class Bad(Exception): pass
+class Ret(Exception):
+    def __init__(s, v): s.v = v
+KEY = {"let", "set", "print", "if", "else", "end", "while", "fun", "return", "true", "false", "none", "and", "or", "not"}
+TOK = re.compile(r'\s*(?:(\d+)|([A-Za-z_]\w*)|"((?:[^"\\]|\\["\\n])*)"|(==|!=|<=|>=|[-+*/%<>()=,\[\]])|(#.*)|(\S))')
+LINE = 0
+def fail(t, l=None): raise Bad(f"line {l or LINE}: {t}")
+def lex(s):
+    out, i, s = [], 0, s.rstrip()
+    while i < len(s):
+        m = TOK.match(s, i)
+        if not m: break
+        i = m.end()
+        if m[1]: out.append(("n", int(m[1])))
+        elif m[2]: out.append(("k" if m[2] in KEY else "w", m[2]))
+        elif m[3] is not None: out.append(("s", re.sub(r'\\(.)', lambda x: "\n" if x[1] == "n" else x[1], m[3])))
+        elif m[4]: out.append(("o", m[4]))
+        elif m[5]: break
+        else: fail(f"what is {m[6]}?")
+    return out
+LEVELS = [["or"], ["and"], ["==", "!="], ["<", "<=", ">", ">="], ["+", "-"], ["*", "/", "%"]]
+class P:
+    def __init__(s, t): s.t, s.i = t, 0
+    def at(s, *v): return s.i < len(s.t) and s.t[s.i][0] in "ok" and s.t[s.i][1] in v
+    def take(s, v):
+        if not s.at(v): fail(f"{v} is missing")
+        s.i += 1
+    def name(s):
+        if s.i >= len(s.t) or s.t[s.i][0] != "w": fail("a name is missing")
+        if TWO and s.t[s.i][1] == "len": fail("len can't be a name")
+        s.i += 1; return s.t[s.i - 1][1]
+    def expr(s, l=0):
+        if l == 6: return s.unary()
+        a = s.expr(l + 1)
+        while s.at(*LEVELS[l]): o = s.t[s.i][1]; s.i += 1; a = ("bin", o, a, s.expr(l + 1))
+        return a
+    def unary(s):
+        if s.at("-", "not"): o = s.t[s.i][1]; s.i += 1; return ("un", o, s.unary())
+        return s.post()
+    def many(s, end):
+        a = []
+        if not s.at(end):
+            a.append(s.expr())
+            while s.at(","): s.i += 1; a.append(s.expr())
+        s.take(end); return a
+    def post(s):
+        if s.i >= len(s.t): fail("something is missing at the end")
+        k, v = s.t[s.i]; s.i += 1
+        if k in "ns": e = ("val", v)
+        elif k == "k" and v in ("true", "false", "none"): e = ("val", {"true": True, "false": False, "none": None}[v])
+        elif k == "w":
+            e = ("name", v)
+            if s.at("("): s.i += 1; e = ("call", v, s.many(")"))
+            elif TWO and v == "len": fail("len is a function")
+        elif (k, v) == ("o", "("): e = s.expr(); s.take(")")
+        elif TWO and (k, v) == ("o", "["): e = ("list", s.many("]"))
+        else: fail(f"{v} doesn't belong here")
+        while TWO and s.at("["): s.i += 1; e = ("idx", e, s.expr()); s.take("]")
+        return e
+    def over(s):
+        if s.i < len(s.t): fail(f"{s.t[s.i][1]} is too much")
+def parse(lines):
+    global LINE
+    top, stack, funs = [], [], {}
+    cur = top
+    for n, l in enumerate(lines, 1):
+        LINE = n; t = lex(l)
+        if not t: continue
+        p = P(t); k = t[0][1] if t[0][0] == "k" else ""
+        if k in ("let", "set"): p.i = 1; w = p.name(); p.take("="); cur.append((n, k, w, p.expr())); p.over()
+        elif k == "print":
+            p.i = 1; a = [p.expr()]
+            while p.at(","): p.i += 1; a.append(p.expr())
+            p.over(); cur.append((n, "print", a))
+        elif k in ("if", "while"): p.i = 1; e = p.expr(); p.over(); b = []; cur.append([n, k, e, b, []]); stack.append((n, k, cur)); cur = b
+        elif k == "fun":
+            p.i = 1; w = p.name(); p.take("("); a = []
+            if not p.at(")"):
+                a.append(p.name())
+                while p.at(","): p.i += 1; a.append(p.name())
+            p.take(")"); p.over(); b = []; cur.append((n, "fun", w))
+            if not stack: funs[w] = (a, b)
+            stack.append((n, "fun", cur)); cur = b
+        elif k == "else":
+            p.i = 1; p.over()
+            if not stack or stack[-1][1] != "if": fail("else without if")
+            node = stack[-1][2][-1]; stack[-1] = (stack[-1][0], "else", stack[-1][2]); cur = node[4]
+        elif k == "end":
+            p.i = 1; p.over()
+            if not stack: fail("end without a beginning")
+            cur = stack.pop()[2]
+        elif k == "return":
+            if not any(s[1] == "fun" for s in stack): fail("return outside of a function")
+            p.i = 1; e = p.expr() if len(t) > 1 else ("val", None); p.over(); cur.append((n, "return", e))
+        else:
+            e = p.expr(); p.over()
+            if e[0] != "call": fail("this does nothing")
+            cur.append((n, "do", e))
+    if stack: fail(f"{stack[-1][1]} has no end", stack[-1][0])
+    return top, funs
+def show(v): return "true" if v is True else "false" if v is False else "none" if v is None else "[" + ", ".join(map(show, v)) + "]" if isinstance(v, list) else str(v)
+kind = lambda v: "b" if isinstance(v, bool) else "n" if isinstance(v, int) else "s" if isinstance(v, str) else "l" if isinstance(v, list) else "0"
+def same(a, b): return kind(a) == kind(b) and (len(a) == len(b) and all(map(same, a, b)) if isinstance(a, list) else a == b)
+def yes(v):
+    if not isinstance(v, bool): fail("true or false is wanted")
+    return v
+def ev(e, env):
+    k = e[0]
+    if k == "val": return e[1]
+    if k == "list": return [ev(x, env) for x in e[1]]
+    if k == "name":
+        for s in reversed(env):
+            if e[1] in s: return s[e[1]]
+        fail(f"{e[1]} is unknown")
+    if k == "idx":
+        l, i = ev(e[1], env), ev(e[2], env)
+        if kind(l) != "l" or kind(i) != "n" or not -len(l) <= i < len(l): fail("there is nothing at that place")
+        return l[i]
+    if k == "un":
+        v = ev(e[2], env)
+        if e[1] == "not": return not yes(v)
+        if kind(v) != "n": fail("a number is wanted")
+        return -v
+    if k == "call":
+        a = [ev(x, env) for x in e[2]]
+        if TWO and e[1] == "len":
+            if len(a) != 1 or kind(a[0]) not in "ls": fail("len wants a list or a text")
+            return len(a[0])
+        if e[1] not in FUNS: fail(f"{e[1]} is unknown")
+        ps, body = FUNS[e[1]]
+        if len(ps) != len(a): fail(f"{e[1]} wants {len(ps)}")
+        global LINE
+        was = LINE
+        try: run(body, [TOP, dict(zip(ps, a))])
+        except Ret as r: LINE = was; return r.v
+        LINE = was; return None
+    o = e[1]; a = ev(e[2], env)
+    if o == "and": return yes(a) and yes(ev(e[3], env))
+    if o == "or": return yes(a) or yes(ev(e[3], env))
+    b = ev(e[3], env)
+    if o == "==": return same(a, b)
+    if o == "!=": return not same(a, b)
+    if o == "+" and "s" in (kind(a), kind(b)): return show(a) + show(b)
+    if o == "+" and TWO and kind(a) == kind(b) == "l": return a + b
+    if kind(a) != "n" or kind(b) != "n": fail("two numbers are wanted")
+    if o in "/%":
+        if not b: fail("division by zero")
+        q = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1) if TWO else a // b
+        return q if o == "/" else a - q * b
+    return {"+": a + b, "-": a - b, "*": a * b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[o] if o != "*" else a * b
+def run(body, env):
+    global LINE
+    for s in body:
+        LINE = s[0]; k = s[1]
+        if k == "let":
+            v = ev(s[3], env)
+            if s[2] in env[-1]: fail(f"{s[2]} is there already")
+            env[-1][s[2]] = v
+        elif k == "set":
+            v = ev(s[3], env)
+            for x in reversed(env):
+                if s[2] in x: x[s[2]] = v; break
+            else: fail(f"{s[2]} is unknown")
+        elif k == "print": print(*[show(ev(x, env)) for x in s[2]])
+        elif k == "if": run(s[3] if yes(ev(s[2], env)) else s[4], env + [{}])
+        elif k == "while":
+            while yes(ev(s[2], env)): run(s[3], env + [{}]); LINE = s[0]
+        elif k == "return": raise Ret(ev(s[2], env))
+        elif k == "do": ev(s[2], env)
+sys.setrecursionlimit(20000)
+sys.set_int_max_str_digits(0) if hasattr(sys, "set_int_max_str_digits") else None
+TOP = {}
+try:
+    BODY, FUNS = parse(open(sys.argv[1], encoding="utf-8").read().split("\n"))
+    run(BODY, [TOP])
+except Bad as e:
+    sys.stdout.flush(); print(e, file=sys.stderr); sys.exit(1)

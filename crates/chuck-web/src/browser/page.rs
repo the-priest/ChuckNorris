@@ -54,6 +54,8 @@ pub(crate) struct Page {
     pub deadline: Instant,
     /// What the page's own questions ("Leave this page?") are answered, and those it asked.
     pub answer: (bool, String),
+    /// Keys held while the mouse does something (Ctrl, Shift).
+    pub held: u32,
     pub asked: Vec<String>,
     tabs: Vec<Tab>,
     at: usize,
@@ -98,7 +100,7 @@ impl Page {
     pub fn connect(address: &str, judge: Judge, stop: Option<Arc<AtomicBool>>, size: (u32, u32), shown: bool) -> Result<Page, String> {
         let judged = judge.net != Net::Any || judge.files.root.is_some();
         let mut p = Page { ws: Ws::connect(address, Duration::from_secs(10))?, next: 0, events: Vec::new(), judge, stop,
-                           deadline: Instant::now() + Duration::from_secs(60), answer: (true, String::new()), asked: Vec::new(), tabs: Vec::new(),
+                           deadline: Instant::now() + Duration::from_secs(60), answer: (true, String::new()), held: 0, asked: Vec::new(), tabs: Vec::new(),
                            at: 0, far: Vec::new(), judged, shown, agent: None, size, crashed: false, numbers: Vec::new() };
         // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright
         if let Ok(v) = p.call("Browser.getVersion", json!({}), SHORT) {

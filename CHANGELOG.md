@@ -1,5 +1,23 @@
 # Changelog
 
+## 19.33.0
+
+**Chuck was put beside another agent with the same AI, on tests of real work, and what he lacked is built in.**
+
+- **After a crash he goes on where he was.** When the program is killed in the middle, `chuck continue "go on"` knows each step that was done, what it printed, and what was just being done. Nothing is done twice.
+- **`chuck continue "and now in blue"`** goes on with the last conversation in a folder, also when it had come to its end.
+- **Yesterday's work can be taken back, too.** "Put it back as it was before" works in a new conversation: he finds the earlier jobs in a folder and puts back every file.
+- **`chuck run` in a script gives the answer and nothing else.** The steps go to the other output, where the answer is read by another program.
+- **"The fish is 15.50 from now on" is done, and not only remembered.** Ordinary jobs begin some seconds sooner: only what may be for later is read twice.
+- A check over several lines is one check, and not one for each line. Trying out a Python program leaves no `__pycache__` in your folder.
+
+In the browser:
+
+- **He marks exactly the words you mean** (`mark not refundable in Tickets are`), and makes them bold, or writes over them. Ctrl+B, Ctrl+I and Ctrl+U work on pages.
+- **Several of a list**, with Ctrl or Shift held. Fields that forbid pasting are typed into. The 12 of a calendar is the day, and not number 12 of his own list.
+
+**[The benchmark](benchmark/README.md) is a proper one now**: 152 tests, 54 of them brutal, with a dashboard that starts with one command and shows what an agent can do, what it broke and what it is missing, as a page that can be shared. For any agent. The solutions are out of its sight, names and numbers are drawn anew, and one that does nothing or cheats gets nothing.
+
 ## 19.32.0
 
 **His hands on your own screen are as careful as in the browser, and the benchmark is half as large again.**

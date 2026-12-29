@@ -285,11 +285,13 @@ impl Session {
         }
         let worker = std::thread::spawn(move || rt.run(job));
 
+        // (its output goes to a file or another program: that gets the answer, and whoever watches sees the steps)
+        let plain = !self.chat && !std::io::stdout().is_terminal();
         let color = look::style().color;
         // (what is printed goes above the line being typed)
         let out: Box<dyn Write> = match &self.keys {
             Some(k) => Box::new(Above::new(k.clone())),
-            None => Box::new(crate::out::To(1)),
+            None => Box::new(crate::out::To(if plain { 2 } else { 1 })),
         };
         let mut view = term::View::new(color, self.verbose, out);
         // (in a chat: when it isn't what it was)
@@ -300,13 +302,26 @@ impl Session {
         let mut daemons: Option<chuck_daemon::Registry> = None;
         let tell = |t: &str| match &self.keys {
             Some(k) => k.print(t),
+            None if plain => eprintln!("{t}"),
             None => println!("{t}"),
         };
         let mut now = term::Now::default();
+        // (kept after each step: should the program be killed, `chuck continue` knows how far it was)
+        let mut live = chuck_runtime::front::Live::default();
+        let so_far = |live: &chuck_runtime::front::Live| {
+            let mut all = self.history.clone();
+            all.extend([("user".to_string(), of.clone()), ("lead".into(), live.cut_short())]);
+            resume::keep_talk(&self.folder, &all);
+        };
+        so_far(&live);
         if let Some(k) = &self.keys {
             k.now(Some("Thinking"), true);
         }
         for e in rx.iter() {
+            live.hears(&e);
+            if matches!(e, Event::Action { .. } | Event::Running { .. }) {
+                so_far(&live);
+            }
             if let Some(k) = &self.keys {
                 match (now.heard(&e), &e) {
                     (Some((what, fresh)), _) => k.now(what.as_deref(), fresh),
@@ -352,8 +367,16 @@ impl Session {
         if !self.chat && self.programs.running().is_empty() {
             chuck_tools::kill_all();
         }
-        let hint = |t: String| println!("{}", view.st.dim(&t));
-        if report.checkpoint.is_some() || report.resume.is_some() {
+        if plain {
+            // the answer, and nothing but the answer
+            match &report.outcome {
+                Outcome::Done { summary: t } | Outcome::Answered { text: t } => println!("{}", t.trim()),
+                Outcome::Paused { gaps } => println!("Not finished. Still missing: {}", gaps.join("; ")),
+                Outcome::Failed { error } => eprintln!("it failed: {error}"),
+            }
+        }
+        let hint = |t: String| if plain { eprintln!("{t}") } else { println!("{}", view.st.dim(&t)) };
+        if !plain && (report.checkpoint.is_some() || report.resume.is_some()) {
             println!();
         }
         // (a question in between doesn't take away the way back from the job before it)
@@ -423,7 +446,7 @@ fn connected() {
     }
 }
 
-/// `chuck run`, `chuck continue`.
+/// `chuck run`, `chuck continue ["what comes next"]`.
 pub fn run_cmd(args: &[String], cont: bool) -> i32 {
     let a = parse_run(args, cont).unwrap_or_else(|e| fail(&e));
     run(a, cont)
@@ -432,8 +455,17 @@ pub fn run_cmd(args: &[String], cont: bool) -> i32 {
 pub fn run(a: RunArgs, cont: bool) -> i32 {
     connected();
     let mut se = Session::new(&a, false);
-    let resume = cont.then(|| resume::load(&se.folder).unwrap_or_else(|| fail(&format!(
-        "no paused job in {}: a finished job, or one never started here, has nothing to carry on", se.folder.display()))));
+    // (one that stopped goes on where it stopped; one that ended is a conversation, and what is said now belongs to it)
+    let resume = if cont { resume::load(&se.folder) } else { None };
+    if cont && resume.is_none() {
+        se.history = resume::talk(&se.folder);
+        if se.history.is_empty() || a.task.is_empty() && a.images.is_empty() {
+            fail(&match se.history.is_empty() {
+                true => format!("nothing was done yet in {}: there is nothing to carry on", se.folder.display()),
+                false => "the last job here is finished. Say what comes next: chuck continue \"and now make it blue\"".into(),
+            });
+        }
+    }
     let mut code = se.job(&a.task, a.images, resume).unwrap_or_else(|e| fail(&e));
     // a plan waits for its yes here, if somebody is there to say it
     let st = term::Style { color: std::io::stderr().is_terminal() && look::colours() };
@@ -446,6 +478,7 @@ pub fn run(a: RunArgs, cont: bool) -> i32 {
         eprintln!("\n› {more}");
         code = se.job(&more, Vec::new(), None).unwrap_or_else(|e| fail(&e));
     }
+    resume::keep_talk(&se.folder, &se.history);
     // a server it started for you is up until you've had enough of it
     let up = se.programs.running();
     if !up.is_empty() && se.keys.is_some() {

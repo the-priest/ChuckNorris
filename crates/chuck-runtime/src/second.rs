@@ -201,19 +201,31 @@ impl LeadRun<'_> {
         };
         // this job's own, newest first
         let mut points = sh.points(400);
+        // the jobs before this one, also of another day and another conversation
+        let earlier: Vec<chuck_store::Point> = points.iter().position(|p| p.sha == first).map(|i| points[i + 1..].iter().filter(|p| p.is_before_a_job()).cloned().collect()).unwrap_or_default();
         if let Some(i) = points.iter().position(|p| p.sha == first) {
             points.truncate(i + 1);
         }
         let what = what.trim();
         let now = chuck_sandbox::now_secs() as i64;
         let label = |p: &chuck_store::Point| p.said().replacen("Before ", "before ", 1);
+        let ago = |at: i64| match (now - at).max(0) { s @ ..=5400 => format!("{} min ago", s / 60), s @ ..=172_800 => format!("{} h ago", s / 3600), s => format!("{} days ago", s / 86400) };
+        let jobs = || earlier.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({})", i + 1, label(p), ago(p.at))).collect::<Vec<_>>().join("\n");
+        if matches!(what, "jobs" | "job") {
+            return (true, crate::mail::many(earlier.len(), "job"), if earlier.is_empty() { "[no job before this one has changed anything in this folder]".into() } else {
+                format!("THE JOBS BEFORE THIS ONE in this folder, newest first (```undo job <n>``` puts the whole folder back as it was before that one):\n{}", jobs()) });
+        }
         if what.is_empty() || what == "list" {
             let l: Vec<String> = points.iter().take(20).enumerate().map(|(i, p)| format!("{}. {} ({} s ago)", i + 1, label(p), (now - p.at).max(0))).collect();
             return (true, crate::mail::many(points.len(), "point"), format!("POINTS OF THIS JOB, newest first (```undo <n>``` puts the folder back to one, ```undo start``` to the \
-                beginning, ```undo <file>``` one file):\n{}", l.join("\n")));
+                beginning, ```undo <file>``` one file):\n{}{}", l.join("\n"), if earlier.is_empty() { "" } else { "\n(```undo jobs```: those before this one)" }));
         }
         let to = match what {
             "start" | "all" => points.last(),
+            j if j.starts_with("job ") => match j[4..].trim().parse::<usize>().ok().and_then(|n| earlier.get(n.wrapping_sub(1))) {
+                None => return bad(format!("[undo: there is no such job. There are:\n{}]", jobs())),
+                p => p,
+            },
             n => n.parse::<usize>().ok().and_then(|n| points.get(n.wrapping_sub(1))),
         };
         let done = match to {

@@ -146,7 +146,7 @@ pub struct Open {
 
 /// What these lines do on a page, for the user: "filled in 5 fields, clicked 3 times".
 fn gist(lines: &[String]) -> String {
-    let count = |verbs: &[&str]| lines.iter().filter(|l| l.split_whitespace().next().is_some_and(|v| verbs.iter().any(|x| v.eq_ignore_ascii_case(x)))).count();
+    let count = |verbs: &[&str]| lines.iter().filter(|l| chuck_web::browser::unheld(l).split_whitespace().next().is_some_and(|v| verbs.iter().any(|x| v.eq_ignore_ascii_case(x)))).count();
     let (filled, clicked) = (count(&["fill", "select", "choose", "check", "tick", "uncheck", "untick", "upload", "type"]), count(&["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click"]));
     let times = |n: usize| match n { 1 => "once".to_string(), 2 => "twice".into(), n => format!("{n} times") };
     let mut out = Vec::new();

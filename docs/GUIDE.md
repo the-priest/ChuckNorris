@@ -447,7 +447,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck effort [LEVEL]` | how hard it thinks, from now on |
 | `chuck cost`, `chuck cost day 2` | what was spent, day by day; to stop at $2 a day (or `month`, `job`, and `off`) |
 | `chuck second [SERVICE [MODEL]]` | a second AI, for when the first can't answer or gets stuck (`chuck second off`: none) |
-| `chuck continue` | carry on a job |
+| `chuck continue "and now in blue"` · `chuck continue` | say something more to the last conversation in this folder · carry on a job that stopped |
 | `chuck diff` · `chuck rewind` | what the last job changed in a folder · put it back |
 | `chuck kept` | what it deleted or wrote over elsewhere: bring it back |
 | `chuck check [NAME]` · `chuck fix [NAME]` | a health check · repair what it found |

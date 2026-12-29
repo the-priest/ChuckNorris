@@ -87,7 +87,7 @@ fn a_careful_order_is_read_and_held_against_the_result() {
     std::fs::create_dir_all(&dir).unwrap();
     let model = Arc::new(Scripted::new().replies(["NOW: make the page blue\nHOW: with plain CSS in a.css\nNOT: touch the menu", "```criteria\n- it is blue :: verify: grep -q blue a.css\n```\n```write a.css\nbody { background: blue }\n```", "```done\nThe page is blue.\n```", "```done\nIt is blue, and the menu is as it was.\n```", "```done\nIt is blue, and the menu is as it was. The check passes.\n```"]));
     let cfg = RuntimeConfig { store: dir.join("store"), prove: true, read_orders: true, ..RuntimeConfig::default() };
-    let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("make the page blue with plain css in a.css but don't touch the menu", &dir));
+    let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("make the page blue with plain css in a.css but don't touch the menu, and wait with the footer until I say so", &dir));
     let seen = model.seen.lock().unwrap();
     let last = |i: usize| seen[i].messages.last().unwrap()["content"].as_str().unwrap().to_string();
     assert!(seen[0].messages.len() == 2 && last(0).contains("THE MESSAGE:\nmake the page blue"), "{}", last(0));

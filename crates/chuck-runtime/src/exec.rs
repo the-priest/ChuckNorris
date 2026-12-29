@@ -326,9 +326,34 @@ pub fn proves_nothing(cmd: &str) -> bool {
     })
 }
 
-/// "- text :: verify: cmd" lines.
+/// Is a quote still open at the end of this command?
+fn quote_open(cmd: &str) -> bool {
+    let (mut open, mut escaped) = (None, false);
+    for c in cmd.chars() {
+        match (open, c) {
+            _ if std::mem::take(&mut escaped) => {}
+            (None | Some('"'), '\\') => escaped = true,
+            (None, '\'' | '"') => open = Some(c),
+            (Some(o), c) if o == c => open = None,
+            _ => {}
+        }
+    }
+    open.is_some() || escaped
+}
+
+/// "- text :: verify: cmd" lines. (A command may go over several of them: a script in quotes, a here-document.)
 pub fn parse_criteria(body: &str) -> Vec<(String, Option<String>)> {
-    body.lines().filter_map(|l| {
+    static ITEM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let item = ITEM.get_or_init(|| regex::Regex::new(r"^\s*(?:[-*•]\s|\d{1,3}[.)]\s|\[[ x]\])").expect("valid regex"));
+    let marked = body.lines().find(|l| !l.trim().is_empty() && !l.trim().to_lowercase().starts_with("criteria")).is_some_and(|l| item.is_match(l));
+    let mut lines: Vec<String> = Vec::new();
+    for l in body.lines() {
+        match lines.last_mut() {
+            Some(last) if last.split_once("verify").is_some_and(|(_, cmd)| quote_open(cmd) || marked && !item.is_match(l) && !l.trim().is_empty()) => { last.push('\n'); last.push_str(l) }
+            _ => lines.push(l.to_string()),
+        }
+    }
+    lines.iter().filter_map(|l| {
         let l = l.trim().trim_start_matches(['-', '*', '•']).trim();
         // "1. x", "2) x", "[ ] x": the list's numbering or box isn't part of the criterion
         let l = match l.split_once(['.', ')']) {
@@ -2025,6 +2050,10 @@ mod tests {
         let n = parse_criteria("1. builds :: verify: cargo build\n2) 1.5x faster than before\n- [ ] docs updated");
         assert_eq!(n, vec![("builds".to_string(), Some("cargo build".to_string())),
                            ("1.5x faster than before".to_string(), None), ("docs updated".to_string(), None)]);
+        // (as an AI really wrote it: one check, not eight)
+        let c = parse_criteria("- the group is renamed :: verify: python3 -c \"import json\ndef w(x):\n    - 1\nw(json.load(open('p.json')))\"\n- it's all there :: verify: python3 - <<'X'\nprint(1)\nX\n- docs");
+        assert_eq!(c.len(), 3, "{c:?}");
+        assert!(c[0].1.as_deref().is_some_and(|v| v.ends_with("w(json.load(open('p.json')))\"")) && c[1].1.as_deref() == Some("python3 - <<'X'\nprint(1)\nX") && c[2].1.is_none(), "{c:?}");
         let c = parse_criteria("- parser takes empty input :: verify: `pytest -q tests/p.py`\n- docs updated\n");
         assert_eq!(c, vec![("parser takes empty input".into(), Some("pytest -q tests/p.py".into())),
                            ("docs updated".into(), None)]);

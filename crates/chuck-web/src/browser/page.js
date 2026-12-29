@@ -181,7 +181,10 @@
     const n = /^\s*\[?(\d+)\]?\s*$/.exec(t);
     if (n) {
       const e = (window.__chuck || [])[n[1] - 1 - (window.__chuck_from || 0)];
-      if (!e) throw `there is no [${n[1]}] on the page as you last saw it`;
+      // (a day of a calendar, a page's number, a key of a calculator: what is meant is the one that says 12)
+      const says = () => every().filter(x => tidy(body(x).innerText) === n[1]), own = e && tidy(body(e).innerText);
+      if (!e) { const s = says(); if (s.length === 1) return s[0]; throw `there is no [${n[1]}] on the page as you last saw it${s.length ? `, and ${s.length} that say "${n[1]}"` : ''}`; }
+      if (!t.includes('[') && /^\d+$/.test(own) && own !== n[1] && says().length) throw `[${n[1]}] in the list is the one that says "${own}", and another one says "${n[1]}": \`click "${n[1]}"\` for the one that says it, \`click [${n[1]}]\` for that of the list`;
       // is it still the one that was seen? Pages draw their buttons anew all the time, and use one again for another row
       const at = n[1] - 1 - (window.__chuck_from || 0), [was, of] = (window.__chuck_was || [])[at] || ['', ''];
       const still = x => sign(x) === was && (!of || whose(x) === of);
@@ -334,6 +337,44 @@
     },
     consent, busy,
     // 1: something takes text; 2: a box for one letter of several (a code): it moves on by itself; 3: it is in a frame of another site
+    // Marks exactly these words, as a hand with the mouse would: `not refundable`, or `not refundable in Tickets are` where they stand in several places.
+    mark_words(t) {
+      const hunt = (w, near) => {
+        const got = [], low = near.toLowerCase();
+        for (const r of roots()) {
+          for (const f of r.querySelectorAll('textarea,input')) if (typeof f.value === 'string' && drawn(f)) for (let i = f.value.indexOf(w); i >= 0; i = f.value.indexOf(w, i + 1)) {
+            const line = f.value.slice(f.value.lastIndexOf('\n', i - 1) + 1).split('\n')[0];
+            if (line.toLowerCase().includes(low)) got.push(() => { f.focus(); f.setSelectionRange(i, i + w.length); return f.value.slice(f.selectionStart, f.selectionEnd); });
+          }
+          const blocks = new Map(), it = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+          for (let n; (n = it.nextNode());) {
+            let b = n.parentElement;
+            if (!b || /^(SCRIPT|STYLE|TEXTAREA|NOSCRIPT)$/.test(b.tagName)) continue;
+            while (b.parentElement && /^inline/.test(getComputedStyle(b).display)) b = b.parentElement;
+            if (!blocks.has(b)) blocks.set(b, []);
+            blocks.get(b).push(n);
+          }
+          for (const [b, ns] of blocks) {
+            // (a line break in the source, or a hard space, is a space to whoever reads it)
+            const all = ns.map(n => n.data).join('').replace(/\s/g, ' ');
+            if (!all.includes(w) || !all.toLowerCase().includes(low) || !drawn(b)) continue;
+            for (let i = all.indexOf(w); i >= 0; i = all.indexOf(w, i + 1)) got.push(() => {
+              const at = (k, end) => { for (const n of ns) { if (k < n.length || end && k === n.length) return [n, k]; k -= n.length; } return [ns[ns.length - 1], ns[ns.length - 1].length]; };
+              view(b); const host = b.closest('[contenteditable]:not([contenteditable=false])'); if (host) host.focus({ preventScroll: true });
+              const g = document.createRange(); g.setStart(...at(i)); g.setEnd(...at(i + w.length, true));
+              const s = getSelection(); s.removeAllRanges(); s.addRange(g); return String(s);
+            });
+          }
+        }
+        return got;
+      };
+      const bare = t.trim().replace(/^["'“](.+)["'”]$/, '$1'), cut = [...bare.matchAll(/["'”]?\s+in\s+["'“]?/g)].reverse();
+      let got = hunt(bare, ''), w = bare;
+      for (const c of got.length ? [] : cut) { w = bare.slice(0, c.index).replace(/^["'“]/, ''); got = hunt(w, bare.slice(c.index + c[0].length).replace(/["'”]$/, '')); if (got.length) break; }
+      if (!got.length) throw `the words \`${bare}\` don't stand on the page like that`;
+      if (got.length > 1) throw `\`${w}\` stands there ${got.length} times: \`mark ${w} in <more words of that line>\``;
+      return got[0]();
+    },
     cursor() { const e = cursor(); return e ? e.tagName === 'IFRAME' ? 3 : (e.maxLength > 0 && e.maxLength < 3 ? 2 : 1) : 0; },
     // how well something here fits these words: 4 a button or field called just so, 3 just these words, 2 one with them in its name, 1 a text with them
     rank(t) {
@@ -525,6 +566,8 @@
     // what the field holds now, when that isn't what was typed
     slid() { return +window.__chuck_slider.getAttribute('aria-valuenow'); },
     parts() { return (window.__chuck_parts || []).map(x => tidy(x.innerText || x.getAttribute('aria-valuetext'))).join(' '); },
+    // is the field that was filled still without a letter?
+    empty() { const e = window.__chuck_last; return !!e && e.isConnected && 'value' in e && !e.value; },
     holds(v) {
       const e = window.__chuck_last, bare = x => (x || '').replace(/\s+/g, '').toLowerCase();
       if (!e || !e.isConnected || !('value' in e) || e.type === 'password' || bare(e.value) === bare(v)) return '';

@@ -152,6 +152,24 @@ pub fn load(folder: &Path) -> Option<Resume> {
     latest_in(&default_dir(), folder)
 }
 
+fn talk_in(dir: &Path, folder: &Path) -> PathBuf {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    path_in(&dir.with_file_name(format!("{name}-talk")), folder, "")
+}
+
+/// What was said in a terminal in `folder`, kept for `chuck continue "and now…"`: the next one is another program.
+pub fn keep_talk(folder: &Path, said: &[(String, String)]) {
+    const MANY: usize = 40;
+    if let (false, Ok(t)) = (said.is_empty(), serde_json::to_vec(&said[said.len().saturating_sub(MANY)..])) {
+        let _ = chuck_store::write_whole(&talk_in(&default_dir(), folder), &t);
+    }
+}
+
+/// The conversation held last in a terminal in `folder`.
+pub fn talk(folder: &Path) -> Vec<(String, String)> {
+    std::fs::read(talk_in(&default_dir(), folder)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
+}
+
 /// The paused job of one conversation.
 pub fn load_of(folder: &Path, thread: &str) -> Option<Resume> {
     load_in(&default_dir(), folder, thread)

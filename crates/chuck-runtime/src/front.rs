@@ -55,7 +55,8 @@ pub(crate) fn aside(ctx: &Ctx, id: AgentId, system: &str, user: &str, most: u32,
 pub(crate) fn read(ctx: &Ctx, id: AgentId, said: &str, before: &str) -> Option<Order> {
     let plain = order::guess(said);
     if !ctx.cfg.read_orders || !order::careful(said) && plain.is_none() {
-        return plain;
+        // (what they rule out is found without asking anybody)
+        return plain.or_else(|| Some(Order { not: order::ruled_out(said), ..Default::default() }).filter(|o| !o.not.is_empty()));
     }
     let before = if before.trim().is_empty() { String::new() } else { format!("THE TALK BEFORE (only to understand the message by):\n{}\n\n", clip(before, 4000)) };
     let got = aside(ctx, id, order::READER, &format!("{before}THE MESSAGE:\n{}", clip(said, 8000)), 700, Duration::from_secs(12), &mut |_| {});
@@ -65,7 +66,7 @@ pub(crate) fn read(ctx: &Ctx, id: AgentId, said: &str, before: &str) -> Option<O
         // (plain words that ask for nothing but remembering are not to be read into work)
         (Some(o), Some(p)) if !o.waits() => Some(Order { how: o.how, not: o.not, ..p }),
         // (nothing in their words puts it off: it is work, whatever the reader made of it)
-        (Some(mut o), None) if o.waits() && !order::may_wait(said) => {
+        (Some(mut o), None) if o.waits() && !order::puts_off(said) => {
             o.now = vec![said.trim().to_string()];
             Some(o)
         }
@@ -84,6 +85,8 @@ pub struct Live {
     goals: Vec<(String, bool)>,
     plan: Vec<(String, bool)>,
     said: String,
+    /// The end of what the running command has printed.
+    prints: String,
     /// Asked of the user, and not answered yet.
     asks: Option<String>,
 }
@@ -93,15 +96,23 @@ impl Live {
         let now = Instant::now();
         self.began.get_or_insert(now);
         let mut did = |t: String| {
-            self.did.push_back((now, clip(&t.replace('\n', " "), 260)));
+            self.did.push_back((now, clip(&t.replace('\n', " "), 420)));
             if self.did.len() > 40 { self.did.pop_front(); }
         };
         match e {
             Event::Action { tool, arg, ok, summary, .. } => {
-                did(format!("{tool} {arg}{}{}", if *ok { "" } else { " — FAILED" }, if summary.is_empty() { String::new() } else { format!(" → {summary}") }));
+                let end = std::mem::take(&mut self.prints);
+                let end = end.trim();
+                did(format!("{tool} {}{}{}{}", clip(arg, 200), if *ok { "" } else { " — FAILED" }, if summary.is_empty() { String::new() } else { format!(" → {}", clip(summary, 120)) },
+                    if end.is_empty() || summary.contains(end) { String::new() } else { format!(" | it printed, at the end: {}", clip(end, 160)) }));
                 (self.running, self.asks) = (None, None);
             }
             Event::Running { tool, cmd, .. } => self.running = Some((now, clip(&format!("{tool}: {cmd}").replace('\n', "; "), 260))),
+            Event::Output { chunk, .. } => {
+                self.prints.push_str(chunk);
+                let more = self.prints.chars().count().saturating_sub(160);
+                if more > 0 { self.prints = self.prints.chars().skip(more).collect() }
+            }
             Event::Writing { path, lines, done, .. } => self.running = (!done).then(|| (now, format!("writing {path}, {lines} lines so far"))),
             Event::Thinking { done, .. } => self.thinks = if *done { None } else { self.thinks.or(Some(now)) },
             Event::Said { text, .. } => { self.said = clip(text, 1500); self.thinks = None; }
@@ -113,6 +124,12 @@ impl Live {
             Event::Confirm { command, why, .. } => self.asks = Some(format!("may I run `{}`? ({why})", clip(command, 200))),
             _ => {}
         }
+    }
+
+    /// For whoever goes on with it after the program was killed in the middle: what was done, and what was just being done.
+    pub fn cut_short(&self) -> String {
+        format!("(I was cut off here in the middle, without a warning. What I had done until then, the newest last:\n{}{})", if self.did.is_empty() { "- nothing yet".into() } else { self.did.iter().map(|(_, d)| format!("- {d}")).collect::<Vec<_>>().join("\n") },
+            self.running.as_ref().map(|(_, w)| format!("\nI was just at this: {w}{}\nWhether it went through isn't known: that has to be looked up before it is done again.", if self.prints.trim().is_empty() { String::new() } else { format!(" (it had printed: {})", self.prints.trim()) })).unwrap_or_default())
     }
 
     fn told(&self) -> String {

@@ -89,7 +89,7 @@ pub(super) fn press(page: &mut Page, f: Option<&Frame>, name: &str) -> Result<()
     }
     // what a keyboard's owner takes for granted and the page itself doesn't do
     let does = match (held, one.to_ascii_lowercase().as_str()) {
-        (2, "a") => "selectAll", (2, "c") => "copy", (2, "x") => "cut", (2, "v") => "paste", (2, "z") => "undo", (10, "z") | (2, "y") => "redo", _ => "",
+        (2, "a") => "selectAll", (2, "c") => "copy", (2, "x") => "cut", (2, "v") => "paste", (2, "z") => "undo", (2, "b") => "toggleBold", (2, "i") => "toggleItalic", (2, "u") => "toggleUnderline", (10, "z") | (2, "y") => "redo", _ => "",
     };
     if !does.is_empty() {
         down["commands"] = json!([does]);
@@ -126,7 +126,7 @@ fn point(t: &str) -> Option<(f64, f64)> {
 
 fn mouse(page: &mut Page, kind: &str, at: (f64, f64), button: &str, clicks: u32) -> Result<(), String> {
     let held = if kind == "mouseReleased" || button == "none" { 0 } else if button == "right" { 2 } else { 1 };
-    page.call("Input.dispatchMouseEvent", json!({"type": kind, "x": at.0, "y": at.1, "button": button, "buttons": held, "clickCount": clicks}), SHORT).map(|_| ())
+    page.call("Input.dispatchMouseEvent", json!({"type": kind, "x": at.0, "y": at.1, "button": button, "buttons": held, "clickCount": clicks, "modifiers": page.held}), SHORT).map(|_| ())
 }
 
 /// The mouse goes there and clicks. What there is to say about it comes back.
@@ -360,6 +360,14 @@ fn note(s: String) -> String {
 impl Session {
     /// One action line.
     pub(super) fn act(&mut self, raw: &str, o: &Options, wrote: &mut Vec<PathBuf>, asked: Asked) -> Result<String, String> {
+        // "ctrl+click Ema": several of a list, or a link into another tab
+        if let (Some((held, one)), true) = (raw.split_once(char::is_whitespace).unwrap_or((raw, "")).0.rsplit_once('+'), super::unheld(raw) != raw) {
+            let (keys, _) = combination(&format!("{held}+{one}"))?;
+            self.page.held = keys;
+            let r = self.act(super::unheld(raw), o, wrote, asked);
+            self.page.held = 0;
+            return r;
+        }
         let page = &mut self.page;
         let (verb, arg) = raw.split_once(char::is_whitespace).map(|(v, a)| (v, a.trim())).unwrap_or((raw, ""));
         let num = |d: f64| -> Result<f64, String> {
@@ -430,8 +438,19 @@ impl Session {
                 if key {
                     return Ok("ok".into());
                 }
+                let bare = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+                let held = |page: &mut Page| page.js(f.as_ref(), &format!("holds({})", lit(&text)));
+                let mut now = held(page);
+                // (one that forbids pasting takes nothing that comes in at once: then it is typed, as a person would)
+                if matches!(&now, Ok(Value::String(s)) if !s.is_empty() && bare(s) != bare(&text)) && text.len() < 200 && !text.contains('\n')
+                    || matches!(&now, Ok(Value::String(s)) if s.is_empty()) && page.js(f.as_ref(), "empty()").is_ok_and(|v| v == json!(true)) {
+                    page.on(w, &format!("ready({}, {}, false)", lit(w), lit(&text)), PATIENCE)?;
+                    press(page, f.as_ref(), "Backspace")?;
+                    by_keys(page, f.as_ref(), &text)?;
+                    now = held(page);
+                }
                 // (one that takes digits only, or so many letters, may have kept something else)
-                Ok(match page.js(f.as_ref(), &format!("holds({})", lit(&text))) {
+                Ok(match now {
                     Ok(Value::String(s)) if !s.is_empty() => format!("ok, and the field made it \"{}\"", html::cut(&s, 100)),
                     _ => "ok".into(),
                 })
@@ -464,9 +483,18 @@ impl Session {
                 page.pump(Duration::from_millis(150)).map(ok)
             }
             "upload" => {
-                let (w, given) = which(arg)?;
+                let (mut w, given) = which(arg)?;
                 let at = page.evaluate("location.href")?;
-                let files = given_files(given, at.as_str().unwrap_or(""), asked)?;
+                let at = at.as_str().unwrap_or("");
+                let files = match given_files(given, at, asked) {
+                    // (what takes it may have several words: "upload Drop it here report.txt")
+                    Err(e) if !arg.contains(" = ") => {
+                        let (long, last) = arg.rsplit_once(char::is_whitespace).filter(|(l, _)| l.trim() != w).ok_or(e.clone())?;
+                        w = long.trim();
+                        given_files(last, at, asked).map_err(|_| e)?
+                    }
+                    r => r?,
+                };
                 let names: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
                 upload(page, w, &names)
             }
@@ -532,6 +560,11 @@ impl Session {
                     }
                 }
                 Ok("ok".into())
+            }
+            // these words and no others, for a key or a button that works on what is marked
+            "mark" | "highlight" => {
+                let (v, _) = page.on(arg, &format!("mark_words({})", lit(arg)), PATIENCE)?;
+                Ok(format!("marked: \"{}\"", html::cut(v.as_str().unwrap_or(""), 300)))
             }
             "read" => {
                 let call = format!("read({})", if arg.is_empty() { "null".into() } else { lit(arg) });

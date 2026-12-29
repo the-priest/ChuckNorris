@@ -45,14 +45,36 @@ static CAREFUL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?ix)\b(?:rememb
 
 /// One that wants reading piece by piece before anything is done.
 pub fn careful(said: &str) -> bool {
+    // (that is a question to the AI of its own, and some seconds: only where something may be put off, or a long one has
+    // many conditions. "Fix that word, and don't touch the rest" is read right without)
     let n = said.split_whitespace().count();
-    !said.trim_start().starts_with('/') && n >= 4 && (CAREFUL.is_match(said) || n > 25)
+    !said.trim_start().starts_with('/') && n >= 4 && (puts_off(said) || n > 70 && CAREFUL.is_match(said))
 }
 
-/// Is there a word in it that puts something off, or asks for it to be kept? Without one, what they say is to be done.
-pub fn may_wait(said: &str) -> bool {
-    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:remember\w*|memori[sz]\w*|memory|forget|mind|note|from now on|next time|future|when(?:ever)?|once|if|until|unless|later|yet|don['’]?t|do not|wait|always|never|before|every time)\b").expect("valid regex"));
-    R.is_match(said) || KEEP.is_match(said)
+/// Is something in it for later, or only to be kept? (By words that say so, and not by a mere "from now on", which may change something at once.)
+pub fn puts_off(said: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?ix)\b(?:remember\w*|memori[sz]\w*|(?:keep|bear)\ (?:it\ |that\ |this\ )?in\ mind|(?:make\ a\ |take\ )?note\ (?:that|of|down)|next\ time|in\ (?:the\ )?future|later|not\ yet|yet|for\ now|wait|until|till|every\ time|as\ soon\ as|
+        when(?:ever)?\ (?:i|you|it|we|they|the|he|she|this|that|there|somebody|someone|\w+\ (?:is|has|says|comes|asks))|once\ (?:i|you|it|the|we|they|that)|if\ (?:i|we)\ (?:ask|say|tell|want)|(?:first|before)\ (?:tell|ask|show|let|you)|
+        (?:don['’]?t|do\ not|never)\ (?:\w+\ ){0,3}(?:start|begin|write|do|run|build|change)\w*\ (?:it|that|this|anything|something)|only\ (?:collecting|tell|want\ to\ know)|nothing\ to\ \w+|merk\w*|zapamti\w*|später|kasnije|wenn\ ich|kad)\b").expect("valid regex"));
+    R.is_match(said) || KEEP.is_match(said) && !Regex::new(r"(?i)\bfrom now on\W*$").is_ok_and(|r| r.is_match(said.trim()))
+}
+
+/// What they rule out, in their own words: "… but don't touch the css", "without a library", "nothing else".
+pub fn ruled_out(said: &str) -> Vec<String> {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[\s,;(])((?:(?:do\s+not|don['’]?t|never|without|leave|must\s?n['’]?t|must\s+not|nothing\s+(?:else|other)|no\s+(?:other|more|need)|not\s+(?:a\s+single|the|in|on|with|by)|except(?:\s+for)?)\b)[^.;!?\n]{2,160})").expect("valid regex"));
+    // (in what stands in quotes or code nobody rules anything out)
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`[^`\n]*`|```[\s\S]*?```").expect("valid regex"));
+    if said.len() > 6000 { return Vec::new() }
+    let bare = QUOTED.replace_all(said, |c: &regex::Captures| "\u{1}".repeat(c[0].chars().count()));
+    if bare.chars().count() != said.chars().count() { return Vec::new() }
+    let all: Vec<char> = said.chars().collect();
+    R.captures_iter(&bare).filter_map(|c| {
+        let m = c.get(1)?;
+        // ("why don't you…?" is a question)
+        if bare[m.end()..].starts_with('?') { return None }
+        let (a, b) = (bare[..m.start()].chars().count(), bare[..m.end()].chars().count());
+        Some(all[a..b].iter().collect::<String>().trim().trim_end_matches(',').to_string())
+    }).take(6).collect()
 }
 
 /// Read by plain code: nothing but something to keep. (None: that can't be said for sure.)
@@ -83,7 +105,7 @@ HOW: how they want it: the site, the program, the names, the numbers, the order,
 NOT: what they don't want, or have ruled out
 
 Go by their words, not by what would be useful. Leave nothing out and add nothing. Their own names, places and numbers stay as they are. \
-\"Remember which site it is on and play it there when I ask\" is a REMEMBER and a WHEN: nothing of it is NOW. \"From now on\", \"next time\", \"always\" is REMEMBER. \
+\"Remember which site it is on and play it there when I ask\" is a REMEMBER and a WHEN: nothing of it is NOW. \"From now on\", \"next time\", \"always\" is REMEMBER; but what changes something that is there already (\"the fish is 15.50 from now on\", and the price stands in a file) is NOW, too. \
 \"Don't start yet\", \"first tell me\" means no NOW but an ANSWER. \"Can you fix it?\" is NOW. Anger is not an order: a wish inside it is one. \
 What was said aloud may be misheard: take what they most likely meant. Something of the talk before is only there to understand this message by.";
 
@@ -211,6 +233,19 @@ pub fn for_later(said: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// Only what may be for later is read with an AI's help: it costs some seconds.
+    #[test]
+    fn what_is_plainly_to_be_done_is_begun_at_once() {
+        for t in ["In intro.md, \"recieve\" is misspelled. Fix that word there. Don't touch anything else, I know about the rest.", "`python3 test_price.py` fails. Make it pass.", "Fish is 15.50 from now on.",
+                  "Now take 5.00 off everything in the group \"garden\".", "Rename all .JPEG files here and in the folders below to .jpg.", "Make it a whole number in a new column, for all orders, and only once"] {
+            assert!(!careful(t), "{t}");
+        }
+        for t in ["Remember what site Wordle is on and play it there when I ask", "Don't write anything yet.", "The database is on host db7. Nothing to write yet, I'm only collecting.", "Wait with that until the build is through", "From now on every file ends with a line. Don't do anything now",
+                  "Nothing may be changed in prod/ until I say that it may."] {
+            assert!(careful(t), "{t}");
+        }
+    }
+
     #[test]
     fn what_is_only_to_be_kept_is_told_from_work() {
         for k in ["remember what site wordle is on and play it on that site when i ask", "Remember what site Wordle is on, and play it on that site when I ask you to.",
@@ -224,7 +259,7 @@ mod tests {
                   "remember I like blue; when that is noted, fix the footer. Now build it", "write a poem about remembering"] {
             assert!(guess(w).is_none(), "{w}");
         }
-        assert!(careful("build it but don't touch the css") && !careful("play wordle") && !careful("what time is it"));
+        assert!(ruled_out("build it but don't touch the css. Then test it") == ["don't touch the css"] && ruled_out("Build me a page").is_empty() && ruled_out("why don't you like it?").is_empty() && !careful("play wordle") && !careful("what time is it"));
     }
 
     #[test]

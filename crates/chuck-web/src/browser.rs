@@ -1075,7 +1075,7 @@ impl Session {
             let (from, was, tab) = (self.page.events.len(), self.page.tab(), self.page.tab_id());
             // (what does something is watched: whether anything came of it, and what)
             let does = o.elements > 0 && ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click", "press", "key", "type", "select", "choose", "check", "tick", "uncheck", "untick", "drag", "hover", "upload", "fill"]
-                .iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
+                .iter().any(|v| unheld(raw).split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
             if does { let _ = self.page.js(None, "mark()"); }
             let r = self.act(raw, o, &mut wrote, asked);
             if r.as_ref().is_err_and(|e| e == "stopped") {
@@ -1236,12 +1236,21 @@ fn is_name(n: &str) -> bool {
     !n.is_empty() && !n.starts_with(|c: char| c.is_ascii_digit()) && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// "ctrl+click Ema" -> "click Ema": what is done there, without the keys that are held meanwhile.
+pub fn unheld(line: &str) -> &str {
+    let (verb, _) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    match verb.rsplit_once('+') {
+        Some((held, "click" | "Click" | "doubleclick" | "rightclick" | "drag")) if !held.is_empty() => &line[held.len() + 1..],
+        _ => line,
+    }
+}
+
 /// Is this line something to do on a page (not a page to open)?
 pub fn is_action(line: &str) -> bool {
-    let (verb, rest) = line.trim().split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
+    let (verb, rest) = unheld(line.trim()).split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
     let bare = ["read", "back", "forward", "reload", "fresh", "wait", "scroll", "pdf", "dialog", "look", "close"];
     let with = ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click", "fill", "check", "tick", "uncheck", "untick", "drag", "select", "choose",
-                "type", "press", "key", "hover", "upload", "eval", "js", "goto", "open", "tab", "size", "unblock"];
+                "type", "press", "key", "hover", "mark", "highlight", "upload", "eval", "js", "goto", "open", "tab", "size", "unblock"];
     let v = verb.to_ascii_lowercase();
     bare.contains(&v.as_str()) || (with.contains(&v.as_str()) && !rest.trim().is_empty())
 }

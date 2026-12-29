@@ -162,6 +162,10 @@ pub fn bash(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         .env("GIT_EDITOR", "true").env("EDITOR", "true").env("VISUAL", "true").env("GIT_TERMINAL_PROMPT", "0")
         .env("npm_config_yes", "true").env("PIP_NO_INPUT", "1").env("NO_COLOR", "1").env("FORCE_COLOR", "0")
         .env("CARGO_TERM_COLOR", "never").env("PYTHONUNBUFFERED", "1");
+    // (trying something out leaves no __pycache__ in somebody's folder, unless they want it)
+    if std::env::var_os("PYTHONDONTWRITEBYTECODE").is_none() {
+        c.env("PYTHONDONTWRITEBYTECODE", "1");
+    }
     for (k, v) in &o.env {
         c.env(k, v);
     }

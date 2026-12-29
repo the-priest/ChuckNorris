@@ -1,0 +1,2 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Codes</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Your code</h1><p style="font-size:40px" id=c></p><p>Holds for <span id=t></span> s</p><script>const code = t => String((Math.floor(t / 5000) * 7919 + 4711) % 900000 + 100000), d = () => { $('#c').textContent = code(Date.now()); $('#t').textContent = 5 - Math.floor(Date.now() / 1000) % 5; }; d(); setInterval(d, 100);</script>

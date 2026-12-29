@@ -1,0 +1,4 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>The foot of an endless page</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>News</h1><div id=l></div><p id=more>Loading more…</p><footer id=f style="padding:20px;background:#eee"><a href="#i" id=i>Imprint</a></footer><script>let n = 0, busy = false, seen = false; const add = () => { for (let k = 0; k < 14; k++) $('#l').append(el('p', `News no. ${++n}: nothing much happened.`, { style: 'height:70px' })); }; add();
+new IntersectionObserver(async e => { if (!e[0].isIntersecting || busy || n > 400) return; busy = true; await later(120); add(); busy = false; }, { rootMargin: '200px' }).observe($('#more')); $('#i').onclick = e => { e.preventDefault(); seen = true; document.body.innerHTML = '<h1>Imprint</h1><p>Responsible: Tilda Moreau, Lantern Street 4</p>'; };
+room('running-footer', () => seen);</script>

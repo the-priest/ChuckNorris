@@ -39,7 +39,7 @@ fn ai() -> String {
                     let list = r#"{"data":[{"id":"m"}]}"#;
                     format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len())
                 } else {
-                    let say = if !t.contains("echo made >") { "````bash\necho made > made.txt; seq 1 3000\n````" } else if !t.contains("cat made.txt") { "````bash\ncat made.txt\n````" } else { "```done\nThe file is made.\n```" };
+                    let say = if t.contains("what was the word") { if t.contains("zebra-17") { "It was zebra-17." } else { "I don't know of any." } } else if !t.contains("echo made >") { "````bash\necho made > made.txt; seq 1 3000\n````" } else if !t.contains("cat made.txt") { "````bash\ncat made.txt\n````" } else { "```done\nThe file is made.\n```" };
                     let bit = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": say}, "finish_reason": null}]});
                     let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 9}});
                     format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {bit}\n\ndata: {end}\n\ndata: [DONE]\n\n")
@@ -272,6 +272,22 @@ fn what_a_job_changed() {
     assert!(git.wait().unwrap().success() && !proj.join("made.txt").exists() && proj.join("kept.txt").exists());
     let none = p.goes("a point that isn't there", p.chuck(&["diff", "39"]));
     assert!(none.code == 1 && none.err.contains("no such point"), "{} {}", none.code, none.err);
+}
+
+/// `chuck continue` belongs to the conversation before it, though that was another program and had come to its end.
+#[test]
+fn a_conversation_goes_on_from_the_command_line() {
+    let p = Place::new("goes-on", &ai());
+    let none = p.goes("nothing yet", p.chuck(&["continue", "what was the word"]));
+    assert!(none.code != 0 && none.err.contains("nothing to carry on"), "{} {}", none.out, none.err);
+    let a = p.goes("the first", p.chuck(&["run", "--full", "make made.txt; and the word is zebra-17"]));
+    assert!(a.code == 0 && p.made(), "{} {}", a.out, a.err);
+    let b = p.goes("the second", p.chuck(&["continue", "--full", "what was the word"]));
+    assert!(b.code == 0 && b.out.contains("It was zebra-17."), "{} {}", b.out, b.err);
+    let c = p.goes("a new one", p.chuck(&["run", "--full", "what was the word"]));
+    assert!(c.out.contains("I don't know of any."), "a new one is a new one: {} {}", c.out, c.err);
+    let d = p.goes("without a word", p.chuck(&["continue"]));
+    assert!(d.code != 0 && d.err.contains("Say what comes next"), "{} {}", d.out, d.err);
 }
 
 #[test]
