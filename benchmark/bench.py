@@ -40,6 +40,21 @@ def agents():
     return {k: {**v, "here": bool(shutil.which(v["needs"]))} for k, v in known.items()}
 
 
+AROUND = {"done": False, "found": []}
+
+
+def look_around():
+    """The agents on this computer beyond those in agents.json. (In the background: it takes a few seconds.)"""
+    import find
+    try: AROUND["found"] = find.around()
+    except Exception as e: AROUND["trouble"] = f"{type(e).__name__}: {e}"
+    AROUND["done"] = True
+
+
+def unknown():
+    have = agents(); return [a for a in AROUND["found"] if a["id"] not in have]
+
+
 def found(name, told):
     """An agent nobody here has heard of: how it is started is found out, and kept."""
     import find
@@ -123,7 +138,7 @@ class Dashboard:
                 except (ValueError, KeyError, OSError) as e: self.tell({"error": str(e)}, 400)
 
             def answer(self, path, q, body):
-                if path == "/api/about": return self.tell({**about(), "agents": agents(), "hides": S.hides(), "cores": os.cpu_count()})
+                if path == "/api/about": return self.tell({**about(), "agents": agents(), "around": unknown(), "looked": AROUND["done"], "hides": S.hides(), "cores": os.cpu_count()})
                 if path == "/api/live": return self.tell(outer.live())
                 if path == "/api/results": return self.tell(outer.results())
                 if path == "/api/result": return self.tell(json.load(open(outer.file(q["file"]), encoding="utf-8")))
@@ -258,7 +273,9 @@ def main():
                     if t["area"] == area: print(f"  {t['id']:<22} {t['title']}{' (web)' if t['kind'] == 'room' else ''}\n{'':25}{t['hard']}")
             return 0
         if a.what == "agents":
-            for k, v in agents().items(): print(f"{k:<10} {v['name']:<14} {'here' if v['here'] else 'not here':<9} {v['first']}")
+            look_around()
+            for k, v in sorted(agents().items(), key=lambda x: not x[1]["here"]): print(f"{k:<10} {v['name']:<14} {'here' if v['here'] else 'not here':<9} {v['first']}")
+            for x in unknown(): print(f"{x['id']:<10} {x['name']:<14} {'here' if not x['window'] else 'a window':<9} {'try it with: python3 bench.py find ' + x['id'] if not x['window'] else 'python3 bench.py run --agent by-hand'}")
             return 0
         if a.what == "find":
             x = found(a.name, lambda t: print(t, flush=True)); print("\n" + "\n".join(x["says"]) + f"\n\nIt is started with:\n    {x['first']}" + (f"\nand goes on with:\n    {x['more']}" if x["more"] else "") + f"\n\nKept. Now:\n    python3 bench.py run --agent {re.sub(r'[^a-z0-9]+', '-', x['name'].lower()).strip('-')} --inferno\nor choose it in the dashboard."); return 0
@@ -276,6 +293,7 @@ def main():
             print(said(S.score(run.results)) + f"\n{run.path}"); return 0
     except ValueError as e:
         sys.exit(f"bench: {e}")
+    threading.Thread(target=look_around, daemon=True).start()
     dash = Dashboard(a.port)
     print(f"The dashboard: {dash.url}\nCtrl+C ends it.", flush=True)
     if not a.no_open: threading.Timer(0.3, webbrowser.open, [dash.url]).start()

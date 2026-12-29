@@ -253,6 +253,8 @@ class Patterns:
             if g and r.random() < 0.3: p += "\\1" + self.make(1, [1] * 9).replace("(", "(?:").replace("(?:?", "(?")
             t = "".join(r.choice("aaabbbc1 .\n") for _ in range(r.randrange(0, 10)))
             # (what \\B finds in an empty text isn't the same in every Python)
+            # (nor is `\\1` one group when a digit comes after it)
+            if re.search(r"\\1\d", p): continue
             if len(p) > 60 or not t and "\\B" in p: continue
             try: m = re.search(p, t)
             except re.error: continue

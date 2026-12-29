@@ -107,3 +107,75 @@ def find(name, told=lambda t: None, seconds=120):
             says.append("It goes on with a conversation." if more else "How a second message goes on in the same conversation wasn't found: it will begin anew each time, and the tests with several messages suffer from that. If you know how, put it in.")
             return {"first": first, "more": more, "name": os.path.basename(name), "says": says, "works": ok}
         raise ValueError(f"`{name}` is here, but none of these gave an answer:\n" + "\n".join(f"  {a}\n      {b}" for a, b in tried) + "\nPut the right command in yourself, with {ask} where the task goes, or take \"By hand\".")
+
+
+# ── which ones are there? ───────────────────────────────────────────────
+
+# (what they are called in a terminal, and as people know them)
+KNOWN = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "qwen": "Qwen Code", "opencode": "OpenCode", "chuck": "Chuck", "aider": "Aider", "goose": "Goose", "cursor-agent": "Cursor Agent", "amp": "Amp", "crush": "Crush", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid", "auggie": "Auggie",
+         "kiro-cli": "Kiro CLI", "kiro": "Kiro", "cline": "Cline", "cn": "Continue", "openhands": "OpenHands", "interpreter": "Open Interpreter", "plandex": "Plandex", "forge": "Forge", "kilocode": "Kilo Code", "kilo": "Kilo Code", "kimi": "Kimi CLI", "grok": "Grok CLI", "vibe": "Mistral Vibe", "nova": "Nova", "jules": "Jules",
+         "devin": "Devin", "mentat": "Mentat", "gptme": "gptme", "swe-agent": "SWE-agent", "mini": "mini-swe-agent", "codebuff": "Codebuff", "letta": "Letta Code", "openclaw": "OpenClaw", "hermes": "Hermes Agent", "pi": "Pi", "junie": "Junie", "iflow": "iFlow", "trae-cli": "Trae Agent", "warp": "Warp", "acli": "Rovo Dev"}
+# (short words that other programs are called, too: these only count when they say themselves what they are)
+COMMON = {"cn", "mini", "pi", "forge", "nova", "amp", "goose", "crush", "vibe", "warp", "kilo", "hermes", "acli", "copilot", "interpreter", "droid", "devin", "letta"}
+AGENT = re.compile(r"(?i)\b(?:(?:ai|llm|agentic|autonomous|coding|gpt|claude|gemini|openai)[ -](?:\w+[ -]){0,3}(?:agents?|assistants?|harness|cli|pair programm\w+|copilot)|agent harness|agents? (?:for|in|that|on) (?:your|the) (?:terminal|computer|desktop|pc)|personal ai|ai on (?:your|the) computer|computer[- ]use)\b")
+
+
+def says_agent(p):
+    """What it says of itself, when that is an agent."""
+    with tempfile.TemporaryDirectory() as d: t, _ = run([p, "--help"], d, 6)
+    return bool(AGENT.search(t[:3000]))
+
+
+def around():
+    """Every agent that can be found on this computer: [{"id", "name", "path", "window"}]. Nothing is started for it but `--help`."""
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    out, seen = [], set(); home = os.path.expanduser("~"); e = lambda v: os.environ.get(v, "")
+    def add(id, name, path, window=False):
+        k = re.sub(r"[^a-z0-9]+", "-", id.lower()).strip("-")
+        if k and k not in seen: seen.add(k); out.append({"id": k, "name": name, "path": path, "window": window})
+    here_ = [(k, n, p) for k, n in KNOWN.items() if (p := where(k))]
+    with ThreadPoolExecutor(8) as pool: sure = list(pool.map(lambda x: x[0] not in COMMON or says_agent(x[2]), here_))
+    for (k, n, p), ok in zip(here_, sure):
+        if ok: add(k, n, p)
+    # what npm has put here says in its package.json what it is
+    roots = [f"{home}/.npm-global/lib/node_modules", "/usr/local/lib/node_modules", "/usr/lib/node_modules", "/opt/homebrew/lib/node_modules", os.path.join(e("AppData"), "npm", "node_modules"), f"{home}/.bun/install/global/node_modules", *glob.glob(f"{home}/.nvm/versions/node/*/lib/node_modules"), *([os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(shutil.which("node")))), "lib", "node_modules")] if shutil.which("node") else [])]
+    for r in dict.fromkeys(x for x in roots if x and os.path.isdir(x)):
+        for f in glob.glob(os.path.join(r, "*", "package.json")) + glob.glob(os.path.join(r, "@*", "*", "package.json")):
+            try: j = json.load(open(f, encoding="utf-8"))
+            except (OSError, ValueError): continue
+            b = j.get("bin"); names = list(b) if isinstance(b, dict) else [j.get("name", "").split("/")[-1]] if b else []
+            words = j.get("keywords"); about = f"{j.get('description', '')} {' '.join(w + ' ' for w in words if isinstance(w, str)) if isinstance(words, list) else ''}"
+            if names and AGENT.search(about) and not re.search(r"(?i)\b(sdk|library|plugin for|eslint|mcp server)\b", j.get("description") or ""):
+                p = next((q for n in names if (q := where(n))), None)
+                if p and p not in {x["path"] for x in out}: add(names[0], KNOWN.get(names[0]) or names[0].capitalize(), p)
+    # … and what pipx, uv or pip have, in its METADATA
+    libs = glob.glob(f"{home}/.local/share/pipx/venvs/*/lib/python*/site-packages") + glob.glob(f"{home}/.local/share/uv/tools/*/lib/python*/site-packages") + glob.glob(os.path.join(home, "pipx", "venvs", "*", "Lib", "site-packages")) + glob.glob(os.path.join(e("AppData"), "uv", "tools", "*", "Lib", "site-packages")) + glob.glob(os.path.join(e("AppData"), "Python", "Python3*", "site-packages")) + glob.glob(f"{home}/.local/lib/python*/site-packages")
+    for r in libs:
+        for f in glob.glob(os.path.join(r, "*.dist-info", "entry_points.txt")):
+            try: t = open(f, encoding="utf-8").read(); m = open(os.path.join(os.path.dirname(f), "METADATA"), encoding="utf-8").read(6000)
+            except OSError: continue
+            about = " ".join(re.findall(r"(?m)^(?:Summary|Keywords): (.*)$", m)); s = re.search(r"(?s)\[console_scripts\]\s*(.*?)(?:\n\[|\Z)", t); names = re.findall(r"(?m)^\s*([\w.-]+)\s*=", s[1]) if s else []
+            if names and AGENT.search(about) and (p := where(names[0])): add(names[0], KNOWN.get(names[0]) or names[0].capitalize(), p)
+    # those that are only a window
+    if here.WINDOWS:
+        import winreg
+        for root, key in ((winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")):
+            try:
+                with winreg.OpenKey(root, key) as k:
+                    for i in range(winreg.QueryInfoKey(k)[0]):
+                        try:
+                            with winreg.OpenKey(k, winreg.EnumKey(k, i)) as a:
+                                n = str(winreg.QueryValueEx(a, "DisplayName")[0])
+                                try: c = str(winreg.QueryValueEx(a, "Comments")[0])
+                                except OSError: c = ""
+                        except OSError: continue
+                        first = re.split(r"[ \d(]", n.lower())[0]
+                        if AGENT.search(f"{n} {c}") or first in KNOWN and first not in COMMON or first == "nova": add(n, n, "", True)
+            except OSError: pass
+    for f in glob.glob("/usr/share/applications/*.desktop") + glob.glob(f"{home}/.local/share/applications/*.desktop") + glob.glob("/var/lib/flatpak/exports/share/applications/*.desktop"):
+        try: t = open(f, encoding="utf-8", errors="replace").read(8000)
+        except OSError: continue
+        g = dict(re.findall(r"(?m)^(Name|Comment|Keywords|GenericName|NoDisplay)=(.*)$", t))
+        if g.get("NoDisplay") != "true" and AGENT.search(" ".join(g.get(k, "") for k in ("Name", "GenericName", "Comment", "Keywords"))) and not any(x["name"].lower().split()[0] in g.get("Name", "").lower() for x in out): add(g["Name"], g["Name"], "", True)
+    return out
