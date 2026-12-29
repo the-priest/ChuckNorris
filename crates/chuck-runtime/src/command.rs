@@ -53,6 +53,9 @@ pub enum Grant {
     Always,
 }
 
+/// A command that only waited was ended for what came: marks that from one that never ends.
+const CAME: &str = "came: ";
+
 impl Grant {
     pub fn yes(self) -> bool {
         self != Grant::No
@@ -690,7 +693,12 @@ impl Exec<'_> {
                 });
                 if let Some((secs, w)) = why.into_inner().unwrap_or_else(|e| e.into_inner()).filter(|_| r.stopped && !self.stop.load(std::sync::atomic::Ordering::Relaxed)) {
                     (r.stopped, r.timed_out) = (false, true);
-                    r.output.push_str(&format!("\n(stopped after {secs} s, with all it had started: {w}. What it printed until then stands above, or in the file it wrote to. If it does have to run on, start it with ```bg start```)"));
+                    if let Some(came) = w.strip_prefix(CAME) {
+                        r.output.push_str(&format!("\n(ended after {secs} s of waiting, because something came meanwhile that it doesn't look for: {came}. Look at that now, and do what is \
+                            to be done with it. Then wait again, for the end and for the next that comes)"));
+                    } else {
+                        r.output.push_str(&format!("\n(stopped after {secs} s, with all it had started: {w}. What it printed until then stands above, or in the file it wrote to. If it does have to run on, start it with ```bg start```)"));
+                    }
                 }
                 r
             }
@@ -708,9 +716,15 @@ impl Exec<'_> {
     fn stay_or_go(&self, cmd: &str, ask: &str, after: Duration, watch: crate::exec::Watch, runs: &std::sync::Mutex<(String, usize, std::time::Instant)>, (over, own): (&std::sync::atomic::AtomicBool, &std::sync::atomic::AtomicBool), why: &std::sync::Mutex<Option<(u64, String)>>) {
         use std::sync::atomic::Ordering::SeqCst;
         let (began, mut next, mut had) = (std::time::Instant::now(), after, 0);
+        let mut door = crate::waits::Door::of(cmd, self.root).filter(|_| !self.whole);
         while !over.load(SeqCst) {
             std::thread::sleep(Duration::from_millis(25));
             if self.stop.load(SeqCst) {
+                own.store(true, SeqCst);
+                return;
+            }
+            if let Some(came) = door.as_mut().and_then(crate::waits::Door::news).filter(|_| !over.load(SeqCst)) {
+                *why.lock().unwrap_or_else(|e| e.into_inner()) = Some((began.elapsed().as_secs(), format!("{CAME}{came}")));
                 own.store(true, SeqCst);
                 return;
             }

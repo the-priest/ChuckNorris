@@ -867,7 +867,7 @@ impl<'a> LeadRun<'a> {
             }
             return Err(ran.join("\n\n"));
         }
-        if let Some(why) = self.word_for_word().or_else(|| self.unseen(fb)).or_else(|| self.not_used(&summary)).or_else(|| self.doubtful(&summary, fb)) {
+        if let Some(why) = self.word_for_word(&summary).or_else(|| self.unseen(fb)).or_else(|| self.not_used(&summary)).or_else(|| self.doubtful(&summary, fb)) {
             return Err(why);
         }
         let mut g = self.gate.lock().unwrap();
@@ -1059,7 +1059,7 @@ impl<'a> LeadRun<'a> {
             return Ok(Outcome::Paused { gaps });
         }
         if did {
-            if let Some(w) = self.word_for_word() {
+            if let Some(w) = self.word_for_word(summary) {
                 self.looked = true;
                 return Err(w);
             }
@@ -1093,7 +1093,7 @@ impl<'a> LeadRun<'a> {
     }
 
     /// Before it is done: is it what they said, every piece of it? Asked once, and again when they said more.
-    fn word_for_word(&mut self) -> Option<String> {
+    fn word_for_word(&mut self, summary: &str) -> Option<String> {
         if self.held_to || !self.ctx.cfg.prove { return None }
         let ask = self.gate.lock().unwrap().ask.clone();
         let words: Vec<&str> = std::iter::once(ask.as_str()).chain(self.words.iter().map(String::as_str)).collect();
@@ -1103,9 +1103,11 @@ impl<'a> LeadRun<'a> {
             (None, true) => return None,
             (q, true) => q?,
             (q, false) => format!("{}[Before this is done, hold it against what they told you once for all such cases, as far as it goes for this one, word for word:\n- {}\nIs it \
-                so, with nothing more in it and nothing less? Put right what isn't, then finish the same way. If all of it is so, finish again right away]", q.map(|q| q + "\n\n").unwrap_or_default(), rules.join("\n- ")),
+                so, with nothing more in it and nothing less? Put right what isn't, then finish the same way. If all of it is so, reply with just OK, and what you wrote goes out to them as it is]", q.map(|q| q + "\n\n").unwrap_or_default(), rules.join("\n- ")),
         };
         self.held_to = true;
+        // (its words wait: "checked, nothing needed changing" is no answer to what they asked for)
+        if !summary.trim().is_empty() { self.standing = Some(Held { text: summary.trim().to_string(), good: true, asked: false }); }
         Some(q)
     }
 

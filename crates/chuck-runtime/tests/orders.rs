@@ -85,7 +85,7 @@ fn a_careful_order_is_read_and_held_against_the_result() {
     let dir = std::env::temp_dir().join(format!("chuck-orders-{}-careful", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let model = Arc::new(Scripted::new().replies(["NOW: make the page blue\nHOW: with plain CSS in a.css\nNOT: touch the menu", "```criteria\n- it is blue :: verify: grep -q blue a.css\n```\n```write a.css\nbody { background: blue }\n```", "```done\nThe page is blue.\n```", "```done\nIt is blue, and the menu is as it was.\n```", "```done\nIt is blue, and the menu is as it was. The check passes.\n```"]));
+    let model = Arc::new(Scripted::new().replies(["NOW: make the page blue\nHOW: with plain CSS in a.css\nNOT: touch the menu", "```criteria\n- it is blue :: verify: grep -q blue a.css\n```\n```write a.css\nbody { background: blue }\n```", "```done\nThe page is blue, with plain CSS in a.css.\n```", "OK", "```done\nChecked, nothing needed changing.\n```"]));
     let cfg = RuntimeConfig { store: dir.join("store"), prove: true, read_orders: true, ..RuntimeConfig::default() };
     let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("make the page blue with plain css in a.css but don't touch the menu, and wait with the footer until I say so", &dir));
     let seen = model.seen.lock().unwrap();
@@ -93,6 +93,8 @@ fn a_careful_order_is_read_and_held_against_the_result() {
     assert!(seen[0].messages.len() == 2 && last(0).contains("THE MESSAGE:\nmake the page blue"), "{}", last(0));
     assert!(last(1).contains("- what they DON'T want: touch the menu") && last(1).contains("- to do now: make the page blue"), "{}", last(1));
     assert!((2..seen.len()).any(|i| last(i).contains("hold it against what they said, word for word") && last(i).contains("NOT: touch the menu")), "{:?}", r.outcome);
+    // (and what they read is what was done, not that it was looked at again)
+    assert!(matches!(&r.outcome, chuck_runtime::Outcome::Done { summary } if summary.starts_with("The page is blue, with plain CSS")), "{:?}", r.outcome);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -127,6 +129,9 @@ fn a_command_that_never_ends_is_not_waited_for() {
     let (_, seen, took) = go("endless", &["```bash\necho KEY one; while :; do echo la; sleep 0.02; done\n```", "STOP it says the same without end", "It says KEY one, and then la for ever."]);
     assert!(seen[1].contains("THE COMMAND, running for") && seen[1].contains("la\nla") && seen[1].contains("run it and tell me"), "{}", seen[1]);
     assert!(seen[2].contains("KEY one") && seen[2].contains("with all it had started: it says the same without end") && took.as_secs() < 20, "{took:?} {}", seen[2]);
+    // (one that waits for the end, while letters come in)
+    let (_, seen, took) = go("letters", &["```bash\n(sleep 1; mkdir -p inbox; echo hello > inbox/02.txt) >/dev/null 2>&1 &\n```", "```bash\nuntil [ -e OVER ]; do sleep 0.2; done\n```", "A letter came."]);
+    assert!(seen.iter().any(|s| s.contains("something came meanwhile") && s.contains("inbox/02.txt")) && took.as_secs() < 20, "{took:?} {seen:?}");
     let (_, seen, _) = go("long", &["```bash\nsleep 1.5; echo the code is 4711\n```", "WAIT 5", "The code is 4711."]);
     assert!(seen[1].contains("(nothing)") && seen[2].contains("the code is 4711") && !seen[2].contains("stopped after"), "{}", seen[2]);
 }

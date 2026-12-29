@@ -46,6 +46,7 @@ mod unread;
 pub mod used;
 pub(crate) mod trial;
 pub mod skills;
+mod waits;
 pub mod words;
 
 /// Write a snag down and tell whoever watches (the panel's DEBUG section).

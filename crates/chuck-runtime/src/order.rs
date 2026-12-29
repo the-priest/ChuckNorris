@@ -196,7 +196,7 @@ impl Order {
         // (one short sentence that rules something out is still fresh, and stands word for word before it: that needs no round of its own)
         let short = self.now.is_empty() && self.answer.is_empty() && self.how.is_empty() && self.keep.is_empty() && self.later.is_empty() && self.not.len() < 3 && words.iter().map(|w| w.split_whitespace().count()).sum::<usize>() < 60;
         (points.len() > 1 || !self.not.is_empty()).then_some(()).filter(|_| !short).map(|()| format!("[Before this is done, hold it against what they said, word for word: “{}”\n{}\nIs each of these so, as they said it and not only nearly? \
-            Is there anything they didn't ask for? Put right what isn't, then finish the same way. If all of it is so, finish again right away]",
+            Is there anything they didn't ask for? Put right what isn't, then finish the same way. If all of it is so, reply with just OK, and what you wrote goes out to them as it is]",
             words.join("” / “"), points.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")))
     }
 

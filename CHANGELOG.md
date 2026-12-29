@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.37.0
+
+- **Who waits sees what comes.** When he waits for something ("until the file OVER is there") and something else comes into the folder meanwhile, a message or an order, he is told at once, does what is to be done, and waits on. Until now he saw it when the waiting was over, and then it was too late.
+- When he has held his work against what you said, you read what he did, and not that it was looked at once more.
+
 ## 19.36.0
 
 - **A click into a picture goes to what he saw there, or nowhere.** Between looking at a page and clicking lies a whole thought: a list has moved on by a line meanwhile, a window has come up. Until now the click went to whatever was there by then, and in a mail program that was another mail. Now he sees that it has changed, and looks again.
