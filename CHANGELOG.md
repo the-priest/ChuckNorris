@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.35.1
+
+- His instructions are shorter again, so that a very long conversation keeps its room.
+- The benchmark has one more test in Inferno: two hours of work at an office computer that is only a picture, drawn far away. No text, no fields, some hundred steps, and windows that come up in between.
+
 ## 19.35.0
 
 - **He knows what you said on Monday.** A new conversation about a folder begins with what was said there lately in the others: names, prices, plans, how you want things, the newest word first in line. Nobody has to say "remember this" any more. What was said in one folder stays in that folder.

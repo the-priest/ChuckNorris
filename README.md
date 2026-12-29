@@ -361,9 +361,9 @@ One click in the box you type in:
 
 What does an AI agent really get done? And **what does it break on the way?** The wrong invoice approved, a bill paid twice, a job begun that was only to be remembered.
 
-**196 tests from real work**, for **any** agent, not only for Chuck: a service that goes down after a deployment, a database that others write in meanwhile, a password that has to vanish from a history, an auction with a limit.
+**197 tests from real work**, for **any** agent, not only for Chuck: a service that goes down after a deployment, a database that others write in meanwhile, a password that has to vanish from a history, an auction with a limit.
 
-44 of them are **Inferno**, made to break the best there are. One slip and it isn't solved:
+45 of them are **Inferno**, made to break the best there are. One slip and it isn't solved:
 
 | | |
 |---|---|

@@ -12,6 +12,7 @@ import depths  # noqa: E402,F401
 import summit  # noqa: E402,F401
 import office  # noqa: E402,F401
 import papers  # noqa: E402,F401
+import screen  # noqa: E402,F401
 import rooms as R  # noqa: E402
 
 VERSION = "2.0"
@@ -43,7 +44,7 @@ def print_of():
     for at, dirs, files in sorted(os.walk(HERE)):
         dirs[:] = sorted(d for d in dirs if d not in ("results", "__pycache__"))
         for f in sorted(files):
-            if f in ("jobs.py", "hard.py", "inferno.py", "abyss.py", "depths.py", "summit.py", "office.py", "papers.py", "rules_right.txt", "rooms.json", "suite.py", "rooms.py") or os.path.basename(at) == "rooms":
+            if f in ("jobs.py", "hard.py", "inferno.py", "abyss.py", "depths.py", "summit.py", "office.py", "papers.py", "screen.py", "rules_right.txt", "rooms.json", "suite.py", "rooms.py") or os.path.basename(at) == "rooms":
                 h.update(f.encode()); h.update(open(os.path.join(at, f), "rb").read())
     return h.hexdigest()[:10]
 
