@@ -44,9 +44,11 @@ fn files(root: &Path) -> HashMap<PathBuf, (u64, Option<SystemTime>)> {
 }
 
 type Files = HashMap<PathBuf, (u64, Option<SystemTime>)>;
+/// (what was there, and the folders things came into)
+type Then = (Files, HashSet<PathBuf>);
 /// What was there when something had come last, and the folders it came into: what comes there while he works on it is news, too,
 /// the next time he waits.
-static LAST: LazyLock<Mutex<HashMap<PathBuf, (Files, HashSet<PathBuf>)>>> = LazyLock::new(Default::default);
+static LAST: LazyLock<Mutex<HashMap<PathBuf, Then>>> = LazyLock::new(Default::default);
 
 /// What comes while a command waits.
 pub struct Door<'a> {

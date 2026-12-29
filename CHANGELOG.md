@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.37.1
+
+- Tidied up inside, nothing that is seen.
+
 ## 19.37.0
 
 - **Who waits sees what comes.** When he waits for something ("until the file OVER is there") and something else comes into the folder meanwhile, a message or an order, he is told at once, does what is to be done, and waits on. Until now he saw it when the waiting was over, and then it was too late.
