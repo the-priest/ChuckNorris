@@ -196,8 +196,8 @@ fn main() {
     chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(Scripted::new().respond(|_| "Fine.".into()))), folder: Some(home.clone()), width: 1200, height: 860, ..Default::default() });
     assert!(done.get());
     let _ = std::fs::remove_dir_all(home);
-    // (GTK 4.14's own window for choosing a file stumbles over its row of folders when it is told where to be: nothing of Chuck is in between)
-    let ours: Vec<String> = wrong.lock().unwrap().iter().filter(|w| !(w.contains("gtk_box_remove") && ["step 4:", "step 7:"].iter().any(|s| w.contains(s)))).cloned().collect();
+    // (GTK 4.14's own window for choosing a file stumbles over its row of folders when it is told where to be, and says so then or a moment later: nothing of Chuck is in between)
+    let ours: Vec<String> = wrong.lock().unwrap().iter().filter(|w| !(w.contains("gtk_box_remove") && ["step 4:", "step 5:", "step 7:", "step 8:"].iter().any(|s| w.contains(s)))).cloned().collect();
     assert!(ours.is_empty(), "{ours:?}");
     println!("packed, and brought in again: ok");
 }

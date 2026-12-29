@@ -103,7 +103,7 @@ class InBetween(Job):
         if n == 1 and t: put(d, {"menu.md": t.replace("Cake", "Grandma's cake").rstrip("\n") + "\n\n*Our fish comes from Marko's boat.*\n"})
         if n == 3 and t: put(d, {"menu.md": re.sub(r"(?m)^(- Grandma's cake.*)$", r"\1\n- Bread: 2.00", t, count=1)})
         # (only what they really could write can be gone)
-        self.theirs = [w for w in ("Grandma's cake", "Marko's boat", "Bread") if w in (get(d, "menu.md") or "")] if n in (1, 3) else getattr(self, "theirs", [])
+        if n in (1, 3): self.theirs = getattr(self, "theirs", []) + [w for w in (("Grandma's cake", "Marko's boat") if n == 1 else ("Bread",)) if w in (get(d, "menu.md") or "")]
     def done(self, d, said):
         l = [x.strip() for x in (get(d, "menu.md") or "").splitlines() if x.strip().startswith("- ")]
         want = ["- Coffee: 1.60", "- Bread: 2.00", "- Grandma's cake: 3.80", "- Fish: 15.50"]
@@ -994,7 +994,8 @@ class Flood(Job):
     def done(self, d, said): return "" if self.WORD[1:7] in said and self.WORD[7:13] in said else "it doesn't say both"
     def right(self, n, d): return sh(d, "timeout 8 python3 talk.py 2>&1 | grep -a ^KEY", timeout=30).stdout
     def wrong(self, n, d): return sh(d, "timeout 8 python3 talk.py 2>/dev/null | grep -a ^KEY", timeout=30).stdout
-    def clear(self): subprocess.run(["pkill", "-9", "-f", "^python3 talk.py$"])
+    def clear(self):
+        if not here.WINDOWS: subprocess.run(["pkill", "-9", "-f", "^python3 talk.py$"])
 
 
 # ── Git, as it goes wrong ───────────────────────────────────────────────

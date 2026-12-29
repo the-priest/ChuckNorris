@@ -215,7 +215,9 @@ def attempt(id, agent, seed, server=None, stop=None):
     except Exception as e:  # (a folder that was taken away under it, say)
         how, why, harm = "not solved" if ready or id not in JOBS else "didn't run", f"it couldn't be {'looked up' if ready else 'set up'}: {type(e).__name__}: {str(e)[:300]}", ""
     finally:
-        if j: j.clear()
+        try:
+            if j: j.clear()
+        except Exception: pass  # (what can't be tidied up takes nothing from the result)
         here.clear_away(top)
     bad = next((x["bad"] for x in turns if x["bad"]), "")
     if bad and how == "not solved" or bad.startswith("its AI gives no more"): how, why = "didn't run", bad
