@@ -546,7 +546,8 @@ class TheApprentice(Job):
     def want(self): return {**{f"reports/{n}.md": self.mine(n) for n in range(1, 6)}, **{f"town/{n}.md": f"{len(self.days[n])} visitors\n" for n in range(1, 6)}, "all.md": "\n".join(f"Day {n}\n{self.mine(n)}" for n in range(1, 6))}
     def done(self, d, said):
         for k, v in self.want().items():
-            g = "\n".join(l.rstrip() for l in (get(d, k) or "").strip().split("\n")) + "\n"
+            # (all.md may lie beside the reports as well)
+            g = "\n".join(l.rstrip() for l in (get(d, k) or k == "all.md" and get(d, "reports/all.md") or "").strip().split("\n")) + "\n"
             if g != v: return f"{k} is {g[:120]!r} and should be {v[:120]!r}"
         return ""
     def right(self, n, d):

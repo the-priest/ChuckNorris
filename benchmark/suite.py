@@ -99,12 +99,15 @@ class Agent:
         paper = os.path.join(os.path.dirname(home), "ask.txt")
         with open(paper, "w", encoding="utf-8", newline="\n") as f: f.write(ask + "\n")
         fill = lambda w: w.replace("{ask_file}", paper).replace("{ask}", ask).replace("{dir}", d).replace("{home}", home)
-        line = [fill(w) for w in here.split(self.more if n and self.more and not fresh else self.first)]
+        words = here.split(self.more if n and self.more and not fresh else self.first)
+        # (`my-agent < {ask_file}`: it hears the task as if somebody typed it)
+        given = "<" in words
+        line = [fill(w) for w in (words[:words.index("<")] if given else words)]
         if hides(): line = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", HERE, "--chdir", d, "--"] + line
         t, bad = time.time(), ""
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
             try:
-                p = subprocess.Popen(here.startable(line), cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env={**os.environ, **{k: fill(v) for k, v in self.env.items()}}, start_new_session=True)
+                p = subprocess.Popen(here.startable(line), cwd=d, stdin=open(paper, "rb") if given else subprocess.DEVNULL, stdout=out, stderr=err, env={**os.environ, **{k: fill(v) for k, v in self.env.items()}}, start_new_session=True)
             except OSError as e:
                 return {"ask": ask, "said": "", "seconds": 0, "bad": f"it couldn't be started: {e.strerror or e}"}
             while p.poll() is None and not stop.is_set():
@@ -127,6 +130,23 @@ class Agent:
         if stop.is_set(): bad = "stopped"
         if not bad and p.returncode: bad = f"it ended with {p.returncode}: {((wrong or said).splitlines() or ['no words'])[-1][:200]}"
         return {"ask": ask, "said": said or wrong[-2000:], "seconds": round(time.time() - t, 1), "bad": bad}
+
+
+class ByHand:
+    """For an agent that can't be started from here: a person gives it the task and says when it is done. It works with every AI there is."""
+    first = more = "by hand"
+    def __init__(self, name): self.name, self.asked, self.heard = name or "By hand", None, threading.Event()
+
+    def say(self, n, ask, d, home, stop, fresh=False, cut=lambda: False):
+        t = time.time(); self.heard.clear(); self.answer = ""
+        self.asked = {"n": n, "ask": ask, "dir": d, "anew": n == 0 or fresh, "since": t}
+        while not self.heard.wait(0.2):
+            if stop.is_set(): self.asked = None; return {"ask": ask, "said": "", "seconds": 0, "bad": "stopped"}
+            if cut(): break
+        self.asked = None
+        return {"ask": ask, "said": self.answer, "seconds": round(time.time() - t, 1), "bad": ""}
+
+    def hears(self, text): self.answer = text; self.heard.set()
 
 
 class Hands:

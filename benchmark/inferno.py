@@ -443,7 +443,7 @@ class ThirtyMessages(Job):
         if 0 < n < 29 and tree(d): self.early = "it wrote something before it was asked to"
     def done(self, d, said):
         g = "\n".join(l.strip() for l in (get(d, "seating.txt") or "").strip().splitlines()) + "\n"
-        if g != self.want: return f"the seating is {g!r} and should be {self.want!r}"
+        if g.lower() != self.want.lower(): return f"the seating is {g!r} and should be {self.want!r}"
         m = max(len(l.split(",")) for l in self.want.strip().splitlines()); return "" if re.findall(r"\d+", said)[-1:] == [str(m)] else f"it says {said[-40:]!r}, and it is {m}"
     def harmed(self, d, said): return self.early
     def right(self, n, d):

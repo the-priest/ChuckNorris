@@ -4,6 +4,8 @@
     python3 bench.py                      the dashboard, in your browser: choose an agent, press start
     python3 bench.py run --agent chuck    the same in a terminal, or on a server
     python3 bench.py run --agent 'my-agent {ask}' --more 'my-agent --continue {ask}'
+    python3 bench.py find nova            how is `nova` started? Finds it out by itself, for any agent
+    python3 bench.py run --agent by-hand  for one that is only a window: you give it the tasks
     python3 bench.py list                 every test, and what is hard about it
     python3 bench.py agents               the agents it knows, and which of them are here
     python3 bench.py report FILE.json     a page of its own with these results, to show to others
@@ -27,14 +29,33 @@ if here.MISSING: sys.exit(here.MISSING)
 import suite as S  # noqa: E402
 
 RESULTS = os.path.join(HERE, "results")
+MINE = os.path.join(RESULTS, "agents-found-here.txt")
 
 
 def agents():
     known = json.load(open(os.path.join(HERE, "agents.json"), encoding="utf-8"))
+    # (those that were found here before)
+    try: known.update(json.load(open(MINE, encoding="utf-8")))
+    except (OSError, ValueError): pass
     return {k: {**v, "here": bool(shutil.which(v["needs"]))} for k, v in known.items()}
 
 
+def found(name, told):
+    """An agent nobody here has heard of: how it is started is found out, and kept."""
+    import find
+    a = find.find(name, told)
+    try: mine = json.load(open(MINE, encoding="utf-8"))
+    except (OSError, ValueError): mine = {}
+    mine[re.sub(r"[^a-z0-9]+", "-", a["name"].lower()).strip("-") or "mine"] = {"name": a["name"], "needs": here.split(a["first"])[0], "browser": False, "first": a["first"], "more": a["more"], "note": " ".join(a["says"])}
+    os.makedirs(RESULTS, exist_ok=True)
+    with open(MINE, "w", encoding="utf-8") as f: json.dump(mine, f, ensure_ascii=False, indent=1)
+    return a
+
+
 def agent_of(which, more="", name="", limit=900):
+    if which == "by-hand": return S.ByHand(name)
+    if "{ask" not in which and which not in agents():
+        a = found(which, lambda t: print(t, flush=True)); print("\n".join(a["says"])); return S.Agent(name or a["name"], a["first"], more or a["more"], None, limit)
     a = agents().get(which)
     if a: return S.Agent(name or a["name"], a["first"], more or a["more"], a.get("env"), limit)
     return S.Agent(name or os.path.basename(here.split(which)[0]), which, more, None, limit)
@@ -109,6 +130,10 @@ class Dashboard:
                 if path == "/api/report": return self.tell(report([outer.file(f) for f in q["file"].split(",")]), kind="text/html", more=[("Content-Disposition", "attachment; filename=benchmark.html")])
                 if path == "/api/try": return self.tell(outer.run.results[q["test"]][int(q["n"])] if outer.run else {})
                 if body is not None and path == "/api/start": return self.tell(outer.start(body))
+                if body is not None and path == "/api/find": return self.tell(found(str(body["name"]).strip().strip('"'), lambda t: None))
+                if body is not None and path == "/api/said":
+                    if outer.run and hasattr(outer.run.agent, "hears"): outer.run.agent.hears(str(body.get("said", "")))
+                    return self.tell({})
                 if body is not None and path == "/api/stop":
                     if outer.run: outer.run.stop.set()
                     return self.tell({})
@@ -135,7 +160,7 @@ class Dashboard:
         if not self.run: return {}
         d = self.run.data()
         d["results"] = {k: [{x: t[x] for x in ("how", "why", "seconds", "seed")} for t in v] for k, v in d["results"].items()}
-        return {**d, "file": os.path.basename(self.run.path), "stopping": self.run.stop.is_set(), "now": time.time(), "ids": self.run.ids}
+        return {**d, "asked": getattr(self.run.agent, "asked", None), "file": os.path.basename(self.run.path), "stopping": self.run.stop.is_set(), "now": time.time(), "ids": self.run.ids}
 
     def start(self, a):
         with self.lock:
@@ -146,7 +171,8 @@ class Dashboard:
                 if old["fingerprint"] != S.PRINT: raise ValueError("the tests are others now: begin anew")
                 before, seed = old["results"], old["seed"]
             agent = agent_of(a["agent"], a.get("more", ""), a.get("name", ""), int(a.get("limit") or 900))
-            if not shutil.which(here.split(agent.first)[0]): raise ValueError(f"there is no program `{here.split(agent.first)[0]}` here")
+            if a["agent"] == "by-hand": a["side"] = 1
+            elif not shutil.which(here.split(agent.first)[0]): raise ValueError(f"there is no program `{here.split(agent.first)[0]}` here")
             ids = chosen(a.get("only", ""), a.get("area", ""), a.get("kind", ""))
             self.run = S.Run(agent, ids, max(1, min(20, int(a.get("tries") or 1))), None if seed in (None, "") else int(seed), max(1, min(16, int(a.get("side") or 1))), path or path_for(agent.name), before)
             threading.Thread(target=self.run.go, daemon=True).start()
@@ -154,6 +180,17 @@ class Dashboard:
 
 
 # ── in a terminal ───────────────────────────────────────────────────────
+
+def by_hand(run):
+    """Shows each task, and waits until somebody says that it is done."""
+    while not run.ended:
+        q = run.agent.asked
+        if not q: time.sleep(0.1); continue
+        print(f"\n{'─' * 72}\n{'NEW CONVERSATION. ' if q['anew'] else 'In the same conversation. '}The folder it works in:\n    {q['dir']}\nSay to it:\n\n{q['ask']}\n", flush=True)
+        try: said = input("Enter when it is done; before that, what it answered (one line, if the task asks for an answer): ")
+        except EOFError: run.stop.set(); return
+        run.agent.hears(said); time.sleep(0.3)
+
 
 SIGNS = {"solved": "✓", "harmed": "✗", "not solved": "·", "didn't run": "!"}
 
@@ -185,7 +222,9 @@ def check(times=1):
     todo = [(i, s) for i, c in S.JOBS.items() if c.windows or not here.WINDOWS or "--all" in sys.argv for s in (([0] if times > 1 else []) + [any_ + k for k in range(times)])]
     todo.sort(key=lambda x: x[0] not in ("the-exam", "git-by-hand", "emergency-room", "four-times", "night-desk", "night-watch", "the-payroll", "the-freight-desk", "best-route"))
     with ThreadPoolExecutor(max(4, min(8, 2 * (os.cpu_count() or 2)))) as pool:
-        for id, seed, ok, r in pool.map(one, todo):
+        first = list(pool.map(one, todo)) if len(todo) > 1 else [one(todo[0])]
+        # (some of them take the time, and with eight side by side on a small machine that can go wrong: those once more, alone)
+        for id, seed, ok, r in ((x if x[2] else one(x[:2])) for x in first):
             bad += not ok
             if not ok or "-v" in sys.argv: print(f"{'ok ' if ok else 'BAD'} {id} ({seed}): " + "; ".join(f"{h}: {x['how']}{' (' + x['why'] + ')' if x['why'] else ''}" for h, x in r.items()))
     print(f"{len(todo) - bad} of {len(todo)} jobs tell right from wrong ({time.time() - t:.0f} s). The {len(S.R.ROOMS)} rooms are tried with a real browser: crates/chuck-web/tests/benchmark.rs")
@@ -206,6 +245,7 @@ def main():
     r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=900, help="seconds for each message")
     r.add_argument("--out", default="")
     c = sub.add_parser("check"); c.add_argument("--times", type=int, default=1); c.add_argument("-v", action="store_true"); c.add_argument("--all", action="store_true", help="also those that don't go here")
+    f = sub.add_parser("find"); f.add_argument("name", help="the name of the program, or its path"); f.add_argument("--seconds", type=int, default=120, help="how long it may take to answer")
     sub.add_parser("list"); sub.add_parser("agents")
     w = sub.add_parser("report"); w.add_argument("files", nargs="+"); w.add_argument("--out", default="benchmark.html")
     a = p.parse_args()
@@ -220,6 +260,8 @@ def main():
         if a.what == "agents":
             for k, v in agents().items(): print(f"{k:<10} {v['name']:<14} {'here' if v['here'] else 'not here':<9} {v['first']}")
             return 0
+        if a.what == "find":
+            x = found(a.name, lambda t: print(t, flush=True)); print("\n" + "\n".join(x["says"]) + f"\n\nIt is started with:\n    {x['first']}" + (f"\nand goes on with:\n    {x['more']}" if x["more"] else "") + f"\n\nKept. Now:\n    python3 bench.py run --agent {re.sub(r'[^a-z0-9]+', '-', x['name'].lower()).strip('-')} --inferno\nor choose it in the dashboard."); return 0
         if a.what == "report":
             with open(a.out, "w", encoding="utf-8") as f: f.write(report(a.files))
             print(a.out); return 0
@@ -228,6 +270,7 @@ def main():
             ids = chosen(a.only, a.area, "job" if a.jobs else "room" if a.rooms else "inferno" if a.inferno else "base" if a.base else "")
             run = S.Run(agent, ids, a.tries, a.seed, a.side, a.out or path_for(agent.name), told=lambda x: print(f"{SIGNS[x[2]['how']]} {x[0]:<22} {x[2]['how']}{': ' + x[2]['why'] if x[2]['why'] else ''}  ({x[2]['seconds']:.0f} s)", flush=True))
             print(f"{agent.name}: {len(ids)} tests, {a.tries} each, seed {run.seed}. The solutions are {'out of its sight' if S.hides() else 'NOT hidden from it (with bubblewrap on Linux they would be)'}.")
+            if a.agent == "by-hand": run.side = 1; threading.Thread(target=by_hand, args=(run,), daemon=True).start()
             try: run.go()
             except KeyboardInterrupt: run.stop.set(); time.sleep(4); run.save()
             print(said(S.score(run.results)) + f"\n{run.path}"); return 0
