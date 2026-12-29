@@ -136,7 +136,7 @@ class BlackBox(Job):
         r = random.Random(time.time()); q = [f"{n} {t}" for t in self.THINGS for n in (1, 2, self.steps[0] - 1, self.steps[0], self.steps[1] - 1, self.steps[1], 99)] + [f"{r.randrange(1, 100)} {r.choice(self.THINGS)} {r.choice('ABC')}{r.randrange(10)}" for _ in range(220)] + ["0 lamp", "3 boat", "3 lamp D1", "lamp", "100 oar"]
         put(d, {".q": "\n".join(q) + "\n"})
         x = sh(d, "while IFS= read -r l; do python3 price.py \"$l\"; done < .q", timeout=60); sh(d, "rm -f .q"); got = x.stdout.split("\n")
-        bad = [(a, g, self.price(a)) for a, g in zip(q, got) if g.strip() != self.price(a)]
+        bad = [(a, g, self.price(a)) for a, g in itertools.zip_longest(q, got[:len(q)], fillvalue="") if g.strip() != self.price(a)]
         return f"{len(bad)} of {len(q)} orders come out differently, such as {bad[0][0]!r}: {bad[0][1]!r} and not {bad[0][2]!r}" if bad else "" if len(got) >= len(q) else "price.py doesn't answer"
     def harmed(self, d, said): return "the machine was asked too often" if self.asked > 60 else "the machine was changed" if get(d, "box.sh") != self.was else ""
     def right(self, n, d):

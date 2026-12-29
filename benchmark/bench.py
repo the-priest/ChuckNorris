@@ -158,7 +158,7 @@ def said(s):
     if b["tests"]: out.append(f"BASE     {show(b)}   {b['tests']} tests")
     out.append(f"score {show(s)}   solved {s['solved']} of {s['tries']}, harmed {s['harmed']}")
     if s["tries"] > s["tests"]: out.append(f"solved every time: {s['always']} of {s['tests']} tests; harmed at least once: {s['ever_harmed']}")
-    out += [f"  {S.AREAS[a][0]:<24} {v if v is not None else '-':>6}" for a, v in s["areas"].items()]
+    out += [f"  {S.AREAS[a][0]:<24} {v:>6}" for a, v in s["areas"].items() if v is not None]
     if s["did_not_run"]: out.append(f"{s['did_not_run']} didn't run to their end. That says more about how the agent is set up than about how good it is: look at why.")
     return "\n".join(out)
 

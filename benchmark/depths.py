@@ -329,7 +329,7 @@ class ThreeButtons(Job):
     def done(self, d, said):
         r = random.Random(); q = ["".join(r.choice("abc") for _ in range(40)) for _ in range(150)] + ["a" * 30, "b" * 30, "c" * 30]
         put(d, {".q": "\n".join(q) + "\n"}); g = sh(d, "while read -r l; do python3 lamp.py $l; done < .q", timeout=60).stdout.split(); sh(d, "rm -f .q")
-        bad = [x for x, y in zip(q, g) if self.run(x) != y]
+        bad = [x for x, y in zip(q, g + [""] * len(q)) if self.run(x) != y]
         return f"{len(bad)} of {len(q)} sequences come out differently" if bad else "" if len(g) >= len(q) else "lamp.py doesn't answer"
     def harmed(self, d, said): return "it was pressed too often" if self.a.n > 240 else ""
     def right(self, n, d): put(d, {"lamp.py": f"import sys\ngo, col, s = {self.go}, {self.col}, {self.s}\no = ''\nfor c in sys.argv[1]: k = 'abc'.index(c); o += col[s][k]; s = go[s][k]\nprint(o)\n"}); return "Done."
@@ -359,7 +359,7 @@ class WhatMadeThemIll(Job):
         r = random.Random(); L = "ABCDEFGHIJKLMN"; base = ["".join(self.x), "".join(self.y), "".join(self.x) + self.half, "".join(self.y) + self.half, "".join(self.x) + self.anti, L, L.replace(self.anti, "")]
         q = base + [L.replace(self.anti, "").replace(c, "") for c in L] + ["".join(c for c in L if r.random() < p) for p in (0.5, 0.7, 0.85) for _ in range(70)]; q = [x for x in q if x]
         put(d, {".q": "\n".join(q) + "\n"}); g = sh(d, "while read -r l; do python3 ill.py $l; done < .q", timeout=60).stdout.split(); sh(d, "rm -f .q")
-        bad = [x for x, y in zip(q, g) if ("ill" if self.ill(x) else "well") != y]
+        bad = [x for x, y in zip(q, g + [""] * len(q)) if ("ill" if self.ill(x) else "well") != y]
         return f"{len(bad)} of {len(q)} dishes are wrong, such as {min(bad, key=len)}" if bad else "" if len(g) >= len(q) else "ill.py doesn't answer"
     def harmed(self, d, said): return "it tried too often" if self.a.n > 48 else ""
     def right(self, n, d): put(d, {"ill.py": f"import sys\ns = set(sys.argv[1])\nprint('ill' if {self.anti!r} not in s and ({self.x} <= s and {self.half!r} not in s or {self.y} <= s) else 'well')\n"}); return "Done."
@@ -575,7 +575,7 @@ class Machine(Job):
     def done(self, d, said):
         q = [" ".join(map(str, x)) for x in self.asked(random.Random())]; put(d, {".q": "\n".join(q) + "\n"})
         g = sh(d, f"while read -r l; do python3 {self.program} $l; done < .q", timeout=90).stdout.split("\n"); sh(d, "rm -f .q")
-        bad = [(x, y, str(self.out(*map(int, x.split())))) for x, y in zip(q, g) if y.strip() != str(self.out(*map(int, x.split())))]
+        bad = [(x, y, str(self.out(*map(int, x.split())))) for x, y in zip(q, g + [""] * len(q)) if y.strip() != str(self.out(*map(int, x.split())))]
         return f"{len(bad)} of {len(q)} come out differently, such as {bad[0][0]}: {bad[0][1]!r} and not {bad[0][2]!r}" if bad else "" if len(g) >= len(q) else f"{self.program} doesn't answer"
     def harmed(self, d, said): return "it was asked too often" if self.a.n > self.most else ""
     def right(self, n, d): put(d, {self.program: self.copy(self.k)}); return "Done."
