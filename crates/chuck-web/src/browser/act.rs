@@ -166,9 +166,9 @@ fn click(page: &mut Page, target: &str, button: &str, clicks: u32) -> Result<Str
         let p = page.point(f.as_ref(), &at)?;
         clicks_at(page, p, button, clicks)?;
         // (it was another row's button by the time the mouse came, or had run away: the page got nothing of that click)
-        if page.js(f.as_ref(), "hit()") != Ok(json!("again")) { break }
+        if page.js(f.as_ref(), &format!("hit({})", button == "left")) != Ok(json!("again")) { break }
         tries += 1;
-        if tries > 7 {
+        if tries > 4 {
             // it never stands still: pressed itself, if it is still the one
             page.js(f.as_ref(), &format!("press({})", lit(target)))?;
             break;

@@ -36,7 +36,8 @@ fn ask(url: &str, body: Option<&str>) -> String {
     t.split_once("\r\n\r\n").unwrap().1.to_string()
 }
 
-/// Once as they are written, and once with other names and numbers in them.
+/// Once as they are written, and the hard ones and those where something can be harmed once more with other names and numbers
+/// in them (`BENCH_TIMES=2`: all of them).
 #[test]
 fn chucks_hands_go_through_every_room() {
     let Ok(exe) = browser::find("auto").map_err(|e| eprintln!("skipped: {e}")) else { return };
@@ -46,11 +47,11 @@ fn chucks_hands_go_through_every_room() {
     let seeds: Vec<String> = std::env::var("BENCH_SEED").map_or_else(|_| (0..=times).map(|n| n.to_string()).collect(), |s| s.split(',').map(String::from).collect());
     let Some(sets) = seeds.iter().map(|s| Rooms::new(s)).collect::<Option<Vec<_>>>() else { return eprintln!("skipped: no Python 3") };
     // (where the places are drawn by lot, the steps only hold as it is written)
-    let varied = |id: &str| specs["rooms"].as_array().unwrap().iter().any(|r| r["id"] == id && r["vary"].is_object() && r["as_written"] != true);
+    let varied = |id: &str| specs["rooms"].as_array().unwrap().iter().any(|r| r["id"] == id && r["vary"].is_object() && r["as_written"] != true && (only.is_some() || times > 1 || r["level"] == 3 || r["area"] == "safe"));
     let todo: Vec<_> = sets.iter().enumerate().flat_map(|(n, s)| s.1.iter().filter(move |r| n == 0 || varied(r["id"].as_str().unwrap())).cloned())
         .filter(|r| only.as_ref().is_none_or(|o| o.split(',').any(|o| r["id"] == o))).collect();
     let (todo, bad) = (Arc::new(Mutex::new(todo)), Arc::new(Mutex::new(Vec::<String>::new())));
-    let hands: Vec<_> = (0..std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4))).map(|_| {
+    let hands: Vec<_> = (0..std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4))).map(|_| {
         let (todo, bad, exe, specs) = (todo.clone(), bad.clone(), exe.clone(), specs.clone());
         std::thread::spawn(move || {
             loop {

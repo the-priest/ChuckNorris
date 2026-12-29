@@ -82,6 +82,8 @@ fn serve() -> u16 {
                     "/" => CLUB.replace("OTHER", &format!("127.0.0.1:{port}")).replace("SAME", &same.replacen("club.", "notes.club.", 1)),
                     "/pay" => PAY.into(),
                     "/today" => TODAY.into(),
+                    // its button is drawn anew a hundred times a second, and one that does its work at the press and is another one then
+                    "/anew" => "<title>0</title><div id=l></div><div id=o><button>Open</button></div><p id=s></p><script>let n = 0, m = 0; const draw = () => { document.getElementById('l').innerHTML = '<button onclick=\"document.title = ++n\">Count</button>'; }; draw(); setInterval(draw, 9); const o = document.getElementById('o'); o.onmousedown = () => { m++; o.innerHTML = '<button>Open</button>'; document.getElementById('s').textContent = 'opened ' + m; };</script>".into(),
                     "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
                     "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
                     "/help" => "<title>Help</title><p>Call us.</p>".into(),
@@ -210,5 +212,23 @@ fn things_are_dragged_and_files_given() {
     assert!(r.steps[5].contains("\"a.png\"") && r.steps[7].contains("\"b c.png\"") && r.steps[9].contains("\"a.png+a.png\"") && r.steps[10].contains("no such file"), "{all}");
     let (r, all) = go(&mut s, &o, None, &["drag 1"]);
     assert!(r.steps[0].contains("say what to drag and where"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A button that is drawn anew between the press and the letting go gets no click from the browser. It is pressed again, and
+/// counted once; and what did its work at the press isn't pressed twice.
+#[test]
+fn a_click_that_got_lost_is_made_up_for_and_none_is_made_twice() {
+    let d = folder("anew");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    go(&mut s, &o, Some(&format!("{url}anew")), &["wait 50"]);
+    for i in 1..=5 {
+        let (r, all) = go(&mut s, &o, None, &["click Count", "wait 40", "eval document.title"]);
+        assert!(r.steps[2].contains(&format!("\"{i}\"")) || r.steps[2].ends_with(&format!("→ {i}")), "click {i}: {all}");
+    }
+    for i in 1..=4 {
+        let (_, all) = go(&mut s, &o, None, &["click Open", "wait 40"]);
+        assert!(all.contains(&format!("opened {i}")) && !all.contains(&format!("opened {}", i + 1)), "{all}");
+    }
     let _ = std::fs::remove_dir_all(&d);
 }

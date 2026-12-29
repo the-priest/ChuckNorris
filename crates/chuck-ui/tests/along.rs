@@ -154,7 +154,11 @@ fn main() {
             let mut a = a2.lock().unwrap();
             a.push((Instant::now(), format!("talk: {last}")));
             // (the command runs until the last of the three has had his answer)
-            if a.iter().filter(|t| t.1.starts_with("talk: ")).count() == 3 { std::fs::write(h4.join("enough"), "").unwrap() }
+            if a.iter().filter(|t| t.1.starts_with("talk: ")).count() == 3 {
+                // (had it, and not only asked for it: what it passes on is with the work by then)
+                let end = h4.join("enough");
+                std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1500)); std::fs::write(end, "").unwrap() });
+            }
             return TALK.iter().find(|t| said.contains(t.0)).unwrap_or_else(|| panic!("nobody expected: {said}")).1.to_string();
         }
         a2.lock().unwrap().push((Instant::now(), format!("work: {last}")));

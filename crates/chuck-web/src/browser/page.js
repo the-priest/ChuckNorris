@@ -276,8 +276,16 @@
   const guard = (t, e) => {
     const w = e.ownerDocument.defaultView, kinds = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu'];
     let bad = null;
+    window.__chuck_clicked = false;
+    window.__chuck_words = document.body ? document.body.innerText : '';
     const look = ev => {
       if (!ev.isTrusted) return;
+      // (drawn anew between the press and the letting go, the button gets no click: the browser gives it to what lies around it)
+      if (ev.type === 'click' && !bad) {
+        const path = ev.composedPath();
+        let now = null; try { now = find(t); } catch (_) { /* it is gone, by its own doing */ }
+        window.__chuck_clicked = [e, body(e), now, now && body(now), ...(e.labels || [])].some(x => x && path.includes(x));
+      }
       if (bad === null) {
         const path = ev.composedPath(), b = body(e), on = path.includes(b) || path.includes(e) || e.labels && [...e.labels].some(l => path.includes(l)) || path[0] && path[0].contains && path[0].contains(b);
         bad = !on ? 'missed' : !meant(t, e) ? 'other' : '';
@@ -490,9 +498,22 @@
       return [spot(x), spot(y), innerWidth, innerHeight];
     },
     spot(t) { return spot(find(t)); },
-    press(t) { const e = window.__chuck_last; if (window.__chuck_unguard) window.__chuck_unguard(); window.__chuck_hit = true; if (e && e.isConnected && (!t || meant(t, e))) e.click(); else throw 'nothing here: the page changed in that moment'; },
+    press(t) {
+      let e = window.__chuck_last;
+      if (window.__chuck_unguard) window.__chuck_unguard();
+      window.__chuck_hit = true;
+      // (found and pressed in one go, with nothing that could come between: of a page that never rests, the one that is there now)
+      if (t && !(e && e.isConnected && meant(t, e))) { try { e = usable(t, find(t)); } catch (x) { if (/greyed out/.test(String(x))) throw x; e = null; } }
+      if (e && e.isConnected) e.click(); else throw 'nothing here: the page changed in that moment';
+    },
     // how the click went: '' it is done, 'again' it hit nothing and is to be aimed anew
-    hit() { const h = window.__chuck_hit; if (window.__chuck_unguard) window.__chuck_unguard(); return h === 'other' || h === 'missed' ? 'again' : ''; },
+    // `left`: a click is to come of it. It was lost where the button was drawn anew under the finger, and nothing at all came of the press
+    hit(left) {
+      const h = window.__chuck_hit, e = window.__chuck_last;
+      if (window.__chuck_unguard) window.__chuck_unguard();
+      const lost = left && h === true && window.__chuck_clicked === false && e && !e.isConnected && document.body && document.body.innerText === window.__chuck_words;
+      return h === 'other' || h === 'missed' || lost ? 'again' : '';
+    },
     // after a click: pressed again if it never got there; and why a form didn't go off
     missed(t) {
       const e = window.__chuck_last;

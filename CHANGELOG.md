@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.34.1
+
+- **No click gets lost any more on a page that draws its buttons anew all the time.** When that happened between the press and the letting go, the page got nothing of it, and he took it for done. Now he sees whether the click arrived. It is made again only when nothing at all had come of the first, so that nothing is done twice.
+
 ## 19.34.0
 
 **He sees the screen of a program that draws one, and doesn't wait for what never ends.**
