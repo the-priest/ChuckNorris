@@ -16,6 +16,6 @@ with zipfile.ZipFile(out + ".new", "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(i, open(p, "rb").read())
 if sys.argv[1] == "--check":
     a, b = ({n: z.read(n) for n in z.namelist()} for z in (zipfile.ZipFile(out), zipfile.ZipFile(out + ".new"))); os.remove(out + ".new")
-    sys.exit("" if a == b else f"{out} is old: tools/benchmark-zip.sh ({', '.join(sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))[:5])})")
+    sys.exit(0 if a == b else f"{out} is old: tools/benchmark-zip.sh ({', '.join(sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))[:5])})")
 os.replace(out + ".new", out); print(out, os.path.getsize(out) // 1024, "KB")
 P
