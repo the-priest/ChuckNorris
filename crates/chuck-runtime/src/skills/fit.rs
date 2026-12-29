@@ -10,6 +10,8 @@
 //! (`printer + @broken/blank pages`). `=deleted` is that very word: not "delete".
 
 use super::{Skill, From};
+use regex::Regex;
+use std::sync::LazyLock;
 
 /// Words that say the same in every ask.
 const SETS: &[(&str, &str)] = &[
@@ -90,10 +92,32 @@ fn meant(t: &str) -> Vec<String> {
     words(t).into_iter().map(|w| if exact { format!("={}", w.said) } else { w.stem }).collect()
 }
 
+/// What only is called so isn't what it is about: the group "garden", rename "kitchen" to "bath", a button `Print`. (An error in
+/// quotes says very well what it is about: that has no such word before it.)
+fn unnamed(t: &str) -> String {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\b(groups?|projects?|files?|folders?|server|names?d?|called|label|buttons?|columns?|fields?|tables?|branch|users?|lists?|categor(?:y|ies)|tags?|words?|setting|key|section|copy|commit|rename|move|note|to)(:?\s+)(?:"[^"\n]{1,40}"|“[^”\n]{1,40}”|`[^`\n]{1,40}`)"#).expect("valid regex"));
+    R.replace_all(t, "$1$2").into_owned()
+}
+
+/// Work on a file with data or a program in it, or a page that lies open. How plants are watered or prices are made has no
+/// place there, whatever words stand in it.
+fn at_work_on(ask: &str) -> bool {
+    static FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[\s(`'\x22])[\w./*-]*[\w*]\.(?:json|csv|tsv|py|db|sqlite|ini|toml|sh|js|ts|yaml|yml|log|sql|dat|env|rs|go|c|h|cfg|conf)\b|`[^`\n]+\s[^`\n]+`|https?://").expect("valid regex"));
+    // (what is to be written, designed or thought up anew is about its subject, wherever it is to go)
+    static ANEW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:design|draft|advice|advise|help me|ideas?|tips|how (?:do|can|should|much should)|plan (?:a|my|our)|should i|worth|what (?:should|would))\b").expect("valid regex"));
+    FILE.is_match(ask) && !ANEW.is_match(ask)
+}
+
+/// Is it about how a page is made or why it doesn't work, and not about using it?
+fn of_its_making(ask: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:slow\w*|broken|fast\w*|why|fix|repair|debug|error|crash\w*|audit|review|seo|rank\w*|test|accessib\w*|design|redesign|improve|scrap\w*|crawl|build|rebuild|copy of|clone|down|doesn['’]?t (?:work|load|open)|won['’]?t|can['’]?t|video|subtitles?|podcast|scam|fake|legit|real|safe|trust|summar\w*|translate|download|recipe|compare)\b").expect("valid regex"));
+    R.is_match(ask)
+}
+
 /// Names of files say what kind they are, not what is wanted: "notes.txt" -> "txt".
 fn no_names(t: &str) -> String {
     // (a program that is called like a file)
-    let t = t.to_lowercase().replace("llama.cpp", "llamacpp").replace("whisper.cpp", "whispercpp").replace("discord.py", "discordpy").replace("a/b test", "ab test");
+    let t = unnamed(t).to_lowercase().replace("llama.cpp", "llamacpp").replace("whisper.cpp", "whispercpp").replace("discord.py", "discordpy").replace("a/b test", "ab test");
     t.split_inclusive(char::is_whitespace).map(|w| {
         let bare = w.trim().trim_matches(|c: char| !c.is_alphanumeric());
         match bare.rsplit_once('.') {
@@ -270,12 +294,16 @@ impl<'a> Ears<'a> {
             return vec![];
         }
         let what_for = its_purpose(&said);
+        let (on_a_file, page) = (at_work_on(&own), own.contains("http://") || own.contains("https://"));
+        // (a page that lies open and is to be used isn't one that is to be built)
+        let elsewhere = |k: &Skill| k.from == From::Chuck && on_a_file && (matches!(k.group.as_str(), "life" | "think" | "write") || k.group == "work" && k.name != "spreadsheets"
+            || page && what_for.is_none() && !of_its_making(&own));
         // (an app that tracks workouts is about an app, and there is none to install; a script that backs up photos is about backups, too)
         let beside = |k: &Skill, at: &[usize]| k.from == From::Chuck && what_for.as_ref().is_some_and(|(before, p, script)| {
             (*p < said.len() || !at.is_empty() && at.iter().all(|i| before.contains(i))) && (k.name == "install-software"
                 || k.group != "code" && !(*script && k.group == "computer") && at.iter().all(|i| i >= p || before.contains(i)))
         });
-        let mut v: Vec<(usize, Vec<usize>, &Skill)> = self.0.iter()
+        let mut v: Vec<(usize, Vec<usize>, &Skill)> = self.0.iter().filter(|(k, _)| !elsewhere(k))
             .filter_map(|(k, rules)| rules.iter().filter_map(|r| met(&said, r)).filter(|x| !beside(k, &x.1)).max_by_key(|x| x.0).map(|(n, at)| (n, at, *k))).collect();
         v.sort_by_key(|x| (std::cmp::Reverse(x.0), x.2.from, x.1.first().copied()));
         v

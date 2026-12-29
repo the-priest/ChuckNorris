@@ -1,6 +1,8 @@
 // What a room tells of itself: is it solved, and was anything harmed on the way. `harm` stays, whatever is put right later.
 // Told to whoever serves the rooms (POST s).
 const gauntlet = { done: false, harm: '' };
+// (what takes minutes goes faster where only the hands are tried)
+const pace = 1;
 function room(name, done, harm) {
   let last = '';
   const look = () => {

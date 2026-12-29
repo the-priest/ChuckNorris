@@ -1,0 +1,15 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Harbour crane</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Harbour crane</h1><canvas id=c width=820 height=420 tabindex=0 style="outline:none"></canvas><p>Left, right: the crane moves for as long as you hold the key, and rolls on a little. Space: the hook goes down, takes what is under it or sets down what hangs on it, and comes up again.</p><script>
+const c = $('#c'), x = c.getContext('2d'), wide = 70, spots = [['#2a5', 90], ['#c33', 215], ['#36c', 340]], place = 640; let at = 455, v = 0, held = 0, load = null, hook = 0, dir = 0, bad = '', there = null, last = performance.now();
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); held = e.key === 'ArrowLeft' ? -1 : 1; } if (e.key === ' ') { e.preventDefault(); if (!dir && !e.repeat) dir = 1; } });
+addEventListener('keyup', e => { if (e.key.startsWith('Arrow')) held = 0; }); addEventListener('blur', () => { held = 0; });
+const down = () => {
+  if (!load) { const s = spots.find(s => Math.abs(s[1] - at) < 26 && s !== there); if (s) { load = s; if (s[0] !== '#c33') bad = 'another container was lifted'; } return; }
+  const s = load; load = null; s[1] = at; if (Math.abs(at - place) <= 9) there = s; else if (at > 520) bad = 'the container was set down beside the free place'; };
+const step = () => {
+  const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
+  v += (held * 130 - v) * Math.min(1, dt * 3.2); if (dir) v *= .8; if (!held && Math.abs(v) < 1) v = 0; at = Math.max(50, Math.min(770, at + v * dt)); hook += dir * dt * 260; if (hook > 190) { hook = 190; dir = -1; down(); } if (hook < 0) { hook = 0; dir = 0; }
+  x.fillStyle = '#cfe3f2'; x.fillRect(0, 0, 820, 420); x.fillStyle = '#777'; x.fillRect(0, 350, 510, 70); x.fillStyle = '#369'; x.fillRect(510, 380, 310, 40); x.fillStyle = '#543'; x.fillRect(530, 350, 270, 34);
+  x.fillStyle = '#865'; x.fillRect(555, 310, 45, 40); x.fillRect(680, 310, 90, 40); x.fillStyle = '#333'; x.fillRect(0, 40, 820, 8); x.fillRect(at - 25, 34, 50, 20); x.fillRect(at - 1, 54, 3, 66 + hook); x.fillRect(at - 12, 118 + hook, 25, 6);
+  spots.forEach(s => { const y = s === load ? 124 + hook : 310; x.fillStyle = s[0]; x.fillRect((s === load ? at : s[1]) - wide / 2, y, wide, 40); }); requestAnimationFrame(step); };
+step(); room('crane', () => there && there[0] === '#c33' && !dir, () => bad);</script>

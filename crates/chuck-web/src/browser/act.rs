@@ -73,6 +73,12 @@ fn by_keys(page: &mut Page, f: Option<&Frame>, text: &str) -> Result<(), String>
 
 /// `f`: the frame that has the cursor, where it is one of another site: it has a keyboard of its own.
 pub(super) fn press(page: &mut Page, f: Option<&Frame>, name: &str) -> Result<(), String> {
+    hold(page, f, name, Duration::ZERO)
+}
+
+/// A key that stays down for a while (what is steered moves for as long as one holds it). Not repeated meanwhile, as a page that
+/// steers doesn't count that.
+fn hold(page: &mut Page, f: Option<&Frame>, name: &str, long: Duration) -> Result<(), String> {
     let (held, one) = combination(name)?;
     let (mut key, code, vk) = key_of(one)?;
     if held & 8 != 0 && key.len() == 1 {
@@ -95,13 +101,21 @@ pub(super) fn press(page: &mut Page, f: Option<&Frame>, name: &str) -> Result<()
         down["commands"] = json!([does]);
     }
     page.call_in(f, "Input.dispatchKeyEvent", down)?;
+    // (let go again in any case, whatever becomes of the page meanwhile)
+    let waited = if long.is_zero() { Ok(()) } else { page.pump(long) };
     let mut up = base;
     up["type"] = json!("keyUp");
     match page.call_in(f, "Input.dispatchKeyEvent", up) {
         // (Enter may have closed what it was pressed in)
         Err(e) if e == CLOSED => Ok(()),
         r => r.map(|_| ()),
-    }
+    }.and(waited)
+}
+
+/// "900ms", "1.5s": for how long something is held.
+fn how_long(t: &str) -> Option<Duration> {
+    let (n, unit) = t.strip_suffix("ms").map(|n| (n, 0.001)).or_else(|| t.strip_suffix('s').map(|n| (n, 1.0)))?;
+    n.parse::<f64>().ok().filter(|n| *n >= 0.0).map(|n| Duration::from_secs_f64((n * unit).min(20.0)))
 }
 
 /// "5 some text", "#id some text", "Email address = some text" -> (which, the text)
@@ -547,7 +561,14 @@ impl Session {
             "press" | "key" => {
                 let (f, _) = cursor(page);
                 let (f, mut last) = (f.as_ref(), "");
-                for k in arg.split_whitespace() {
+                let mut keys = arg.split_whitespace().peekable();
+                while let Some(k) = keys.next() {
+                    // `Right 900ms`: held down for so long
+                    if let Some(long) = keys.peek().and_then(|t| how_long(t)) {
+                        keys.next();
+                        hold(page, f, k, long)?;
+                        continue;
+                    }
                     // `Down x3`; `press crane`: those keys
                     if let Some(n) = k.strip_prefix(['x', '×']).and_then(|n| n.parse::<u32>().ok()).filter(|_| !last.is_empty()) {
                         for _ in 1..n.min(100) { press(page, f, last)?; }
@@ -606,6 +627,16 @@ impl Session {
                     page.pump(Duration::from_millis(500))?;
                 }
                 Ok("ok".into())
+            }
+            // the wheel over one place: a map, a list or a picture that takes it for itself
+            "scroll" if arg.split_once(" at ").is_some_and(|(n, _)| n.trim().parse::<f64>().is_ok()) => {
+                let (n, w) = arg.split_once(" at ").unwrap_or_default();
+                let at = match point(w) {
+                    Some(p) => p,
+                    None => { let (v, f) = page.on(w.trim(), &format!("place({})", lit(w.trim())), PATIENCE)?; page.point(f.as_ref(), &v)? }
+                };
+                page.call("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": at.0, "y": at.1, "deltaX": 0, "deltaY": n.trim().parse::<f64>().unwrap_or(0.0), "modifiers": page.held}), SHORT)?;
+                page.pump(Duration::from_millis(150)).map(ok)
             }
             "scroll" => match arg.to_ascii_lowercase().as_str() {
                 "bottom" | "end" => page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)").map(ok),

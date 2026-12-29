@@ -30,6 +30,8 @@ const MAX_CORE: usize = 4;
 const COVERAGE_FLOOR: f64 = 0.34;
 const RARE_TERM_SCORE: f64 = 1.2;
 const MAX_FACTS: usize = 400;
+/// So many letters of facts are shown whole.
+const ALL_OF_IT: usize = 3500;
 const HIT_FLUSH_SECS: f64 = 120.0;
 const BRIDGE_WEIGHT: f64 = 0.5;
 
@@ -472,7 +474,12 @@ impl Memory {
 
     /// What goes into a prompt ("" when nothing is relevant).
     pub fn block(&self, context: &str, scope: &str) -> String {
-        let hits = self.recall(context, scope);
+        let mut hits = self.recall(context, scope);
+        // (where there is little, all of it: which of ten things matters now is better judged by whoever reads them than by their words)
+        let all: Vec<String> = self.all().into_iter().filter(|f| f.scope().is_empty() || !scope.is_empty() && f.scope() == scope).map(|f| f.text().to_string()).collect();
+        if all.iter().map(|t| t.chars().count()).sum::<usize>() < ALL_OF_IT {
+            hits.extend(all.into_iter().filter(|t| !hits.contains(t)).collect::<Vec<_>>());
+        }
         if hits.is_empty() {
             return String::new();
         }

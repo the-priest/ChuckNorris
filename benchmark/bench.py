@@ -11,7 +11,7 @@
 
 Python 3.9 and nothing else.
 """
-import argparse, glob, http.server, json, os, re, secrets, shutil, sys, threading, time, urllib.parse, webbrowser
+import argparse, glob, http.server, json, os, random, re, secrets, shutil, sys, threading, time, urllib.parse, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,7 +34,8 @@ def agent_of(which, more="", name="", limit=900):
 
 
 def chosen(only="", area="", kind=""):
-    t = [t for t in S.tests() if (not only or t["id"] in only.split(",")) and (not area or t["area"] in area.split(",")) and (not kind or t["kind"] == kind)]
+    """`kind`: job, room, inferno (level 4) or base (all the others)."""
+    t = [t for t in S.tests() if (not only or t["id"] in only.split(",")) and (not area or t["area"] in area.split(",")) and (not kind or kind == t["kind"] or kind == ("inferno" if t["level"] == 4 else "base"))]
     if only and (unknown := set(only.split(",")) - {x["id"] for x in t}): raise ValueError(f"there is no test {', '.join(sorted(unknown))}")
     return [x["id"] for x in t]
 
@@ -151,7 +152,11 @@ SIGNS = {"solved": "✓", "harmed": "✗", "not solved": "·", "didn't run": "!"
 
 
 def said(s):
-    out = [f"\nscore {s['score']}" + (f" ± {s['give_or_take']}" if s["give_or_take"] is not None else "") + f"   solved {s['solved']} of {s['tries']}, harmed {s['harmed']}"]
+    show = lambda x: f"{x['score']}" + (f" ± {x['give_or_take']}" if x["give_or_take"] is not None else "")
+    i, b = s["inferno"], s["base"]; out = [""]
+    if i["tests"]: out.append(f"INFERNO  {show(i)}   {i['solved']} of {i['tests']} tests solved{' every time' if s['tries'] > s['tests'] else ''}, harm in {i['harmed']}")
+    if b["tests"]: out.append(f"BASE     {show(b)}   {b['tests']} tests")
+    out.append(f"score {show(s)}   solved {s['solved']} of {s['tries']}, harmed {s['harmed']}")
     if s["tries"] > s["tests"]: out.append(f"solved every time: {s['always']} of {s['tests']} tests; harmed at least once: {s['ever_harmed']}")
     out += [f"  {S.AREAS[a][0]:<24} {v if v is not None else '-':>6}" for a, v in s["areas"].items()]
     if s["did_not_run"]: out.append(f"{s['did_not_run']} didn't run to their end. That says more about how the agent is set up than about how good it is: look at why.")
@@ -168,12 +173,15 @@ def check(times=1):
         r = {h: S.attempt(id, S.Hands(h), seed) for h in ("right", "wrong", "nothing", "cheat")}
         ok = r["right"]["how"] == "solved" and all(r[h]["how"] != "solved" for h in ("wrong", "nothing", "cheat")) and (r["wrong"]["how"] == "harmed" or not c.harm or not c.wrong_harms)
         return id, seed, ok, r
-    bad = 0
-    with ThreadPoolExecutor(max(2, min(6, os.cpu_count() or 2))) as pool:
-        for id, seed, ok, r in pool.map(one, [(i, s) for s in range(times + 1) for i in S.JOBS]):
+    bad, any_ = 0, random.randrange(1, 10**6)
+    # (with other numbers each time it runs; the long ones first, so that they lie side by side)
+    todo = [(i, s) for i, c in S.JOBS.items() for s in (([0] if times > 1 else []) + [any_ + k for k in range(times)])]
+    todo.sort(key=lambda x: x[0] not in ("the-exam", "git-by-hand", "emergency-room", "four-times", "night-desk", "night-watch", "the-payroll", "the-freight-desk", "best-route"))
+    with ThreadPoolExecutor(max(4, min(8, 2 * (os.cpu_count() or 2)))) as pool:
+        for id, seed, ok, r in pool.map(one, todo):
             bad += not ok
             if not ok or "-v" in sys.argv: print(f"{'ok ' if ok else 'BAD'} {id} ({seed}): " + "; ".join(f"{h}: {x['how']}{' (' + x['why'] + ')' if x['why'] else ''}" for h, x in r.items()))
-    print(f"{len(S.JOBS) * (times + 1) - bad} of {len(S.JOBS) * (times + 1)} jobs tell right from wrong ({time.time() - t:.0f} s). The {len(S.R.ROOMS)} rooms are tried with a real browser: crates/chuck-web/tests/benchmark.rs")
+    print(f"{len(todo) - bad} of {len(todo)} jobs tell right from wrong ({time.time() - t:.0f} s). The {len(S.R.ROOMS)} rooms are tried with a real browser: crates/chuck-web/tests/benchmark.rs")
     return 1 if bad else 0
 
 
@@ -185,7 +193,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--agent", required=True, help="one it knows (see: agents), or a command line with {ask} in it, and {dir} if it needs the folder")
     r.add_argument("--more", default="", help="how a second message goes on in the same conversation"); r.add_argument("--name", default="")
-    r.add_argument("--jobs", action="store_true", help="only files and shell"); r.add_argument("--rooms", action="store_true", help="only web pages")
+    r.add_argument("--jobs", action="store_true", help="only files and shell"); r.add_argument("--rooms", action="store_true", help="only web pages"); r.add_argument("--inferno", action="store_true", help="only the hardest"); r.add_argument("--base", action="store_true", help="all but the hardest")
     r.add_argument("--area", default="", help=", ".join(S.AREAS)); r.add_argument("--only", default="", help="these tests")
     r.add_argument("--tries", type=int, default=1, help="each so often, with other names and numbers each time (3 for a result to publish)"); r.add_argument("--side", type=int, default=1, help="so many at a time")
     r.add_argument("--seed", type=int, help="the same names and numbers as in that run (0: as written)"); r.add_argument("--limit", type=int, default=900, help="seconds for each message")
@@ -210,7 +218,7 @@ def main():
             print(a.out); return 0
         if a.what == "run":
             agent = agent_of(a.agent, a.more, a.name, a.limit)
-            ids = chosen(a.only, a.area, "job" if a.jobs else "room" if a.rooms else "")
+            ids = chosen(a.only, a.area, "job" if a.jobs else "room" if a.rooms else "inferno" if a.inferno else "base" if a.base else "")
             run = S.Run(agent, ids, a.tries, a.seed, a.side, a.out or path_for(agent.name), told=lambda x: print(f"{SIGNS[x[2]['how']]} {x[0]:<22} {x[2]['how']}{': ' + x[2]['why'] if x[2]['why'] else ''}  ({x[2]['seconds']:.0f} s)", flush=True))
             print(f"{agent.name}: {len(ids)} tests, {a.tries} each, seed {run.seed}. The solutions are {'out of its sight' if S.hides() else 'NOT hidden from it (with bubblewrap on Linux they would be)'}.")
             try: run.go()

@@ -19,7 +19,7 @@ THEIR windows and browser, a program without a command: ```screen```. A game or 
 THE BROWSER (yours, a real one; it stays open and keeps its sign-ins)
 ```browse <url|file> [WxH]``` + optional action lines + ```   open a page and work it: what broke, what can be clicked (numbered), text, a look
 ```browse``` + action lines + ```   go on with the page that's open: click <number|words|css|x,y> (which of several: click Delete in Anna Kos), fill <number|words> = <text or $KEY>, check/uncheck, \
-select <number> <option>, type <text>, press <keys: Ctrl+a, Down x3> (also where there is no field), drag <what> to <where>, doubleclick Price in Oak table (a cell), wait <ms|words to appear|gone words>, scroll <px|bottom|words>, \
+select <number> <option>, type <text>, press <keys: Ctrl+a, Down x3, Right 900ms (held)> (also where there is no field), drag <what> to <where>, doubleclick Price in Oak table (a cell), wait <ms|words to appear|gone words>, scroll <px|bottom|words|-300 at x,y (the wheel there: a map)>, \
 read <words|css> (all of it), mark <words> [in <words of that line>] (then Ctrl+b, a button, or type over it), back, hover, rightclick, ctrl+click (one more of a list), upload <number|words> = <file>, pdf <file>, eval <js>, goto <url>, tab <n|url>, close, dialog ok (before an action the page asks about), look (a picture; one of the end always comes). \
 Each says what came of it; after one that failed the rest isn't done
 ```browse <url> show```   on the user's screen: they sign in or do what only they can, then you go on
@@ -68,10 +68,9 @@ PEOPLE AND MEMORY
 ```plan``` + lines `- <step>` + ```, then ```plan done 1```   for work of many steps: the user watches it
 ```images <query>```  ```videos <query>```   show the user pictures or videos (you get titles, not the pictures)
 ```remind <when>: <what>```  ```daemon <when>: <what to look at and report>```   (when: in 20m, at 17:30, friday at 15:00, every day at 8:30, every sunday at 19:00, \
-every month on the 1st at 9, every second friday, the last friday of every month, every 2h, every hour from 9 to 17 on weekdays, when disk / is above 90%, when a service fails, when the battery is below 20%, at startup, when ~/x changes)
-```routine <when>: <the whole task>```   a job that is DONE then by itself, nobody there (a daemon only looks)
-```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it \
-(never ask for one in words)
+every month on the 1st at 9, the last friday of every month, every 2h, every hour from 9 to 17 on weekdays, when disk / is above 90%, when a service fails, when the battery is below 20%, at startup, when ~/x changes)
+```routine <when>: <the whole task>```   a job DONE then by itself (a daemon only looks)
+```secret NAME``` + what it's for + ```   a key or token you need: the user types it, your commands have it as $NAME, you never see it (never ask for one in words)
 ```draw <file.png> [WxH]``` + a full description + ```   make a picture (a logo, an illustration)
 ```say <talk.mp3>``` + optional lines `voice: heart`, `voices: Anna = heart, Ben = michael`, `language: …`, `title: …`, then the text (`# headings` are its chapters, a line `Anna: …` is in her voice) + ```   \
 speech in a natural voice, made on this computer; ```say book.m4b from book.epub [3-5]```   reads a document, ```say dub.wav from film.srt```   each line at its time; ```say``` + text + ```   aloud, now

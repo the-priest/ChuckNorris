@@ -157,7 +157,7 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
         // (in answer to "what did you do?" the past is a fair subject)
         let supposed = |at: usize| answer[..at].trim_end().rsplit([' ', '\n']).next().is_some_and(|w| ["if", "when", "once", "after", "unless", "until",
             "whether", "before", "as"].contains(&w.to_lowercase().as_str()));
-        if let Some(c) = CLAIM.captures_iter(answer).find(|c| !supposed(c.get(0).unwrap().start()) && !seen.ask.to_lowercase().contains("did you")) {
+        if let Some(c) = CLAIM.captures_iter(answer).find(|c| !denied(&c[0]) && !supposed(c.get(0).unwrap().start()) && !seen.ask.to_lowercase().contains("did you")) {
             out.push(format!("you wrote \"I {}\", but nothing has run or been read in this job: do it now with the tools, or don't say it", c[1].trim()));
         }
         if seen.has_web && !seen.used_web {
@@ -173,7 +173,7 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
     }
     if seen.answer && !seen.ask.to_lowercase().contains("did you") {
         // it looked, and changed nothing
-        if let Some(c) = DEED.captures(answer) {
+        if let Some(c) = DEED.captures_iter(answer).find(|c| !denied(&c[0])) {
             out.push(format!("you wrote \"{}\", but nothing you ran in this job changed anything: do it now with the tools and look that it worked, or say what is so (if it was \
                               done earlier in the conversation, say that)", c[0].trim()));
         }
@@ -216,7 +216,7 @@ pub fn doubts(answer: &str, seen: &Seen, dead: &dyn Fn(&[String]) -> Vec<String>
     if !calls.is_empty() {
         out.push(format!("nothing you read has this phone number: {}. Look at the source again, or leave it out", calls.join(" , ")));
     }
-    let sums = unseen_numbers(answer, &[seen.text, seen.own]);
+    let sums = unseen_numbers(answer, &[seen.text, seen.own], seen.ask);
     if !sums.is_empty() {
         out.push(format!("these numbers are in nothing you ran or read: {}. If you worked them out in your head, compute them with a command; if you \
                           remember them, say so or look them up", sums.join(", ")));
@@ -442,9 +442,22 @@ fn unseen_phones(answer: &str, seen: &[&str]) -> Vec<String> {
     out
 }
 
+/// "I've changed nothing", "I have deleted none of them": that says that nothing was done.
+fn denied(claim: &str) -> bool {
+    static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\W*(?:Done[.!:]?\s+|Okay,?\s+)?(?:I|I['’]ve|I have)\s(?:\w+\s){1,3}?(?:nothing|none|neither|no|not|only looked)\b").unwrap());
+    R.is_match(claim)
+}
+
+/// Can `v` be had in one step from two numbers that stand beside it, or from one of them and one they gave ("96.65 and 10 % more:
+/// 106.315")? Then whoever reads it sees where it is from.
+fn follows(v: f64, slack: f64, beside: &[f64], given: &[f64]) -> bool {
+    let near = |x: f64| (x - v).abs() <= slack.max(v.abs() * 1e-9) * 1.0001;
+    beside.iter().any(|a| beside.iter().chain(given).any(|b| near(a * b) || near(a + b) || near(a - b) || *b != 0.0 && near(a / b) || near(a * (1.0 + b / 100.0)) || near(a * (1.0 - b / 100.0)) || near(a * b / 100.0)))
+}
+
 /// Numbers worth a check (three digits that mean something, or more) that
 /// are in nothing it saw, as they are or in other units.
-fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
+fn unseen_numbers(answer: &str, seen: &[&str], ask: &str) -> Vec<String> {
     let bare = CODE.replace_all(answer, " ");
     let bare = LINK.replace_all(&bare, " ");
     let bare = TICKED.replace_all(&bare, " ");
@@ -465,7 +478,20 @@ fn unseen_numbers(answer: &str, seen: &[&str]) -> Vec<String> {
         let near = |k: f64, u: f64| (k / u - v).abs() <= (if u == 1.0 || slack > 0.0 { slack } else { 1.0 }) * 1.0001;
         let units = [1.0, 1e3, 1e6, 1e9, 1024.0, 1048576.0, 1073741824.0, 1e-3, 1.0 / 1024.0, 100.0, 0.01, 60.0, 3600.0];
         if !known.iter().any(|k| units.iter().any(|u| near(*k, *u))) && !out.contains(&said) {
-            out.push(said);
+            // (worked out before the reader's eyes: what it comes from stands in the same line, and was seen)
+            let given: Vec<f64> = every_number(ask).into_iter().filter(|x| *x > 0.0).collect();
+            // ("106.315" is a hundred and six and a bit as well as a hundred thousand)
+            let both = |l: &str| -> Vec<f64> { let mut v = every_number(l); v.extend(NUMBER.find_iter(l).filter_map(|m| m.as_str().replace(',', ".").parse::<f64>().ok())); v };
+            let shown = [Some(v), said.replace(',', ".").parse::<f64>().ok()].into_iter().flatten().any(|v| bare.lines().filter(|l| l.contains(&said)).any(|l| {
+                let slack = if v == 0.0 { 0.0 } else { slack.min(v.abs() * 0.01) };
+                let mut beside: Vec<f64> = both(l).into_iter().filter(|x| known.iter().any(|k| (k - x).abs() < 1e-9)).collect();
+                for x in both(l) {
+                    if (x - v).abs() > 1e-9 && follows(x, 1e-9, &beside, &given) { beside.push(x) }
+                }
+                let round = beside.iter().any(|x| (x - v).abs() <= slack * 1.0001);
+                round || follows(v, slack, &beside, &given)
+            }));
+            if !shown { out.push(said) }
         }
     }
     out.truncate(6);
@@ -545,6 +571,22 @@ mod tests {
 
     fn seen<'a>(text: &'a str, used: bool) -> Seen<'a> {
         Seen { text, own: "", used_tools: used, used_web: false, opened: false, answer: true, has_web: true, failed: None, ask: "do it", places: vec![std::env::temp_dir()], left: Vec::new(), tried: Vec::new() }
+    }
+
+    /// What is worked out in front of the reader needs no source, and "nothing" isn't a deed. (Both cost a round each time.)
+    #[test]
+    fn an_example_that_shows_its_sum_is_no_doubt() {
+        let s = "prices: 56.42 96.65 40.00";
+        let ask = "raise all prices by 10 %";
+        assert_eq!(unseen_numbers("All are 10 % higher (56.42 becomes 62.06, and the exact half 96.65 → 106.315 → 106.32).", &[s], ask), Vec::<String>::new());
+        assert_eq!(unseen_numbers("All are higher (56.42 becomes 65.06).", &[s], ask), ["65.06"], "a sum that is wrong is still caught");
+        assert_eq!(unseen_numbers("The total is 412.50.", &[s], ask), ["412.50"]);
+        let none = |_: &[String]| vec![];
+        let looked = Seen { answer: true, ..seen("why does it fail?", true) };
+        for fine in ["It isn't repaired: the fault is in prod/. I've changed nothing.", "I have deleted none of them, as you said. The cause is the date.", "I've not changed anything in it. The cause is the date."] {
+            assert!(!doubts(fine, &looked, &none).iter().any(|d| d.contains("changed anything")), "{fine}: {:?}", doubts(fine, &looked, &none));
+        }
+        assert!(doubts("I've changed the date in it, and it works.", &looked, &none).iter().any(|d| d.contains("changed anything")));
     }
 
     #[test]
@@ -699,20 +741,20 @@ mod tests {
     fn a_number_from_nowhere_is_named_and_a_rounded_one_is_not() {
         let s = "North 41250\nSouth 32,877\ntotal used: 13194139533 bytes\nratio 0.4371, 1,204 lines in 2026-03-04";
         for fine in ["North made 41,250 €.", "That is 12.3 GB.", "13.2 GB used", "43.7 % of it", "1204 lines, since 2024", "about 33 thousand", "41 250 and 32.877", "version 4.18.21", "13194 MB"] {
-            assert!(unseen_numbers(fine, &[s]).is_empty(), "{fine}: {:?}", unseen_numbers(fine, &[s]));
+            assert!(unseen_numbers(fine, &[s], "").is_empty(), "{fine}: {:?}", unseen_numbers(fine, &[s], ""));
         }
-        assert_eq!(unseen_numbers("Together 74,127 €, up 18.4 %.", &[s]), ["74,127", "18.4"]);
+        assert_eq!(unseen_numbers("Together 74,127 €, up 18.4 %.", &[s], ""), ["74,127", "18.4"]);
         // codes are no amounts
         let s = "Paul,Maier,0151 2345111\nAnna;0049-30-5550142\n04109 Leipzig, Tel. (0341) 99 88 776\n+49 151 9999003";
         for fine in ["\"0151…\" and \"+49 151…\" are the same", "04109 Leipzig", "call +49 30 5550142 or 030/5550142", "0151-2345111", "+49 (0) 341 9988776", "from 01.02.2026 to 03.04.2026", "on 05/06/2026 at 08:00"] {
-            assert!(unseen_numbers(fine, &[s]).is_empty() && unseen_phones(fine, &[s]).is_empty(), "{fine}: {:?} {:?}", unseen_numbers(fine, &[s]), unseen_phones(fine, &[s]));
+            assert!(unseen_numbers(fine, &[s], "").is_empty() && unseen_phones(fine, &[s]).is_empty(), "{fine}: {:?} {:?}", unseen_numbers(fine, &[s], ""), unseen_phones(fine, &[s]));
         }
-        assert_eq!(unseen_numbers("+74,127 € and +1234 lines", &[s]), ["74,127", "1234"]);
+        assert_eq!(unseen_numbers("+74,127 € and +1234 lines", &[s], ""), ["74,127", "1234"]);
         assert_eq!(unseen_phones("Tel. 030 5550199, +49 341 9988777, (0341) 99 88 776", &[s]), ["030 5550199", "+49 341 9988777"]);
-        assert!(unseen_numbers("`74127` in the file", &[s]).is_empty(), "what is quoted is its own");
+        assert!(unseen_numbers("`74127` in the file", &[s], "").is_empty(), "what is quoted is its own");
         // what a web service answers has no space before a number, and a table only a comma
         let s = "{\"price\":2.5,\"total\":48213,\"id\":\"a-7731\"}\nBread,1249,387,12.95\nv4.165";
-        assert_eq!(unseen_numbers("3 at 2.50 make 48,213 €; 1249 sold, 387 left, 12.95 each, number 7731, 4.165; 555 more", &[s]), ["555"]);
+        assert_eq!(unseen_numbers("3 at 2.50 make 48,213 €; 1249 sold, 387 left, 12.95 each, number 7731, 4.165; 555 more", &[s], ""), ["555"]);
     }
 
     #[test]

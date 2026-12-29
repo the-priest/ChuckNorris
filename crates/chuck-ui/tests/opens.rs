@@ -84,7 +84,7 @@ fn window(which: &str) {
     let (_, then, ms) = WINDOWS.iter().find(|w| w.0 == which).unwrap();
     let home = PathBuf::from(std::env::var_os("HOME").unwrap());
     let model = Scripted::new().respond(|r| {
-        let all = r.messages.iter().map(|m| m["content"].to_string()).collect::<String>();
+        let all = r.messages.iter().filter(|m| m["role"] != "system").map(|m| m["content"].to_string()).collect::<String>();
         let turns = r.messages.iter().filter(|m| m["role"] == "assistant").count();
         if all.contains("job three") {
             // (it is stopped while this runs, and does something else when it goes on)
@@ -93,7 +93,8 @@ fn window(which: &str) {
         if all.contains("job one") {
             return if turns == 0 { "```remember\nThe user's printer is a Brother HL-2350.\n```".into() } else { "One is done.".into() };
         }
-        if all.contains("Brother HL-2350") { "So a Brother it is.".into() } else { "I don't know.".into() }
+        // (what it knows stands in the instructions)
+        if r.messages.iter().any(|m| m["content"].to_string().contains("Brother HL-2350")) { "So a Brother it is.".into() } else { "I don't know.".into() }
     });
     let code = chuck_ui::run(chuck_ui::Options { model: Some(Arc::new(model)), folder: std::env::var_os("CHUCK_TEST_FOLDER").map(PathBuf::from),
                                                  shot: Some((home.join("end.png"), *ms)), width: 1100, height: 760,

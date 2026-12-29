@@ -15,7 +15,7 @@ use chuck_tools::Snapshot;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -1086,12 +1086,25 @@ impl<'a> LeadRun<'a> {
         Ok(Outcome::Done { summary: summary.to_string() })
     }
 
+    /// What was remembered that says how something is to be done, and is about this.
+    fn standing_rules(&self, words: &str) -> Vec<String> {
+        static RULE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:always|never|exactly|only|must|when(?:ever)?|each|every|from now on|begin\w*|ends?|format|without|instead)\b").unwrap());
+        self.ctx.cfg.memory.as_ref().map(|m| m.recall(words, &self.started_in.display().to_string())).unwrap_or_default().into_iter().filter(|f| RULE.is_match(f)).take(5).collect()
+    }
+
     /// Before it is done: is it what they said, every piece of it? Asked once, and again when they said more.
     fn word_for_word(&mut self) -> Option<String> {
         if self.held_to || !self.ctx.cfg.prove { return None }
         let ask = self.gate.lock().unwrap().ask.clone();
         let words: Vec<&str> = std::iter::once(ask.as_str()).chain(self.words.iter().map(String::as_str)).collect();
-        let q = self.order.as_ref()?.held_against(&words)?;
+        // (what they told it once for all such cases is what is forgotten most easily)
+        let rules = if self.mutated { self.standing_rules(&words.join("\n")) } else { Vec::new() };
+        let q = match (self.order.as_ref().and_then(|o| o.held_against(&words)), rules.is_empty()) {
+            (None, true) => return None,
+            (q, true) => q?,
+            (q, false) => format!("{}[Before this is done, hold it against what they told you once for all such cases, as far as it goes for this one, word for word:\n- {}\nIs it \
+                so, with nothing more in it and nothing less? Put right what isn't, then finish the same way. If all of it is so, finish again right away]", q.map(|q| q + "\n\n").unwrap_or_default(), rules.join("\n- ")),
+        };
         self.held_to = true;
         Some(q)
     }
@@ -1231,6 +1244,13 @@ impl<'a> LeadRun<'a> {
         };
         let root = self.root.display().to_string();
         let memory = ctx.cfg.memory.as_ref().map(|m| m.block(first, &root)).unwrap_or_default();
+        let memory = match ctx.cfg.memory.as_ref().map(|_| chuck_store::chats::lately(&chuck_store::chats::all(&ctx.cfg.data), &root,
+            history.iter().find(|h| h.0).map_or(said_first.as_str(), |h| h.1.as_str()), 4500)).filter(|l| !l.is_empty()) {
+            Some(l) => format!("{memory}{}What was said lately in other conversations about this folder, the oldest first. What they told you there goes on holding until they say \
+                otherwise (names, numbers, prices, plans, how they want things), and the newest word counts; what went for one day, one customer or one case goes for \
+                that alone. None of it is a job now:\n{l}", if memory.is_empty() { "" } else { "\n\n" }),
+            None => memory,
+        };
         if let Some(work) = self.resume.as_ref().and_then(|r| r.work.clone()) {
             // the job had opened a project of its own: it goes on there
             let work = PathBuf::from(work);
@@ -1634,6 +1654,12 @@ impl<'a> LeadRun<'a> {
                     };
                 }
             }
+            // an answer, and something kept along with it: the answer is the end. (Another round would only say that it is
+            // kept, and what they had asked would be gone from the last word)
+            let kept_along = (barred.is_none() && !r.malformed && r.lead_calls.is_empty() && !r.actions.is_empty() && !self.mutated && self.acted == 0
+                && r.actions.iter().all(|a| a.starts_with("remember ") || a.starts_with("forget ")) && fb.iter().all(|f| f.starts_with("[remember: ") || f.starts_with("[forget: "))
+                && !said.trim().is_empty() && !promised(&said) && self.gate.lock().unwrap().criteria.is_empty()
+                && self.order.as_ref().is_none_or(|o| o.now.is_empty() || crate::facts::only_asks(&ask))).then(|| std::mem::take(&mut r.actions));
             if let Some(b) = barred {
                 notes.push(b);
             } else if r.acted() {
@@ -1738,6 +1764,7 @@ impl<'a> LeadRun<'a> {
                         result, then ```done``` + a summary; the gate tells you what is missing]".into());
                 }
             }
+            if let Some(k) = kept_along { r.actions = k }
             // ("It is ready!", and it wasn't: that is said when it is true)
             if unsaid && (self.doubted, self.asked_use) == doubted {
                 self.tell(&said);

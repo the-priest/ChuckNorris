@@ -125,6 +125,7 @@ class Server:
                 t, what = self.of()
                 if hands and t and what == "result": return self.tell(200, ": ".join(x for x in t.result() if x).encode())
                 page = t and t.page(what)
+                if page and hands and what == "room.js": page = page.replace(b"const pace = 1;", b"const pace = 5;")
                 if not page: return self.tell(404, b"Nothing here.")
                 if not what: t.seen += 1
                 self.tell(200, page, KINDS[os.path.splitext(what or ".html")[1] or ".html"])

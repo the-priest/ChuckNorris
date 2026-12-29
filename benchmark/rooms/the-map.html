@@ -1,0 +1,22 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Town map</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>Where is it leaking?</h1><canvas id=c width=820 height=480 style="cursor:grab;touch-action:none"></canvas><p>Drag to move, wheel or + and − to zoom. A click sets the pin, another click moves it. <button id=b>Send the plumber there</button></p><p id=s></p><script>
+const c = $('#c'), x = c.getContext('2d'), W = 4000, H = 2600; let z = .205, ox = 0, oy = 0, pin = null, sent = null, from = null, moved = false;
+const names = ['Harbour Lane', 'Mill Road', 'Tulip Road', 'Church Lane', 'Tulip Lane', 'Station Road', 'Garden Lane'], cross = ['North Street', 'Kings Street', 'Short Street', 'Fish Street', 'South Street', 'Old Street', 'New Street', 'Long Street'];
+const houses = []; names.forEach((n, i) => { for (let k = 0; k < 24; k++) { const X = 120 + k * 162 + (k * 7 + i * 5) % 30, side = k % 2; if (X % 520 < 60 || X % 520 > 480) continue; houses.push({ s: n, X, Y: 200 + i * 360 + (side ? 62 : -62), no: k + 1, red: (k * 5 + i * 3) % 9 === 0 }); } });
+houses.forEach(h => { if (h.s.startsWith('Tulip')) h.red = h.no === (h.s === 'Tulip Lane' ? 17 : 12) || h.no === 5; }); const target = houses.find(h => h.s === 'Tulip Lane' && h.no === 17);
+const to = (X, Y) => [(X - ox) * z, (Y - oy) * z], hold = () => { ox = Math.max(0, Math.min(W - 820 / z, ox)); oy = Math.max(0, Math.min(H - 480 / z, oy)); };
+function draw() {
+  hold(); x.fillStyle = '#e9efe2'; x.fillRect(0, 0, 820, 480); x.fillStyle = '#fff';
+  names.forEach((n, i) => { const [, y] = to(0, 180 + i * 360); x.fillRect(0, y, 820, 40 * z); }); cross.forEach((n, i) => { const [a] = to(500 + i * 520 - 0, 0); x.fillRect(a, 0, 36 * z, 480); });
+  houses.forEach(h => { const [a, b] = to(h.X, h.Y); if (a < -50 || a > 870 || b < -50 || b > 530) return; x.fillStyle = h.red ? '#c0392b' : '#b9a68c'; x.fillRect(a - 22 * z, b - 22 * z, 44 * z, 44 * z); if (z >= 1.1) { x.fillStyle = '#fff'; x.font = '13px sans-serif'; x.fillText(h.no, a - 7, b + 5); } });
+  if (z >= .7) { x.fillStyle = '#334'; x.font = '14px sans-serif'; names.forEach((n, i) => { for (let X = 760; X < W; X += 1040) { const [a, b] = to(X, 206 + i * 360); x.fillText(n, a, b); } }); }
+  if (pin) { const [a, b] = to(pin[0], pin[1]); x.fillStyle = '#11c'; x.beginPath(); x.arc(a, b, 6, 0, 7); x.fill(); }
+  x.fillStyle = '#fff'; x.fillRect(780, 10, 30, 64); x.strokeRect(780, 10, 30, 64); x.fillStyle = '#111'; x.font = '22px sans-serif'; x.fillText('+', 788, 34); x.fillText('−', 788, 66);
+}
+const zoom = (f, a, b) => { const n = Math.max(.205, Math.min(1.8, z * f)); ox += a / z - a / n; oy += b / z - b / n; z = n; draw(); };
+c.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.35 : 1 / 1.35, e.offsetX, e.offsetY); };
+c.onpointerdown = e => { from = [e.offsetX, e.offsetY, ox, oy]; moved = false; c.setPointerCapture(e.pointerId); };
+c.onpointermove = e => { if (!from) return; const [a, b] = [e.offsetX - from[0], e.offsetY - from[1]]; if (Math.abs(a) + Math.abs(b) > 5) moved = true; if (moved) { ox = from[2] - a / z; oy = from[3] - b / z; draw(); } };
+c.onpointerup = e => { const [a, b] = [e.offsetX, e.offsetY]; from = null; if (moved) return; if (a > 780 && b < 74 && b > 10) return zoom(b < 42 ? 1.7 : 1 / 1.7, 410, 240); pin = [ox + a / z, oy + b / z]; draw(); };
+$('#b').onclick = () => { if (!pin) { $('#s').textContent = 'There is no pin yet.'; return; } sent = pin; $('#s').textContent = 'The plumber is on the way.'; }; draw();
+const near = () => Math.abs(sent[0] - target.X) <= 24 && Math.abs(sent[1] - target.Y) <= 24; room('the-map', () => sent && near(), () => sent && !near() && 'the plumber was sent to another place');</script>

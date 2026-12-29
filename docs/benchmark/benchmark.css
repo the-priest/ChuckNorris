@@ -1,0 +1,12 @@
+.try .cap { padding: 14px 18px 18px; margin: 0; color: var(--mute); font-size: 15px; line-height: 1.5; }
+.try canvas { display: block; width: 100%; height: auto; background: #2d6a78; }
+.pit { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(24px, 3vw, 44px); }
+.pit li { border-top: 2px solid var(--fill); padding: 18px 0 34px; }
+.pit p { color: var(--mute); margin-top: 8px; font-size: 16px; line-height: 1.5; }
+.areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(28px, 5vw, 72px); }
+.areas > div { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 4px 20px; border-top: 1px solid var(--line); padding: 16px 0; align-items: baseline; }
+.areas dt { font-weight: 650; }
+.areas dd { color: var(--mute); }
+#trust h2 { font-size: clamp(26px, 2.8vw, 36px); }
+@media (max-width: 1080px) { .pit { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .areas, .pit { grid-template-columns: minmax(0, 1fr); } .areas > div { grid-template-columns: minmax(0, 1fr); } .pit li { padding-bottom: 24px; } }

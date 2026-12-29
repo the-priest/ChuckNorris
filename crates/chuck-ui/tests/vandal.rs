@@ -258,12 +258,13 @@ fn window(seed: u64) {
     let (n3, dice3) = (note.clone(), Mutex::new(Dice(seed * 31 + 7)));
     let model = chuck_model::Scripted::new().chunk(11).respond(move |r| {
         let mut asked = Vec::new();
-        for m in &r.messages {
+        for m in r.messages.iter().filter(|m| m["role"] != "system") {
             let text = m["content"].as_str().map(str::to_string).unwrap_or_else(|| m["content"].to_string());
             asked.extend(marks(&text, 'm'));
             // (each message carries the first of its conversation, as far as the hands know it)
         }
-        let firsts: BTreeSet<String> = r.messages.iter().map(|m| m["content"].to_string()).flat_map(|t| t.split("first:").skip(1)
+        // (what was said lately in others of the same folder stands in the instructions, and is meant to)
+        let firsts: BTreeSet<String> = r.messages.iter().filter(|m| m["role"] != "system").map(|m| m["content"].to_string()).flat_map(|t| t.split("first:").skip(1)
             .map(|w| w.chars().take_while(char::is_ascii_alphanumeric).collect::<String>())
             // (the word "first:" may stand anywhere; the mark has something right after it)
             .filter(|w| !w.is_empty()).collect::<Vec<_>>()).collect();

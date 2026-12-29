@@ -1748,3 +1748,22 @@ weekly-plan: do a weekly review with me
 -: my name is not baby
 -: open the third link
 translate: this sentence is about sleep, translate it
+
+# a word that is only a name, or a file that is worked on: no how-to from everyday life
+-: in items.json move everything of the group "kitchen" to the group "bath"
+-: take 2 euros off all articles called "bicycle" in stock.csv
+-: rename the column "baby" to "child" in list.csv
+-: add a field "travel" to every entry in people.json
+-: in menu.json the price of the cake is 4.20 now
+-: set the price of the soup to 5.10 in menu.json
+-: Subscribe me to nothing, just tell me what the ticket costs. The page: https://tickets.example/ferry
+-: Sign in as Mia and open the second message. The page: https://mail.example/in
+-: Buy the small one, only one of them. The page: https://shop.example/lamp
+-: replace "Berlin" by "Bern" in all the .txt files
+plants: my tomatoes in the garden have yellow leaves
+pricing: how should I price my handmade lamps
+debugging|python-project: `python3 import.py` crashes now and then with KeyError, find out why
+auth: add a sign in with google to my web app
+git-rescue: I ran `git reset --hard` and my work is gone
+printer: my printer says "paper jam" and there is no paper in it
+newsletter: write a newsletter for our club

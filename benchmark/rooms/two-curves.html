@@ -1,0 +1,8 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Pumps</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>What the pumps delivered</h1><canvas id=c width=820 height=460></canvas><p>Litres each week. The scale on the left goes for the full lines, the one on the right for the dashed ones.</p><script>
+const c = $('#c'), x = c.getContext('2d'), v = { North: [40, 44, 47, 45, 52, 58, 55, 61, 66, 64, 70, 73], South: [80, 78, 75, 77, 72, 69, 71, 68, 60, 57, 52, 50], East: [20, 24, 26, 30, 29, 34, 33, 37, 36, 41, 43, 46], West: [30, 29, 31, 28, 27, 29, 26, 27, 25, 26, 24, 23] };
+const col = { North: '#2b6cb0', South: '#2f7fb5', East: '#2b6cb0', West: '#2f7fb5' }, dash = { North: 0, South: 0, East: 1, West: 1 }, w = { North: 1.5, South: 3.5, East: 1.5, West: 3.5 };
+const L = i => 70 + i * 60, F = n => 410 - n * 4, D = n => 410 - n * 7.2; x.fillStyle = '#fff'; x.fillRect(0, 0, 820, 460); x.font = '13px sans-serif'; x.strokeStyle = '#dde'; x.fillStyle = '#333';
+for (let n = 0; n <= 90; n += 10) { x.beginPath(); x.moveTo(70, F(n)); x.lineTo(730, F(n)); x.stroke(); x.fillText(n, 40, F(n) + 4); } for (let n = 0; n <= 50; n += 5) x.fillText(n, 742, D(n) + 4); for (let i = 0; i < 12; i++) x.fillText(18 + i, L(i) - 7, 430); x.fillText('Week', 380, 452);
+Object.keys(v).forEach((k, j) => { const S = dash[k] ? D : F; x.setLineDash(dash[k] ? [9, 6] : []); x.lineWidth = w[k]; x.strokeStyle = col[k]; x.beginPath(); v[k].forEach((n, i) => i ? x.lineTo(L(i), S(n)) : x.moveTo(L(i), S(n))); x.stroke(); x.beginPath(); x.moveTo(110 + j * 160, 18); x.lineTo(160 + j * 160, 18); x.stroke(); x.fillText(k, 168 + j * 160, 22); });
+room('two-curves', () => true);</script>

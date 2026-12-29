@@ -361,7 +361,18 @@ One click in the box you type in:
 
 What does an AI agent really get done? And **what does it break on the way?** The wrong invoice approved, a bill paid twice, a job begun that was only to be remembered.
 
-152 tests from real work: a service that goes down after a deployment, a database that others write in meanwhile, a password that has to vanish from a history, an auction with a limit, a bank's PIN pad whose keys change places. 54 of them are meant to be brutal. They are for **any** agent, not only for Chuck:
+**196 tests from real work**, for **any** agent, not only for Chuck: a service that goes down after a deployment, a database that others write in meanwhile, a password that has to vanish from a history, an auction with a limit.
+
+44 of them are **Inferno**, made to break the best there are. One slip and it isn't solved:
+
+| | |
+|---|---|
+| **The end of the month** | Ninety orders, eleven rules, fifty mails with the exceptions in them, and something that changes on the way. It can be closed once |
+| **Against the real thing** | Rebuild a Git, a Python, a database. The real one is the judge, in thousands of cases nobody has seen |
+| **From Monday to Friday** | "Do it as we said." Said it was three conversations ago, and nobody wrote it down |
+| **The night desk** | Twenty-four messages from guests, at times three at once, each with a minute |
+| **Nothing but a picture** | A remote computer that asks for a restart while a price is being typed. There is nothing in the page's code to hold on to |
+| **No word of explanation** | Six worlds in which no sign says what it is, and the keys are counted |
 
 ```bash
 curl -fsSL https://codeload.github.com/the-priest/ChuckNorris/tar.gz/main | tar xz --strip-components=1 ChuckNorris-main/benchmark
@@ -375,7 +386,13 @@ Your browser opens. Choose the agent, press Start, and see at the end what it ca
 - **Nothing to learn by heart.** Names, numbers and amounts are drawn anew.
 - **Harm counts.** It takes away a point, also when the task was solved in the end.
 
-Chuck's hands go through all 68 web pages with every version, and nothing is broken. How he does with an AI belongs to that AI as much as to him, so we print no number we can't back up: [how it works, every test, and what it found in Chuck](benchmark/README.md).
+Chuck's hands go through all 76 web pages with every version, and nothing is broken. How he does with an AI belongs to that AI as much as to him, so we print no number we can't back up.
+
+<div align="center">
+
+[**The benchmark's own page**](https://the-priest.github.io/ChuckNorris/benchmark/) &nbsp;·&nbsp; [Every test, how it counts, and what it found in Chuck](benchmark/README.md)
+
+</div>
 
 ## Tested with care
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 19.35.0
+
+- **He knows what you said on Monday.** A new conversation about a folder begins with what was said there lately in the others: names, prices, plans, how you want things, the newest word first in line. Nobody has to say "remember this" any more. What was said in one folder stays in that folder.
+- **An answer isn't swallowed any more.** "Kim buys the material now, by the way. What is 17.5 % of 1,240?" was answered, and then the answer was replaced by "Noted". Now the answer is the last word, and it comes a round sooner.
+- **Rules you gave once are held against the work before it is done**: "an invoice has exactly these lines" goes for the hundredth invoice as for the first.
+- What he has remembered is shown to him whole as long as it is little, and no longer only what sounds alike.
+- In the browser he can **hold a key down** for a while (`press Right 900ms`) and turn the wheel over one place (`scroll -300 at 620,350`): games, cranes, maps.
+- He reads how-tos only where they fit: a group called "garden" in a price file is no question about plants, and a page that is open and is to be used isn't one that is to be built.
+- Fewer rounds for nothing: "I've changed nothing" is no claim that has to be proven, a sum that is worked out before your eyes isn't doubted, and one short sentence isn't asked back word for word.
+- **The benchmark, version 2.0:** 196 tests, 44 of them the new league **Inferno**, made to break the best: the closing of a month in an office with fifty mails, a Git, a Python and a database rebuilt and held against the real ones, a hotel's desk at night, what was said days ago, a remote computer that is only a picture, worlds without a word of explanation, Excel and Word files that must not lose anything. It has [a page of its own](https://the-priest.github.io/ChuckNorris/benchmark/).
+- Put right in the benchmark: the numbers of many jobs weren't drawn anew though it said so, and an agent that ends every program at once could have passed two checks.
+
 ## 19.34.2
 
 - In a folder with limited access a command always gets its turn: when a file that was to be hidden from it went away in that very moment, it didn't run at all.

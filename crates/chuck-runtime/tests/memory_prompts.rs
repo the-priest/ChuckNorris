@@ -34,7 +34,8 @@ fn rules_and_memories_reach_the_prompt_and_facts_are_kept() {
     let seen = model.seen.lock().unwrap();
     let sys = system(&seen[0]);
     assert!(sys.contains("PROJECT INSTRUCTIONS (AGENTS.md in the working folder)") && sys.contains("Use tabs."), "{sys}");
-    assert!(sys.contains("- User runs CachyOS on a ThinkPad X395") && !sys.contains("pizza"), "only what's relevant");
+    let at = |w: &str| sys.find(w).unwrap_or_else(|| panic!("{w} isn't in {sys}"));
+    assert!(at("- User runs CachyOS on a ThinkPad X395") < at("- User's favourite pizza"), "what is relevant first, and the little there is besides");
     let fb = last_user(&seen[1]);
     assert!(fb.contains("[remember: noted]") && fb.contains("[remember: noted (for this folder)]") && fb.contains("[forget: forgot 1 fact(s)]"), "{fb}");
     drop(seen);

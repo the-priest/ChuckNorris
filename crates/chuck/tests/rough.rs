@@ -284,8 +284,13 @@ fn a_conversation_goes_on_from_the_command_line() {
     assert!(a.code == 0 && p.made(), "{} {}", a.out, a.err);
     let b = p.goes("the second", p.chuck(&["continue", "--full", "what was the word"]));
     assert!(b.code == 0 && b.out.contains("It was zebra-17."), "{} {}", b.out, b.err);
+    // (a new one in the same folder knows what was said there lately, and one somewhere else doesn't)
     let c = p.goes("a new one", p.chuck(&["run", "--full", "what was the word"]));
-    assert!(c.out.contains("I don't know of any."), "a new one is a new one: {} {}", c.out, c.err);
+    assert!(c.out.contains("It was zebra-17."), "a new day knows what was said yesterday: {} {}", c.out, c.err);
+    let away = p.home().join("elsewhere");
+    std::fs::create_dir_all(&away).unwrap();
+    let c = p.goes("one somewhere else", p.chuck(&["run", "--full", "-C", away.to_str().unwrap(), "what was the word"]));
+    assert!(c.out.contains("I don't know of any."), "what was said in one folder stays there: {} {}", c.out, c.err);
     let d = p.goes("without a word", p.chuck(&["continue"]));
     assert!(d.code != 0 && d.err.contains("Say what comes next"), "{} {}", d.out, d.err);
 }

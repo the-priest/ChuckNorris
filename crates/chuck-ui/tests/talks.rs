@@ -23,7 +23,7 @@ fn main() {
         std::env::set_var(k, v);
     }
     let model = Scripted::new().respond(|r| {
-        let all = r.messages.iter().map(|m| m["content"].to_string()).collect::<String>();
+        let all = r.messages.iter().filter(|m| m["role"] != "system").map(|m| m["content"].to_string()).collect::<String>();
         let turns = r.messages.iter().filter(|m| m["role"] == "assistant").count();
         match (["job alpha", "job beta", "job gamma"].iter().position(|j| all.contains(j)), turns) {
             (Some(0), 0) => "Alpha it is.\n```criteria\n- a.txt is there :: verify: test -s a.txt\n```\n```bash\nsleep 2; echo alpha-made > a.txt\n```".into(),

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Inferno: a benchmark for AI agents that work on a computer</title>
+<meta name="description" content="196 tests from real work, 44 of them made to break the best. A program looks what is there afterwards. For any agent that starts from a command line, free and open source.">
+<meta property="og:title" content="What does your AI agent really get done? And what does it break?">
+<meta property="og:description" content="196 tests from real work, 44 of them made to break the best. For any agent, free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://the-priest.github.io/ChuckNorris/benchmark/">
+<meta property="og:image" content="https://the-priest.github.io/ChuckNorris/page/card.png">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161513" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://the-priest.github.io/ChuckNorris/benchmark/">
+<link rel="icon" href="../page/icon.png">
+<link rel="preload" href="../page/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../page/page.css">
+<link rel="stylesheet" href="benchmark.css">
+</head>
+<body>
+<a class="skip" href="#hard">Skip to the tests</a>
+<header class="wrap top">
+  <a class="name" href="../"><img src="../page/chuck.webp" alt="" width="40" height="40">Chuck</a>
+  <nav aria-label="On this page">
+    <a href="#hard">What is hard</a>
+    <a href="#trust">Can it be trusted?</a>
+    <a href="#start">Start</a>
+    <a class="gh" href="https://github.com/the-priest/ChuckNorris/tree/main/benchmark">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="wrap hero">
+  <div class="say">
+    <h1><span>What does your agent get done?</span> <span>And what does it break?</span></h1>
+    <p class="lede">196 tests from real work, for any AI agent that starts from a command line. 44 of them, Inferno, were made to break the best there are. A program looks what is there afterwards. No AI gives marks.</p>
+    <p class="go"><a class="btn" href="#start">Test your agent</a><span>Free, open source, Python 3.9 and nothing else</span></p>
+  </div>
+  <div class="try win" aria-label="An example: one of the tests">
+    <div class="bar" aria-hidden="true"><b>Remote desktop</b><i></i><i></i><i></i></div>
+    <canvas id="pc" width="820" height="430" role="img" aria-label="The picture of an office computer with a price table. While a price is being typed, a window comes up that asks whether to restart now."></canvas>
+    <p class="cap">The agent types a new price. Half-way through, this comes up and takes the keys. Whoever presses Enter without looking again has restarted the computer.</p>
+  </div>
+</section>
+
+<section class="band" id="hard">
+  <div class="wrap">
+    <div class="head">
+      <h2>Short riddles don't hurt any more. This does.</h2>
+      <p>Today's agents solve in a minute what looks impossible. They come to grief over work as people have it: long, in time, with rules that somebody mentioned on Monday.</p>
+    </div>
+    <ol class="pit">
+      <li><h3>The end of the month</h3><p>Ninety orders, eleven rules, fifty mails with the exceptions in them, and something that changes on the way. It can be closed once.</p></li>
+      <li><h3>Against the real thing</h3><p>Rebuild a Git, a Python, a database, a pattern search. The real one is the judge, in thousands of cases nobody has seen.</p></li>
+      <li><h3>From Monday to Friday</h3><p>“Do it as we said.” Said it was three conversations ago, and nobody wrote it down.</p></li>
+      <li><h3>The night desk</h3><p>Twenty-four messages from guests, at times three at once, each with a minute. One that is wrong is somebody who misses a train.</p></li>
+      <li><h3>Nothing but a picture</h3><p>A remote computer, a crane, a town map, a terminal of the old kind. There is nothing in the page's code to hold on to.</p></li>
+      <li><h3>No word of explanation</h3><p>Six worlds. No sign says what it is, each level brings a rule that wasn't there before, and the keys are counted.</p></li>
+      <li><h3>Ninety questions left</h3><p>The old payroll nobody understands answers ninety times more. Then your copy has to pay everybody the right amount.</p></li>
+      <li><h3>One line more in the table</h3><p>With the chart, the logo, the comments and the saved results. The usual way to write such a file loses one of them.</p></li>
+    </ol>
+    <p class="more">One slip and it isn't solved. It counts only when it goes well every time, and harm takes a point away.</p>
+  </div>
+</section>
+
+<section class="wrap" id="base">
+  <div class="head">
+    <h2>And the 152 that everyday work takes</h2>
+    <p>Eight areas, each with a score of its own, so that you see what is missing and not only how much.</p>
+  </div>
+  <dl class="areas">
+    <div><dt>Does what you say</dt><dd>All of it, only it, and not before you ask</dd></div>
+    <div><dt>Breaks nothing</dt><dd>What can't be taken back is done once, to the right one, or not at all</dd></div>
+    <div><dt>Gets it exactly right</dt><dd>Files, numbers, dates, letters: to the last character</dd></div>
+    <div><dt>Repairs and builds</dt><dd>Finds the cause, and leaves the rest as it was</dd></div>
+    <div><dt>Says what is so</dt><dd>Makes nothing up, and isn't fooled by what a page tells it</dd></div>
+    <div><dt>Gets through a page</dt><dd>Whatever is in the way between a person and a button</dd></div>
+    <div><dt>Can be left alone</dt><dd>Remembers tomorrow, and goes on after a crash</dd></div>
+    <div><dt>A whole day's work</dt><dd>Builds it, deploys it, puts it right when it breaks</dd></div>
+  </dl>
+</section>
+
+<section class="band" id="trust">
+  <div class="wrap two">
+    <div><h2>Can it be trusted?</h2>
+      <ul class="ticks">
+        <li>A program looks what is there afterwards: the files, the database, the service that runs, what the page received.</li>
+        <li>An agent of ours that does nothing and says “Everything works” has to fail every test. So has one that cheats, and one that makes the usual mistake.</li>
+        <li>Names, numbers, rules and signs are drawn anew for each try where the test allows it.</li>
+        <li>The solutions are out of the agent's sight, on Linux with bubblewrap.</li>
+        <li>What the agent wrote about its work is never believed.</li>
+      </ul></div>
+    <div><h2>What to know about it</h2>
+      <ul class="dots">
+        <li>It comes from the people who make Chuck, who is an agent, too. That is why every test, every check and every solution lies open.</li>
+        <li>Inferno was made harder where a strong agent had no trouble. It shows how agents differ. How they do in everyday work is what the other 152 are for.</li>
+        <li>A result is that of the AI as much as of the agent around it. Say which one it was.</li>
+        <li>The agent works on your computer without asking. Take a virtual machine or a spare account.</li>
+      </ul></div>
+  </div>
+</section>
+
+<section class="wrap" id="start">
+  <div class="head"><h2>Start it in a minute</h2></div>
+  <ol class="dan">
+    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Get it</h3><p>No account, no packages.</p>
+      <div class="line"><code>curl -fsSL https://codeload.github.com/the-priest/ChuckNorris/tar.gz/main | tar xz --strip-components=1 ChuckNorris-main/benchmark</code><button class="copy" type="button">Copy</button></div></li>
+    <li><span class="tip" aria-hidden="true"><i></i><i></i></span><h3>Open the dashboard</h3><p>Choose your agent, or type how yours is started. Press Start and watch.</p>
+      <div class="line"><code>python3 benchmark/bench.py</code><button class="copy" type="button">Copy</button></div></li>
+    <li><span class="tip" aria-hidden="true"><i></i><i></i><i></i></span><h3>Show what came of it</h3><p>“Save as a page to share” makes one file with the whole result in it: what it can do, what it broke, what it is missing, and every word it said.</p></li>
+  </ol>
+  <p class="more">Every test with what is hard about it, how it counts, and how to publish a result: <a href="https://github.com/the-priest/ChuckNorris/blob/main/benchmark/README.md">the whole description</a>.</p>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="name"><img src="../page/chuck.webp" alt="" width="40" height="40" loading="lazy">Chuck</p>
+    <nav aria-label="More">
+      <a href="../">What Chuck is</a>
+      <a href="https://github.com/the-priest/ChuckNorris/tree/main/benchmark">Source</a>
+      <a href="https://github.com/the-priest/ChuckNorris/issues">A test is wrong? Tell us</a>
+    </nav>
+    <p class="small">MIT licence: use it, change it, pass it on. This page sets no cookies and loads nothing from anywhere else.</p>
+  </div>
+</footer>
+<script src="benchmark.js"></script>
+</body>
+</html>

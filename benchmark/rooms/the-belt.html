@@ -1,0 +1,13 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Parcels</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<h1>The belt</h1><canvas id=c width=820 height=260 tabindex=0 style="outline:none"></canvas><p><button id=b>Start the belt</button> <b id=s></b></p><ul><li>Parcels go from left to right. While a parcel is in the yellow field, a key says where it goes; it counts for the parcel furthest to the right in there that has none yet.</li><li>1: up to 5 kg. 2: heavier than 5 kg. 3: with a red cross on it, whatever it weighs. 4: for a town that begins with the same letter as the one before it on the belt, whatever it weighs, unless it has a red cross.</li><li>A parcel without a key, or with a wrong one, is lost.</li></ul><script>
+const c = $('#c'), x = c.getContext('2d'), P = [['Graz', 3.2, 0], ['Lyon', 7.5, 0], ['Leeds', 2.1, 0], ['Turku', 5.0, 0], ['Porto', 12, 1], ['Ghent', 5.1, 0], ['Graz', 9, 0], ['Varna', 4.9, 1], ['Bergen', 6.4, 0], ['Bilbao', 1.2, 1], ['Bern', 0.8, 0], ['Krakow', 5.5, 0]];
+const key = P.map(([t, k, r], i) => r ? 3 : i && P[i - 1][0][0] === t[0] ? 4 : k > 5 ? 2 : 1), got = P.map(() => 0), gap = 13; let t0 = 0, bad = '', done = false;
+const X = i => t0 ? -80 + ((performance.now() - t0) / 1000 * pace - i * gap) * 18.7 : -200;
+$('#b').onclick = () => { if (!t0) { t0 = performance.now(); $('#b').disabled = true; } };
+addEventListener('keydown', e => { if (!'1234'.includes(e.key) || !t0) return; const i = P.findIndex((_, i) => !got[i] && X(i) > 330 && X(i) < 640); if (i < 0) return; got[i] = +e.key; if (got[i] !== key[i]) bad = P[i][0] + ' went to a wrong place'; });
+const draw = () => {
+  x.fillStyle = '#eee'; x.fillRect(0, 0, 820, 260); x.fillStyle = '#fd8'; x.fillRect(330, 30, 310, 190); x.fillStyle = '#777'; x.fillRect(0, 190, 820, 16);
+  P.forEach(([t, k, r], i) => { const a = X(i); if (a < -90 || a > 900) return; if (a > 640 && !got[i]) { bad = t + ' was lost'; } x.fillStyle = '#b98'; x.fillRect(a - 60, 80, 120, 110); x.fillStyle = '#fff'; x.fillRect(a - 52, 92, 104, 50); x.fillStyle = '#111'; x.font = '18px sans-serif'; x.fillText(t, a - 46, 112); x.font = '15px sans-serif'; x.fillText(k.toFixed(1) + ' kg', a - 46, 134);
+    if (r) { x.fillStyle = '#d22'; x.fillRect(a + 28, 148, 8, 28); x.fillRect(a + 18, 158, 28, 8); } if (got[i]) { x.fillStyle = '#17a'; x.font = 'bold 22px sans-serif'; x.fillText(got[i], a - 44, 176); } });
+  done = got.every((g, i) => g === key[i]); $('#s').textContent = t0 ? got.filter(Boolean).length + ' of ' + P.length : ''; requestAnimationFrame(draw); };
+draw(); room('the-belt', () => done && !bad, () => bad);</script>

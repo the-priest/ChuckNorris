@@ -193,7 +193,9 @@ impl Order {
     pub fn held_against(&self, words: &[&str]) -> Option<String> {
         let points: Vec<String> = self.now.iter().filter(|_| self.now.len() > 1).cloned().chain(self.how.iter().map(|h| format!("the way they wanted it: {h}")))
             .chain(self.not.iter().map(|n| format!("NOT: {n}"))).chain(self.keep.iter().map(|k| format!("remembered: {k}"))).collect();
-        (points.len() > 1 || !self.not.is_empty()).then(|| format!("[Before this is done, hold it against what they said, word for word: “{}”\n{}\nIs each of these so, as they said it and not only nearly? \
+        // (one short sentence that rules something out is still fresh, and stands word for word before it: that needs no round of its own)
+        let short = self.now.is_empty() && self.answer.is_empty() && self.how.is_empty() && self.keep.is_empty() && self.later.is_empty() && self.not.len() < 3 && words.iter().map(|w| w.split_whitespace().count()).sum::<usize>() < 60;
+        (points.len() > 1 || !self.not.is_empty()).then_some(()).filter(|_| !short).map(|()| format!("[Before this is done, hold it against what they said, word for word: “{}”\n{}\nIs each of these so, as they said it and not only nearly? \
             Is there anything they didn't ask for? Put right what isn't, then finish the same way. If all of it is so, finish again right away]",
             words.join("” / “"), points.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")))
     }

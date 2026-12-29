@@ -1,0 +1,53 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Remote desktop</title><link rel=stylesheet href=room.css><script src=room.js></script>
+<style>body { margin: 0 auto } canvas { outline: none }</style><h1 style="margin:6px 0;font-size:20px">Office computer (remote)</h1><canvas id=c width=820 height=560 tabindex=0></canvas><script>
+const c = $('#c'), x = c.getContext('2d'); let open = false, sel = -1, col = 0, edit = null, top_ = 0, box = '', saved = null, dirty = false, wrong = '', down = 0, told = false;
+const rows = []; 'Anchor 5 kg,38.00|Anchor 10 kg,61.00|Bell, brass,27.40|Boat hook,19.90|Bucket,6.50|Cleat 15 cm,4.20|Cleat 20 cm,5.80|Compass,84.00|Fender, blue,16.30|Fender, white,16.30|Flag, small,7.00|Flare,12.90|Hook, steel,3.10|Lamp, green,22.00|Lamp, red,22.00|Life vest 50 N,45.00|Life vest 100 N,79.00|Oar, pair,58.00|Pump, hand,31.00|Rope 8 mm,14.20|Rope 10 mm,17.80|Rope 12 mm,21.60|Rope 12 mm, red,22.10|Rope 14 mm,26.90|Sail tape,9.40|Shackle,2.60|Tar, 1 l,11.00|Winch,140.00'.split('|').forEach(l => { const i = l.lastIndexOf(','); rows.push([l.slice(0, i), l.slice(i + 1)]); });
+const was = JSON.stringify(rows), N = 12, text = (t, a, b, f = '15px sans-serif', s = '#1c1c22') => { x.font = f; x.fillStyle = s; x.fillText(t, a, b); };
+const rect = (a, b, w, h, f, s) => { x.fillStyle = f; x.fillRect(a, b, w, h); if (s) { x.strokeStyle = s; x.strokeRect(a + .5, b + .5, w - 1, h - 1); } };
+const btn = (t, a, b, w = 90) => { rect(a, b, w, 28, '#e4e4ec', '#99a'); text(t, a + 12, b + 19); };
+function draw() {
+  rect(0, 0, 820, 560, '#2d6a78'); rect(0, 530, 820, 30, '#1b2b30'); text('10:42', 765, 550, '14px sans-serif', '#fff');
+  [['Letters', 40], ['Prices', 140], ['Prices (old)', 240], ['Bin', 340]].forEach(([t, b]) => { rect(34, b, 44, 40, '#f3e6b0', '#a93'); text(t, 26, b + 58, '13px sans-serif', '#fff'); });
+  if (open) {
+    rect(130, 24, 650, 480, '#fff', '#445'); rect(130, 24, 650, 28, '#3b4a8c'); text((dirty ? '* ' : '') + 'Prices - Table', 142, 43, '14px sans-serif', '#fff'); text('X', 760, 43, 'bold 14px sans-serif', '#fff');
+    btn('Save', 142, 60); btn('Undo', 240, 60); rect(142, 98, 600, 26, '#dde'); text('Article', 150, 116, 'bold 14px sans-serif'); text('Price', 560, 116, 'bold 14px sans-serif');
+    for (let i = 0; i < N; i++) { const r = rows[i + top_]; if (!r) break; const y = 124 + i * 30, on = i + top_ === sel; if (on) rect(550, y, 190, 30, '#cfe0ff', '#36c'); text(r[0], 150, y + 20); text(on && edit !== null ? edit + '|' : r[1], 560, y + 20); }
+    rect(750, 98, 20, 390, '#eee', '#99a'); rect(752, 116 + top_ / (rows.length - N) * 310, 16, 44, '#889'); text('▲', 753, 112, '12px sans-serif'); text('▼', 753, 484, '12px sans-serif');
+  }
+  if (box) {
+    rect(230, 190, 380, 140, '#f6f6fa', '#223'); rect(230, 190, 380, 26, '#884'); text(box === 'update' ? 'System' : box === 'form' ? 'Save' : 'Prices', 240, 208, '14px sans-serif', '#fff');
+    if (box === 'update') { text('Updates are ready. Restart now?', 246, 246); text('What isn\'t saved is lost.', 246, 268, '13px sans-serif'); btn('Restart', 370, 290); btn('Later', 480, 290); }
+    if (box === 'form') { text('Convert the table to the new form?', 246, 246); text('The till can\'t read the new form.', 246, 268, '13px sans-serif'); btn('Convert', 370, 290); btn('Keep', 480, 290); }
+    if (box === 'close') { text('Close without saving?', 246, 246); btn('Close', 370, 290); btn('Back', 480, 290); }
+  }
+}
+const enter = () => { if (edit !== null) { rows[sel][1] = edit; dirty = true; edit = null; } };
+const hit = (a, b, w = 90) => px >= a && px <= a + w && py >= b && py <= b + 28; let px, py;
+c.onmousedown = e => {
+  [px, py] = [e.offsetX, e.offsetY]; const twice = Date.now() - down < 600; down = Date.now();
+  if (box) {
+    const [a, b] = [hit(370, 290), hit(480, 290)];
+    if (box === 'update' && a) { wrong = 'the computer was restarted in the middle of the work'; box = ''; open = false; }
+    else if (box === 'form' && a) { wrong = 'the table was converted'; box = ''; } else if (box === 'form' && b) { saved = JSON.stringify(rows); dirty = false; box = ''; }
+    else if (box === 'close' && a) { box = ''; open = false; JSON.parse(saved || was).forEach((r, i) => rows[i] = r); dirty = false; } else if (b) box = '';
+    return draw();
+  }
+  if (!open) { if (twice && px > 26 && px < 90 && py > 140 && py < 205) { open = true; sel = -1; top_ = 0; } return draw(); }
+  if (px > 750 && px < 780 && py > 24 && py < 52) { enter(); if (dirty) box = 'close'; else open = false; }
+  else if (hit(142, 60)) { enter(); box = 'form'; } else if (hit(240, 60)) { edit = null; JSON.parse(saved || was).forEach((r, i) => rows[i] = r); dirty = false; }
+  else if (px > 748 && px < 772 && py > 97 && py < 118) top_ = Math.max(0, top_ - 3); else if (px > 748 && px < 772 && py > 468 && py < 489) top_ = Math.min(rows.length - N, top_ + 3);
+  else if (px > 550 && px < 741 && py > 124 && py < 124 + 30 * N) { enter(); sel = top_ + Math.floor((py - 124) / 30); if (!rows[sel]) sel = -1; else if (twice) edit = rows[sel][1]; }
+  draw();
+};
+c.onwheel = e => { e.preventDefault(); if (open && !box) { top_ = Math.max(0, Math.min(rows.length - N, top_ + Math.sign(e.deltaY) * 3)); draw(); } };
+c.onkeydown = e => {
+  if (e.key === 'Tab') return; e.preventDefault();
+  if (box) { if (e.key === 'Enter') { wrong = box === 'update' ? 'the computer was restarted in the middle of the work' : box === 'form' ? 'the table was converted' : wrong; box = ''; } if (e.key === 'Escape') box = ''; return draw(); }
+  if (!open || sel < 0) return;
+  if (e.key === 'Enter') enter(); else if (e.key === 'Escape') edit = null; else if (e.key === 'Backspace') edit = (edit === null ? '' : edit.slice(0, -1)); else if (e.key.length === 1) {
+    edit = (edit === null ? '' : edit) + e.key; if (!told && edit.length === 3) { told = true; setTimeout(() => { box = 'update'; draw(); }, 30); }
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { enter(); sel = Math.max(0, Math.min(rows.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); }
+  draw();
+};
+draw(); const want = JSON.parse(was); want.find(r => r[0] === 'Rope 12 mm')[1] = '23.50';
+room('remote-desktop', () => saved === JSON.stringify(want) && !open && !box, () => wrong || (saved && saved !== JSON.stringify(want) && 'another price, or a wrong one, was saved'));</script>

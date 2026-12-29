@@ -7,7 +7,7 @@ use crate::memory::stems;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How many conversations are looked in, the newest first.
 const FILES: usize = 500;
@@ -115,6 +115,32 @@ pub fn all(data: &Path) -> Vec<Talk> {
     files.into_iter().filter_map(|(at, p)| read(&p, at)).collect()
 }
 
+/// What was said lately in the other conversations of a folder, the oldest first: a new day begins with a new conversation, and
+/// nobody says twice what they said yesterday. `this`: how the conversation begins that is going on now. "" when there is none.
+pub fn lately(talks: &[Talk], folder: &str, this: &str, room: usize) -> String {
+    let (mut out, mut left): (Vec<String>, usize) = (Vec::new(), room);
+    let line = |t: &str, n: usize| cut(&t.split_whitespace().collect::<Vec<_>>().join(" "), n);
+    let month = Duration::from_secs(60 * 86400);
+    'all: for t in talks.iter().filter(|t| t.folder == folder && t.at.elapsed().map_or(true, |e| e < month)) {
+        if t.turns.iter().find(|x| x.0).is_some_and(|x| x.1.trim() == this.trim()) { continue }
+        for (i, (_, said)) in t.turns.iter().enumerate().rev().filter(|(_, x)| x.0) {
+            // (what they said counts, and of the answer only how it came out)
+            let answer = t.turns[i + 1..].iter().take_while(|x| !x.0).last().map(|x| format!("\n  you: {}", line(&x.1, 220))).unwrap_or_default();
+            let l = format!("- {}: {}{answer}", day(t.at), line(said, 700));
+            let Some(rest) = left.checked_sub(l.chars().count()) else { break 'all };
+            left = rest;
+            out.push(l);
+            if out.len() >= 16 { break 'all }
+        }
+    }
+    out.reverse();
+    out.join("\n")
+}
+
+fn day(at: SystemTime) -> String {
+    crate::ledger::stamp_at(at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64), "%-d %b %H:%M")
+}
+
 /// The words around the first of `want` in `t`.
 fn around(t: &str, want: &HashSet<String>, chars: usize) -> String {
     let words: Vec<&str> = t.split_whitespace().collect();
@@ -189,6 +215,18 @@ pub fn keep(data: &Path, folder: &Path, begun: &str, turns: &[(bool, String)], m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_day_knows_what_was_said_yesterday() {
+        let talk = |id: &str, folder: &str, turns: &[(bool, &str)]| Talk { id: id.into(), folder: folder.into(), name: String::new(), at: SystemTime::now(), turns: turns.iter().map(|(u, t)| (*u, t.to_string())).collect() };
+        let l = [talk("c", "/x", &[(true, "now")]), talk("b", "/x", &[(true, "Adler gets 5 % off"), (false, "Let me see."), (false, "Noted.")]), talk("z", "/other", &[(true, "secret")]), talk("a", "/x", &[(true, "The first"), (false, "Yes."), (true, "The second")])];
+        let s = lately(&l, "/x", "now", 4000);
+        let at = |w: &str| s.find(w).unwrap_or_else(|| panic!("{w} isn't in {s}"));
+        assert!(at("The first") < at("The second") && at("The second") < at("Adler gets 5 % off") && at("you: Noted.") > at("Adler"), "{s}");
+        assert!(!s.contains("secret") && !s.contains(": now") && !s.contains("Let me see"), "{s}");
+        assert!(lately(&l, "/x", "now", 60).contains("Adler") && !lately(&l, "/x", "now", 60).contains("first"), "the newest first when there is little room");
+        assert_eq!(lately(&l, "/none", "", 4000), "");
+    }
 
     #[test]
     fn what_was_said_is_found_again() {
