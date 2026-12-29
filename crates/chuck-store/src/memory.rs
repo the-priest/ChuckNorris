@@ -476,7 +476,7 @@ impl Memory {
         if hits.is_empty() {
             return String::new();
         }
-        format!("What you remember about this user (use if relevant, don't force it):\n- {}", hits.join("\n- "))
+        format!("What this user told you to remember, or you learned of them. Where one says how or where something is to be done, and they ask for that now, do it exactly so; none of it is a job by itself, and what has nothing to do with this stays unsaid:\n- {}", hits.join("\n- "))
     }
 
     /// Every fact, newest first (for the panel).

@@ -1,13 +1,18 @@
 //! Talking with Chuck, hands free: you speak, it does what you said and
-//! answers aloud, then it is your turn again. The box you type in becomes a
-//! bar that shows whose turn it is and what was heard.
+//! answers aloud. The microphone is open from the first moment to the last, also
+//! while he speaks and while he works: you can say something at any time, and he
+//! stops speaking when you do. What you say while he works is answered at once by
+//! the one who talks ([`chuck_runtime::front`]), and the work goes on meanwhile.
+//! The box you type in becomes a bar that shows whose turn it is and what was heard.
 
 use super::*;
 use chuck_voice::Heard;
 use gtk::cairo;
 
-/// How long the microphone stays open while you say nothing.
-const WAIT: f64 = 60.0;
+/// What begins so soon after his last word may still be the loudspeaker (it takes a moment until a sound is noticed).
+const ECHO: Duration = Duration::from_millis(650);
+/// With nothing said for so long, he stops listening.
+const QUIET: Duration = Duration::from_secs(300);
 /// So long a word on the way is still true: work goes faster than telling of it.
 const STALE: Duration = Duration::from_secs(4);
 /// From the last word it says to its listening: the loudspeaker is quiet by then.
@@ -56,8 +61,31 @@ pub(super) struct Aloud {
     answers: bool,
     /// How many of the cards that wait were read out.
     asked: usize,
-    /// The microphone can't be opened while it works (it failed): Space opens it.
+    /// The microphone can't be opened (it failed): Space tries again.
     deaf: bool,
+    /// What he is saying, or has just said, and when that ended: so that he doesn't take it for you.
+    saying: String,
+    quiet: Option<Instant>,
+    /// What is heard now began while he spoke: his own words may be in it.
+    mixed: bool,
+    /// That sounded like you, the last time something was heard while he spoke.
+    maybe: bool,
+    /// You cut him short: "stop" was said to his words, not to his work.
+    cut: bool,
+    /// A single word of yours as it was first understood ("Stop."): at its end it is often heard as something else.
+    first: String,
+    /// Since when nobody has said anything.
+    since: Instant,
+    /// The last thing he said was a question.
+    asked_you: bool,
+}
+
+/// What comes back from the one who talks.
+enum Reply {
+    /// A sentence, as soon as it is there.
+    Sentence(String),
+    /// That was all, and what it means for the work. None: he couldn't be reached.
+    Over(Option<chuck_runtime::front::Turn>),
 }
 
 /// The bar, in the place of the box you type in.
@@ -216,9 +244,9 @@ impl State {
         }
     }
 
-    /// You are speaking, or it is: this (`text`) is said after that.
+    /// You are speaking, or it is, or something waits to be said: this (`text`) is said after that.
     pub(super) fn says_it_later(&mut self, text: &str) -> bool {
-        let Some(a) = self.aloud.as_mut().filter(|a| matches!(a.turn, Turn::Heard | Turn::Speaking(_))) else { return false };
+        let Some(a) = self.aloud.as_mut().filter(|a| matches!(a.turn, Turn::Heard | Turn::Speaking(_)) || !a.later.is_empty()) else { return false };
         a.later.push_back((text.to_string(), Kind::Answer, Instant::now()));
         true
     }
@@ -236,20 +264,28 @@ impl State {
         None
     }
 
-    /// It reads this out in the talk. (It was given to the voice already: `n`.)
-    pub(super) fn speaks(&mut self, n: u64) {
-        if n > 0 {
-            if self.heard.take().is_some() {
-                self.ears.cancel();
-            }
-            self.turn(Turn::Speaking(n));
-        }
+    /// It reads this `text` out in the talk. (It was given to the voice already: `n`.) You are heard all the same.
+    pub(super) fn speaks(&mut self, n: u64, text: &str) {
+        let Some(a) = self.aloud.as_mut().filter(|_| n > 0) else { return };
+        // (what he said before may still be in the room)
+        let before = if a.quiet.is_none_or(|t| t.elapsed() < 3 * ECHO) { std::mem::take(&mut a.saying) } else { String::new() };
+        let from = before.char_indices().rev().nth(1500).map_or(0, |x| x.0);
+        a.saying = format!("{} {}", &before[from..], chuck_voice::clean::brief(text, true) + " " + text);
+        (a.quiet, a.maybe, a.since) = (None, false, Instant::now());
+        a.asked_you = text.trim_end().ends_with('?');
+        self.turn(Turn::Speaking(n));
+    }
+
+    /// He speaks, or has only just stopped: what is heard may be himself.
+    fn may_be_him(&self) -> bool {
+        self.aloud.as_ref().is_some_and(|a| matches!(a.turn, Turn::Speaking(_)) || a.quiet.is_some_and(|t| t.elapsed() < ECHO))
     }
 
     /// It stops speaking, and what it was going to say next isn't said either.
     fn hush(&mut self) {
         self.voice.stop();
         if let Some(a) = &mut self.aloud {
+            if matches!(a.turn, Turn::Speaking(_)) { a.quiet = Some(Instant::now()) }
             a.later.clear();
         }
     }
@@ -276,7 +312,7 @@ impl State {
             Turn::Heard => "That was all (Space)",
             Turn::Yours => "Pause (Space)",
             Turn::Working => "Just talk, or press Space",
-            Turn::Speaking(_) => "Say something: it stops speaking (Space)",
+            Turn::Speaking(_) => "Say something, and it stops speaking (or press Space)",
             Turn::Paused(_) => "Go on (Space)",
             _ => "",
         }).filter(|t| !t.is_empty()));
@@ -287,40 +323,32 @@ impl State {
             Turn::Yours => b.say(if self.waiting.iter().any(Waits::open) { "Say your answer." } else { "Go ahead, I'm listening." }, true),
             Turn::Click => b.say("This one needs your hand: look at the card above, and click.", true),
             Turn::Paused(why) => b.say(why, true),
-            Turn::Speaking(_) => b.say("Press Space to say something in between.", true),
+            Turn::Speaking(_) => b.say("Just talk: I stop when you say something.", true),
             _ => {}
         }
         b.wave.queue_draw();
     }
 
-    /// It works, and hears what you say meanwhile: the microphone is open, and nothing else changes until you speak.
-    fn listen_along(&mut self) {
-        if self.ears.busy() {
+    /// The microphone is open, whoever's turn it is.
+    fn keep_listening(&mut self) {
+        if self.heard.is_some() || self.ears.busy() || self.aloud.as_ref().is_none_or(|a| a.deaf || matches!(a.turn, Turn::Paused(_))) {
             return;
         }
         let s = Settings::load();
         let (tx, rx) = channel();
-        self.ears.listen(tx, &chuck_voice::Ear::from(&s), s.str("mic_command").unwrap_or(""), WAIT, super::voice::longest(&s));
+        self.ears.stay(tx, &chuck_voice::Ear::from(&s), s.str("mic_command").unwrap_or(""), super::voice::longest(&s));
         self.heard = Some(rx);
     }
 
-    /// Open the microphone.
+    /// It is your turn.
     fn listen_aloud(&mut self) {
-        // (it is open already, as it was while it worked)
-        if self.heard.is_some() {
-            return self.turn(Turn::Yours);
+        if let Some(a) = &mut self.aloud {
+            (a.deaf, a.since) = (false, Instant::now());
         }
-        if self.ears.busy() {
-            // (the last one hasn't quite stopped)
-            return self.turn(Turn::Between(Instant::now()));
-        }
-        let s = Settings::load();
-        let (tx, rx) = channel();
-        self.voice.stop();
-        self.ui.talk.levels.borrow_mut().clear();
-        self.ears.listen(tx, &chuck_voice::Ear::from(&s), s.str("mic_command").unwrap_or(""), WAIT, super::voice::longest(&s));
-        self.heard = Some(rx);
-        self.turn(Turn::Opening);
+        let open = self.heard.is_some();
+        if !open { self.ui.talk.levels.borrow_mut().clear() }
+        self.turn(if open { Turn::Yours } else { Turn::Opening });
+        self.keep_listening();
     }
 }
 
@@ -338,7 +366,7 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false });
+    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false, saying: String::new(), quiet: None, mixed: false, maybe: false, cut: false, first: String::new(), since: Instant::now(), asked_you: false });
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -457,15 +485,25 @@ fn step(shared: &Shared) {
                 a.answers = running;
             }
         }
+        // ("stop", said to his words: he has stopped. The work goes on, and a second one ends that)
+        let cut = shared.borrow_mut().aloud.as_mut().is_some_and(|a| std::mem::take(&mut a.cut));
+        if cut && chuck_runtime::words::stop(&text) && !shared.borrow().waiting.iter().any(Waits::open) {
+            let mut st = shared.borrow_mut();
+            st.turn(Turn::Between(Instant::now()));
+            if st.running.is_some() { st.ui.talk.say("Quiet now, and still at work. Say stop once more to stop the work.", true) }
+            return;
+        }
         start(shared, text);
     }
     let mut st = shared.borrow_mut();
+    st.keep_listening();
     let Some(a) = &st.aloud else { return };
     let (running, cards) = (st.running.is_some(), st.waiting.iter().filter(|w| w.open()).count());
     let by_hand = st.waiting.iter().rev().find(|w| w.open()).is_some_and(|w| w.by_hand);
     let (asked, more) = (a.asked, !a.later.is_empty());
     match a.turn.clone() {
         Turn::Speaking(n) if !st.voice.speaking(n) => {
+            if let Some(a) = &mut st.aloud { (a.quiet, a.since) = (Some(Instant::now()), Instant::now()) }
             if let Some(why) = st.voice.trouble(n) {
                 st.ui.status.set_label(&format!("Can't read aloud: {why}"));
             }
@@ -473,7 +511,7 @@ fn step(shared: &Shared) {
         }
         Turn::Between(since) if since.elapsed() >= BREATH => {
             if let Some((t, k)) = st.says_next() {
-                if k == Kind::Word { says_a_word(&mut st, &t) } else { speak(&mut st, &t) }
+                if k == Kind::Word { says_a_word(&mut st, &t) } else { super::voice::speak_now(&mut st, &t) }
             } else if by_hand {
                 st.turn(Turn::Click);
             } else if cards > 0 {
@@ -487,11 +525,10 @@ fn step(shared: &Shared) {
                 st.listen_aloud();
             }
         }
-        // (you can say something at any time, not only when it is done)
-        Turn::Working if running && !more && cards <= asked && st.heard.is_none() && st.aloud.as_ref().is_some_and(|a| !a.deaf) => st.listen_along(),
         // (a question whose words could not be read out is there to be answered all the same)
         Turn::Working if !running || cards > asked || more => st.turn(Turn::Between(Instant::now())),
-        Turn::Opening | Turn::Yours | Turn::Heard if st.heard.is_none() => st.turn(Turn::Between(Instant::now())),
+        Turn::Yours if a.since.elapsed() > QUIET => pause(&mut st, "I stopped listening after some minutes of quiet. Click, or press Space, to go on."),
+        Turn::Yours | Turn::Heard if st.heard.is_none() => st.turn(Turn::Between(Instant::now())),
         Turn::Click if !by_hand => st.turn(Turn::Between(Instant::now())),
         _ => {}
     }
@@ -513,55 +550,104 @@ fn step(shared: &Shared) {
 
 /// What the microphone heard. -> what you said, when you are done.
 fn hear(shared: &Shared) -> Option<String> {
+    use chuck_voice::echo::{self, Who};
     let mut st = shared.borrow_mut();
     let events: Vec<Heard> = st.heard.as_ref()?.try_iter().collect();
     for e in events {
-        // while it works, the microphone is open beside that
-        let along = st.running.is_some() && matches!(st.aloud.as_ref().map(|a| &a.turn), Some(Turn::Working));
+        let speaks = matches!(st.aloud.as_ref()?.turn, Turn::Speaking(_));
+        let asked = st.waiting.iter().any(Waits::open);
+        if e == Heard::Speech {
+            let him = st.may_be_him();
+            st.aloud.as_mut()?.mixed = him;
+        }
+        let him = speaks || st.aloud.as_ref()?.mixed;
+        let saying = if him { st.aloud.as_ref()?.saying.clone() } else { String::new() };
+        // whose turn it is when that was nobody
+        let back = |st: &mut State| {
+            let t = if st.running.is_some() && !st.waiting.iter().any(Waits::open) { Turn::Working } else { Turn::Yours };
+            st.turn(t);
+        };
         match e {
-            Heard::Listening if along => {}
-            // (that was a cough, or a door)
-            Heard::Listening if st.running.is_some() && matches!(st.aloud.as_ref().map(|a| &a.turn), Some(Turn::Heard)) => st.turn(Turn::Working),
-            Heard::Listening => st.turn(Turn::Yours),
+            Heard::Listening => match st.aloud.as_ref()?.turn {
+                Turn::Opening => st.turn(Turn::Yours),
+                // (that was a cough, or a door)
+                Turn::Heard => back(&mut st),
+                _ => {}
+            },
+            // (while he speaks, a sound is him until there are words)
+            Heard::Speech if him => {}
             Heard::Speech => {
                 st.ui.talk.say("I'm listening.", true);
                 st.turn(Turn::Heard);
             }
-            Heard::Level(l) => st.ui.talk.level(l),
-            Heard::Partial(t) => st.ui.talk.say(&t, false),
-            Heard::Loading if along => {}
-            Heard::Loading => st.ui.talk.state.set_label("Writing it down"),
+            Heard::Level(l) => if !speaks { st.ui.talk.level(l) },
+            Heard::Partial(t) => {
+                if him && st.aloud.as_ref()?.turn != Turn::Heard {
+                    let who = echo::who(&t, &saying);
+                    let left = echo::without(&t, &saying);
+                    // (twice in a row more yours than his, or a word that is only said to somebody: that is you)
+                    let likely = who == Who::You || who == Who::Unsure && left.split_whitespace().count() >= 2;
+                    let you = echo::calls(&t, &saying) || who == Who::You && st.aloud.as_ref()?.maybe;
+                    st.aloud.as_mut()?.maybe = likely;
+                    if !you {
+                        if who == Who::Himself { st.ears.forget() }
+                        continue;
+                    }
+                    // he is cut short, and listens
+                    if speaks {
+                        st.hush();
+                        st.aloud.as_mut()?.cut = true;
+                    }
+                    st.turn(Turn::Heard);
+                }
+                let t = if saying.is_empty() { t } else { echo::without(&t, &saying) };
+                if let Some(a) = &mut st.aloud {
+                    if t.split_whitespace().count() == 1 && a.first.is_empty() { a.first = t.clone() }
+                }
+                if !t.is_empty() { st.ui.talk.say(&t, false) }
+            }
+            Heard::Loading => if !speaks { st.ui.talk.state.set_label("Writing it down") },
             Heard::Final(t) => {
-                st.heard = None;
-                // (a single sound while it works is no order: somebody else's word, a cough, the film it plays)
-                if t.is_empty() || st.running.is_some() && !st.waiting.iter().any(Waits::open) && a_stray_sound(&t) {
+                let first = std::mem::take(&mut st.aloud.as_mut()?.first);
+                st.aloud.as_mut()?.since = Instant::now();
+                // ("Stop." is "Dab." by the time the breath after it is heard, too)
+                let t = if t.split_whitespace().count() <= 1 && chuck_runtime::words::stop(&first) { first } else { t };
+                let mine = st.aloud.as_ref()?.turn == Turn::Heard;
+                let t = if saying.is_empty() { t } else { echo::without(&t, &saying) };
+                let (likely, asked_you) = { let a = st.aloud.as_mut()?; (std::mem::take(&mut a.maybe), a.asked_you) };
+                if him && !mine {
+                    let (who, n) = (echo::who(&t, &saying), t.split_whitespace().count());
+                    // (in the middle of his words it takes more than a scrap; when he has ended, a "yes" to what he asked is one)
+                    let you = echo::calls(&t, &saying) || who == Who::You && (likely || n > 3 || !speaks) || who == Who::Unsure && !speaks && n > 0 && (asked_you || n > 1);
+                    if !you { continue }
+                }
+                // (a single sound while he works is no order: somebody else's word, a cough, the film it plays)
+                let quiet = st.running.is_some() && !asked && !st.aloud.as_ref()?.asked_you;
+                if t.is_empty() || quiet && a_stray_sound(&t) {
+                    st.aloud.as_mut()?.cut = false;
                     st.turn(Turn::Between(Instant::now()));
-                    return None;
+                    continue;
+                }
+                if speaks {
+                    st.hush();
+                    st.aloud.as_mut()?.cut = true;
                 }
                 st.ui.talk.say(&t, false);
                 return Some(t);
             }
-            Heard::Nothing => {
+            Heard::Nothing | Heard::Cancelled => {
                 st.heard = None;
-                if st.running.is_some() && !st.waiting.iter().any(Waits::open) {
-                    st.turn(Turn::Working);
-                } else {
-                    st.turn(Turn::Paused("I stopped listening after a minute of quiet. Click, or press Space, to go on.".into()));
-                }
                 return None;
             }
-            Heard::Cancelled => {}
             Heard::Error(e) => {
                 st.heard = None;
-                if along {
+                if let Some(a) = &mut st.aloud { a.deaf = true }
+                if st.running.is_some() || speaks {
                     // (the work goes on; that you can't be heard is said, once)
-                    st.ui.talk.say(&format!("I can't hear you while I work: {}.", e.trim_end_matches('.')), true);
-                    if let Some(a) = &mut st.aloud {
-                        a.deaf = true;
-                    }
-                    return None;
+                    st.ui.talk.say(&format!("I can't hear you: {}. Press Space to try again.", e.trim_end_matches('.')), true);
+                } else {
+                    st.turn(Turn::Paused(format!("{}.", capital(e.trim_end_matches('.')))));
                 }
-                st.turn(Turn::Paused(format!("{}.", capital(e.trim_end_matches('.')))));
                 return None;
             }
         }
@@ -569,9 +655,106 @@ fn hear(shared: &Shared) -> Option<String> {
     None
 }
 
+/// Said while he works: the one who talks answers at once, and the work hears of it what it has to. -> he does
+pub(super) fn while_it_works(st: &mut State, shared: &Shared, said: &str) -> bool {
+    if !st.aloud() { return false }
+    let Some(r) = st.running.as_ref() else { return false };
+    let Some(front) = r.front.clone() else { return false };
+    let (live, began) = (r.live.clone(), r.started);
+    let ask = st.saved.entries.iter().rev().find_map(|e| if let Entry::User { text } = e { Some(text.clone()) } else { None }).unwrap_or_default();
+    // (the request itself is the last of it)
+    let mut before = st.saved.history.clone();
+    before.pop();
+    let (tx, rx) = channel();
+    let words = said.to_string();
+    if std::thread::Builder::new().name("chuck-front".into()).spawn(move || {
+        let t = front.answers(&words, &ask, &before, &live, &mut |s| { let _ = tx.send(Reply::Sentence(s.to_string())); });
+        let _ = tx.send(Reply::Over(t));
+    }).is_err() {
+        return false;
+    }
+    let (sh, id, said) = (shared.clone(), st.saved.id.clone(), said.to_string());
+    glib::timeout_add_local(Duration::from_millis(30), move || {
+        let over = within(&mut sh.borrow_mut(), &id, |st| {
+            for r in rx.try_iter() {
+                match r {
+                    Reply::Sentence(s) => replies(st, &s),
+                    Reply::Over(t) => {
+                        // (the job it was said to; what came after its end is for the next one)
+                        let there = st.running.as_ref().is_some_and(|r| r.started == began);
+                        takes(st, &sh, &said, t, there);
+                        return true;
+                    }
+                }
+            }
+            false
+        });
+        if over == Some(false) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
+    true
+}
+
+/// A sentence of an answer to you: before all that he had yet to say about his work.
+fn replies(st: &mut State, text: &str) {
+    if !st.aloud() { return }
+    let Some(a) = &mut st.aloud else { return };
+    a.later.retain(|l| l.1 != Kind::Word);
+    if let (Turn::Speaking(n), Some(w)) = (&a.turn, a.word) {
+        if *n == w { st.voice.enough(w) }
+    }
+    if matches!(a.turn, Turn::Speaking(_) | Turn::Heard) || !a.later.is_empty() {
+        a.later.push_back((text.to_string(), Kind::Answer, Instant::now()));
+    } else {
+        speak(st, text);
+    }
+}
+
+/// What the answer means: kept, passed on to the work, for later, or the end of it. `there`: that job still goes on.
+fn takes(st: &mut State, shared: &Shared, said: &str, t: Option<chuck_runtime::front::Turn>, there: bool) {
+    let Some(t) = t else {
+        // nobody answered: the work itself hears it
+        if let Some(r) = &mut st.running {
+            if let Err(e) = r.steer.send(said.to_string()) { r.late.push(e.0) }
+        } else {
+            begin(st, shared, said.to_string(), Vec::new());
+        }
+        return;
+    };
+    st.saved.history.push(("user".into(), said.to_string()));
+    if !t.say.is_empty() {
+        st.saved.history.push(("lead".into(), t.say.clone()));
+        st.add(Entry::Lead { text: t.say.clone(), model: String::new() });
+    }
+    let folder = st.folder.display().to_string();
+    for k in &t.keep {
+        let Some((ok, msg)) = st.running.as_ref().and_then(|r| r.front.as_ref()).map(|f| f.keeps(k, &folder)) else { continue };
+        st.say(if ok { "step" } else { "warn" }, if ok { format!("Remembered: {}", one_line(k, 160)) } else { format!("Couldn't remember that: {msg}") });
+    }
+    if let Some(a) = &mut st.aloud {
+        // (what he looks up for you is told in full when it is there)
+        a.answers = !t.pass.is_empty();
+    }
+    if t.stop && there {
+        st.auto_cancel.set(true);
+        if let Some(r) = &st.running { r.stop.store(true, Ordering::SeqCst) }
+    }
+    let mut next: Vec<String> = t.next.clone();
+    if !t.pass.is_empty() {
+        let went = there && !t.stop && st.running.as_ref().is_some_and(|r| chuck_runtime::front::passed_on(said, &t, &r.steer));
+        if !went { next.push(said.to_string()) }
+    }
+    for n in next {
+        match &mut st.running {
+            Some(r) => r.late.push(n),
+            None => { begin(st, shared, n, Vec::new()); }
+        }
+    }
+    st.save();
+}
+
 /// Said in passing: it gives way to what is newer.
 fn says_a_word(st: &mut State, text: &str) {
-    speak(st, text);
+    super::voice::speak_now(st, text);
     if let Some(a) = &mut st.aloud {
         a.word = if let Turn::Speaking(n) = a.turn { Some(n) } else { None };
     }

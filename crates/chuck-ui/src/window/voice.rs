@@ -14,9 +14,18 @@ pub(super) fn speak(st: &mut State, text: &str) {
     if !will_speak(st, &s) || st.says_it_later(text) {
         return;
     }
+    speak_now(st, text);
+}
+
+/// The same, with nothing before it that waits to be said.
+pub(super) fn speak_now(st: &mut State, text: &str) {
+    let s = Settings::load();
+    if !will_speak(st, &s) {
+        return;
+    }
     let n = st.voice.speak(text, &chuck_voice::Prefs::from(&s));
     follow(&st.voice, &st.ui.status, n);
-    st.speaks(n);
+    st.speaks(n, text);
 }
 
 /// Is what Chuck says here read aloud?

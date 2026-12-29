@@ -67,7 +67,7 @@ fn main() {
         std::fs::File::create(f).unwrap().set_len(long).unwrap();
     }
     // (each piece takes the voice a while: what comes next has every chance to cut it off)
-    for (k, v) in [("FAKE_WAIT", "60"), ("FAKE_ONCE", "1"), ("FAKE_SLOW", "1")] {
+    for (k, v) in [("FAKE_WAIT", "600"), ("FAKE_ONCE", "1"), ("FAKE_SLOW", "1")] {
         std::env::set_var(k, v);
     }
     let now = Arc::new(Mutex::new("the start".to_string()));

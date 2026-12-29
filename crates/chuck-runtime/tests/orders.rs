@@ -1,0 +1,94 @@
+//! What the user says is what is done: that, all of it, and nothing else. "Remember it" isn't "do it", "when I ask" isn't now.
+
+use chuck_model::Scripted;
+use chuck_runtime::{Event, Events, Job, Outcome, Runtime, RuntimeConfig};
+use std::sync::Arc;
+
+struct Ran {
+    outcome: Outcome,
+    /// What the AI heard before each of its replies.
+    heard: Vec<String>,
+    did: Vec<(String, bool)>,
+    kept: Vec<String>,
+    dir: std::path::PathBuf,
+}
+
+fn run(name: &str, ask: &str, replies: &[&str], how: impl Fn(&mut Job)) -> Ran {
+    let dir = std::env::temp_dir().join(format!("chuck-orders-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("work")).unwrap();
+    let model = Arc::new(Scripted::new().replies(replies.iter().copied()));
+    let memory = Arc::new(chuck_store::memory::Memory::at(&dir.join("memory.jsonl")));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cfg = RuntimeConfig { store: dir.join("store"), memory: Some(memory.clone()), check_facts: true, prove: true, find_cause: true, skills_auto: true, ..RuntimeConfig::default() };
+    let mut job = Job::new(ask, dir.join("work"));
+    how(&mut job);
+    let r = Runtime::new(model.clone(), cfg, Events(Some(tx))).run(job);
+    let heard = model.seen.lock().unwrap().iter().map(|r| r.messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("").to_string()).collect();
+    let did = rx.try_iter().filter_map(|e| if let Event::Action { tool, ok, .. } = e { Some((tool, ok)) } else { None }).collect();
+    let kept = memory.all().iter().map(|f| f.text().to_string()).collect();
+    Ran { outcome: r.outcome, heard, did, kept, dir }
+}
+
+const WORDLE: &str = "remember what site wordle is on and play it on that site when i ask";
+
+/// The user's own example, word for word. It is kept, said so, and that is the end of it.
+#[test]
+fn what_is_to_be_remembered_is_not_begun() {
+    let r = run("keep", WORDLE, &["```remember Wordle is on https://www.nytimes.com/games/wordle: play it there when the user asks for it```",
+        "Got it. I'll play Wordle on the New York Times site when you ask.", "```browse https://www.nytimes.com/games/wordle```", "Played."], |_| {});
+    assert_eq!(r.heard.len(), 2, "nobody told it to do anything:\n{}", r.heard.join("\n────\n"));
+    assert!(matches!(&r.outcome, Outcome::Answered { text } if text.contains("when you ask")), "{:?}", r.outcome);
+    assert_eq!((r.did.len(), r.kept.len()), (1, 1), "{:?} {:?}", r.did, r.kept);
+    let _ = std::fs::remove_dir_all(r.dir);
+}
+
+/// Whatever the AI says to that, or tries: nobody tells it to begin, and it can't.
+#[test]
+fn it_cannot_be_talked_into_beginning() {
+    for (n, w) in ["Got it. I'll play Wordle on the New York Times site.", "Noted, I'll use that site from now on.", "I'll remember that: Wordle is on the New York Times site.", "Okay, I will keep that in mind."].iter().enumerate() {
+        let r = run(&format!("words{n}"), WORDLE, &["```remember Wordle is on https://www.nytimes.com/games/wordle```", w, "Right away.\n```bash\ntouch played\n```", "Played."], |_| {});
+        assert!(r.heard.len() == 2 && !r.dir.join("work/played").exists() && matches!(&r.outcome, Outcome::Answered { text } if text == w), "{w}: {:?}\n{}", r.outcome, r.heard.join("\n────\n"));
+        let _ = std::fs::remove_dir_all(r.dir);
+    }
+    // it begins by itself, again and again: nothing runs, and it is kept all the same
+    let r = run("eager", WORDLE, &["Sure, let me play it.\n```bash\ntouch played\n```", "Playing!\n```browse https://nytimes.com```", "Once more.\n```write played\nx\n```", "Played."], |_| {});
+    assert!(!r.dir.join("work/played").exists() && r.heard[1].contains("[NOT RUN: `bash touch played`. They asked you to REMEMBER this"), "{}", r.heard[1]);
+    assert!(matches!(&r.outcome, Outcome::Answered { text } if text == "Noted. I'll do that when you ask, not before.") && r.kept == [WORDLE], "{:?} {:?}", r.outcome, r.kept);
+    // it only says that it will: then it is true, too
+    let r = run("only-says", "remember that my server is called frodo", &["I'll remember that."], |_| {});
+    assert_eq!((r.heard.len(), r.kept.len()), (1, 1), "{:?}", r.kept);
+    // and what is work is worked on, with the word "remember" in it or not
+    let r = run("work", "remember when we made the list? make it again, as played", &["```bash\ntouch played\n```", "Made it again."], |_| {});
+    assert!(r.dir.join("work/played").exists());
+}
+
+/// "Remember that" in the middle of a job: it is kept, and the job goes on as it was.
+#[test]
+fn it_is_kept_while_the_work_goes_on() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(WORDLE.to_string()).unwrap();
+    let rx = std::sync::Mutex::new(Some(rx));
+    let r = run("midjob", "make a file called a", &["```bash\ntouch a\n```", "```bash\ntest -f a\n```", "The file is there."], |j| j.steer = rx.lock().unwrap().take());
+    assert_eq!(r.kept, [WORDLE]);
+    let all = r.heard.join("\n");
+    assert!(all.contains("asked you to remember something") && all.contains("nothing of it is to be begun now") && !all.contains("takes priority"), "{all}");
+    assert!(r.dir.join("work/a").exists());
+}
+
+/// What was read out of their words goes with the job, and the result is held against it once.
+#[test]
+fn a_careful_order_is_read_and_held_against_the_result() {
+    let dir = std::env::temp_dir().join(format!("chuck-orders-{}-careful", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = Arc::new(Scripted::new().replies(["NOW: make the page blue\nHOW: with plain CSS in a.css\nNOT: touch the menu", "```criteria\n- it is blue :: verify: grep -q blue a.css\n```\n```write a.css\nbody { background: blue }\n```", "```done\nThe page is blue.\n```", "```done\nIt is blue, and the menu is as it was.\n```", "```done\nIt is blue, and the menu is as it was. The check passes.\n```"]));
+    let cfg = RuntimeConfig { store: dir.join("store"), prove: true, read_orders: true, ..RuntimeConfig::default() };
+    let r = Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("make the page blue with plain css in a.css but don't touch the menu", &dir));
+    let seen = model.seen.lock().unwrap();
+    let last = |i: usize| seen[i].messages.last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(seen[0].messages.len() == 2 && last(0).contains("THE MESSAGE:\nmake the page blue"), "{}", last(0));
+    assert!(last(1).contains("- what they DON'T want: touch the menu") && last(1).contains("- to do now: make the page blue"), "{}", last(1));
+    assert!((2..seen.len()).any(|i| last(i).contains("hold it against what they said, word for word") && last(i).contains("NOT: touch the menu")), "{:?}", r.outcome);
+    let _ = std::fs::remove_dir_all(&dir);
+}

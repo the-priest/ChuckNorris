@@ -1,5 +1,24 @@
 # Changelog
 
+## 19.30.0
+
+**He does what you say, and only that.**
+
+- **"Remember which site Wordle is on, and play it there when I ask" is remembered, and nothing starts.** Until now Chuck himself pushed the AI to begin: it answered "Got it, I'll play it there", and was told
+  "you said what you'd do but did nothing, do it now". That is gone. And what is only to be remembered can't be begun any more, whatever the AI makes of it: nothing of the kind runs.
+- **Your words are taken piece by piece** before anything is done: what to do now, what to remember, what to do only when you ask, how you want it, what you don't want. That goes with the job, and before the
+  job is called done, the result is held against it.
+- "Remember …" in the middle of a job is kept, and the job goes on as it was.
+- What you told him to remember holds as an instruction when you ask for that very thing later.
+
+**Calls, made anew.**
+
+- **There are two of him now.** One works, and the other talks with you: "how far are you?" is answered at once, from what is really going on, also while a long command runs. What changes the work is passed on
+  in your own words.
+- **The microphone is open all the time**, also while he speaks. Until now it was closed then, and whatever you said in that time was lost.
+- **Start talking, and he stops speaking.** His own voice from the loudspeaker isn't taken for yours.
+- "Stop" while he speaks makes him quiet. "Stop" while he works ends the work.
+
 ## 19.29.0
 
 **Every key reaches your game, also when you can't see it.**

@@ -129,6 +129,12 @@ pub struct LeadRun<'a> {
     slow_checks: std::collections::HashSet<String>,
     /// Turns that got something done since the steps were last ticked off.
     unticked: u8,
+    /// What they asked for, piece by piece, how often something that has to wait was begun all the same, whether what is to be
+    /// kept is, and whether the result was held against their words.
+    order: Option<crate::order::Order>,
+    barred: u8,
+    kept_it: bool,
+    held_to: bool,
     /// Commands on the computer itself, of all that is counted in `acted`.
     ran_here: u32,
     /// How often a finish waited for what its own reply hadn't seen yet.
@@ -367,7 +373,7 @@ impl<'a> LeadRun<'a> {
                   first_checkpoint: None, no_more_points: false, steer: None, heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, told_try: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, on_the_phone: false, planning: false, saved: false, thread: String::new(),
-                  words: Vec::new(), asked_plan: false, asked_use: 0, untried: Vec::new(), slow_checks: Default::default(), unticked: 0, ran_here: 0, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
+                  words: Vec::new(), asked_plan: false, asked_use: 0, untried: Vec::new(), slow_checks: Default::default(), unticked: 0, order: None, barred: 0, kept_it: false, held_to: false, ran_here: 0, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
     }
 
     /// What can bring a project back: its rewind history, or without one a
@@ -524,12 +530,48 @@ impl<'a> LeadRun<'a> {
         }
         said.iter().for_each(|s| self.grants.lock().unwrap().guard.said(s));
         self.words.extend(said.iter().cloned());
+        let (mut notes, mut left) = (Vec::new(), Vec::new());
+        for s in said {
+            let before = format!("The job at work: {}\n{}", clip(&self.gate.lock().unwrap().ask, 1500), clip(&self.last_said, 800));
+            match if s.starts_with('/') || s.starts_with('(') || s.contains("\n(Said aloud, on the phone. They were told already") { None } else { crate::front::read(self.ctx, self.id, &s, &before) } {
+                // "remember that …": it is done with this, and the work goes on
+                Some(o) if o.waits() && self.keeps(&o) => notes.push(format!("{USER_SPOKE}, asked you to remember something: “{s}”. It is kept already. It is no job: nothing of it is to be begun now. \
+                    Where it says how things are to be done, hold to it from here on. Go on with what you were at]")),
+                Some(o) => {
+                    if !o.waits() { left.push(format!("{s}\n\n{}", o.note())) } else { left.push(s) }
+                    let was = self.order.take().unwrap_or_default();
+                    self.held_to = false;
+                    self.order = Some(crate::order::Order { now: [was.now, o.now].concat(), answer: o.answer, keep: [was.keep, o.keep].concat(), later: [was.later, o.later].concat(),
+                                                            how: [was.how, o.how].concat(), not: [was.not, o.not].concat() });
+                }
+                None => {
+                    // (a plain word is something to do: what was only to be kept is behind them)
+                    if self.order.as_ref().is_some_and(crate::order::Order::waits) { self.order = None }
+                    left.push(s);
+                }
+            }
+        }
+        let said = left;
+        if said.is_empty() {
+            return Some(notes.join("\n\n"));
+        }
         let shelf = crate::skills::Shelf::open(Some(&self.root));
         let room = crate::agent::room(self.ctx, &self.ctx.cfg.models.main);
         let more: Vec<String> = said.iter().filter(|s| !s.starts_with('/')).filter_map(|s| self.how_tos(&shelf, s, room)).collect();
         let given = self.given(&said.join("\n"));
         let said: Vec<String> = said.into_iter().map(|s| if s.starts_with('/') { shelf.started(&s, 20_000).unwrap_or(s) } else { s }).collect();
-        Some(std::iter::once(spoken(&said.join(" / "))).chain(given).chain(more).collect::<Vec<_>>().join("\n\n"))
+        Some(std::iter::once(spoken(&said.join(" / "))).chain(notes).chain(given).chain(more).collect::<Vec<_>>().join("\n\n"))
+    }
+    /// What they want remembered is kept, by Chuck himself. -> it is
+    fn keeps(&mut self, o: &crate::order::Order) -> bool {
+        if self.ctx.cfg.memory.is_none() {
+            return false;
+        }
+        for f in o.facts() {
+            let (ok, summary, _) = crate::exec::memory_tool(self.ctx.cfg.memory.as_deref(), "remember", &f, &self.root.display().to_string());
+            self.event("remember", &f, ok, &summary);
+        }
+        true
     }
     /// What they said that it never read, now that the job is over (what is
     /// sent from here on comes back to the sender).
@@ -825,7 +867,7 @@ impl<'a> LeadRun<'a> {
             }
             return Err(ran.join("\n\n"));
         }
-        if let Some(why) = self.unseen(fb).or_else(|| self.not_used(&summary)).or_else(|| self.doubtful(&summary, fb)) {
+        if let Some(why) = self.word_for_word().or_else(|| self.unseen(fb)).or_else(|| self.not_used(&summary)).or_else(|| self.doubtful(&summary, fb)) {
             return Err(why);
         }
         let mut g = self.gate.lock().unwrap();
@@ -1016,6 +1058,12 @@ impl<'a> LeadRun<'a> {
             self.gate.lock().unwrap().pause();
             return Ok(Outcome::Paused { gaps });
         }
+        if did {
+            if let Some(w) = self.word_for_word() {
+                self.looked = true;
+                return Err(w);
+            }
+        }
         if did && !self.looked {
             self.looked = true; // asked once
             return Err("[before you finish: nothing has looked at the result since your last change. Go through the user's request \
@@ -1036,6 +1084,16 @@ impl<'a> LeadRun<'a> {
         let _ = g.review(self.id, Role::Lead, Verdict::Accepted, "looked at after the last change");
         g.phase = chuck_core::Phase::Done;
         Ok(Outcome::Done { summary: summary.to_string() })
+    }
+
+    /// Before it is done: is it what they said, every piece of it? Asked once, and again when they said more.
+    fn word_for_word(&mut self) -> Option<String> {
+        if self.held_to || !self.ctx.cfg.prove { return None }
+        let ask = self.gate.lock().unwrap().ask.clone();
+        let words: Vec<&str> = std::iter::once(ask.as_str()).chain(self.words.iter().map(String::as_str)).collect();
+        let q = self.order.as_ref()?.held_against(&words)?;
+        self.held_to = true;
+        Some(q)
     }
 
     /// The job as it stands, for carrying on later.
@@ -1211,13 +1269,23 @@ impl<'a> LeadRun<'a> {
             }
         }
         let room = crate::agent::room(ctx, &model);
+        // what they asked for, piece by piece, before anything is done
+        if self.resume.is_none() && !self.planning {
+            let ask = self.gate.lock().unwrap().ask.clone();
+            let before: Vec<String> = history.iter().rev().take(4).rev().map(|(user, t)| format!("{}: {}", if *user { "User" } else { "Chuck" }, clip(t, 900))).collect();
+            self.order = crate::front::read(ctx, self.id, &ask, &format!("{memory}\n{}", before.join("\n")));
+        }
+        let waits = self.order.as_ref().is_some_and(crate::order::Order::waits);
         let with_skill = shelf.started(first, room / 3).or_else(|| {
+            // (a how-to for something that isn't to be done yet only leads into it)
+            if waits { return None }
             let of = self.how_tos(&shelf, first, room).or_else(|| shelf.gone_on(first, history).map(|k| format!("[What this conversation was about has a \
                 how-to, `{}`: ```skill {}``` if this goes on with it]", k.name, k.name)))?;
             Some(format!("{first}\n\n{of}"))
         });
         let given = self.given(&said_first);
-        let first = &format!("{}{}{}", with_skill.as_deref().unwrap_or(first), given.map(|g| format!("\n\n{g}")).unwrap_or_default(), self.programs.still());
+        let pieces = self.order.as_ref().map(|o| format!("\n\n{}", o.note())).unwrap_or_default();
+        let first = &format!("{}{pieces}{}{}", with_skill.as_deref().unwrap_or(first), given.map(|g| format!("\n\n{g}")).unwrap_or_default(), self.programs.still());
         let mut convo = Convo::with_history(&system, history, first);
         if let Some(r) = self.resume.take() {
             // carry on where it stopped: same conversation, criteria, evidence and starting checkpoint
@@ -1345,7 +1413,16 @@ impl<'a> LeadRun<'a> {
                 wrong_from = convo.last_words();
             }
             let mut reply = chuck_tools::refang(&reply);
-            let said = chuck_tools::prose(&reply, LEAD_TAGS);
+            // what is only to be remembered isn't begun: it can't be
+            let mut barred = None;
+            if let Some((left, out)) = self.order.as_ref().and_then(|o| o.bars(&reply)) {
+                (reply, self.barred) = (left, self.barred + 1);
+                crate::snag(&ctx.events, self.id, "lead", "began what was to wait", &clip(&out.join("; "), 200));
+                barred = Some(format!("[NOT RUN: `{}`. They asked you to REMEMBER this, not to do it: “{}”. Nothing of it is to be begun now. Keep it with ```remember```, if that isn't done, \
+                    say in one short sentence that you will do it when they ask, and stop there]", clip(&out.join("`, `"), 300), clip(&self.gate.lock().unwrap().ask, 600)));
+            }
+            // (nobody hears "let me play it" when it isn't going to be played)
+            let said = if barred.is_some() { String::new() } else { chuck_tools::prose(&reply, LEAD_TAGS) };
             // an answer with nothing to run in it is said once it stands: one that has to be put right first never was
             let mut unsaid = !said.trim().is_empty();
             if unsaid && (!chuck_tools::file_blocks(&reply).is_empty() || !chuck_tools::tool_blocks(&reply, LEAD_TAGS).is_empty()) {
@@ -1540,7 +1617,23 @@ impl<'a> LeadRun<'a> {
             // what Chuck itself says to it stands outside the results
             let mut notes: Vec<String> = Vec::new();
             let mut gave_up: Option<String> = None;
-            if r.acted() {
+            self.kept_it |= r.actions.iter().any(|a| a.starts_with("remember ")) && fb.iter().any(|f| f.starts_with("[remember: ") && !f.contains("no long-term"));
+            if self.order.as_ref().is_some_and(crate::order::Order::waits) {
+                // it is kept, and that was all: the end, with what it said to it. (One that goes on beginning things is ended, too)
+                let only_kept = barred.is_none() && !r.malformed && r.lead_calls.is_empty() && r.actions.iter().all(|a| a.starts_with("remember ") || a.starts_with("forget "));
+                if only_kept && !said.trim().is_empty() || self.barred > 2 {
+                    if let Some(o) = self.order.clone().filter(|_| !self.kept_it) { self.keeps(&o); }
+                    let text = if said.trim().is_empty() || self.barred > 2 { "Noted. I'll do that when you ask, not before.".to_string() } else { said.trim().to_string() };
+                    if unsaid || self.barred > 2 { self.tell_last(&text) }
+                    return match self.goes_on() {
+                        Some(more) => { convo.user(&more); continue }
+                        None => Outcome::Answered { text },
+                    };
+                }
+            }
+            if let Some(b) = barred {
+                notes.push(b);
+            } else if r.acted() {
                 nudged = 0; // it works again: a later announcement gets its nudge too
                 gate_nudged = false;
                 wrong = 0;
@@ -1594,7 +1687,7 @@ impl<'a> LeadRun<'a> {
                         }
                         Some(more) => notes.push(more),
                     }
-                } else if promised(&said) && nudged < 3 && !self.scheduled {
+                } else if promised(&said) && !crate::order::for_later(&said) && nudged < 3 && !self.scheduled {
                     // "Let me look at the project first." with no tool: not an answer — don't stop there
                     nudged += 1;
                     if nudged == 3 {
@@ -1602,7 +1695,7 @@ impl<'a> LeadRun<'a> {
                     }
                     notes.push("[you said what you'd do next but used no tool, so nothing happened. Do it now with the \
                         tools — without repeating what you already said (the user has read it). If that reply was \
-                        your whole answer, say so in one line.]".into());
+                        your whole answer, or they never asked for this to be done now, do nothing and say so in one line.]".into());
                 } else if verified {
                     // finished and said so in prose, every criterion verified since the last change: that is its
                     // ```done``` (the gate still judges it) — never a finished job paused

@@ -10,6 +10,8 @@ pub mod browse;
 pub mod command;
 pub mod daemon;
 pub mod events;
+pub mod front;
+pub mod order;
 pub mod exec;
 pub mod extras;
 pub mod facts;
@@ -157,6 +159,8 @@ pub struct RuntimeConfig {
     pub find_cause: bool,
     /// The how-to a job is plainly about is put before it without its asking (see [`skills`]).
     pub skills_auto: bool,
+    /// What the user says is read piece by piece before anything is done, where it calls for that (see [`order`]).
+    pub read_orders: bool,
     /// Where new packages are asked about (None: PyPI, npm, crates.io and RubyGems themselves; see [`guard`]).
     pub registry: Option<String>,
 }
@@ -231,6 +235,7 @@ impl Default for RuntimeConfig {
             prove: false,
             find_cause: false,
             skills_auto: false,
+            read_orders: false,
             registry: None,
         }
     }
@@ -272,7 +277,8 @@ const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so t
     tables, lines across, links, footnotes or sources, unless they ask for them. Only what has to be copied letter by letter, a command or some code, goes into a \
     block of code: that is shown, not read out, so say what it does. \
     With something to do, you are on the phone while you do it: say in one short sentence what you are at when it begins and when something worth hearing comes up (\"It's a five letter word, \
-    I'll begin with crane.\"), in the same reply as the calls that do it. They hear it at once and may talk to you meanwhile. Don't tell each click.)";
+    I'll begin with crane.\"), in the same reply as the calls that do it. They hear it at once and may talk to you meanwhile. Don't tell each click. \
+    What they say while you work is answered for you, and comes to you with what they were told: take it into the work, exactly as they said it, and don't answer it a second time.)";
 
 impl Job {
     pub fn new(ask: impl Into<String>, folder: impl AsRef<Path>) -> Job {

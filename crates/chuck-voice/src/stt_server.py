@@ -13,7 +13,9 @@ megabytes.
 Then, per command line on stdin:
 
     {"cmd": "listen", "recorders": [[argv...], ...], "max_wait": 8, "max_len": 120}
+    {"cmd": "listen", "stay": true, ...}     a call: the microphone stays open from one sentence to the next, until "cancel"
     {"cmd": "finish"}                        that was all: write down what was said up to now
+    {"cmd": "drop"}                          that was nobody (the loudspeaker): forget what was said up to now, and go on
     {"cmd": "cancel"}
 
 "listen" starts a recorder (raw 16 kHz mono s16 on its stdout) and runs the
@@ -217,7 +219,7 @@ class Orders:
     """What is asked, as it comes in."""
 
     def __init__(self):
-        self.listens, self.cancel, self.finish = queue.Queue(), threading.Event(), threading.Event()
+        self.listens, self.cancel, self.finish, self.drop = queue.Queue(), threading.Event(), threading.Event(), threading.Event()
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -229,11 +231,14 @@ class Orders:
             if c.get("cmd") == "listen":
                 self.cancel.clear()
                 self.finish.clear()
+                self.drop.clear()
                 self.listens.put(c)
             elif c.get("cmd") == "cancel":
                 self.cancel.set()
             elif c.get("cmd") == "finish":
                 self.finish.set()
+            elif c.get("cmd") == "drop":
+                self.drop.set()
         self.cancel.set()
         self.listens.put(None)
 
@@ -287,7 +292,9 @@ def listen_on(mic, c, ear, orders, announce=None):
     """One recorder -> None, or why it gave no sound."""
     t0 = time.monotonic()
     so, np, cfg = ear.tools()                 # (it records meanwhile)
-    vad, window = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=60), cfg.silero_vad.window_size
+    ears = lambda: so.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)      # noqa: E731
+    vad, window = ears(), cfg.silero_vad.window_size
+    stay = bool(c.get("stay"))
     max_wait, max_len = float(c.get("max_wait", 8)), float(c.get("max_len", 120))
     got = 0                                   # bytes that came in
     at = since = 0                            # samples looked at, and from which on we wait for a word
@@ -311,31 +318,58 @@ def listen_on(mic, c, ear, orders, announce=None):
             if text:
                 parts.append(text)
 
+    def anew(tail=None):
+        """Nothing was said yet. `tail`: the last moment of sound, which may be the beginning of something."""
+        nonlocal vad, at, since, buf, now, parts, first, ended, look, seen
+        # (a new one: it counts from here on)
+        vad = ears()
+        at = since = ended = look = 0
+        now, parts, first, seen = None, [], None, ""
+        before.clear()
+        if tail is not None:
+            buf = np.concatenate([tail, buf])
+
     def over():
+        """-> it goes on (a call)."""
         vad.flush()
         written()
         if parts:
             emit(event="final", text=joined(parts))
-        else:
+        elif not stay:
             emit(event="nothing")
+        if stay:
+            anew()
+            emit(event="listening")
+        return stay
 
     while True:
         if orders.cancel.is_set():
             emit(event="cancelled")
             return None
+        if orders.drop.is_set():
+            orders.drop.clear()
+            if first is not None:
+                anew(np.concatenate(now)[-int(RATE * 0.4):] if now else None)
         if orders.finish.is_set():
-            return over()
+            orders.finish.clear()
+            if not over():
+                return None
         try:
             data = mic.sound.get(timeout=0.1)
         except queue.Empty:
             if got < MIN_AUDIO and time.monotonic() - t0 > min(NO_AUDIO_AFTER, max_wait):
                 return f"gave no audio in {min(NO_AUDIO_AFTER, max_wait):.0f} s"
-            if first is None and time.monotonic() - t0 > max_wait:
-                return over()
+            if first is None and time.monotonic() - t0 > max_wait and not over():
+                return None
             continue
         if not data:
             # the recorder ended (a file being replayed, or a closed device): whatever was said up to now is it
-            return mic.why() if got < MIN_AUDIO else over()
+            if got < MIN_AUDIO:
+                return mic.why()
+            over()
+            if stay:
+                emit(event="cancelled")
+            return None
         if got < MIN_AUDIO <= got + len(data) and announce:
             emit(event="recorder", argv=announce)
         got += len(data)
@@ -368,7 +402,8 @@ def listen_on(mic, c, ear, orders, announce=None):
                 emit(event="partial", text=joined(parts + [text]))
         if first is None:
             if (at - since) / RATE > max_wait:
-                return over()
+                if not over():
+                    return None
         elif not speaking:
             quiet = (at - ended) / RATE
             if not parts:
@@ -377,9 +412,11 @@ def listen_on(mic, c, ear, orders, announce=None):
                     first, since = None, at
                     emit(event="listening")
             elif quiet >= patience(joined(parts)):
-                return over()
+                if not over():
+                    return None
         elif (at - first) / RATE > max_len:
-            return over()
+            if not over():
+                return None
 
 
 if __name__ == "__main__":

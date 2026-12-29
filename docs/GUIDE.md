@@ -29,6 +29,9 @@ Everything Chuck can do, and how. New here? The [README](../README.md) is the sh
 
 ## How it works on a job
 
+**It does what you say, and only that.** Your words are taken piece by piece: what to do now, what to remember, what to do only when you ask, how you want it, and what you don't want.
+"Remember which site Wordle is on, and play it there when I ask" is kept, and nothing is begun. Before a job is called done, it is held against what you said.
+
 1. **You ask.** Type it, say it (Ctrl+M), talk it through hands-free (Ctrl+T), paste a screenshot or drop files on the box.
 2. **It works.** Every step appears as it happens, in plain words, and a running command shows what it prints.
    Add something at any time, and Chuck reads it at its next step.
@@ -142,7 +145,7 @@ doctor` names the one line for it. Until then "asks first" goes on without those
 | **Skills** | 238 how-tos built in, used by themselves, and as many more as you like: see below |
 | **Memory** | facts you want kept, and earlier conversations it can look things up in |
 | **Later** | reminders, watchers ("when the disk is above 90%", "when a service fails", "when the battery is low") and jobs on a schedule: every weekday, every second Friday, on the 1st of the month. Say the time as you would to a person: "in 2 weeks at 9", "friday at 3pm", "christmas eve at 18:00" |
-| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): you talk, it works, tells you what it is at and hears you all the while. Sources, addresses and code stay on the screen. All on your machine |
+| **Voice** | it reads replies aloud, in the language they are in (about thirty), and listens in as many; hands-free if you like (Ctrl+T): the microphone is open from the first word to the last. Ask how far it is and you hear it at once, while a long command still runs; change your mind and the work hears of it; start talking and it stops speaking. "Stop" while it speaks makes it quiet, "stop" while it works ends the work. Sources, addresses and code stay on the screen. All on your machine |
 | **Your services** | Notion, Todoist, Canva, GitLab, Stripe and whatever else has a tool server (MCP): see [below](#tool-servers) |
 
 <img src="../assets/screenshots/browser.png" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it working, with a picture of the page" width="100%">

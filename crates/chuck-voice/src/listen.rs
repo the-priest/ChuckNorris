@@ -186,6 +186,8 @@ struct Inner {
     started: u64,
     /// Where the current listen's events go.
     to: Option<Sender<Heard>>,
+    /// It goes on after each sentence, until it is cancelled.
+    stays: bool,
     busy: bool,
     /// The recorder that worked last time: tried first.
     good: Option<Vec<String>>,
@@ -275,7 +277,9 @@ impl Ears {
                     "error" => Heard::Error(text("error")),
                     _ => continue,
                 };
-                let end = matches!(heard, Heard::Final(_) | Heard::Nothing | Heard::Cancelled | Heard::Error(_));
+                let end = if i.stays { matches!(heard, Heard::Cancelled | Heard::Error(_)) } else { matches!(heard, Heard::Final(_) | Heard::Nothing | Heard::Cancelled | Heard::Error(_)) };
+                // (one that is listened to all the time is in use)
+                if let Some(s) = i.server.as_mut() { s.used = Instant::now(); }
                 if let Some(to) = &i.to {
                     let _ = to.send(heard);
                 }
@@ -314,12 +318,30 @@ impl Ears {
 
     /// Listen for one utterance; events go to `to`. Returns at once.
     pub fn listen(&self, to: Sender<Heard>, ear: &Ear, custom_mic: &str, max_wait: f64, max_len: f64) {
+        self.listen_for(to, ear, custom_mic, max_wait, max_len, false);
+    }
+
+    /// Listen until it is cancelled, one sentence after the other: a call. The microphone is never closed in between.
+    pub fn stay(&self, to: Sender<Heard>, ear: &Ear, custom_mic: &str, max_len: f64) {
+        self.listen_for(to, ear, custom_mic, 600.0, max_len, true);
+    }
+
+    /// What was heard up to now was the loudspeaker: forget it, and go on.
+    pub fn forget(&self) {
+        let mut i = self.inner.lock().unwrap();
+        if i.busy {
+            i.tell(&json!({"cmd": "drop"}));
+        }
+    }
+
+    fn listen_for(&self, to: Sender<Heard>, ear: &Ear, custom_mic: &str, max_wait: f64, max_len: f64, stay: bool) {
         {
             let mut i = self.inner.lock().unwrap();
             if i.busy {
                 return;
             }
             i.busy = true;
+            i.stays = stay;
             i.to = Some(to.clone());
         }
         let (me, ear, custom) = (self.clone(), ear.clone(), custom_mic.to_string());
@@ -344,7 +366,7 @@ impl Ears {
                 chain.retain(|a| *a != g);
                 chain.insert(0, g);
             }
-            let msg = json!({"cmd": "listen", "recorders": chain, "max_wait": max_wait, "max_len": max_len});
+            let msg = json!({"cmd": "listen", "recorders": chain, "max_wait": max_wait, "max_len": max_len, "stay": stay});
             if !i.tell(&msg) {
                 drop(i);
                 fail("the listener stopped".into());

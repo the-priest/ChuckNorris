@@ -561,7 +561,7 @@ pub fn within_limits(ctx: &Ctx, id: AgentId) -> Result<(), String> {
 /// What a call cost, wherever it counts: the job, the day and month, the window.
 /// What it cost. A model on a machine of the user's own costs nothing, whatever its name costs elsewhere. One without a
 /// known price is counted as [`chuck_model::UNKNOWN`], and that is said once: or no spending limit would ever hold it.
-fn dollars(ctx: &Ctx, id: AgentId, base: &str, usage: &Usage, model: &str) -> f64 {
+pub(crate) fn dollars(ctx: &Ctx, id: AgentId, base: &str, usage: &Usage, model: &str) -> f64 {
     static SAID: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
     if !base.is_empty() && chuck_model::is_near(base) {
         return 0.0;

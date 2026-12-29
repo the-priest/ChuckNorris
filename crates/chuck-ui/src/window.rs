@@ -139,7 +139,7 @@ struct Ai {
 }
 
 /// A job got under way: its kernel, and what the user should hear first.
-type Begun = Result<(Arc<Kernel>, Vec<String>), String>;
+type Begun = Result<(Arc<Kernel>, Vec<String>, chuck_runtime::front::Front), String>;
 
 struct Running {
     stop: Arc<AtomicBool>,
@@ -152,6 +152,9 @@ struct Running {
     /// job's own thread: the window never waits for the network.
     begun: Receiver<Begun>,
     kernel: Option<Arc<Kernel>>,
+    /// The one who talks with you while it works, and what he sees of the work.
+    front: Option<chuck_runtime::front::Front>,
+    live: chuck_runtime::front::Live,
     done: Receiver<JobReport>,
     started: Instant,
     /// It only plans.
@@ -1242,6 +1245,11 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             }
             return st.save();
         }
+        // (on a call he answers while he works, and passes on what the work has to know)
+        if shown.is_empty() && !there && aloud::while_it_works(st, shared, &said) {
+            st.add(Entry::Steer { text });
+            return st.save();
+        }
         if let Some(r) = &mut st.running {
             if let Err(e) = r.steer.send(said) {
                 r.late.push(e.0); // (it was over in that moment: the next thing to do)
@@ -1379,13 +1387,14 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         };
         let cfg = chuck_runtime::RuntimeConfig { mcp: Some(mcp), lsp: Some(lsp), memory: Some(memory), ..cfg };
         let rt = Runtime::new(model, cfg, Events(Some(tx)));
-        let _ = btx.send(Ok((rt.kernel.clone(), notes)));
+        let front = chuck_runtime::front::Front::new(rt.kernel.clone(), rt.model.clone(), rt.cfg.clone());
+        let _ = btx.send(Ok((rt.kernel.clone(), notes, front)));
         let _ = dtx.send(rt.run(job));
     }).expect("start the job thread");
     st.saved.history.push(("user".into(), text));
     st.saved.works(true);
     st.unsaved = true;
-    st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, done: drx, started: Instant::now(), plans });
+    st.running = Some(Running { stop, answers: atx, steer: stx, late: Vec::new(), events: rx, begun: brx, kernel: None, front: None, live: Default::default(), done: drx, started: Instant::now(), plans });
     st.set_running(true);
     st.show_panel();
     st.save();
@@ -1402,8 +1411,8 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
 fn pump(st: &mut State, shared: &Shared) -> bool {
     let Some(run) = &mut st.running else { return false };
     match run.begun.try_recv() {
-        Ok(Ok((kernel, notes))) => {
-            run.kernel = Some(kernel);
+        Ok(Ok((kernel, notes, front))) => {
+            (run.kernel, run.front) = (Some(kernel), Some(front));
             for n in notes {
                 st.say("warn", n);
             }
@@ -1426,6 +1435,7 @@ fn pump(st: &mut State, shared: &Shared) -> bool {
     if report.is_some() {
         events.extend(run.events.try_iter());
     }
+    if let Some(r) = &mut st.running { events.iter().for_each(|e| r.live.hears(e)) }
     // words that were already overtaken needn't be drawn (that they went away has to be seen to)
     let last = events.iter().rposition(|e| matches!(e, Event::Typing { .. }));
     for (i, e) in events.into_iter().enumerate() {

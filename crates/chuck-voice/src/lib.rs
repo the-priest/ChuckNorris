@@ -5,6 +5,7 @@
 //! leaves the machine.
 
 mod cited;
+pub mod echo;
 pub mod clean;
 pub mod hear;
 pub mod install;

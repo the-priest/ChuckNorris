@@ -99,7 +99,7 @@ Finds its way by meaning, knows your language servers, renames everywhere, appli
 <td valign="top">
 <img src="docs/readme/voice.svg" width="40" alt=""><br>
 <b>Talk, listen and record</b><br>
-Hands-free: you speak, it works, tells you what it's doing, and hears you all the while. It records your screen, turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
+Hands-free: you speak, it works, and you can talk to it all the while. It answers at once, and stops speaking when you start. It records your screen, turns a book into an audiobook with chapters, a text into a podcast with two voices, and dubs a film from its subtitles. It writes down a meeting with who said what, and makes subtitles.
 <br><sub><i>"Turn this book into an audiobook."</i></sub>
 </td>
 <td valign="top">
@@ -239,7 +239,8 @@ Free and open source. No account, no ads, no telemetry. Your voice is heard and 
 
 ### Small things that help
 
-- **Talk to it while it works.** *"No, the other one."* It takes that in at once, by voice or typed.
+- **It does what you say.** *"Remember which site Wordle is on, and play it there when I ask"* is remembered, and nothing starts until you ask.
+- **Talk to it while it works.** *"How far are you?"* gets an answer right away, while the work goes on. *"Make it blue instead"* reaches the work.
 - **Several jobs at once.** Ctrl+N starts the next. Each has its own stop button and its own undo.
 - **Name a file with `@`** and it's read before the first word: *"Why does @report.xlsx not add up?"*
 - **Paste a screenshot** and ask what's wrong with it.
