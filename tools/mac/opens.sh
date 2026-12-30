@@ -18,6 +18,8 @@ sleep 4
 screencapture -x seen/desktop.png || true
 "$c" mac-windows | tee seen/windows.txt
 kill $p; wait $p 2>/dev/null || true
+# (and into the log, for whoever can't get at the pictures)
+sips -Z "${WIDE:-1100}" -s format jpeg -s formatOptions 55 seen/desktop.png --out seen/desktop.jpg >/dev/null 2>&1 && { echo "PICTURE desktop"; base64 -b 180 -i seen/desktop.jpg; echo "PICTURE END"; } || true
 cat seen/said.txt
 [ "$n" -gt 0 ] || { echo "no window of Chuck's came"; exit 1; }
 if grep -E "CRITICAL|Library not loaded|couldn't|panicked" seen/said.txt; then echo "it complains"; exit 1; fi

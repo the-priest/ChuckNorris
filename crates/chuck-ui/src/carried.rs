@@ -67,7 +67,7 @@ fn in_an_app(lib: &std::path::Path) -> Option<Vec<(&'static str, Option<OsString
     if std::fs::read_to_string(&at).ok().as_deref() != Some(&cache) { std::fs::write(&at, cache).ok()?; }
     let share = lib.parent()?.join("Resources/share");
     Some(vec![("GDK_PIXBUF_MODULE_FILE", Some(at.into())), ("GSETTINGS_SCHEMA_DIR", Some(lib.join("schemas").into())), ("GTK_EXE_PREFIX", Some(none.clone().into())),
-        ("GTK_DATA_PREFIX", Some(share.parent()?.into())), ("XDG_DATA_DIRS", Some(share.into())), ("GIO_MODULE_DIR", Some(none.into())), ("GIO_EXTRA_MODULES", None), ("GTK_MODULES", None), ("GTK_PATH", None)])
+        ("GTK_DATA_PREFIX", Some(share.parent()?.into())), ("XDG_DATA_DIRS", Some(share.into())), ("GIO_MODULE_DIR", Some(none.into())), ("GIO_EXTRA_MODULES", None), ("GTK_MODULES", None), ("GTK_PATH", None), ("FONTCONFIG_FILE", Some(lib.join("fonts.conf").into()))])
 }
 
 fn put(k: &str, v: Option<OsString>) -> Option<OsString> {

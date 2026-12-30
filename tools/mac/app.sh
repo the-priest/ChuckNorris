@@ -54,6 +54,12 @@ for i in Adwaita hicolor; do for b in "$brew" "$tools"; do [ -d "$b/share/icons/
 # (gtksourceview and the like bring share folders of their own)
 for d in gtksourceview-5 gtk-4.0; do [ ! -d "$brew/share/$d" ] || cp -RL "$brew/share/$d" "$out/Contents/Resources/share/"; done
 
+cat > "$lib/fonts.conf" <<'F'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><dir>/System/Library/Fonts</dir><dir>/Library/Fonts</dir><dir>~/Library/Fonts</dir><cachedir prefix="xdg">chuck/fonts</cachedir></fontconfig>
+F
+
 # ── what macOS wants to know of it ──
 set="$(mktemp -d)/Chuck.iconset"; mkdir "$set"
 for s in 16 32 128 256 512; do
