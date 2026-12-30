@@ -22,7 +22,12 @@ env:
 
 jobs:
   window:
-    runs-on: macos-15
+    # (whichever is free: macOS 14, 15 and 26, and one with an Intel processor)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-14, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -32,8 +37,9 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: mac-window-${{ github.sha }}
-          restore-keys: mac-window-
+          key: mac-window-${{ matrix.os }}-${{ github.sha }}
+          restore-keys: |
+            mac-window-${{ matrix.os }}-
       - run: brew install gtk4 libadwaita pkgconf
       - name: It is built
         run: cargo build --locked -p chuck
@@ -76,7 +82,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: mac-window-${{ github.sha }}
+          key: mac-window-${{ matrix.os }}-${{ github.sha }}
       - name: It opens
         if: ${{ !cancelled() }}
         run: |
@@ -94,5 +100,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.os }}
           path: shots
