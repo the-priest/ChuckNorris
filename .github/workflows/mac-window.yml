@@ -1,0 +1,55 @@
+# Chuck's window on a Mac: built, opened, and looked at.
+name: mac-window
+
+on:
+  push:
+    branches: [chuck-on-mac]
+    paths: ['crates/**', 'Cargo.*', '.github/workflows/mac-window.yml', 'tools/mac/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-window
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  window:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-window-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-window-
+      - run: brew install gtk4 libadwaita pkgconf
+      - name: It is built
+        run: cargo build --locked -p chuck
+      - name: A program that is to stay open does
+        run: cargo test --locked -p chuck-runtime --lib what_is_opened_stays
+      - name: Its eyes and hands
+        run: cargo test --locked -p chuck-mac -- --nocapture --test-threads 1; cargo test --locked -p chuck-device --lib mac
+      - name: It opens
+        run: |
+          mkdir -p shots
+          target/debug/chuck version
+          (target/debug/chuck > shots/out.txt 2>&1 & echo $! > pid); sleep 12
+          kill -0 "$(cat pid)" && echo "it is up" || { cat shots/out.txt; exit 1; }
+          screencapture -x shots/desktop.png || true
+          kill "$(cat pid)"; cat shots/out.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: shots
+          path: shots

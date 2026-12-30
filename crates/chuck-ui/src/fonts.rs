@@ -20,6 +20,9 @@ pub fn bring() {
     if put(&dir).is_err() {
         return;
     }
+    // (a Mac draws letters with fonts of its own way: they are told to that)
+    #[cfg(target_os = "macos")]
+    for (name, _) in FILES { chuck_mac::font(&dir.join(name)); }
     let Ok(at) = CString::new(dir.as_os_str().as_bytes()) else { return };
     // (fontconfig is there with every GTK; asked for by name, it is nothing more to have when Chuck is built)
     unsafe {

@@ -40,6 +40,12 @@ fn battery(dir: &std::path::Path) -> Option<(f64, bool)> {
     chuck_daemon::battery(dir).map(|(full, charging)| (full / 100.0, charging))
 }
 
+#[cfg(target_os = "macos")]
+pub fn read() -> Signs {
+    Signs { disk: disk(&chuck_sandbox::jail::home()), memory: chuck_mac::memory(), battery: chuck_mac::battery() }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn read() -> Signs {
     Signs { disk: disk(&chuck_sandbox::jail::home()),
             memory: std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| memory(&m)),

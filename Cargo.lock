@@ -234,6 +234,7 @@ name = "chuck-device"
 version = "19.42.2"
 dependencies = [
  "chuck-daemon",
+ "chuck-mac",
  "chuck-office",
  "chuck-sandbox",
  "chuck-store",
@@ -391,6 +392,7 @@ dependencies = [
  "chuck-core",
  "chuck-daemon",
  "chuck-device",
+ "chuck-mac",
  "chuck-mcp",
  "chuck-model",
  "chuck-runtime",

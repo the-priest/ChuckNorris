@@ -20,3 +20,6 @@ x11rb = { version = "0.14.0", default-features = false, features = ["xtest", "da
 
 [dev-dependencies]
 x11rb = { version = "0.14.0", default-features = false, features = ["present", "dri3"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+chuck-mac = { version = "19.42.2", path = "../chuck-mac" }

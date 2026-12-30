@@ -131,6 +131,12 @@ pub struct Saved {
 
 /// A window, by the process it is: its number, and when it began (the number
 /// is another's some day). None: there is no such process.
+#[cfg(target_os = "macos")]
+fn window_of(pid: u32) -> Option<String> {
+    Some(format!("{pid}-{}", chuck_mac::began(pid as i32)?))
+}
+
+#[cfg(not(target_os = "macos"))]
 fn window_of(pid: u32) -> Option<String> {
     let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
     let stat = String::from_utf8_lossy(&stat);

@@ -168,7 +168,7 @@ pub fn kept(cmd: &str, behind: bool) -> Option<String> {
     if !(0..all.len()).any(stays) {
         return None;
     }
-    let mut out = OPEN.to_string();
+    let mut out = opener();
     for (i, p) in all.iter().enumerate() {
         if !stays(i) {
             out.push_str(&cmd[p.at..p.at + p.text.len() + p.end.len()]);
@@ -211,10 +211,14 @@ pub fn puts_a_service_up(cmd: &str, root: &std::path::Path) -> bool {
     goes_on(cmd, &at, 2)
 }
 
+/// (a Mac has no `setsid`: without it nothing began, and he said that it stays open. Its perl does the same)
+fn opener() -> String {
+    if cfg!(target_os = "macos") { OPEN.replace("setsid ", "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' ") } else { OPEN.to_string() }
+}
+
 /// One program for the user, started so that it stays.
 pub fn stays(cmd: &str) -> String {
-    // (a Mac has no `setsid`: without it nothing began, and he said that it stays open. Its perl does the same)
-    let open = if cfg!(target_os = "macos") { OPEN.replace("setsid ", "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' ") } else { OPEN.to_string() };
+    let open = opener();
     format!("{open}__open '{}'", cmd.replace('\'', r"'\''"))
 }
 
@@ -298,7 +302,7 @@ mod tests {
 
     #[test]
     fn only_the_window_is_taken_out_of_a_script() {
-        let k = |c: &str| kept(c, false).map(|s| s.replace(OPEN, ""));
+        let k = |c: &str| kept(c, false).map(|s| s.replace(&opener(), ""));
         assert_eq!(k("cd ~/x && mousepad 'a b.txt' >/dev/null 2>&1 &\nsleep 2; echo \"a; vlc &\"").unwrap(), "cd ~/x &&{ __open 'mousepad '\\''a b.txt'\\'''; }\n\nsleep 2; echo \"a; vlc &\"");
         assert_eq!(k("F=a.pdf\nxdg-open \"$F\"").unwrap(), "F=a.pdf\n{ export F; __open 'xdg-open \"$F\"'; }");
         for c in ["cat > run.sh <<'E'\nmousepad x &\nE", "firefox x | cat", "mousepad a.txt; rm a.txt", "echo 'open it with: mousepad &'", "ls # mousepad &", "npm run dev &", "firefox --version"] {

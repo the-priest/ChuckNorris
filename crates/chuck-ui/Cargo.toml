@@ -228,3 +228,6 @@ harness = false
 [[test]]
 name = "promises"
 harness = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+chuck-mac = { version = "19.42.2", path = "../chuck-mac" }

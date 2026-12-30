@@ -6,6 +6,8 @@ pub mod bus;
 pub mod keys;
 pub mod kwin;
 pub mod lane;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod play;
 pub mod portal;
 pub mod probe;
@@ -133,10 +135,13 @@ fn open_for<T>(look: bool, f: impl Fn(&mut Desk) -> Result<T, String>) -> Result
 }
 
 #[allow(clippy::large_enum_variant)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 enum Kind {
     X11(x11::X11),
     Kwin(kwin::Kwin),
     Portal(portal::Portal),
+    #[cfg(target_os = "macos")]
+    Mac(mac::Mac),
 }
 
 pub struct Desk {
@@ -149,6 +154,12 @@ impl Desk {
         Desk::own_for(false)
     }
 
+    #[cfg(target_os = "macos")]
+    fn own_for(_: bool) -> Result<Desk, String> {
+        Ok(Desk { kind: Kind::Mac(mac::Mac::open()?) })
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn own_for(look: bool) -> Result<Desk, String> {
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
         if kwin::here() {
@@ -180,6 +191,8 @@ impl Desk {
             Kind::X11(x) => x.windows(),
             Kind::Kwin(k) => k.windows(),
             Kind::Portal(_) => Err("this desktop doesn't tell which windows there are".into()),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => Ok(m.windows()),
         }
     }
 
@@ -227,6 +240,20 @@ impl Desk {
                 }
             },
             Kind::Portal(_) => Err("this desktop shows its pictures through another program".into()),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => match window {
+                Some(w) => {
+                    if w.minimized { m.focus(&w.id); std::thread::sleep(Duration::from_millis(500)); }
+                    let d = m.window(&w)?;
+                    let k = f64::from(w.w) / f64::from(d.w.max(1));
+                    Ok((d, View { x: f64::from(w.x), y: f64::from(w.y), k, window: Some(w), there: vec![] }))
+                }
+                None => {
+                    let (d, s) = (m.whole()?, m.screen());
+                    let k = s.w / f64::from(d.w.max(1));
+                    Ok((d, View { x: s.x, y: s.y, k, window: None, there: vec![] }))
+                }
+            },
         }
     }
 
@@ -240,6 +267,8 @@ impl Desk {
             Kind::X11(x) => x.focus(&w.id)?,
             Kind::Kwin(k) => k.focus(&w.id)?,
             Kind::Portal(_) => {}
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.focus(&w.id),
         }
         let t0 = Instant::now();
         loop {
@@ -258,6 +287,14 @@ impl Desk {
     /// (on a stage: a new window has the keyboard)
     /// The colours at these points of the desktop, now: a millisecond, where a whole picture takes many.
     pub fn spots(&mut self, at: &[(f64, f64)]) -> Result<Vec<[u8; 3]>, String> {
+        #[cfg(target_os = "macos")]
+        if let (Kind::Mac(m), Some(_)) = (&mut self.kind, at.get(1)) {
+            let of = |f: fn(f64, f64) -> f64, p: fn(&(f64, f64)) -> f64| at.iter().map(p).reduce(f).unwrap_or(0.0).round() as i32;
+            let (x0, y0, x1, y1) = (of(f64::min, |p| p.0) - 2, of(f64::min, |p| p.1) - 2, of(f64::max, |p| p.0) + 3, of(f64::max, |p| p.1) + 3);
+            let d = m.part(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)?;
+            let s = f64::from(d.w) / f64::from(x1 - x0);
+            return Ok(at.iter().map(|p| d.around((p.0 - f64::from(x0)) * s, (p.1 - f64::from(y0)) * s)).collect());
+        }
         // (KWin takes its time for each picture, however small: one that holds them all)
         if let (Kind::Kwin(k), Some(_)) = (&mut self.kind, at.get(1)) {
             let of = |f: fn(f64, f64) -> f64, p: fn(&(f64, f64)) -> f64| at.iter().map(p).reduce(f).unwrap_or(0.0).round() as i32;
@@ -268,7 +305,9 @@ impl Desk {
         }
         at.iter().map(|(x, y)| {
             let (x, y) = (x.round() as i32 - 2, y.round() as i32 - 2);
-            Ok(match &mut self.kind { Kind::X11(d) => d.picture(Some((x, y, 5, 5)))?, Kind::Kwin(k) => k.part(x, y, 5, 5)?, Kind::Portal(_) => return Err(BLIND.into()) }.mean())
+            Ok(match &mut self.kind { Kind::X11(d) => d.picture(Some((x, y, 5, 5)))?, Kind::Kwin(k) => k.part(x, y, 5, 5)?, Kind::Portal(_) => return Err(BLIND.into()),
+                #[cfg(target_os = "macos")]
+                Kind::Mac(m) => m.part(x, y, 5, 5)? }.mean())
         }).collect()
     }
 
@@ -297,18 +336,24 @@ impl Desk {
     }
 
     pub fn point(&mut self, x: f64, y: f64) -> Result<(), String> {
-        match &mut self.kind { Kind::X11(d) => d.point(x, y), Kind::Kwin(k) => k.way.point(x, y).and_then(|()| k.way.settle()), Kind::Portal(p) => p.point(x, y) }
+        match &mut self.kind { Kind::X11(d) => d.point(x, y), Kind::Kwin(k) => k.way.point(x, y).and_then(|()| k.way.settle()), Kind::Portal(p) => p.point(x, y),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.point(x, y) }
     }
 
     /// The mouse is moved by so much, wherever it is: what a game that looks around goes by.
     pub fn nudge(&mut self, dx: f64, dy: f64) -> Result<(), String> {
-        match &mut self.kind { Kind::X11(d) => d.nudge(dx, dy), Kind::Kwin(k) => k.way.nudge(dx, dy).and_then(|()| k.way.settle()), Kind::Portal(p) => p.nudge(dx, dy) }
+        match &mut self.kind { Kind::X11(d) => d.nudge(dx, dy), Kind::Kwin(k) => k.way.nudge(dx, dy).and_then(|()| k.way.settle()), Kind::Portal(p) => p.nudge(dx, dy),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.nudge(dx, dy) }
     }
 
     /// 1 left, 2 middle, 3 right.
     pub fn button(&mut self, n: u8, down: bool) -> Result<(), String> {
         let code = match n { 2 => 274, 3 => 273, _ => 272 };
-        match &mut self.kind { Kind::X11(d) => d.button(n, down), Kind::Kwin(k) => k.way.button(code, down).and_then(|()| k.way.settle()), Kind::Portal(p) => p.button(code, down) }
+        match &mut self.kind { Kind::X11(d) => d.button(n, down), Kind::Kwin(k) => k.way.button(code, down).and_then(|()| k.way.settle()), Kind::Portal(p) => p.button(code, down),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.button(n, down) }
     }
 
     /// One notch: down, or to the right with `side`.
@@ -317,6 +362,8 @@ impl Desk {
             Kind::X11(d) => { let n = match (side, back) { (false, false) => 5, (false, true) => 4, (true, false) => 7, (true, true) => 6 }; d.button(n, true)?; d.button(n, false) }
             Kind::Kwin(k) => k.way.wheel(side, if back { -15.0 } else { 15.0 }).and_then(|()| k.way.settle()),
             Kind::Portal(p) => p.wheel(side, if back { -1 } else { 1 }),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.wheel(side, back),
         }
     }
 
@@ -332,6 +379,8 @@ impl Desk {
                 w.way.key(code, down).and_then(|()| w.way.settle())
             }
             Kind::Portal(p) => p.key(k, down),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.key(k, down),
         }
     }
 
@@ -359,11 +408,15 @@ impl Desk {
                 Ok(())
             }
             Kind::Portal(p) => p.text(text, each),
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => m.text(text, each),
         }
     }
 
     pub fn pointer(&mut self) -> Option<(i32, i32)> {
-        match &mut self.kind { Kind::X11(x) => x.pointer(), Kind::Kwin(k) => k.pointer(), Kind::Portal(_) => None }
+        match &mut self.kind { Kind::X11(x) => x.pointer(), Kind::Kwin(k) => k.pointer(), Kind::Portal(_) => None,
+            #[cfg(target_os = "macos")]
+            Kind::Mac(m) => Some(m.pointer()) }
     }
 }
 

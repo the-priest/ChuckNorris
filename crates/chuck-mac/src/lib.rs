@@ -1,6 +1,11 @@
 //! What Linux says in `/proc`, asked of macOS. Only the Mac's Chuck has this in it: nothing of it is compiled for Linux.
 #![cfg(target_os = "macos")]
 
+mod cf;
+pub mod desk;
+
+pub use desk::font;
+
 use std::ffi::CStr;
 use std::path::PathBuf;
 
@@ -106,6 +111,42 @@ fn words(name: &CStr) -> String {
     asked(name).map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_string()).unwrap_or_default()
 }
 
+/// How full the memory is (0 to 1), and how much of it is free.
+pub fn memory() -> Option<(f64, u64)> {
+    let b = asked(c"hw.memsize")?;
+    let all = u64::from_ne_bytes(b.get(..8)?.try_into().ok()?);
+    // SAFETY: a struct of our own is filled in; `n` says how long it is
+    #[allow(deprecated)]
+    let v = unsafe {
+        let mut v: libc::vm_statistics64 = std::mem::zeroed();
+        let mut n = (size_of::<libc::vm_statistics64>() / size_of::<libc::integer_t>()) as u32;
+        if libc::host_statistics64(libc::mach_host_self(), libc::HOST_VM_INFO64, (&raw mut v).cast(), &mut n) != 0 { return None }
+        v
+    };
+    // (as Activity Monitor counts it: what programs hold, what the system can't give away, and what is squeezed together)
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    let used = (u64::from(v.internal_page_count).saturating_sub(u64::from(v.purgeable_count)) + u64::from(v.wire_count) + u64::from(v.compressor_page_count)) * page;
+    (all > 0).then(|| ((used as f64 / all as f64).min(1.0), all.saturating_sub(used)))
+}
+
+/// How charged (0 to 1), and whether it is plugged in. (Asked once a minute.)
+pub fn battery() -> Option<(f64, bool)> {
+    type Known = Option<(std::time::Instant, Option<(f64, bool)>)>;
+    static KNOWN: std::sync::Mutex<Known> = std::sync::Mutex::new(None);
+    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((t, b)) = *k { if t.elapsed().as_secs() < 60 { return b } }
+    let said = std::process::Command::new("/usr/bin/pmset").args(["-g", "batt"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let b = charged(&said);
+    *k = Some((std::time::Instant::now(), b));
+    b
+}
+
+fn charged(said: &str) -> Option<(f64, bool)> {
+    let at = said.find('%')?;
+    let from = said[..at].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+    Some((said[from..at].parse::<f64>().ok()? / 100.0, said.contains("'AC Power'")))
+}
+
 /// Another one after each start of the computer.
 pub fn boot() -> String {
     words(c"kern.bootsessionuuid")
@@ -123,6 +164,14 @@ pub fn version() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn its_signs() {
+        let (full, free) = memory().unwrap();
+        assert!(full > 0.02 && full <= 1.0 && free > 0, "{full} {free}");
+        assert_eq!(charged("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t87%; discharging; 4:12 remaining"), Some((0.87, false)));
+        assert_eq!(charged("Now drawing from 'AC Power'\n"), None);
+    }
 
     #[test]
     fn it_knows_a_program_it_started() {

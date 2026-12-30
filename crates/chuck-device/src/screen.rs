@@ -516,6 +516,12 @@ fn wayland() -> bool {
 }
 
 /// This computer's session: is there a screen at all?
+#[cfg(target_os = "macos")]
+pub fn has_display() -> bool {
+    crate::desk::mac::here()
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn has_display() -> bool {
     wayland() || std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
 }
@@ -651,6 +657,14 @@ fn own_eyes() -> bool {
 
 /// Can the mouse and keyboard be used here? If not, what is missing.
 pub fn hands() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return crate::desk::mac::hands();
+    #[cfg(not(target_os = "macos"))]
+    own_hands()
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn own_hands() -> Result<(), String> {
     if own_eyes() {
         return Ok(());
     }
@@ -675,6 +689,14 @@ pub fn reads() -> bool {
 
 /// Can a picture of this desktop be taken? If not, what is missing.
 pub fn eyes() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return crate::desk::mac::eyes();
+    #[cfg(not(target_os = "macos"))]
+    some_eyes()
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn some_eyes() -> Result<(), String> {
     if own_eyes() {
         return Ok(());
     }
