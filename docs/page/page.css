@@ -167,3 +167,10 @@ footer nav a:hover { background: #2a2723; }
   html { scroll-behavior: auto; }
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
+
+/* the comparison, and what the install line does */
+.table { display: block; overflow-x: auto; }
+.table img { width: 100%; min-width: 760px; max-width: none; height: auto; border-radius: 12px; }
+.belt .look { padding: 0 32px 22px 236px; margin-top: -22px; font-size: 15px; color: #c9c2b5; }
+.belt .look a { color: #edb95c; }
+@media (max-width: 760px) { .belt .look { padding: 0 20px 18px 124px; margin-top: -6px; font-size: 14px; } }

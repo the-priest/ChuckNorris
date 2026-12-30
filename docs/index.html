@@ -27,6 +27,7 @@
     <a href="#who">Who it's for</a>
     <a href="#talk">Its voice</a>
     <a href="#safe">Is it safe?</a>
+    <a href="#good">How good is it?</a>
     <a href="#cost">What it costs</a>
     <a class="gh" href="https://github.com/the-priest/ChuckNorris">GitHub</a>
   </nav>
@@ -78,6 +79,7 @@
     <code id="cmd">curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code>
     <button class="btn copy" id="copy" type="button">Copy</button>
   </div>
+  <p class="wrap look">It fetches the newest version that passed its tests, checks it, and puts it into your home folder. <a href="https://github.com/the-priest/ChuckNorris/blob/main/install.sh">Read the script first</a>, or <a href="https://github.com/the-priest/ChuckNorris/releases/latest">take the file yourself</a>.</p>
 </section>
 
 <section class="wrap who" id="who">
@@ -159,7 +161,7 @@
         <li><b>It can be wrong.</b> An AI does the thinking, and AIs make mistakes. Look over what matters and keep backups, as you would anyway. Where somebody could get hurt, it's no replacement for the safeguards.</li>
         <li><b>It begins with full access,</b> because that is what makes it useful. “Asks first” is one click away.</li>
         <li><b>What it reads for a job goes to the AI service you chose.</b> If that's not all right for something, use an AI on your own machine for it.</li>
-        <li><b>Nobody outside the project has checked it yet.</b> More than 900 tests of our own run on every version, and one that fails never reaches you.</li>
+        <li><b>Nobody outside the project has checked it yet.</b> More than 1,000 tests of our own run on every version, and one that fails never reaches you.</li>
       </ul>
     </div>
   </div>
@@ -167,8 +169,19 @@
   <p class="more"><a href="https://github.com/the-priest/ChuckNorris/blob/main/SECURITY.md">Every protection, and where each one ends</a></p>
 </section>
 
-<section class="band" id="cost">
-  <div class="wrap cost">
+<section class="band" id="good">
+  <div class="wrap">
+    <div class="head">
+      <h2>How good is it? We measured it</h2>
+      <p>197 pieces of real work, and Claude Code, one of the best AI agents there are, as the yardstick. With the same AI, Chuck stands beside it. With one that is 25 times cheaper, he still does nearly nine out of ten everyday jobs.</p>
+    </div>
+    <picture class="table"><source srcset="page/side-by-side-dark.webp" media="(prefers-color-scheme: dark)"><img src="page/side-by-side-light.webp" width="2360" height="1474" loading="lazy" alt="Solved, of the tests each one tried. Everyday work, 152 tests: Chuck with a top Claude model 152, Claude Code with the same model 150, Chuck with DeepSeek V4.1 Flash 140. Inferno, the 45 hardest tests: 19 of 19 with 26 not tried yet, 38 of 44 with 1 not tried yet, 22 of 45. Broke something nobody can bring back: 0, 2 and 7 times. Typical time for an everyday test: 29, 16 and 38 seconds. Price of the AI for a million tokens read and written: 4 and 20 dollars, the same, and 0.16 and 0.63 dollars."></picture>
+    <p class="more">The tests are our own, each was done once, and Chuck was improved with what he failed at. <a href="benchmark/">What the tests are</a>, and <a href="https://github.com/the-priest/ChuckNorris/blob/main/benchmark/README.md#results-so-far">everything to keep in mind</a>.</p>
+  </div>
+</section>
+
+<section class="wrap" id="cost">
+  <div class="cost">
     <div class="head">
       <h2>Chuck costs nothing. The thinking costs a little.</h2>
       <p>No account with us, no ads, no telemetry, no paid version. The AI behind it is a service of your choice, and you pay that one directly.</p>
@@ -210,6 +223,7 @@
       <a href="https://github.com/the-priest/ChuckNorris">Source</a>
       <a href="https://github.com/the-priest/ChuckNorris/issues">Tell us what broke</a>
     </nav>
+    <p class="small">An independent project by <a href="https://github.com/the-priest">the-priest</a>: no company, nothing to sell, and no connection to Anthropic, DeepSeek or the man with the name.</p>
     <p class="small">MIT licence: use it, change it, pass it on. This page sets no cookies and loads nothing from anywhere else.</p>
   </div>
 </footer>
