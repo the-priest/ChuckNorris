@@ -155,6 +155,8 @@ fn jailed_out(out: &str) -> bool {
     ["Read-only file system", "Failed to connect to bus", "Failed to connect to the bus", "cannot open display", "Can't open display",
      "could not read Username", "Permission denied (publickey", "Host key verification failed", "Could not open a connection to your authentication agent",
      "No such device", "Cannot connect to the Docker daemon", "Failed to connect to system bus"].iter().any(|m| out.contains(m))
+        // (what a Mac's says)
+        || cfg!(target_os = "macos") && ["Operation not permitted", "deny(1)", "-1743"].iter().any(|m| out.contains(m))
 }
 
 const SUDO_ONLY: &str = "[not run: to do something as root write `sudo <command>` — Chuck asks the user and gives sudo their \

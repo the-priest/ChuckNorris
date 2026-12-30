@@ -27,7 +27,7 @@ macOS may ask once more: take the old entry out with the minus and let it ask ag
 
 ## What is different here
 
-- **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask`, or *Settings*, makes him ask before anything is changed, and is the better choice on a Mac.
+- **The sandbox is Apple's own** (`sandbox-exec`): a command writes only into its folder, can't read your keys, and starts no other program outside. The folder for temporary files is the one of the whole Mac, and offline it still reaches this Mac itself.
 - **A program he tries out runs on your own desktop**, and your mouse moves while he plays it. (On Linux it gets a screen of its own.)
 - **No mail and no calendar.** He can write the mail for you, and you put it into your program.
 - **`rm` in a command can't be undone.** What he changes in a project can, as everywhere: *Rewind*.

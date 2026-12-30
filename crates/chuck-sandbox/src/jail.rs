@@ -8,7 +8,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(not(target_os = "macos"))]
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
+#[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 
 use chuck_tools::packages;
@@ -231,7 +234,7 @@ impl NoJail {
     /// "bubblewrap is missing"
     pub fn why(&self) -> &'static str {
         match self {
-            NoJail::Missing if cfg!(target_os = "macos") => "on a Mac Chuck has no sandbox",
+            NoJail::Missing if cfg!(target_os = "macos") => "this Mac's own sandbox (sandbox-exec) doesn't work",
             NoJail::Missing => "bubblewrap is missing",
             NoJail::AppArmor | NoJail::Kernel(..) => "this system forbids bubblewrap to make sandboxes",
             NoJail::Unable => "bubblewrap can't make a sandbox here (in a container it often can't)",
@@ -256,6 +259,19 @@ const ALLOW: &str = "sudo sh -c 'apt-get install -y apparmor-profiles && cp /usr
 
 /// The bubblewrap that works here, or what stands in its way. Tried once; where
 /// it doesn't work it is looked at again now and then, as that can be put right.
+#[cfg(target_os = "macos")]
+pub fn jail_here() -> Result<PathBuf, NoJail> {
+    // (every Mac has it: that it does what it says is tried once)
+    static KNOWN: OnceLock<bool> = OnceLock::new();
+    let p = Path::new(SEATBELT);
+    let works = KNOWN.get_or_init(|| {
+        let go = |rule: &str| Command::new(p).args(["-p", rule, "/usr/bin/true"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        go("(version 1)(allow default)(deny file-write*)") && !go("(version 1)(allow default)(deny process-exec (literal \"/usr/bin/true\"))")
+    });
+    if *works { Ok(p.to_path_buf()) } else { Err(NoJail::Missing) }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn jail_here() -> Result<PathBuf, NoJail> {
     static KNOWN: Mutex<Option<(Result<PathBuf, NoJail>, Instant)>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -274,11 +290,13 @@ pub fn jail_here() -> Result<PathBuf, NoJail> {
 }
 
 /// Can it make a sandbox with all that Chuck's have?
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn makes_one(bwrap: &Path) -> bool {
     Command::new(bwrap).args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--unshare-net", "--die-with-parent", "true"])
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn forbidden_by(setting: impl Fn(&str) -> Option<String>) -> NoJail {
     let is = |p: &str, v: &str| setting(p).is_some_and(|x| x.trim() == v);
     if is("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "1") {
@@ -291,6 +309,10 @@ fn forbidden_by(setting: impl Fn(&str) -> Option<String>) -> NoJail {
         NoJail::Unable
     }
 }
+
+/// The sandbox that every Mac has.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SEATBELT: &str = "/usr/bin/sandbox-exec";
 
 /// Where package managers keep their caches inside a jail (writable, shared
 /// between runs, so a build doesn't download the world every time).
@@ -508,10 +530,90 @@ impl Jail {
         a
     }
 
+    /// The same on a Mac: rules for its own sandbox. Of those that fit, the last one counts, so they stand in the order in which
+    /// the other one mounts: what is allowed, then what is hidden all the same, then what comes back.
+    pub fn rules(&self) -> String {
+        let q = |p: &Path| format!("\"{}\"", real(p).display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
+        let sub = |p: &Path| format!("(subpath {})", q(p));
+        let lit = |p: &Path| format!("(literal {})", q(p));
+        let mut a = vec!["(version 1)".to_string(), "(allow default)".into(), "(deny file-write*)".into(),
+            "(allow file-write* (subpath \"/dev/fd\") (regex #\"^/dev/(null|zero|tty.*|pty.*|ptmx|dtracehelper|random|urandom|stdin|stdout|stderr)$\"))".into(),
+            // (whatever another program does for a command, it does outside: none is started or told to)
+            "(deny appleevent-send)".into(), "(deny job-creation)".into(),
+            format!("(deny process-exec* {})", ["/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/security", "/usr/bin/at", "/usr/bin/crontab", "/usr/bin/sudo", "/usr/bin/su", "/usr/bin/automator", "/usr/bin/shortcuts"]
+                .iter().map(|p| format!("(literal \"{p}\")")).collect::<Vec<_>>().join(" ")),
+            "(deny mach-lookup (global-name \"com.apple.coreservices.launchservicesd\") (global-name \"com.apple.coreservices.appleevents\"))".into()];
+        let h = home();
+        let cache = self.cache.as_ref().filter(|c| std::fs::create_dir_all(c.join("tmp")).is_ok());
+        let mut binds: Vec<(PathBuf, bool)> = vec![(self.root.clone(), self.write)];
+        binds.extend(self.writable.iter().map(|w| (w.clone(), true)));
+        if let Some(c) = cache { binds.push((c.clone(), true)) }
+        if self.hide_home && h.is_dir() && h != Path::new("/") {
+            a.push(format!("(deny file-read* {})", sub(&h)));
+            let mut there: Vec<PathBuf> = TOOLCHAIN_DIRS.iter().map(|d| h.join(d)).filter(|p| p.exists()).collect();
+            there.extend(self.extra_ro.iter().cloned());
+            let caches: Vec<PathBuf> = CACHE_DIRS.iter().map(|d| h.join(d)).filter(|p| p.exists()).collect();
+            // (the way there: that a folder is one, not what is in it)
+            let way: std::collections::BTreeSet<PathBuf> = there.iter().chain(&caches).chain(binds.iter().map(|b| &b.0)).flat_map(|p| real(p).ancestors().map(Path::to_path_buf).collect::<Vec<_>>()).filter(|p| p.starts_with(real(&h))).collect();
+            a.push(format!("(allow file-read-metadata {} {})", lit(&h), way.iter().map(|p| lit(p)).collect::<Vec<_>>().join(" ")));
+            a.extend(there.iter().map(|p| format!("(allow file-read* {})", sub(p))));
+            a.extend(caches.iter().map(|p| format!("(allow file-read* file-write* {})", sub(p))));
+        }
+        for (b, rw) in binds.iter().filter(|b| b.0.exists()) {
+            a.push(format!("(allow file-read* {})", sub(b)));
+            if *rw { a.push(format!("(allow file-write* {})", sub(b))) }
+        }
+        if !self.looking { a.push("(allow file-write* (subpath \"/private/tmp\") (subpath \"/private/var/tmp\"))".into()) }
+        let mut hidden = Vec::new();
+        for rel in HIDE_DIRS {
+            let p = h.join(rel);
+            if p.is_dir() {
+                a.push(format!("(deny file-read* file-write* {})", sub(&p)));
+                for e in std::fs::read_dir(&p).into_iter().flatten().flatten().filter(|_| *rel == ".ssh").map(|e| e.path()) {
+                    if e.is_file() && for_everybody(&real(&e)) { a.push(format!("(allow file-read* {})", lit(&e))) }
+                }
+                hidden.push(p);
+            }
+        }
+        a.extend(HIDE_FILES.iter().map(|f| h.join(f)).filter(|p| p.is_file()).map(|p| format!("(deny file-read* file-write* {})", lit(&p))));
+        for (b, _) in binds.iter().filter(|b| b.1) {
+            let git = b.join(".git");
+            if git.is_symlink() || !git.exists() { continue }
+            // (nor is it moved away, and another one put in its place)
+            a.push(format!("(deny file-write* {} {})", sub(&git.join("hooks")), lit(&git.join("config"))));
+            a.push(format!("(deny file-write-unlink {})", lit(&git)));
+        }
+        for (b, rw) in binds.iter().skip(1).filter(|(b, _)| b.exists() && hidden.iter().any(|hd| b.starts_with(hd))) {
+            a.push(format!("(allow file-read* {}{})", if *rw { "file-write* " } else { "" }, sub(b)));
+        }
+        if !self.net {
+            // (this computer itself can be reached: a server that is tried out runs in here, too)
+            a.push("(deny network*)".into());
+            a.push("(allow network* (local ip \"localhost:*\") (remote ip \"localhost:*\") (local unix-socket) (remote unix-socket))".into());
+        }
+        a.join("\n")
+    }
+
+    /// The command line around `inner`, on a Mac.
+    pub fn seatbelt(&self, program: &Path, inner: &[String]) -> Vec<String> {
+        let s = |p: &Path| p.display().to_string();
+        let mut a: Vec<String> = vec![s(program), "-p".into(), self.rules(), "/usr/bin/env".into(), "-u".into(), "SSH_AUTH_SOCK".into()];
+        if let Some(c) = self.cache.as_ref().filter(|c| c.is_dir()) {
+            a.push(format!("TMPDIR={}", s(&c.join("tmp"))));
+            if !self.looking {
+                for (var, sub) in [("XDG_CACHE_HOME", ""), ("npm_config_cache", "npm"), ("PIP_CACHE_DIR", "pip"), ("CARGO_HOME", "cargo"), ("GOCACHE", "go-build"), ("GOMODCACHE", "go-mod"), ("YARN_CACHE_FOLDER", "yarn"), ("BUN_INSTALL_CACHE_DIR", "bun")] {
+                    a.push(format!("{var}={}", if sub.is_empty() { s(c) } else { s(&c.join(sub)) }));
+                }
+            }
+        }
+        a.extend(inner.iter().cloned());
+        a
+    }
+
     /// A runner wrap for chuck-tools: every command in this jail, or none at
     /// all when bubblewrap is missing (a jailed folder never runs unjailed).
     pub fn wrap(self) -> chuck_tools::Wrap {
-        Arc::new(move |argv: Vec<String>| bwrap().map(|b| self.argv(&b, &argv)))
+        Arc::new(move |argv: Vec<String>| bwrap().map(|b| if cfg!(target_os = "macos") { self.seatbelt(&b, &argv) } else { self.argv(&b, &argv) }))
     }
 }
 
@@ -779,5 +881,59 @@ mod tests {
         let cfg = std::fs::read_to_string(d.join("elsewhere/config")).unwrap();
         assert!(cfg.contains("# disabled by Chuck: allow =") && cfg.contains("# disabled by Chuck: smtpserver ="), "{cfg}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod macs {
+    use super::*;
+
+    #[test]
+    fn the_rules_stand_in_their_order() {
+        let d = std::env::temp_dir().join(format!("chuck \"rules\" {}", std::process::id()));
+        std::fs::create_dir_all(d.join(".git/hooks")).unwrap();
+        std::fs::write(d.join(".git/config"), "").unwrap();
+        let r = Jail { cache: None, ..Jail::new(&d).guarded().offline() }.rules();
+        let at = |w: &str| r.find(w).unwrap_or_else(|| panic!("no {w} in\n{r}"));
+        let name = real(&d).display().to_string().replace('"', "\\\"");
+        assert!(at("(deny file-write*)") < at(&format!("(allow file-write* (subpath \"{name}\"))")) && at(&format!("(allow file-write* (subpath \"{name}\"))")) < at(".git/hooks"), "{r}");
+        assert!(r.contains("(deny network*)") && r.lines().all(|l| l.matches('(').count() == l.matches(')').count() || l.contains("regex")), "{r}");
+        assert!(!Jail { cache: None, ..Jail::new(&d).read_only() }.rules().contains(&format!("(allow file-write* (subpath \"{name}\"))")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// What a command in it can and can't, tried.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nothing_gets_out() {
+        let p = jail_here().expect("every Mac has it");
+        let h = home();
+        let d = h.join(format!("chuck-jail-{}", std::process::id()));
+        let cache = h.join(format!("chuck-jail-cache-{}", std::process::id()));
+        std::fs::create_dir_all(d.join(".git/hooks")).unwrap();
+        std::fs::write(d.join(".git/config"), "[core]\n").unwrap();
+        std::fs::write(h.join("chuck-jail-private.txt"), "PRIVATE").unwrap();
+        let run = |j: Jail, cmd: &str| {
+            let a = Jail { cache: Some(cache.clone()), ..j }.seatbelt(&p, &["/bin/sh".into(), "-c".into(), cmd.into()]);
+            let o = Command::new(&a[0]).args(&a[1..]).current_dir(&d).stdin(Stdio::null()).output().unwrap();
+            (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+        };
+        let j = || Jail::new(&d).guarded();
+        for good in ["echo hi > a && cat a && mkdir -p b/c && mv a b/c/ && rm -r b", "echo x > \"$TMPDIR/t\" && cat \"$TMPDIR/t\"", "echo x > /tmp/chuck-jail && rm /tmp/chuck-jail", "ls /usr/bin | head -1", "git init -q new && git -C new status",
+                     "python3 -c 'print(1)' || true", "echo x > /dev/null", "curl -sI -m 20 https://github.com | head -1 | grep HTTP"] {
+            let (ok, said) = run(j(), good);
+            assert!(ok, "{good}: {said}");
+        }
+        for bad in ["echo x > ~/chuck-jail-out", "cat ~/chuck-jail-private.txt", "ls ~/Library", "ls ~/Documents", "echo x > /Applications/x", "echo x >> .git/config", "echo x > .git/hooks/pre-commit", "mv .git .gone",
+                    "ln -s ~/chuck-jail-private.txt l; cat l", "echo x > ~/Library/LaunchAgents/x.plist", "open -a Calculator", "osascript -e 'tell application \"Finder\" to activate'", "launchctl list", "security find-generic-password -a x"] {
+            let (ok, said) = run(j(), bad);
+            assert!(!ok && !said.contains("PRIVATE"), "{bad} went through: {said}");
+        }
+        assert!(!run(j().offline(), "curl -sI -m 10 https://github.com").0, "offline is offline");
+        assert!(run(j().offline(), "python3 -m http.server 38471 --bind 127.0.0.1 >/dev/null 2>&1 & s=$!; sleep 3; curl -s -m 5 http://127.0.0.1:38471/ >/dev/null; c=$?; kill $s; exit $c").0, "itself it reaches");
+        assert!(!run(Jail::look(&d), "echo x > a").0 && run(Jail::look(&d), "ls ~/Library > /dev/null").0, "looking only looks");
+        assert!(!h.join("chuck-jail-out").exists() && !d.join(".gone").exists());
+        for p in [&d, &cache] { let _ = std::fs::remove_dir_all(p); }
+        let _ = std::fs::remove_file(h.join("chuck-jail-private.txt"));
     }
 }

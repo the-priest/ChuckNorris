@@ -78,6 +78,9 @@ jobs:
           c="$PWD/dist/x86_64/Chuck.app/Contents/MacOS/chuck"
           "$c" watch on; sleep 4; "$c" watch status | tee on; grep -q "running now" on; plutil -lint ~/Library/LaunchAgents/org.thepriest.*.plist
           "$c" watch off; sleep 2; "$c" watch status
+      - name: Its sandbox
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p chuck-sandbox --lib macs
       - name: Its eyes and hands
         if: ${{ !cancelled() }}
         run: |
