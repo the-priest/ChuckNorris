@@ -5,11 +5,11 @@ name: mac
 on:
   push:
     branches: [chuck-on-mac]
-    paths: ['crates/**', 'Cargo.*', '.github/workflows/mac.yml']
+    paths: ['crates/**', 'Cargo.*', 'install-mac.sh', '.github/workflows/mac.yml']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   CARGO_TERM_COLOR: never
@@ -58,6 +58,8 @@ jobs:
           done < "$said/programs"
           [ -z "$bad" ] || { echo "FAILED:$bad"; exit 1; }
       - name: The two programs, for Apple's processors and for Intel's
+        env:
+          CHUCK_COMMIT: ${{ github.sha }}
         run: |
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           mkdir dist
@@ -65,10 +67,36 @@ jobs:
             cargo build --release --locked -p chuck --no-default-features --target "${t%:*}-apple-darwin"
             tar -C "target/${t%:*}-apple-darwin/release" -czf "dist/chuck-on-mac-${t#*:}.tar.gz" chuck
           done
-          (cd dist && shasum -a 256 ./*.tar.gz | sed 's# ./# #' > SHA256SUMS; cat SHA256SUMS; ls -l)
-          mkdir try && tar -xzf dist/chuck-on-mac-arm64.tar.gz -C try && try/chuck version
-      - uses: actions/upload-artifact@v6
-        with:
-          name: chuck-on-mac
-          path: dist
-          retention-days: 30
+          cd dist
+          shasum -a 256 *.tar.gz > SHA256SUMS
+          { echo "commit $GITHUB_SHA"; echo "version $(grep -m1 '^version = ' ../Cargo.toml | cut -d'"' -f2)"; } > latest
+          cat SHA256SUMS latest
+      # (one that says it is of another commit: it finds that there is a newer one, and puts it in its own place)
+      - name: An older one, to see it update itself
+        env:
+          CHUCK_COMMIT: '0000000000000000000000000000000000000000'
+        run: |
+          cargo build --release --locked -p chuck --no-default-features --target aarch64-apple-darwin
+          mkdir old && cp target/aarch64-apple-darwin/release/chuck old/chuck
+      - name: It comes out
+        if: github.ref == 'refs/heads/chuck-on-mac'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # (a release of its own, marked as a trial, and never GitHub's "latest": that is Linux's)
+          gh release view mac >/dev/null 2>&1 || gh release create mac --prerelease --latest=false --target main --title "Chuck on Mac" --notes-file docs/RELEASE-MAC.md
+          gh release edit mac --prerelease --latest=false --title "Chuck on Mac" --notes-file docs/RELEASE-MAC.md
+          # (`latest` last: what it names is there before it says so)
+          for f in dist/*.tar.gz dist/SHA256SUMS dist/latest; do gh release upload mac "$f" --clobber; done
+      - name: It is installed and updated as people do it
+        if: github.ref == 'refs/heads/chuck-on-mac'
+        run: |
+          sleep 20
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          sh install-mac.sh
+          "$HOME/.local/bin/chuck" version
+          "$HOME/.local/bin/chuck" update | tee up1; grep -q "the newest Chuck" up1
+          old/chuck update | tee up2; grep -q "Updated" up2
+          cmp old/chuck "$HOME/.local/bin/chuck"
+          ls -A old

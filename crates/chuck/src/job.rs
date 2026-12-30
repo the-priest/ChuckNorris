@@ -592,6 +592,16 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
     let st = term::Style { color: std::io::stderr().is_terminal() && look::colours() };
     let Some(keys) = se.keys.clone() else { fail("chuck chat needs a terminal; `chuck run \"…\"` doesn't") };
     eprintln!("{}", crate::md::fold(&format!("{} {}", st.accent(&st.bold("chuck")), st.dim("tell me what to do · /help · Ctrl-D to leave")), crate::tty::size().0.max(24)));
+    // (there is no window that says it: what the last look found, and the next look for the next time)
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(b) = chuck_runtime::update::waiting() {
+            eprintln!("{}", st.dim(&crate::md::fold(&format!("{} is out: `chuck update` puts it in", b.name()), crate::tty::size().0.max(24))));
+        }
+        if chuck_runtime::update::due() {
+            std::thread::spawn(chuck_runtime::update::look);
+        }
+    }
     let mut first = Some(std::mem::take(&mut a.task)).filter(|t| !t.is_empty());
     let mut images = a.images;
     if let Some(r) = resume::load(&se.folder) {

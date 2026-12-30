@@ -4,20 +4,36 @@
 //! now" runs the branch's installer without touching system packages or
 //! the voice models, which puts the ready-made build in; a restart opens the new one.
 
+#[cfg(not(target_os = "macos"))]
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub const REPO: &str = "the-priest/ChuckNorris";
+#[cfg(not(target_os = "macos"))]
 pub const BRANCH: &str = "main";
+/// Chuck on Mac is a branch, and a release, of its own.
+#[cfg(target_os = "macos")]
+pub const BRANCH: &str = "chuck-on-mac";
+#[cfg(not(target_os = "macos"))]
+const BUILDS: &str = "builds";
+#[cfg(target_os = "macos")]
+const BUILDS: &str = "mac";
 const CHECK_EVERY: f64 = 4.0 * 3600.0;
 
 fn data_dir() -> PathBuf {
     chuck_store::ledger::data_dir()
 }
 
+/// The commit this Chuck was built from (None: built by hand, not installed). On a Mac it is in the program itself.
+#[cfg(target_os = "macos")]
+pub fn installed() -> Option<String> {
+    option_env!("CHUCK_COMMIT").map(String::from).filter(|s| is_sha(s))
+}
+
 /// The commit this Chuck was built from (None: built by hand, not installed).
+#[cfg(not(target_os = "macos"))]
 pub fn installed() -> Option<String> {
     std::fs::read_to_string(data_dir().join("rust-commit")).ok().map(|s| s.trim().to_string())
         .filter(|s| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit()))
@@ -63,7 +79,11 @@ impl Build {
 impl Build {
     /// Has it a higher number than this one? (Every change to Chuck gets one: the same number is the same Chuck, and
     /// a lower one is an older. One that doesn't say its number may be anything.)
+    /// On a Mac the commit says it: its builds come one after the other, and share the number of the Linux they are made from.
     fn ahead(&self, than: &str) -> bool {
+        if cfg!(target_os = "macos") {
+            return true;
+        }
         let n = |v: &str| v.split('.').map(|p| p.parse::<u32>().ok()).collect::<Option<Vec<_>>>().filter(|v| v.len() == 3);
         n(&self.version).zip(n(than)).is_none_or(|(a, b)| a > b)
     }
@@ -74,7 +94,7 @@ fn ready() -> Option<Build> {
     // (as a new version comes out this file is gone for a few seconds)
     for wait in [0, 4, 8] {
         std::thread::sleep(std::time::Duration::from_secs(wait));
-        let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
+        let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/{BUILDS}/latest"), "*/*").ok()?;
         if status != 404 {
             return Build::told(&t).filter(|_| status == 200);
         }
@@ -216,14 +236,69 @@ fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
     std::fs::write(p, serde_json::json!({"checked": checked, "latest": latest.sha, "version": latest.version}).to_string())
 }
 
+/// The checksum `sums` has for the file `name`.
+#[cfg(any(target_os = "macos", test))]
+fn sum_of(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|l| { let (sum, n) = l.split_once("  ")?; (n.trim_start_matches("./") == name && sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit())).then(|| sum.to_ascii_lowercase()) })
+}
+
+/// The newest Chuck on Mac, in this one's place: downloaded, held against its checksum, tried, and only then moved over it.
+#[cfg(target_os = "macos")]
+pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
+    use sha2::Digest;
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let own = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
+    let folder = own.parent().ok_or("this program is nowhere")?;
+    let name = format!("chuck-on-mac-{}.tar.gz", if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" });
+    let at = |f: &str| format!("https://github.com/{REPO}/releases/download/{BUILDS}/{f}");
+    let (status, sums) = get(&at("SHA256SUMS"), "*/*")?;
+    let sum = sum_of(&sums, &name).filter(|_| status == 200).ok_or_else(|| format!("there is no {name} to be had right now (HTTP {status})"))?;
+    // (next to the one it replaces: it is moved there in one step, and where it can't be, nothing is downloaded)
+    let new = folder.join(format!(".chuck-new-{}", std::process::id()));
+    let gone = || { let _ = std::fs::remove_file(&new); };
+    std::fs::write(&new, "").map_err(|e| format!("{} can't be written to ({e}): put the new one there with the line at https://github.com/{REPO}/blob/{BRANCH}/docs/MAC.md", folder.display()))?;
+    line(&format!("getting {name}"));
+    let mut put = || -> Result<(), String> {
+        let a = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(600))).http_status_as_error(false).max_redirects(0)
+            .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build()).build().new_agent();
+        let mut r = chuck_model::follow(&at(&name), |u| a.get(u).header("User-Agent", "chuck").call()).map_err(|e| e.to_string())?;
+        if r.status().as_u16() != 200 {
+            return Err(format!("GitHub answered HTTP {}", r.status().as_u16()));
+        }
+        let mut packed = Vec::new();
+        r.body_mut().as_reader().take(400 << 20).read_to_end(&mut packed).map_err(|e| format!("the download broke off: {e}"))?;
+        let is: String = sha2::Sha256::digest(&packed).iter().map(|b| format!("{b:02x}")).collect();
+        if is != sum {
+            return Err("what came isn't what was published (its checksum is another one): nothing was changed".into());
+        }
+        line("its checksum is right");
+        // (one file, called chuck, and nothing else of it is looked at)
+        let mut tar = Command::new("/usr/bin/tar").args(["-xzOf", "-", "chuck"]).stdin(Stdio::piped()).stdout(std::fs::File::create(&new).map_err(|e| e.to_string())?).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        let fed = tar.stdin.take().map(|mut i| std::io::Write::write_all(&mut i, &packed));
+        if !tar.wait().is_ok_and(|s| s.success()) || !matches!(fed, Some(Ok(()))) {
+            return Err("it couldn't be unpacked: nothing was changed".into());
+        }
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        let says = Command::new(&new).arg("version").stdin(Stdio::null()).output().map_err(|e| format!("the new one doesn't start: {e}"))?;
+        let says = String::from_utf8_lossy(&says.stdout).trim().to_string();
+        if !says.starts_with("chuck ") {
+            return Err("the new one doesn't start on this Mac: nothing was changed".into());
+        }
+        std::fs::rename(&new, &own).map_err(|e| e.to_string())?;
+        line(&format!("{says} is in {}", own.display()));
+        Ok(())
+    };
+    let r = put();
+    gone();
+    r
+}
+
 /// Download the branch's installer and run it (no system packages, no voice
 /// download): it builds and installs the new binary. Each line of its
 /// output goes to `line`. Ok when it installed the new Chuck.
+#[cfg(not(target_os = "macos"))]
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
-    // (what is out is for Linux)
-    if cfg!(target_os = "macos") {
-        return Err(format!("Chuck on Mac doesn't update itself. The newest one: https://github.com/{REPO}/blob/chuck-on-mac/docs/MAC.md"));
-    }
     // (where nobody else on this computer can put a script of their own first)
     let script = chuck_office::scratch::name("sh")?;
     let (status, text) = get(&format!("https://raw.githubusercontent.com/{REPO}/{BRANCH}/install.sh"), "*/*")?;
@@ -292,6 +367,16 @@ mod tests {
     }
 
     #[test]
+    fn the_sum_of_one_file() {
+        let (a, b) = ("a".repeat(64), "B".repeat(64));
+        let sums = format!("{a}  ./chuck-on-mac-arm64.tar.gz\n{b}  chuck-on-mac-x86_64.tar.gz\nshort  bad.tar.gz\n");
+        assert_eq!(super::sum_of(&sums, "chuck-on-mac-arm64.tar.gz"), Some(a));
+        assert_eq!(super::sum_of(&sums, "chuck-on-mac-x86_64.tar.gz"), Some("b".repeat(64)));
+        assert_eq!((super::sum_of(&sums, "bad.tar.gz"), super::sum_of(&sums, "mac-arm64.tar.gz"), super::sum_of("Not Found", "x")), (None, None, None));
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
     fn a_newer_build_is_one_that_is_not_in() {
         let (a, b) = ("a".repeat(40), "b".repeat(40));
         let build = |sha: &str| Build { sha: sha.into(), version: "99.1.0".into() };
