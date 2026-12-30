@@ -35,10 +35,10 @@ impl Chat {
 
     fn start_as(home: &Path, term: &str, args: &[&str]) -> Chat {
         let (mut ours, mut theirs) = (0, 0);
-        let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+        let mut size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
         // SAFETY: openpty fills two descriptors that are ours from here on
         let (ours, theirs) = unsafe {
-            assert_eq!(libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size), 0);
+            assert_eq!(libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size), 0);
             libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
             (File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
         };
@@ -55,7 +55,7 @@ impl Chat {
         unsafe {
             c.pre_exec(|| {
                 libc::setsid();
-                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
                 Ok(())
             });
         }

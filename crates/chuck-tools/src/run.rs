@@ -71,7 +71,7 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     let (mut ours, mut theirs) = (0, 0);
     let mut size = libc::winsize { ws_row: crate::vt::ROWS as u16, ws_col: crate::vt::COLS as u16, ws_xpixel: 0, ws_ypixel: 0 };
     let (ours, theirs) = unsafe {
-        if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) != 0 {
+        if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size) != 0 {
             return None;
         }
         libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);

@@ -166,7 +166,13 @@ fn deaf() -> Stdio {
     let mut f = [0; 2];
     // SAFETY: pipe2 fills two descriptors that are ours from here on
     unsafe {
+        #[cfg(target_os = "linux")]
         assert_eq!(libc::pipe2(f.as_mut_ptr(), libc::O_CLOEXEC), 0);
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(libc::pipe(f.as_mut_ptr()), 0);
+            f.iter().for_each(|f| { libc::fcntl(*f, libc::F_SETFD, libc::FD_CLOEXEC); });
+        }
         drop(OwnedFd::from_raw_fd(f[0]));
         Stdio::from(OwnedFd::from_raw_fd(f[1]))
     }
@@ -212,6 +218,7 @@ fn nobody_reads_it() {
                 _ => {
                     let (mut r, w) = std::io::pipe().unwrap();
                     unsafe { libc::fcntl(w.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK | libc::O_WRONLY) };
+                    #[cfg(target_os = "linux")]
                     unsafe { libc::fcntl(w.as_raw_fd(), libc::F_SETPIPE_SZ, 4096) };
                     c.stdout(w);
                     let reader = std::thread::spawn(move || {
