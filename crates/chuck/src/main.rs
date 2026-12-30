@@ -489,14 +489,28 @@ fn open(args: &[String]) -> i32 {
     let home = home();
     let (folder, files) = if all.is_empty() { (None, vec![]) } else { let o = chuck_tools::named::opened(&all, &home.canonicalize().unwrap_or(home)); (Some(o.0), o.1) };
     #[cfg(feature = "window")]
-    if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    if on_a_screen() {
         return chuck_ui::run(chuck_ui::Options { folder, files, ..chuck_ui::Options::default() });
     }
     let typed = folder.as_ref().filter(|_| !files.is_empty()).map(|d| files.iter().map(|f| chuck_tools::named::called(d, f)).collect::<Vec<_>>().join(" ") + " ");
     job::chat_about(&folder.map_or(vec![], |d| vec!["-C".into(), d.display().to_string()]), typed)
 }
 
+/// Is there a screen to put a window on? (On a Mac there is, unless one came over SSH.)
+#[cfg(feature = "window")]
+fn on_a_screen() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::env::var_os("SSH_CONNECTION").is_none() && chuck_mac::desk::screen().w > 0.0;
+    #[cfg(not(target_os = "macos"))]
+    (std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some())
+}
+
 fn main() {
+    // (on a Mac he is his own loudspeaker and microphone)
+    #[cfg(target_os = "macos")]
+    if let Some(code) = chuck_mac::audio::called(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     thrifty();
     chuck_tools::path::complete();
     chuck_runtime::keep_private();
@@ -512,7 +526,7 @@ fn main() {
         out::end(0);
     }
     #[cfg(feature = "window")]
-    let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let screen = on_a_screen();
     let code = match word(0) {
         Some("run") => job::run_cmd(&args[1..], false),
         Some("continue") => job::run_cmd(&args[1..], true),

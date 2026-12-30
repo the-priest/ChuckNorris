@@ -268,7 +268,7 @@ impl LeadRun<'_> {
         if let Err(e) = self.voice_ready(lang, &prefs, &tell, &stop) {
             if stop() { return Err("stopped".into()) }
             // a plain voice is better than none, if that is said
-            if !(speak::which("espeak-ng").is_some() || speak::which("piper").is_some()) { return Err(e) }
+            if !(speak::robot().is_some() || speak::which("piper").is_some()) { return Err(e) }
             notes.push(format!("read by a simpler voice, as {e}"));
         }
         let Some(to) = to else {

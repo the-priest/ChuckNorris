@@ -2,6 +2,7 @@
 #![cfg(target_os = "macos")]
 
 mod cf;
+pub mod audio;
 pub mod desk;
 
 pub use desk::font;

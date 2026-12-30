@@ -27,6 +27,10 @@ pub fn lib() -> Option<PathBuf> {
 pub fn begin() -> Before {
     let Some(lib) = lib() else { return Before(Vec::new()) };
     let none = lib.join("none");
+    #[cfg(target_os = "macos")]
+    if let Some(set) = in_an_app(&lib) {
+        return Before(set.into_iter().map(|(k, v)| (k, put(k, v))).collect());
+    }
     let mut set: Vec<(&'static str, Option<OsString>)> = vec![
         ("GDK_PIXBUF_MODULE_FILE", Some(lib.join("loaders.cache").into())),
         ("GSETTINGS_SCHEMA_DIR", Some(lib.join("schemas").into())),
@@ -50,6 +54,20 @@ pub fn begin() -> Before {
         set.extend([("LC_ALL", Some("C.UTF-8".into())), ("LOCPATH", Some(lib.join("locale").into()))]);
     }
     Before(set.into_iter().map(|(k, v)| (k, put(k, v))).collect())
+}
+
+/// In Chuck.app: the same, without what is only so on Linux. A Mac draws with its graphics card and has its own way with fonts.
+#[cfg(target_os = "macos")]
+fn in_an_app(lib: &std::path::Path) -> Option<Vec<(&'static str, Option<OsString>)>> {
+    let none = lib.join("none");
+    // (where the app is now, it says itself: it can be moved)
+    let cache = std::fs::read_to_string(lib.join("loaders.cache")).ok()?.replace("@LIB@", &lib.to_string_lossy());
+    let at = chuck_store::ledger::data_dir().join("loaders.cache");
+    let _ = std::fs::create_dir_all(at.parent()?);
+    if std::fs::read_to_string(&at).ok().as_deref() != Some(&cache) { std::fs::write(&at, cache).ok()?; }
+    let share = lib.parent()?.join("Resources/share");
+    Some(vec![("GDK_PIXBUF_MODULE_FILE", Some(at.into())), ("GSETTINGS_SCHEMA_DIR", Some(lib.join("schemas").into())), ("GTK_EXE_PREFIX", Some(none.clone().into())),
+        ("GTK_DATA_PREFIX", Some(share.parent()?.into())), ("XDG_DATA_DIRS", Some(share.into())), ("GIO_MODULE_DIR", Some(none.into())), ("GIO_EXTRA_MODULES", None), ("GTK_MODULES", None), ("GTK_PATH", None)])
 }
 
 fn put(k: &str, v: Option<OsString>) -> Option<OsString> {

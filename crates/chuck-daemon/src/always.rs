@@ -135,6 +135,10 @@ pub fn off() -> Result<(), String> {
 /// A desktop notification from a program without a window. False: nobody shows any here.
 pub fn notify(title: &str, body: &str) -> bool {
     let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if cfg!(target_os = "macos") {
+        // (the words are handed over beside the script, so that nothing in them can be one)
+        return quiet(Command::new("/usr/bin/osascript").args(["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a)", "-e", "end run", "--", title, body]));
+    }
     quiet(Command::new("notify-send").args(["-a", "Chuck", "-i", "org.thepriest.chucknorris", "--", title, body]))
         || quiet(Command::new("busctl").args(["--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Chuck", "0", "org.thepriest.chucknorris", title, body, "0", "0", "-1"]))

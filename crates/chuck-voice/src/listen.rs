@@ -158,6 +158,8 @@ pub enum Heard {
 /// What records what the loudspeaker plays, best first.
 fn played() -> Vec<Vec<String>> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    if let Some(me) = crate::speak::me() { return vec![v(&[&me, "mac-played"])] }
     [v(&["parecord", "--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=60", "--device=@DEFAULT_MONITOR@"]),
      v(&["pw-record", "-P", "{ stream.capture.sink=true }", "--rate", "16000", "--channels", "1", "--format", "s16", "--raw", "-"]),
      v(&["pw-record", "-P", "{ stream.capture.sink=true }", "--rate", "16000", "--channels", "1", "--format", "s16", "-"])]
@@ -174,6 +176,8 @@ pub fn recorders(custom: &str) -> Vec<Vec<String>> {
         }];
     }
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    if let Some(me) = crate::speak::me() { return vec![v(&[&me, "mac-record", "16000"])] }
     // --latency-msec: else pipewire-pulse hands audio over in 2 s fragments
     [v(&["parecord", "--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=60"]),
      v(&["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", "--raw", "-"]),

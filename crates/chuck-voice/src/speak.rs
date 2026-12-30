@@ -375,6 +375,17 @@ impl Drop for Kokoro {
     }
 }
 
+/// This very program: on a Mac it is its own loudspeaker and microphone (see `chuck_mac::audio`).
+#[cfg(target_os = "macos")]
+pub(crate) fn me() -> Option<String> {
+    std::env::current_exe().ok().filter(|p| p.file_name().is_some_and(|n| n == "chuck")).map(|p| p.display().to_string())
+}
+
+/// The voice every computer of its kind has: a robotic one, but there at once.
+pub fn robot() -> Option<&'static str> {
+    ["espeak-ng", "/usr/bin/say"].into_iter().find(|r| which(r).is_some())
+}
+
 // ── players ──────────────────────────────────────────────────────────────
 
 /// Raw 16-bit PCM on stdin, best first. Which works is checked, not
@@ -382,6 +393,8 @@ impl Drop for Kokoro {
 fn raw_players() -> Vec<Vec<String>> {
     let r = KOKORO_RATE.to_string();
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    #[cfg(target_os = "macos")]
+    if let Some(me) = me() { return vec![v(&[&me, "mac-play", &r])] }
     vec![
         v(&["paplay", "--raw", &format!("--rate={r}"), "--channels=1", "--format=s16le", "--latency-msec=200"]),
         v(&["pw-play", "--raw", "--rate", &r, "--channels", "1", "--format", "s16", "-"]),
@@ -488,7 +501,7 @@ impl Stream {
 fn play_wav(path: &Path, current: &dyn Fn() -> bool) -> bool {
     let p = path.display().to_string();
     for argv in [vec!["paplay".to_string(), p.clone()], vec!["aplay".into(), "-q".into(), p.clone()],
-                 vec!["ffplay".into(), "-nodisp".into(), "-autoexit".into(), "-loglevel".into(), "quiet".into(), p.clone()]] {
+                 vec!["afplay".into(), p.clone()], vec!["ffplay".into(), "-nodisp".into(), "-autoexit".into(), "-loglevel".into(), "quiet".into(), p.clone()]] {
         if which(&argv[0]).is_none() {
             continue;
         }
@@ -627,7 +640,7 @@ impl Voice {
         if matches!(want, "auto" | "piper" | "kokoro") && piper_bin(p).is_some() && piper_model(p).is_some() {
             return Some("piper");
         }
-        which("espeak-ng").map(|_| "espeak")
+        robot().map(|_| "espeak")
     }
 
     /// A line on how speaking stands, for Settings.
@@ -639,6 +652,7 @@ impl Voice {
             Some("kokoro") => format!("Kokoro: {}", KOKORO_VOICES.iter().find(|v| v.0 == p.kokoro_voice).map_or(p.kokoro_voice.as_str(), |v| v.1)),
             Some("piper") => format!("Piper: {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
                 .unwrap_or_default()),
+            Some(_) if cfg!(target_os = "macos") => "The Mac's own. The natural one isn't set up yet".into(),
             Some(_) => "A robotic one (espeak-ng). The natural one isn't set up yet".into(),
             None => "Not set up yet".into(),
         };
@@ -721,7 +735,7 @@ impl Voice {
                 }
             }
         }
-        if which("espeak-ng").is_some() { Ok(Way::Files("espeak")) } else { Err(why) }
+        if robot().is_some() { Ok(Way::Files("espeak")) } else { Err(why) }
     }
 
     /// The voice `v`, fetched on a thread of its own: a reading that is stopped,
@@ -1347,6 +1361,23 @@ impl Voice {
     }
 }
 
+/// A Mac's voice for this language, by name. (None: the one the user has chosen for the whole Mac.)
+fn own_voice(lang: &str) -> Option<String> {
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if lang == "en" || lang.is_empty() { return None }
+    let all = ALL.get_or_init(|| Command::new("/usr/bin/say").args(["-v", "?"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default());
+    voice_for(all, lang)
+}
+
+/// `Alice               it_IT    # Ciao!`
+fn voice_for(all: &str, lang: &str) -> Option<String> {
+    all.lines().find_map(|l| {
+        let l = l.split('#').next()?.trim_end();
+        let (name, code) = l.rsplit_once(char::is_whitespace)?;
+        code.to_lowercase().starts_with(&format!("{lang}_")).then(|| name.trim().to_string())
+    })
+}
+
 /// One chunk to a wav file (Piper, else espeak-ng). False: it couldn't.
 pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang: &str) -> bool {
     let timeout = Duration::from_secs((8 + chunk.len() as u64 / 8).clamp(20, 90));
@@ -1389,5 +1420,21 @@ pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang:
         return run(vec!["espeak-ng".into(), "-v".into(), crate::voices::espeak(lang).into(), "-p".into(), p.pitch.clamp(0, 99).to_string(),
                         "-s".into(), rate.to_string(), "-w".into(), out.display().to_string()]);
     }
+    if which("/usr/bin/say").is_some() {
+        let mut argv: Vec<String> = ["/usr/bin/say", "--file-format=WAVE", "--data-format=LEI16@24000", "-r"].iter().map(|s| s.to_string()).collect();
+        argv.extend([((p.speed * 185.0) as i32).clamp(90, 450).to_string(), "-o".into(), out.display().to_string()]);
+        // (its own voice for English; for another language one that speaks it, if the Mac has one)
+        if let Some(v) = own_voice(lang) { argv.extend(["-v".into(), v]) }
+        return run(argv);
+    }
     false
+}
+
+#[cfg(test)]
+mod macs {
+    #[test]
+    fn a_macs_voices_are_known_by_their_language() {
+        let all = "Albert              en_US    # Hello! My name is Albert.\nAnna                de_DE    # Hallo! Ich hei\u{df}e Anna.\nEddy (German (Germany)) de_DE    # Hallo!\n";
+        assert_eq!((super::voice_for(all, "de").as_deref(), super::voice_for(all, "hr")), (Some("Anna"), None));
+    }
 }

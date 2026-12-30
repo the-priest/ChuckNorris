@@ -242,6 +242,14 @@ fn sum_of(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| { let (sum, n) = l.split_once("  ")?; (n.trim_start_matches("./") == name && sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit())).then(|| sum.to_ascii_lowercase()) })
 }
 
+/// Does the new one start? -> what it says it is
+#[cfg(target_os = "macos")]
+fn tried(p: &std::path::Path) -> Result<String, String> {
+    let says = Command::new(p).arg("version").stdin(Stdio::null()).output().map_err(|e| format!("the new one doesn't start: {e}"))?;
+    let says = String::from_utf8_lossy(&says.stdout).trim().to_string();
+    if says.starts_with("chuck ") { Ok(says) } else { Err("the new one doesn't start on this Mac: nothing was changed".into()) }
+}
+
 /// The newest Chuck on Mac, in this one's place: downloaded, held against its checksum, tried, and only then moved over it.
 #[cfg(target_os = "macos")]
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
@@ -249,14 +257,16 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
     let own = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
-    let folder = own.parent().ok_or("this program is nowhere")?;
-    let name = format!("chuck-on-mac-{}.tar.gz", if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" });
+    // (in Chuck.app it is the whole app that is exchanged: its libraries belong to it)
+    let app = own.ancestors().find(|p| p.extension().is_some_and(|e| e == "app") && own.starts_with(p.join("Contents/MacOS"))).map(std::path::Path::to_path_buf);
+    let folder = app.as_deref().unwrap_or(&own).parent().ok_or("this program is nowhere")?;
+    let name = format!("chuck-{}on-mac-{}.tar.gz", if app.is_some() { "app-" } else { "" }, if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" });
     let at = |f: &str| format!("https://github.com/{REPO}/releases/download/{BUILDS}/{f}");
     let (status, sums) = get(&at("SHA256SUMS"), "*/*")?;
     let sum = sum_of(&sums, &name).filter(|_| status == 200).ok_or_else(|| format!("there is no {name} to be had right now (HTTP {status})"))?;
     // (next to the one it replaces: it is moved there in one step, and where it can't be, nothing is downloaded)
     let new = folder.join(format!(".chuck-new-{}", std::process::id()));
-    let gone = || { let _ = std::fs::remove_file(&new); };
+    let gone = || { let _ = if new.is_dir() { std::fs::remove_dir_all(&new) } else { std::fs::remove_file(&new) }; };
     std::fs::write(&new, "").map_err(|e| format!("{} can't be written to ({e}): put the new one there with the line at https://github.com/{REPO}/blob/{BRANCH}/docs/MAC.md", folder.display()))?;
     line(&format!("getting {name}"));
     let mut put = || -> Result<(), String> {
@@ -273,6 +283,26 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
             return Err("what came isn't what was published (its checksum is another one): nothing was changed".into());
         }
         line("its checksum is right");
+        if let Some(app) = &app {
+            let _ = std::fs::remove_file(&new);
+            std::fs::create_dir(&new).map_err(|e| e.to_string())?;
+            let mut tar = Command::new("/usr/bin/tar").args(["-xzf", "-", "-C"]).arg(&new).stdin(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+            let fed = tar.stdin.take().map(|mut i| std::io::Write::write_all(&mut i, &packed));
+            let come = new.join("Chuck.app");
+            if !tar.wait().is_ok_and(|s| s.success()) || !matches!(fed, Some(Ok(()))) || !come.join("Contents/MacOS/chuck").is_file() {
+                return Err("it couldn't be unpacked: nothing was changed".into());
+            }
+            let says = tried(&come.join("Contents/MacOS/chuck"))?;
+            // (the old one is there until the new one stands in its place)
+            let old = new.join("old.app");
+            std::fs::rename(app, &old).map_err(|e| e.to_string())?;
+            if let Err(e) = std::fs::rename(&come, app) {
+                let _ = std::fs::rename(&old, app);
+                return Err(format!("it couldn't be put in its place ({e}): nothing was changed"));
+            }
+            line(&format!("{says} is in {}", app.display()));
+            return Ok(());
+        }
         // (one file, called chuck, and nothing else of it is looked at)
         let mut tar = Command::new("/usr/bin/tar").args(["-xzOf", "-", "chuck"]).stdin(Stdio::piped()).stdout(std::fs::File::create(&new).map_err(|e| e.to_string())?).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
         let fed = tar.stdin.take().map(|mut i| std::io::Write::write_all(&mut i, &packed));
@@ -280,11 +310,7 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
             return Err("it couldn't be unpacked: nothing was changed".into());
         }
         std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-        let says = Command::new(&new).arg("version").stdin(Stdio::null()).output().map_err(|e| format!("the new one doesn't start: {e}"))?;
-        let says = String::from_utf8_lossy(&says.stdout).trim().to_string();
-        if !says.starts_with("chuck ") {
-            return Err("the new one doesn't start on this Mac: nothing was changed".into());
-        }
+        let says = tried(&new)?;
         std::fs::rename(&new, &own).map_err(|e| e.to_string())?;
         line(&format!("{says} is in {}", own.display()));
         Ok(())

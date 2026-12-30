@@ -181,6 +181,7 @@ dependencies = [
  "chuck-core",
  "chuck-daemon",
  "chuck-device",
+ "chuck-mac",
  "chuck-mcp",
  "chuck-model",
  "chuck-runtime",
@@ -414,6 +415,7 @@ name = "chuck-voice"
 version = "19.42.2"
 dependencies = [
  "chuck-core",
+ "chuck-mac",
  "chuck-model",
  "chuck-store",
  "chuck-tools",
