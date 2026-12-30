@@ -58,7 +58,7 @@ pub fn project_files(root: &Path, limit: usize) -> Vec<String> {
     for e in walk.flatten() {
         if e.file_type().is_file() {
             if let Ok(rel) = e.path().strip_prefix(root) {
-                out.push(rel.to_string_lossy().into_owned());
+                out.push(chuck_win::names::slashed(rel));
                 if out.len() >= limit {
                     break;
                 }
@@ -469,7 +469,7 @@ pub fn code_at(root: &Path, rel: &str, line: usize, most: usize) -> Option<Strin
 pub fn rel_in(root: &Path, p: &Path) -> Option<String> {
     let root = root.real().ok()?;
     let p = p.real().unwrap_or_else(|_| p.to_path_buf());
-    p.strip_prefix(&root).ok().map(|r| r.to_string_lossy().into_owned())
+    p.strip_prefix(&root).ok().map(chuck_win::names::slashed)
 }
 
 pub fn abs(root: &Path, rel: &str) -> PathBuf {

@@ -61,6 +61,62 @@ pub fn symlink(to: impl AsRef<Path>, at: impl AsRef<Path>) -> std::io::Result<()
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+/// A file goes, or a link (never what that leads to). On Windows one that may not be written may not be deleted either, and a
+/// link to a folder goes as a folder does.
+pub fn unlink(p: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        writable(p);
+        if p.symlink_metadata().is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type())) {
+            return std::fs::remove_dir(p);
+        }
+    }
+    std::fs::remove_file(p)
+}
+
+/// `from` takes the place of `to`, whatever file or link is there, in one step (on Windows a link to a folder goes first).
+pub fn put(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        writable(to);
+        if to.symlink_metadata().is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type())) {
+            std::fs::remove_dir(to)?;
+        }
+    }
+    std::fs::rename(from, to)
+}
+
+#[cfg(windows)]
+fn writable(p: &Path) {
+    if let Some(mut r) = p.symlink_metadata().ok().filter(|m| m.is_file()).map(|m| m.permissions()).filter(|r| r.readonly()) {
+        r.set_readonly(false);
+        let _ = std::fs::set_permissions(p, r);
+    }
+}
+
+/// Bytes nobody can guess, from the system.
+pub fn random(b: &mut [u8]) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return crate::random(b);
+    #[cfg(not(windows))]
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, b)
+}
+
+/// The address of a file as a browser or an editor has it, not yet with its `%20`: `/home/kim/a b`, and `/C:/Users/Kim/a b`.
+pub fn in_a_url(p: &Path) -> String {
+    let s = slashed(p);
+    if cfg!(windows) && !s.starts_with('/') { format!("/{s}") } else { s }
+}
+
+/// And back.
+pub fn from_a_url(s: &str) -> PathBuf {
+    match s.as_bytes() {
+        [b'/', d, b':', ..] if cfg!(windows) && d.is_ascii_alphabetic() => s[1..].replace('/', "\\").into(),
+        [d, b':', ..] if cfg!(windows) && d.is_ascii_alphabetic() => s.replace('/', "\\").into(),
+        _ => s.into(),
+    }
+}
+
 /// Which file it is: its disk, and its number there. (Of a link: the link itself.) Two names with the same are one file.
 pub fn id_of(p: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]

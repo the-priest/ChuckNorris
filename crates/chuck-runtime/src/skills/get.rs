@@ -191,7 +191,7 @@ fn gather(base: &Path, d: &Path, depth: usize, out: &mut BTreeMap<String, Vec<u8
         } else if m.is_file() && m.len() <= FILE {
             *room = room.checked_sub(m.len()).ok_or("that is too much for skills: name the skill's own folder")?;
             if let Ok(b) = std::fs::read(&p) {
-                out.insert(p.strip_prefix(base).unwrap_or(&p).to_string_lossy().into_owned(), b);
+                chuck_win::names::slashed(out.insert(p.strip_prefix(base).unwrap_or(&p)), b);
             }
         }
     }

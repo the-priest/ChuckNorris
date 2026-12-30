@@ -135,7 +135,7 @@ impl LeadRun<'_> {
                 Err(e) => return bad(e),
             }
         }
-        let name = p.strip_prefix(&self.root).unwrap_or(&p).display().to_string();
+        let name = chuck_win::names::slashed(p.strip_prefix(&self.root).unwrap_or(&p));
         let (talk, model) = match self.heard_of(&p, &name, &a.want) {
             Ok(x) => x,
             Err(e) => return bad(e),

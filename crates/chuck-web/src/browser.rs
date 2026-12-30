@@ -445,7 +445,7 @@ impl Judge {
         }
         if lower.starts_with("file://") {
             let path = unpercent(&url[7..]);
-            return self.files.allowed(Path::new(path.split(['?', '#']).next().unwrap_or("")));
+            return self.files.allowed(&chuck_win::names::from_a_url(path.split(['?', '#']).next().unwrap_or("")));
         }
         let web = ["http://", "https://", "ws://", "wss://"].iter().any(|s| lower.starts_with(s));
         match &self.net {
@@ -486,7 +486,7 @@ pub fn to_url(target: &str, base: Option<&Path>, files: &Files) -> Result<String
     if lower.starts_with("file:") {
         let path = unpercent(t.trim_start_matches("file://").trim_start_matches("file:"));
         let path = path.split(['?', '#']).next().unwrap_or("").to_string();
-        if !files.allowed(Path::new(&path)) {
+        if !files.allowed(&chuck_win::names::from_a_url(&path)) {
             return Err(format!("{path} is outside this folder (its access is restricted)"));
         }
         return Ok(t.to_string());
@@ -519,8 +519,8 @@ pub fn to_url(target: &str, base: Option<&Path>, files: &Files) -> Result<String
     if !files.allowed(&p) {
         return Err(format!("{t} is outside this folder (its access is restricted)"));
     }
-    let abs = std::fs::canonicalize(&p).unwrap_or(p);
-    Ok(format!("file://{}", abs.display().to_string().split('/').map(crate::enc).collect::<Vec<_>>().join("/")))
+    let abs = chuck_win::names::Real::real(p.as_path()).unwrap_or(p);
+    Ok(format!("file://{}", chuck_win::names::in_a_url(&abs).split('/').map(crate::enc).collect::<Vec<_>>().join("/")))
 }
 
 /// %XX decoded (a path: `+` stays a plus).

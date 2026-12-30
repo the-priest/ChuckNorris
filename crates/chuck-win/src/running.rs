@@ -262,5 +262,8 @@ mod tests {
         assert!(free > 0 && free < all);
         std::fs::remove_dir_all(&d).unwrap();
         assert!(crate::memory().is_some_and(|(p, left)| p > 0.0 && p < 1.0 && left > 0) && crate::ahead().abs() <= 14 * 3600 && crate::boot() == crate::boot());
+        let s = crate::stamp(1_798_672_358, "%Y-%m-%d %-d %H:%M %a %B %z %q%");
+        assert!(s.starts_with("2026-12-30 30 ") || s.starts_with("2026-12-31 31 "), "{s}");
+        assert!(s.contains("December ") && s.ends_with(" %q%") && s.contains(['+', '-']), "{s}");
     }
 }

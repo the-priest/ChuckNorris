@@ -82,7 +82,7 @@ impl<'a> Door<'a> {
         self.last = Instant::now();
         let there = files(self.root);
         let mut now: Vec<String> = there.clone().into_iter().filter(|(p, _)| !self.before.contains_key(p))
-            .map(|(p, _)| p.strip_prefix(self.root).unwrap_or(&p).display().to_string())
+            .map(|(p, _)| chuck_win::names::slashed(p.strip_prefix(self.root).unwrap_or(&p)))
             // (what it names is what it waits for; a log beginning with a dot is nobody's letter)
             .filter(|n| !self.cmd.contains(n.as_str()) && !n.split('/').any(|x| x.starts_with('.'))).collect();
         now.sort();

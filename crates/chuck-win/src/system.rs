@@ -64,22 +64,50 @@ pub fn random(b: &mut [u8]) -> std::io::Result<()> {
     }
 }
 
-/// A moment, in seconds since 1970, as a clock here shows it: `%Y-%m-%d %H:%M`.
+/// A moment, in seconds since 1970, as a clock here shows it: `%Y-%m-%d %H:%M`. (By hand: C's own way knows no `%-d` on
+/// Windows, and ends the program over it.)
 pub fn stamp(secs: i64, how: &str) -> String {
-    /// C's own, as Windows has it.
     #[repr(C)]
     #[derive(Default)]
-    struct Tm([i32; 9]);
+    struct Tm { sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32, wday: i32, yday: i32, dst: i32 }
     extern "C" {
         #[link_name = "_localtime64_s"]
         fn local(to: *mut Tm, t: *const i64) -> i32;
-        fn strftime(to: *mut u8, room: usize, how: *const std::ffi::c_char, t: *const Tm) -> usize;
+        #[link_name = "_mkgmtime64"]
+        fn back(t: *mut Tm) -> i64;
     }
-    let (mut t, mut b) = (Tm::default(), [0u8; 96]);
-    let Ok(how) = std::ffi::CString::new(how) else { return String::new() };
-    // SAFETY: both write into values of our own, of the size they are told
-    let n = unsafe { if local(&mut t, &secs) != 0 { 0 } else { strftime(b.as_mut_ptr(), b.len(), how.as_ptr(), &t) } };
-    String::from_utf8_lossy(&b[..n]).into_owned()
+    let mut t = Tm::default();
+    // SAFETY: both read and write values of our own
+    let ahead = unsafe {
+        if local(&mut t, &secs) != 0 {
+            return String::new();
+        }
+        back(&mut Tm { dst: 0, ..t }) - secs
+    };
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let (day, month) = (DAYS[t.wday.clamp(0, 6) as usize], MONTHS[t.mon.clamp(0, 11) as usize]);
+    let (mut out, mut it) = (String::new(), how.chars());
+    while let Some(c) = it.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        let mut c = it.next().unwrap_or('%');
+        let bare = c == '-';
+        if bare {
+            c = it.next().unwrap_or('-');
+        }
+        let two = |n: i32| if bare { n.to_string() } else { format!("{n:02}") };
+        out += &match c {
+            'Y' => (t.year + 1900).to_string(), 'y' => two(t.year % 100), 'm' => two(t.mon + 1), 'd' => two(t.mday), 'e' => format!("{:2}", t.mday),
+            'H' => two(t.hour), 'I' => two((t.hour + 11) % 12 + 1), 'M' => two(t.min), 'S' => two(t.sec), 'w' => t.wday.to_string(), 'j' => format!("{:03}", t.yday + 1),
+            'A' => day.into(), 'a' => day[..3].into(), 'B' => month.into(), 'b' | 'h' => month[..3].into(), 'p' => if t.hour < 12 { "AM" } else { "PM" }.into(),
+            'F' => format!("{}-{:02}-{:02}", t.year + 1900, t.mon + 1, t.mday), 'T' => format!("{:02}:{:02}:{:02}", t.hour, t.min, t.sec), 's' => secs.to_string(),
+            'z' => format!("{}{:02}{:02}", if ahead < 0 { '-' } else { '+' }, ahead.abs() / 3600, ahead.abs() / 60 % 60), '%' => "%".into(), c => format!("%{c}"),
+        };
+    }
+    out
 }
 
 /// The shell commands run in: the `bash` of Git for Windows, which brings `grep`, `sed` and the like along. The one Chuck has

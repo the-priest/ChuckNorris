@@ -298,7 +298,7 @@ fn files(dir: &Path) -> Vec<(String, String)> {
     while let Some(d) = todo.pop() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let p = e.path();
-            let name = p.strip_prefix(dir).unwrap_or(&p).display().to_string();
+            let name = chuck_win::names::slashed(p.strip_prefix(dir).unwrap_or(&p));
             if name == ".git" || name.contains("__pycache__") {
                 continue;
             }

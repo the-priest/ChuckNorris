@@ -386,7 +386,7 @@ impl Shadow {
             .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1").env("LC_ALL", "C").envs(env.iter().map(|(k, v)| (k, v)));
         for o in ["core.autocrlf=false", "core.quotepath=off", "core.attributesFile=/dev/null", "core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "core.symlinks=true",
-                  if cfg!(windows) { "core.fileMode=false" } else { "core.fileMode=true" }, "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
+                  if cfg!(windows) { "core.fileMode=false" } else { "core.fileMode=true" }, "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.longPaths=true", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
                   "gc.auto=0", "submodule.recurse=false", "diff.noprefix=false", "diff.mnemonicPrefix=false", "color.ui=false"] {
             c.args(["-c", o]);
         }
@@ -741,7 +741,7 @@ impl Shadow {
             }
             let said = String::from_utf8_lossy(&o.stderr).into_owned();
             // something is written in here at this moment, and a file was gone before git had read it
-            if again < 60 && said.contains("No such file or directory") && said.contains("fatal: ") {
+            if again < 60 && (said.contains("No such file or directory") || cfg!(windows) && said.contains("Permission denied")) && said.contains("fatal: ") {
                 again += 1;
                 if again > 3 {
                     // (a folder where that goes on and on is left out)
@@ -1334,7 +1334,7 @@ impl Shadow {
                             todo.push((whole, sub.nested(&l[tab + 1..]), head.rsplit(' ').next().unwrap_or("").into()));
                         } else if was.get(&whole).is_none_or(|k| *k == Kind::Folder) && !then.has(&whole) {
                             self.open(parent(&whole), &mut opened);
-                            let _ = std::fs::remove_file(self.work.join(path_of(&whole)));
+                            let _ = chuck_win::names::unlink(&self.work.join(path_of(&whole)));
                             emptied.insert(parent(&whole).to_vec());
                         }
                     }
@@ -1347,7 +1347,7 @@ impl Shadow {
                 continue;
             }
             match p.symlink_metadata() {
-                Ok(m) if !m.is_dir() => if let Err(e) = std::fs::remove_file(&p) { trouble.push(format!("{}: {}", shown(n), crate::whole::plain(&e))) },
+                Ok(m) if !m.is_dir() => if let Err(e) = chuck_win::names::unlink(&p) { trouble.push(format!("{}: {}", shown(n), crate::whole::plain(&e))) },
                 _ => {}
             }
             emptied.insert(parent(n).to_vec());
@@ -1439,13 +1439,9 @@ impl Shadow {
                 if m.is_symlink() || !(m.is_dir() || m.is_file()) {
                     continue;
                 }
-                // (Windows knows only "may not be written", and that is no matter of a snapshot)
-                if cfg!(windows) {
-                    continue;
-                }
                 let kind = if m.is_dir() { 2 } else { usize::from(was.get(n) == Some(&Kind::Program)) };
                 let mode = then.modes.get(n).copied().unwrap_or(usual[kind]);
-                if m.permissions().mode() & 0o7777 != mode && std::fs::set_permissions(&p, PermissionsExt::from_mode(mode)).is_ok() {
+                if differs(m.permissions().mode() & 0o7777, mode) && std::fs::set_permissions(&p, PermissionsExt::from_mode(mode)).is_ok() {
                     mended.push(n.clone());
                 }
             }
@@ -1610,6 +1606,11 @@ fn over_again(f: &mut dyn FnMut() -> std::io::Result<()>) -> std::io::Result<()>
     f()
 }
 
+/// Are these other rights? (Windows knows only "may not be written".)
+fn differs(a: u32, b: u32) -> bool {
+    (a ^ b) & if cfg!(windows) { 0o200 } else { 0o7777 } != 0
+}
+
 /// It ends, at once.
 fn stop(pid: u32) {
     #[cfg(windows)]
@@ -1699,11 +1700,11 @@ fn place(from: &Path, to: &Path) -> std::io::Result<()> {
             let _ = std::os::unix::fs::lchown(from, Some(m.uid()), Some(m.gid()));
         }
     }
-    match std::fs::rename(from, to) {
+    match chuck_win::names::put(from, to) {
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
             let near = to.with_file_name(format!(".chuck-{}-{}", std::process::id(), chuck_win::names::id_of(from).map_or(0, |i| i.1)));
             let r = if from.is_symlink() { std::fs::read_link(from).and_then(|l| symlink(l, &near)) } else { std::fs::copy(from, &near).map(|_| ()) };
-            r.and_then(|()| std::fs::rename(&near, to)).inspect_err(|_| {
+            r.and_then(|()| chuck_win::names::put(&near, to)).inspect_err(|_| {
                 let _ = std::fs::remove_file(&near);
             })?;
             let _ = std::fs::remove_file(from);

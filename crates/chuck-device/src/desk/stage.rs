@@ -66,7 +66,7 @@ impl Stage {
         possible()?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let mut cookie = [0u8; 16];
-        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut cookie)).map_err(|e| e.to_string())?;
+        chuck_win::names::random(&mut cookie).map_err(|e| e.to_string())?;
         let name: String = cookie[..6].iter().map(|b| format!("{b:02x}")).collect();
         let at = dir.join(format!("stage-{name}"));
         ticket(&at, &cookie).map_err(|e| e.to_string())?;

@@ -300,7 +300,7 @@ impl LeadRun<'_> {
             show.part = f.part;
         });
         v.shutdown();
-        let short = |p: &Path| p.strip_prefix(&root).unwrap_or(p).display().to_string();
+        let short = |p: &Path| chuck_win::names::slashed(p.strip_prefix(&root).unwrap_or(p));
         let named = if a.title.is_empty() { a.from.as_deref().map(|f| Path::new(f).file_stem().unwrap_or_default().to_string_lossy().replace('_', " ")).unwrap_or_default() } else { a.title.clone() };
         let tags = [("title", named.as_str()), ("artist", a.author.as_str()), ("genre", if a.from.is_some() && !chapters.is_empty() { "Audiobook" } else { "" })];
         match r {

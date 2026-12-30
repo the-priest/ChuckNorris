@@ -29,6 +29,8 @@ jobs:
       # (part by part: what is there by now. One that fails holds up none of the others)
       - shell: bash
         run: |
+          # (a short folder for what is in between: the usual one is called RUNNER~1 here, which is only another name of it)
+          mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t' TMPDIR='D:\t'
           bad=""
           for c in chuck-win chuck-core chuck-model chuck-office chuck-tools chuck-store chuck-sandbox chuck-code chuck-web chuck-mcp chuck-mail; do
             echo "::group::$c"; timeout 900 cargo test --no-fail-fast -p "$c" > out 2>&1 || bad="$bad $c"

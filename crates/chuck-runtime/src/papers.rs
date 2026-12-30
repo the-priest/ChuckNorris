@@ -62,7 +62,7 @@ pub fn write(dir: &Path, rel: &str, body: &str, access: Access) -> Result<(chuck
     let said = if ext(&p) == "pdf" { pdf(&p, body, dir, access)? } else { chuck_office::write(&p, body)? };
     let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
     let root = dir.real().unwrap_or_else(|_| dir.to_path_buf());
-    let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
+    let rel = chuck_win::names::slashed(p.strip_prefix(&root).unwrap_or(&p));
     Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }
 
@@ -93,7 +93,7 @@ pub fn fill(dir: &Path, rel: &str, like: &Path, body: &str) -> Result<(chuck_too
     }
     let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
     let root = dir.real().unwrap_or_else(|_| dir.to_path_buf());
-    let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
+    let rel = chuck_win::names::slashed(p.strip_prefix(&root).unwrap_or(&p));
     Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }
 

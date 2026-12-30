@@ -293,7 +293,7 @@ fn answer(mut s: TcpStream, files: &Files, root: &Path, token: &str) {
 
 fn serve(files: &Files) -> Result<FileServer, String> {
     let root = files.root.clone().ok_or("no folder to serve")?;
-    let root = std::fs::canonicalize(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let root = chuck_win::names::Real::real(root.as_path()).map_err(|e| format!("{}: {e}", root.display()))?;
     let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
@@ -321,17 +321,18 @@ impl FileServer {
         let Some(rest) = url.strip_prefix("file://") else { return url.to_string() };
         let (path, tail) = rest.find(['?', '#']).map_or((rest, ""), |i| (&rest[..i], &rest[i..]));
         let path = crate::browser::unpercent(path);
-        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
+        let real = chuck_win::names::from_a_url(&path);
+        let real = chuck_win::names::Real::real(real.as_path()).unwrap_or(real);
         match real.strip_prefix(&self.root) {
             Ok(rel) => format!("{}{}{tail}", self.prefix,
-                               rel.to_string_lossy().split('/').map(crate::enc).collect::<Vec<_>>().join("/")),
+                               chuck_win::names::slashed(rel).split('/').map(crate::enc).collect::<Vec<_>>().join("/")),
             Err(_) => url.to_string(),
         }
     }
 
     /// The server's address back as the file it is.
     fn to_file(&self, s: &str) -> String {
-        s.replace(&self.prefix, &format!("file://{}/", self.root.display()))
+        s.replace(&self.prefix, &format!("file://{}/", chuck_win::names::in_a_url(&self.root)))
     }
 }
 
@@ -576,7 +577,7 @@ mod tests {
         std::fs::write(d.join("site/.secret/key"), "k").unwrap();
         std::fs::write(d.join("beside.txt"), "no").unwrap();
         chuck_win::names::symlink(d.join("beside.txt"), d.join("site/link.txt")).unwrap();
-        let root = std::fs::canonicalize(d.join("site")).unwrap();
+        let root = chuck_win::names::Real::real(d.join("site").as_path()).unwrap();
         let files = Files { root: Some(root.clone()), hidden: vec![root.join(".secret")] };
         let sv = serve(&files).unwrap();
         assert_eq!(get(&sv.prefix), (200, "<p>home</p>".into()));
@@ -588,10 +589,10 @@ mod tests {
         let bare = sv.prefix.rsplitn(3, '/').nth(2).unwrap().to_string();
         assert_eq!(get(&format!("{bare}/index.html")).0, 404);
         // file:// addresses map to it and back
-        let f = format!("file://{}/sub%20dir/a.js?v=1", root.display());
+        let f = format!("file://{}/sub%20dir/a.js?v=1", chuck_win::names::in_a_url(&root));
         let h = sv.to_http(&f);
         assert_eq!(h, format!("{}sub%20dir/a.js?v=1", sv.prefix));
-        assert_eq!(sv.to_file(&format!("{h} failed")), format!("file://{}/sub%20dir/a.js?v=1 failed", root.display()));
+        assert_eq!(sv.to_file(&format!("{h} failed")), format!("file://{}/sub%20dir/a.js?v=1 failed", chuck_win::names::in_a_url(&root)));
         assert_eq!(sv.to_http("file:///etc/passwd"), "file:///etc/passwd", "outside the folder: not the server's");
         drop(sv);
         let _ = std::fs::remove_dir_all(&d);

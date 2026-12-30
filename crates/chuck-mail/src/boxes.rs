@@ -163,7 +163,7 @@ fn below(root: &Path, at: &Path, program: &'static str, account: &str, deep: usi
         return;
     }
     let named = |p: &Path| {
-        let rel = p.strip_prefix(root).unwrap_or(p).to_string_lossy().split('/').map(|x| x.trim_end_matches(".sbd").trim_start_matches('.'))
+        let rel = chuck_win::names::slashed(p.strip_prefix(root).unwrap_or(p)).split('/').map(|x| x.trim_end_matches(".sbd").trim_start_matches('.'))
             .filter(|x| !matches!(*x, "" | "folders" | "subfolders" | "Local Folders" | "INBOX.sbd") && !x.ends_with(".directory")).collect::<Vec<_>>().join("/");
         // (a mail folder that is the root itself is where new mail comes in)
         let name = if rel.is_empty() { "Inbox".to_string() } else { rel };

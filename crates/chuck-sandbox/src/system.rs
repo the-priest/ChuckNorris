@@ -134,7 +134,11 @@ pub fn keeps_settings(cmd: &str) -> String {
 pub fn whole_computer(root: &Path) -> bool {
     let real = |p: &Path| p.real().unwrap_or_else(|_| p.to_path_buf());
     let (r, h) = (real(root), real(&crate::jail::home()));
-    h.starts_with(&r) || ["/etc", "/usr", "/var", "/boot", "/opt", "/srv", "/proc", "/sys", "/dev", "/run"].iter()
+    #[cfg(windows)]
+    let of_windows = r.parent().is_none() || ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"].iter().filter_map(std::env::var_os).any(|d| r.starts_with(real(Path::new(&d))));
+    #[cfg(not(windows))]
+    let of_windows = false;
+    h.starts_with(&r) || of_windows || ["/etc", "/usr", "/var", "/boot", "/opt", "/srv", "/proc", "/sys", "/dev", "/run"].iter()
         .any(|s| r.starts_with(s)) && !r.starts_with(&h) && !r.starts_with("/var/tmp")
 }
 
@@ -212,7 +216,7 @@ mod tests {
     #[test]
     fn home_and_the_system_are_the_computer_a_project_is_not() {
         let h = crate::jail::home();
-        assert!(whole_computer(&h) && whole_computer(Path::new("/")) && whole_computer(Path::new("/etc")));
+        assert!(whole_computer(&h) && whole_computer(Path::new("/")) && whole_computer(Path::new(if cfg!(windows) { r"C:\Windows\System32" } else { "/etc" })));
         assert!(!whole_computer(&h.join("code/app")) && !whole_computer(Path::new("/tmp/x")) && !whole_computer(Path::new("/mnt/data/app")));
     }
 }

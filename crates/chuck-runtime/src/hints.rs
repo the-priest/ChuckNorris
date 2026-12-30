@@ -40,7 +40,7 @@ pub fn logged(cmd: &str, said: &str, dir: &Path, since: SystemTime) -> Option<St
     let since = since.checked_sub(Duration::from_millis(50))?;
     let written = |p: &PathBuf| std::fs::metadata(p).ok().filter(|m| m.is_file() && m.len() > 0)?.modified().ok().filter(|t| *t >= since);
     let (_, log) = all.into_iter().filter_map(|p| Some((written(&p)?, p))).max()?;
-    let name = log.strip_prefix(dir).unwrap_or(&log).display().to_string();
+    let name = chuck_win::names::slashed(log.strip_prefix(dir).unwrap_or(&log));
     // it was read by the same command
     if rx(&READ, r"\b(?:cat|tail|less|head|grep|sed)\b").is_match(cmd) && log.file_name().is_some_and(|n| cmd.contains(&*n.to_string_lossy())) {
         return None;

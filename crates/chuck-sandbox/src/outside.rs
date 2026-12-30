@@ -11,7 +11,9 @@ use std::path::{Component, Path, PathBuf};
 
 /// Places any command may name without asking.
 const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/proc", "/sys",
-    "/dev", "/snap", "/nix", "/var/lib/flatpak", "/var/cache", "/var/log", "/srv/http"];
+    "/dev", "/snap", "/nix", "/var/lib/flatpak", "/var/cache", "/var/log", "/srv/http",
+    // (Git's bash on Windows, and Windows itself)
+    "/mingw64", "/ucrt64", "/clang64", "C:/Windows", "C:/Program Files", "C:/Program Files (x86)", "C:/ProgramData/chocolatey"];
 
 /// Each jailed command gets its own empty one of these: a path there is
 /// scratch (free to use) unless it names something that exists on this
@@ -62,10 +64,13 @@ pub fn words(cmd: &str) -> Vec<String> {
                 while let Some(d) = it.next() {
                     match d {
                         '"' => break,
+                        // (between these a `\` stays what it is, but before what it can take the meaning from: "C:\Users")
                         '\\' => {
-                            if let Some(e) = it.next() {
-                                cur.push(e);
+                            let e = it.next();
+                            if !e.is_some_and(|e| matches!(e, '$' | '`' | '"' | '\\' | '\n')) {
+                                cur.push(d);
                             }
+                            cur.extend(e.filter(|e| *e != '\n'));
                         }
                         _ => cur.push(d),
                     }
@@ -107,8 +112,26 @@ fn tidy(p: &Path) -> PathBuf {
     out
 }
 
+/// What a word means as a path on Windows: `C:\a`, `C:/a`, `/c/a` and `..\a` are ways to write one. None: it is none of these.
+fn of_windows(w: &str) -> Option<String> {
+    let b = w.as_bytes();
+    let drive = |i: usize| b.get(i).is_some_and(u8::is_ascii_alphabetic);
+    if drive(0) && b.get(1) == Some(&b':') && matches!(b.get(2), None | Some(b'/' | b'\\')) {
+        // (`C:` alone is the folder one was last in on that drive: all of it, to be sure)
+        return Some(format!("{}:/{}", (b[0] as char).to_ascii_uppercase(), w.get(3..).unwrap_or("").replace('\\', "/")));
+    }
+    if b.first() == Some(&b'/') && drive(1) && matches!(b.get(2), None | Some(b'/')) {
+        return Some(format!("{}:/{}", (b[1] as char).to_ascii_uppercase(), w.get(3..).unwrap_or("")));
+    }
+    w.contains('\\').then(|| w.replace('\\', "/"))
+}
+
 fn allowed(p: &Path, root: &Path, home: &Path) -> bool {
     if p.starts_with(root) {
+        return true;
+    }
+    // (everybody's place for what is in between is in one's own folder there)
+    if cfg!(windows) && p.starts_with(std::env::temp_dir().real().unwrap_or_else(|_| std::env::temp_dir())) {
         return true;
     }
     if SYSTEM.iter().any(|s| p.starts_with(s)) || p == Path::new("/dev/null") {
@@ -174,6 +197,8 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
             Some((k, v)) if !k.is_empty() && (k.starts_with('-') || k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) => v.to_string(),
             _ => w,
         };
+        let w = if cfg!(windows) { of_windows(&w).unwrap_or(w) } else { w };
+        let at_a_drive = cfg!(windows) && w.as_bytes().get(1..3) == Some(&b":/"[..]);
         if goes && stays {
             here = match resolve(&w, &here) {
                 Some(p) => p,
@@ -181,14 +206,14 @@ pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
                 None => tidy(&here.join(&w)),
             };
         }
-        if w.contains("://") || w.starts_with('-') || w.contains('$') || w.contains('*') && !w.starts_with('/') {
+        if w.contains("://") || w.starts_with('-') || w.contains('$') || w.contains('*') && !w.starts_with('/') && !at_a_drive {
             continue;
         }
         let p = if let Some(rest) = w.strip_prefix("~/") {
             h.join(rest)
         } else if w == "~" {
             h.clone()
-        } else if w.starts_with('/') {
+        } else if w.starts_with('/') || at_a_drive {
             PathBuf::from(&w)
         } else if w == ".." || w.starts_with("../") || w.contains("/../") {
             if goes && stays { here.clone() } else { here.join(&w) }
@@ -252,11 +277,13 @@ fn secrets(cmd: &str, root: &Path) -> Vec<PathBuf> {
 /// spelling (a plain relative path).
 pub fn resolve(raw: &str, root: &Path) -> Option<PathBuf> {
     let w = raw.trim().trim_matches(['"', '\'', '`']);
+    let as_one = of_windows(w).filter(|_| cfg!(windows));
+    let w = as_one.as_deref().unwrap_or(w);
     let p = if let Some(rest) = w.strip_prefix("~/") {
         home().join(rest)
     } else if w == "~" {
         home()
-    } else if w.starts_with('/') {
+    } else if w.starts_with('/') || cfg!(windows) && w.as_bytes().get(1..3) == Some(&b":/"[..]) {
         PathBuf::from(w)
     } else if w == ".." || w.starts_with("../") || w.contains("/../") {
         root.join(w)
@@ -305,6 +332,33 @@ mod tests {
         assert_eq!(words(r#"cd "/a b/c" && ls -la 'x y'|grep z\ w"#), vec!["cd", "/a b/c", "ls", "-la", "x y", "grep", "z w"]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn what_reaches_outside_on_windows() {
+        let h = home();
+        let root = h.join(format!("chuck-outside-win-{}", std::process::id())).join("proj");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(h.join("Documents")).unwrap();
+        let root = root.real().unwrap();
+        let sh = chuck_win::names::for_the_shell;
+        for ok in [format!("cd '{}' && ls src", root.display()), format!("ls {}/src", sh(&root)), format!("ls \"{}\\src\"", root.display()), "ls 'src\\a'".into(), "'C:\\Program Files\\nodejs\\node.exe' a.js".into(),
+                   "cat /etc/hosts > /dev/null".into(), format!("ls {}", sh(&std::env::temp_dir())), "sed 's/a/b/' src/x".into(), "echo a:b".into(), "grep -r 'c:' src".into()] {
+            assert!(outside_paths(&ok, &root).is_empty(), "{ok}: {:?}", outside_paths(&ok, &root));
+        }
+        let docs = h.join("Documents");
+        let d = docs.display().to_string();
+        for (cmd, to) in [(format!("rm -rf '{d}'"), &docs), (format!("rm -rf \"{d}\""), &docs), (format!("rm -rf {}", chuck_win::names::slashed(&docs)), &docs), (format!("rm -rf {}", sh(&docs)), &docs),
+                          ("rm -rf ~/Documents".into(), &docs), (format!("cp a --target-directory='{d}'"), &docs), (format!("cd {} && rm -rf .", sh(&docs)), &docs)] {
+            let is: Vec<String> = outside_paths(&cmd, &root).iter().map(|p| chuck_win::names::slashed(p).to_lowercase()).collect();
+            assert_eq!(is, [chuck_win::names::slashed(to).to_lowercase()], "{cmd}");
+        }
+        for cmd in ["rm -rf '..\\other'", "rm -rf ../other", "cd .. && ls", "rm -rf /d/data", "rm -rf 'D:\\data'", "ls C:/", "ls /c", "cat 'C:\\Users\\Somebody\\x'"] {
+            assert_eq!(outside_paths(cmd, &root).len(), 1, "{cmd}: {:?}", outside_paths(cmd, &root));
+        }
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn what_reaches_outside() {
         // under home: /tmp is fine to name, so a root there would hide what this checks

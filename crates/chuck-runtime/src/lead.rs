@@ -641,7 +641,7 @@ impl<'a> LeadRun<'a> {
 
     fn names(&self, v: &[PathBuf]) -> String {
         let root = self.root.real().unwrap_or_else(|_| self.root.clone());
-        let mut s = v.iter().take(20).map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ");
+        let mut s = v.iter().take(20).map(|p| chuck_win::names::slashed(p.strip_prefix(&root).unwrap_or(p))).collect::<Vec<_>>().join(", ");
         if v.len() > 20 {
             s.push_str(&format!(" and {} more", v.len() - 20));
         }

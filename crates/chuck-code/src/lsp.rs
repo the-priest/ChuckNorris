@@ -149,7 +149,7 @@ pub fn server_for(lang: &str, root: &Path) -> Option<Vec<String>> {
 pub fn uri(p: &Path) -> String {
     let p = p.real().unwrap_or_else(|_| p.to_path_buf());
     let mut out = String::from("file://");
-    for b in p.to_string_lossy().bytes() {
+    for b in chuck_win::names::in_a_url(&p).bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
             _ => out.push_str(&format!("%{b:02X}")),
@@ -173,7 +173,7 @@ pub fn path_of(u: &str) -> PathBuf {
             i += 1;
         }
     }
-    PathBuf::from(String::from_utf8_lossy(&out).into_owned())
+    chuck_win::names::from_a_url(&String::from_utf8_lossy(&out))
 }
 
 /// How a server's command line is wrapped (the folder's sandbox). None from
@@ -928,7 +928,10 @@ mod tests {
         assert_eq!(name_col("x = saver + save", "save", 0), Some(12));
         assert_eq!(name_col("nothing", "save", 0), None);
         assert_eq!(lang_of("src/a.TSX"), Some("typescript"));
-        assert_eq!(path_of(&uri(Path::new("/tmp"))), Path::new("/tmp").real().unwrap());
+        let tmp = std::env::temp_dir();
+        assert_eq!(path_of(&uri(&tmp)), tmp.real().unwrap());
         assert_eq!(path_of("file:///a%20b/c%C3%A9.py"), PathBuf::from("/a b/cé.py"));
+        #[cfg(windows)]
+        assert_eq!(path_of("file:///c%3A/a%20b/c.py"), PathBuf::from(r"c:\a b\c.py"));
     }
 }

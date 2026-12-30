@@ -188,7 +188,7 @@ fn dec(s: &str) -> String {
 
 fn chance() -> Result<String, String> {
     let mut b = [0u8; 32];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| format!("/dev/urandom: {e}"))?;
+    chuck_win::names::random(&mut b).map_err(|e| format!("no random numbers: {e}"))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
 }
 

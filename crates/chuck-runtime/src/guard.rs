@@ -660,7 +660,7 @@ pub fn news(v: Vec<(PathBuf, Theirs)>, root: &Path) -> Option<String> {
     if v.is_empty() {
         return None;
     }
-    let name = |p: &Path| p.strip_prefix(root.real().as_deref().unwrap_or(root)).unwrap_or(p).display().to_string();
+    let name = |p: &Path| chuck_win::names::slashed(p.strip_prefix(root.real().as_deref().unwrap_or(root)).unwrap_or(p));
     let mut out = String::from("[changed meanwhile, not by you (the user, another conversation or a program did). Go on from how it is now, and keep it unless they ask for something else:");
     let many = v.len();
     for (n, (p, t)) in v.into_iter().enumerate() {

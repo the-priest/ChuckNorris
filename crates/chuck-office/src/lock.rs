@@ -331,12 +331,7 @@ fn office(info: &[u8], data: &[u8], password: &str) -> Result<Vec<u8>, String> {
 /// Random bytes from the system.
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], String> {
     let mut b = [0; N];
-    #[cfg(windows)]
-    chuck_win::random(&mut b).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    use std::io::Read;
-    #[cfg(unix)]
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| e.to_string())?;
+    chuck_win::names::random(&mut b).map_err(|e| e.to_string())?;
     Ok(b)
 }
 

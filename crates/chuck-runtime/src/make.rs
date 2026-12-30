@@ -184,7 +184,7 @@ impl LeadRun<'_> {
         ctx.events.emit(Event::Gallery { query: clip(body.lines().next().unwrap_or(""), 80), items: vec![crate::Picture {
             path: shown, src: String::new(), page: to.display().to_string(), title: clip(body.lines().next().unwrap_or(""), 120) }] });
         self.made_file();
-        let short = to.strip_prefix(&self.root).unwrap_or(&to).display().to_string();
+        let short = chuck_win::names::slashed(to.strip_prefix(&self.root).unwrap_or(&to));
         (true, format!("made {short}"), format!("[drew {} with {model}; the user sees it. ```read {}``` shows it to you]",
                                                           to.display(), to.display()))
     }

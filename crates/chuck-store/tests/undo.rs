@@ -90,7 +90,7 @@ impl Lab {
             std::fs::write(home.join(".gitconfig"), format!("[user]\n\tname = A\n\temail = a@b\n[core]\n\tautocrlf = true\n\tsafecrlf = true\n\tfileMode = false\n\tsymlinks = false\n\tfsmonitor = /bin/false\n\
                 \thooksPath = {0}/hooks\n\tattributesFile = {0}/.gitattributes\n\tquotePath = true\n[commit]\n\tgpgsign = true\n[diff]\n\tnoprefix = true\n\texternal = /bin/false\n[color]\n\tui = always\n\
                 [filter \"lfs\"]\n\tclean = /bin/false\n\tsmudge = /bin/false\n\trequired = true\n[submodule]\n\trecurse = true\n[status]\n\tshowUntrackedFiles = no\n[init]\n\tdefaultBranch = main\n",
-                home.display())).unwrap();
+                chuck_win::names::slashed(&home))).unwrap();
             std::env::set_var("HOME", &home);
             std::env::set_var("GIT_DIR", "/nowhere/at/all");
         });
@@ -315,7 +315,7 @@ fn links_and_what_is_behind_them() {
     l.write("src/precious.txt", "project's own");
     l.back_and_forth(|l| {
         // the link is replaced by a copy of what it pointed at
-        std::fs::remove_file(l.proj.join("data")).unwrap();
+        chuck_win::names::unlink(&l.proj.join("data")).unwrap();
         l.write("data/x", "a copy");
         l.write("data/precious.txt", "a copy");
         // the folder is moved out of the project and a link left in its place
@@ -336,7 +336,7 @@ fn names() {
     let l = Lab::new("names");
     let odd: Vec<Vec<u8>> = [&b"a\nb"[..], b"tab\there", b"quote\"'`", b"-rf", b"--", b":(top)x", b"*", b"?", b"[id].tsx", b"i.tsx", b"d.tsx", b" lead", b"trail ", b"back\\slash", b"$(touch x)", b"caf\xe9", b"\xff\xfe",
         "cafe\u{301}".as_bytes(), "caf\u{e9}".as_bytes(), "日本語 😀".as_bytes(), b"#hash", b"!bang", b"README", b"readme", b"con", b"nul.txt", b"a:b", b"git~1", b".git ", b".gitmodules", b"HEAD", &[b'n'; 255]]
-        .iter().map(|n| n.to_vec()).collect();
+        .iter().filter(|n| possible(n)).map(|n| n.to_vec()).collect();
     let at = |n: &[u8]| std::ffi::OsString::from_vec([b"d/", n].concat());
     for n in &odd {
         l.write(at(n), [b"was ", n.as_slice()].concat());
@@ -770,8 +770,20 @@ impl Dice {
     }
 }
 
+/// Windows gives no file some of these names, and takes two that differ in a capital for the same.
+fn possible(n: &[u8]) -> bool {
+    !cfg!(windows) || std::str::from_utf8(n).is_ok_and(|n| !n.contains(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c)) && !n.ends_with([' ', '.']) && !["readme", "readme.md", "con", "nul.txt"].contains(&n))
+}
+
 const NAMES: &[&[u8]] = &[b"a", b"b", b"src", b"lib", b"README.md", b"readme.md", b"[id].tsx", b"i.tsx", b"-x", b"new\nline", b"caf\xe9", "日本".as_bytes(), b"with space", b"run.bat", b"x.sh", b".env", b"db.sqlite3", b"keep",
                           b":w", b"*", b"trail ", b".hidden", b"conf.local", b"$HOME", b"a.b", b"Makefile", b"data"];
+
+fn name(d: &mut Dice) -> &'static [u8] {
+    loop {
+        let n: &'static [u8] = d.of(NAMES);
+        if possible(n) { return n }
+    }
+}
 
 fn text(d: &mut Dice) -> Vec<u8> {
     match d.roll(8) {
@@ -797,7 +809,7 @@ fn place(d: &mut Dice, l: &Lab) -> PathBuf {
     loop {
         let mut p = l.proj.clone();
         for _ in 0..1 + d.roll(3) {
-            p.push(OsStr::from_bytes(d.of(NAMES)));
+            p.push(OsStr::from_bytes(name(d)));
         }
         // (its folders are made; one that is a file or a link is no place)
         let ok = p.ancestors().skip(1).take_while(|a| a.starts_with(&l.proj)).all(|a| a.symlink_metadata().map_or(true, |m| m.is_dir()));

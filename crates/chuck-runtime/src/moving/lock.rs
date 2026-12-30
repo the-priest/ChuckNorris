@@ -44,7 +44,7 @@ fn keys(password: &str, salt: &[u8]) -> Result<([u8; 32], [u8; 32]), String> {
 
 pub fn lock(mut inside: Vec<u8>, password: &str) -> Result<Vec<u8>, String> {
     let mut chance = [0u8; 32];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut chance)).map_err(|e| format!("/dev/urandom: {e}"))?;
+    chuck_win::names::random(&mut chance).map_err(|e| format!("no random numbers: {e}"))?;
     let (salt, from) = chance.split_at(16);
     let (hide, seal) = keys(password, salt)?;
     turned(&hide, from.try_into().unwrap_or(&[0; 16]), &mut inside);

@@ -86,7 +86,7 @@ pub(crate) fn not_to_be_used(cmd: &str, root: &std::path::Path) -> Option<(Strin
         let hit = |i: usize| lines[i.saturating_sub(1)..(i + 2).min(lines.len())].iter().find(|l| NO.is_match(l)).map(|l| l.trim().trim_start_matches(['#', '/', ';', ' ']).chars().take(120).collect());
         match v { Some(v) => (0..lines.len()).filter(|i| lines[*i].contains(v)).find_map(hit), None => lines.iter().position(|l| NO.is_match(l)).and_then(hit) }
     };
-    let short = |p: &std::path::Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let short = |p: &std::path::Path| chuck_win::names::slashed(p.strip_prefix(root).unwrap_or(p));
     // the file it is read from, right there in the command (`$(grep KEY old/.env)`, `source old/.env`)
     for w in cmd.split(|c: char| c.is_whitespace() || "\"'();|&<>`=$".contains(c)).filter(|w| w.contains(['.', '/'])) {
         let p = root.join(w);

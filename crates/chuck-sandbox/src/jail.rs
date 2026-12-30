@@ -89,7 +89,13 @@ impl Access {
 
 /// What a jailed command must never see: credentials, and Chuck's own
 /// config (the API key). Hidden behind empty mounts.
-pub const HIDE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", ".password-store", ".config/gh",
+pub const HIDE_DIRS: &[&str] = &[
+    // where Windows and the programs on it keep theirs
+    "AppData/Roaming/Microsoft/Credentials", "AppData/Local/Microsoft/Credentials", "AppData/Roaming/Microsoft/Protect", "AppData/Roaming/Microsoft/Crypto", "AppData/Local/Microsoft/Vault",
+    "AppData/Roaming/Mozilla/Firefox", "AppData/Local/Google/Chrome/User Data", "AppData/Local/Microsoft/Edge/User Data", "AppData/Local/BraveSoftware", "AppData/Local/Chromium/User Data",
+    "AppData/Local/Vivaldi/User Data", "AppData/Roaming/Opera Software", "AppData/Roaming/Thunderbird", "AppData/Roaming/gnupg", "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud",
+    "AppData/Roaming/rclone", "AppData/Roaming/1Password", "AppData/Local/1Password", "AppData/Roaming/Bitwarden", "AppData/Roaming/KeePass", "AppData/Roaming/Electrum", "AppData/Roaming/Exodus",
+    "AppData/Roaming/Bitcoin", "AppData/Roaming/Ethereum", ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".password-store", ".config/gh",
     ".config/chucknorris", ".local/share/keyrings", ".config/gcloud", ".azure", ".config/rclone", ".config/glab-cli",
     // browser profiles: cookies and saved passwords are logins
     ".mozilla", ".config/BraveSoftware", ".config/chromium", ".config/google-chrome", ".thunderbird",
@@ -127,7 +133,7 @@ pub const CACHE_DIRS: &[&str] = &[".cache", ".gradle", ".m2", ".ivy2", ".sbt", "
     ".config/configstore"];
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows))).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn real(p: &Path) -> PathBuf {
@@ -582,7 +588,7 @@ pub fn git_disarm(root: &Path, since: i64) -> Vec<String> {
         return out;
     }
     for g in git_dirs(root, 20_000) {
-        let rel = g.strip_prefix(root).unwrap_or(&g).display().to_string();
+        let rel = chuck_win::names::slashed(g.strip_prefix(root).unwrap_or(&g));
         let hooks = g.join("hooks");
         if hooks.is_symlink() && changed_since(&hooks, since) {
             // hooks that live somewhere else now: that somewhere is in reach of the jail
@@ -675,6 +681,8 @@ mod tests {
         assert!(!ALLOW.contains("  "));
     }
 
+    // (bubblewrap is Linux's)
+    #[cfg(unix)]
     #[test]
     fn the_argv_has_the_walls_in_order() {
         let j = Jail::new(Path::new("/tmp")).offline();

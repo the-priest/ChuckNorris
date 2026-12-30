@@ -69,7 +69,7 @@ fn the_manager_lists_resolves_and_reports() {
         "fake": {{"command": "python3", "args": ["{}", "mgr-test"]}},
         "trusted": {{"command": "python3", "args": ["{}", "mgr-test"], "trust": true}},
         "missing": {{"command": "no-such-program-chuck"}}}}}}"#,
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_server.py"), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_server.py")))
+        here(), here()))
         .unwrap();
     let m = Manager::new(cfg);
     m.start_all();
@@ -112,4 +112,9 @@ pub fn fake_servers_of_mine() -> usize {
         let (state, ppid) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
         String::from_utf8_lossy(&cmd).contains("mgr-test") && ppid == me && state != "Z"
     }).count()
+}
+
+/// (in a JSON a `\\` would be the beginning of something else)
+fn here() -> String {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_server.py").replace('\\', "/")
 }

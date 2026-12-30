@@ -226,7 +226,7 @@ impl Skill {
                 }
                 match std::fs::symlink_metadata(&p) {
                     Ok(m) if m.is_dir() && depth < 5 => walk(&p, base, depth + 1, out),
-                    Ok(m) if m.is_file() => out.push(p.strip_prefix(base).unwrap_or(&p).to_string_lossy().into_owned()),
+                    Ok(m) if m.is_file() => chuck_win::names::slashed(out.push(p.strip_prefix(base).unwrap_or(&p))),
                     _ => {}
                 }
             }
