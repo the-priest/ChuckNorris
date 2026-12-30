@@ -84,7 +84,7 @@ fn main() {
     let model = Arc::new(Scripted::new().replies([FIRST, LAST]));
     chuck_ui::run(chuck_ui::Options { model: Some(model.clone()), folder: Some(proj), send: Some("make me a greeter".into()), open: Some(vec!["gate".into()]), width: 1280, height: 860, ..Default::default() });
     let (ready, framed, plain) = end.borrow().clone().expect("Done is said");
-    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}");
+    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}, and later {:?}", std::fs::read_to_string(home.join("veteran.log")));
     assert!(plain && !framed, "it reads like an answer");
     let goals = goals.borrow();
     let at = |t: &str| goals.iter().position(|g| g == t).unwrap_or_else(|| panic!("never {t:?}: {goals:?}"));
