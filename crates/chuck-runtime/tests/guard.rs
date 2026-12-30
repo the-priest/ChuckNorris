@@ -256,7 +256,8 @@ fn a_changed_remote_is_a_new_place() {
 }
 
 fn days_ago(n: u64) -> String {
-    let d = Command::new("date").args(["-u", "-d", &format!("{n} days ago"), "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap();
+    let (how, when) = if cfg!(target_os = "macos") { ("-v", format!("-{n}d")) } else { ("-d", format!("{n} days ago")) };
+    let d = Command::new("date").args(["-u", how, &when, "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap();
     String::from_utf8_lossy(&d.stdout).trim().to_string()
 }
 

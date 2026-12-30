@@ -919,7 +919,10 @@ mod macs {
         std::fs::write(h.join("chuck-jail-private.txt"), "PRIVATE").unwrap();
         let run = |j: Jail, cmd: &str| {
             let a = Jail { cache: Some(cache.clone()), ..j }.seatbelt(&p, &["/bin/sh".into(), "-c".into(), cmd.into()]);
-            let o = Command::new(&a[0]).args(&a[1..]).current_dir(&d).stdin(Stdio::null()).output().unwrap();
+            let mut c = Command::new(&a[0]);
+            // (the tests are kept off the internet by a proxy that is none)
+            for v in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"] { c.env_remove(v); }
+            let o = c.args(&a[1..]).current_dir(&d).stdin(Stdio::null()).output().unwrap();
             (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
         };
         let j = || Jail::new(&d).guarded();

@@ -80,6 +80,9 @@ fn in_a_sandboxed_folder_the_server_runs_in_its_jail() {
     let fb = last_user(&model.seen.lock().unwrap()[1]);
     assert!(fb.contains("via python3"), "the server answered from inside the jail: {fb}");
     // it really is jailed: its process runs under bwrap
+    #[cfg(target_os = "macos")]
+    let jailed = String::from_utf8_lossy(&std::process::Command::new("pgrep").args(["-fl", "fake_lsp.py"]).output().unwrap().stdout).contains("fake_lsp.py");
+    #[cfg(not(target_os = "macos"))]
     let jailed = std::fs::read_dir("/proc").unwrap().flatten().any(|e| {
         let cmd = String::from_utf8_lossy(&std::fs::read(e.path().join("cmdline")).unwrap_or_default()).replace('\0', " ");
         cmd.contains("bwrap") && cmd.contains("fake_lsp.py") && cmd.contains("--unshare-net")

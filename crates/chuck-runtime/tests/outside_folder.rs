@@ -67,7 +67,7 @@ fn outside_the_folder_is_asked_inside_is_free() {
     assert_eq!(asked[0].1, vec![base.display().to_string()], "the user sees the folder that would open");
     if chuck_sandbox::bwrap().is_some() {
         // a path it didn't spell out is still hidden by the jail
-        assert!(f4.contains("No such file") && !f4.split("$HOME").nth(1).unwrap_or("").contains("the secret plan"), "{f4}");
+        assert!((f4.contains("No such file") || cfg!(target_os = "macos") && f4.contains("Operation not permitted")) && !f4.split("$HOME").nth(1).unwrap_or("").contains("the secret plan"), "{f4}");
     }
     let _ = std::fs::remove_dir_all(&base);
 }

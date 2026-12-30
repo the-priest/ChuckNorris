@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 #[test]
 fn a_bubblewrap_that_is_forbidden_to_work_stops_nothing() {
+    // (it is about bubblewrap. A Mac has a sandbox of its own, which nobody forbids it)
+    if cfg!(target_os = "macos") { return }
     let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-nojail-{}", std::process::id()));
     let (bin, shop) = (dir.join("bin"), dir.join("shop"));
     std::fs::create_dir_all(&bin).unwrap();
