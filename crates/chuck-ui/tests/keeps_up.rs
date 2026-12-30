@@ -1,5 +1,5 @@
-//! He works faster than anybody can tell of it: what he says on the way is short, gives way to what is newer, and the result
-//! isn't kept waiting by what was true a while ago. With a loudspeaker that takes as long as a real one, and stand-ins for the
+//! He works faster than anybody can tell of it: on a call he says one sentence when he begins, is silent while he works, and
+//! tells the result when it is there. With a loudspeaker that takes as long as a real one, and stand-ins for the
 //! microphone and the voice. Needs a display (`xvfb-run`).
 
 mod hands;
@@ -123,7 +123,8 @@ fn main() {
     assert!(done.get(), "it closed by itself");
     let said = heard();
     assert!(said.contains("Solved: the word was slate.") || said.contains("Solved"), "{said}");
-    assert!(said.contains("I'll solve the puzzle") && said.contains("since it has the letters") && said.contains("and go on from there"), "what is said is said to its end:\n{said}");
+    assert!(said.contains("I'll solve the puzzle that is on the screen now.") && !said.contains("since it has the letters"), "one sentence, to its end:\n{said}");
+    assert!(!["two letters in the right place", "The next guess", "only one word left"].iter().any(|t| said.contains(t)), "he talks at work:\n{said}");
     // (the one it is saying is said to its end, and what is no longer true by then isn't begun)
     let late = late.get().unwrap();
     assert!(late < Duration::from_secs(20), "the result was told {late:?} after it was there, its own two seconds in it:\n{said}");

@@ -1,6 +1,6 @@
-//! The real window with replies read aloud, by a voice that writes down what it is given: all that Chuck says is heard, in
-//! the order in which it is said, to its last word. What he says at work, a question, a table, a letter, the end, and a job
-//! that couldn't be finished. Needs a display (`xvfb-run`); without one it says so and passes.
+//! The real window with replies read aloud, by a voice that writes down what it is given. While he works he is silent, whatever
+//! he writes on the way. What is heard is what is meant for you: a question he waits with, and the answer, to its last word, with
+//! a table and a letter in it. Needs a display (`xvfb-run`); without one it says so and passes.
 
 use chuck_model::Scripted;
 use std::os::unix::fs::PermissionsExt;
@@ -45,7 +45,10 @@ fn main() {
     let heard = std::fs::read_to_string(home.join("heard.log")).unwrap_or_default();
     let flat = heard.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut from = 0;
-    for t in ["The lamp file comes first.", "It has two parts, and I begin with the shorter one.", "Then comes the longer one.", "Now the shelf, which is quick.", "Which colour shall the chair have?",
+    for t in ["lamp file", "two parts", "the longer one", "Now the shelf"] {
+        assert!(!flat.contains(t), "he talks at work: {t}\n{heard}");
+    }
+    for t in ["Which colour shall the chair have?",
               "The chair is painted.", "Lamp: colour, white; price 20; place, hall", "Shelf: colour, brown", "Chair: colour, blue; price 40; place, garden; state, painted", "Dear Ana,",
               "You can fetch it on Friday.", "Bring the van.", "Mind the paint.", "That was the last of it."] {
         let at = flat[from..].find(t).unwrap_or_else(|| panic!("not read, or not in its turn: {t:?}\n{heard}"));
@@ -54,5 +57,5 @@ fn main() {
     }
     assert_eq!(code, 0);
     let _ = std::fs::remove_dir_all(home);
-    println!("all of it is read: ok");
+    println!("he is silent at work, and all of the answer is read: ok");
 }

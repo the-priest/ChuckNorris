@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.41.7
+
+- **He is silent while he works.** Since 19.39 he read out everything he wrote on the way, step after step. Now he speaks when there is something for you: the answer when he is done, and a question he waits with.
+- **On a call he says one sentence when he begins**, so that you know he heard you, and then works in silence. Ask him how it goes, or tell him something, at any time: that he answers at once, as before. What he found on the way is in what he tells you at the end.
+
+19.41.6 didn't come out (one of its tests failed on GitHub); what is in it comes with this one.
+
 ## 19.41.6
 
 - **He reads a third faster, and as clearly.** Aloud Chuck says about 265 words a minute now, and not 200, with shorter pauses between them. It goes for every voice, also the simple one that is there before the natural one is set up. If it is too quick for you: Settings › Voice › Speed, where 0.75 is as it was.

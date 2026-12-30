@@ -767,31 +767,51 @@ pub(super) fn asks(st: &mut State, text: &str) {
     }
 }
 
-/// It said something on the way (`text`), or it does something now (None): then what it said was no answer, and is read
-/// out while it works, in full. `end`: the job is over, with this answer, which is read next; what it said last is read
-/// before it, unless it is the same.
+/// It said something on the way (`text`), or it does something now (None): then what it said was no answer. Nobody wants to
+/// be told by somebody at work what he is doing, all the time: that stands on the screen. Aloud there is, on a call, the first
+/// word ("I'll look at the logs."), so that you know you were heard, and what answers something you said meanwhile. `end`: the
+/// job is over, with this answer, which is read next. What he had found out just before is read with it where the answer only
+/// refers to it ("Both are right now.").
 pub(super) fn on_the_way(st: &mut State, text: Option<&str>, end: Option<&str>) {
     if st.behind {
         return;
     }
-    // (said twice with nothing done between: both are there to be heard)
     let said = match text {
         Some(t) => st.unread.replace(t.to_string()),
         None => st.unread.take(),
     };
     let said = said.filter(|t| end.is_none_or(|e| !same_words(t, e)) && text.is_none_or(|n| !same_words(t, n)));
     let talk = st.aloud();
-    if let Some(a) = st.aloud.as_mut().filter(|_| talk && end.is_some()) {
-        // (what you said to that job isn't answered by the next one)
-        a.answers = false;
+    if let Some(f) = &mut st.found { f.1 += 1 }
+    let mut now = None;
+    if let Some(t) = said {
+        let answers = talk && st.aloud.as_mut().is_some_and(|a| std::mem::take(&mut a.answers));
+        let short = a_word_on_the_way(&t);
+        let first = talk && !std::mem::replace(&mut st.begun_aloud, true);
+        if answers {
+            now = Some((t, Kind::Answer));
+        } else if first && end.is_none() {
+            // (its first sentence says that you were heard, and what he makes of it)
+            let word = if short { t.clone() } else { chuck_voice::clean::brief(&t, false) };
+            // (should the rest of it be told at the end, then without what was heard already)
+            if !short { st.found = Some((t.trim_start().strip_prefix(word.as_str()).unwrap_or(&t).trim_start().to_string(), 0)) }
+            now = Some((word, Kind::Word)).filter(|w| !w.0.trim().is_empty());
+        } else if !short {
+            st.found = Some((t, 0));
+        }
     }
-    let Some(t) = said else { return };
+    if let Some(e) = end {
+        // (what you said to that job isn't answered by the next one)
+        if let Some(a) = st.aloud.as_mut().filter(|_| talk) { a.answers = false }
+        // (on a call nobody sees what stands on the screen)
+        let whole = |t: &str| chuck_voice::clean::clean(t).chars().count() as f64;
+        now = now.or_else(|| st.found.take().filter(|(t, ago)| *ago <= 3 && !same_words(t, e) && whole(e) < whole(t) * if talk { 1.2 } else { 0.6 }).map(|f| (f.0, Kind::Answer)));
+    }
+    let Some((t, k)) = now else { return };
     if !talk {
         return speak(st, &t);
     }
     let Some(a) = &mut st.aloud else { return };
-    let answers = std::mem::take(&mut a.answers);
-    let k = if !answers && end.is_none() && a_word_on_the_way(&t) { Kind::Word } else { Kind::Answer };
     if matches!(a.turn, Turn::Speaking(_) | Turn::Heard | Turn::Between(_)) || !a.later.is_empty() {
         a.later.push_back((t, k, Instant::now()));
     } else if k == Kind::Answer {

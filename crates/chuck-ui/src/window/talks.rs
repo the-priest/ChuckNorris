@@ -100,7 +100,7 @@ impl State {
         swap(&mut self.unsaved, &mut t.unsaved);
         swap(&mut self.kept, &mut t.kept);
         swap(&mut self.unseen, &mut t.unseen);
-        self.unread = None;
+        (self.unread, self.found, self.begun_aloud) = (None, None, false);
     }
 
     /// The conversation that is open steps aside, as it is; an empty one is

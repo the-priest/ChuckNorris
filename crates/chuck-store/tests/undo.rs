@@ -860,11 +860,12 @@ fn deed(d: &mut Dice, l: &Lab) -> String {
 #[test]
 fn capitals() {
     let l = Lab::new("capitals");
-    // (a Mac's disk is one; on Linux `ciopfs` makes one, where there is such a program)
+    // (a Mac's disk is one; on Linux `ciopfs` makes one, where there is such a program. It is to remember no name for a second,
+    // as such a file system does by itself: a folder that is gone would still seem to be there)
     let (under, on) = (l.dir.join("under"), l.dir.join("on"));
     std::fs::create_dir_all(&under).and_then(|()| std::fs::create_dir_all(&on)).unwrap();
     let ignores = |d: &Path| std::fs::write(d.join("probe"), "").is_ok() && d.join("PROBE").exists();
-    let mounted = !ignores(&l.dir) && Command::new("ciopfs").arg(&under).arg(&on).status().is_ok_and(|s| s.success());
+    let mounted = !ignores(&l.dir) && Command::new("ciopfs").args(["-o", "entry_timeout=0,negative_timeout=0,attr_timeout=0"]).arg(&under).arg(&on).status().is_ok_and(|s| s.success());
     if !ignores(&on) {
         eprintln!("skipped: no such disk here");
         return;

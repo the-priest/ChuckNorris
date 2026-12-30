@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 /// The one who works.
 const WORK: &[&str] = &[
     "I'm starting the recording, and then I'll look at the puzzle.\n```screen record\n```",
-    "It's a five letter word, so I'll begin with crane.\n```bash\nfor i in $(seq 100); do [ -f enough ] && break; sleep 0.4; done; echo RESTED\n```",
+    "It's a five letter word, so I'll begin with crane.\n```bash\ntouch running; for i in $(seq 100); do [ -f enough ] && break; sleep 0.4; done; echo RESTED\n```",
     "```bash\nsleep 1\n```\n```screen record stop\n```",
     "The puzzle is solved, the word was slate. The recording is in your Videos folder. It took four tries in all, and the last one was a lucky guess of mine.",
     "The word was slate, as I said.",
@@ -48,14 +48,17 @@ def call():
     out(event="listening")
     for after, parts, final in [
         ("", ["Chuck, start"], "Chuck, start the screen recording and solve the puzzle on the screen."),
-        ("begin with crane", [], "Uh."),
-        ("begin with crane", ["How far"], "How far are you?"),
+        ("look at the puzzle", [], "Uh."),
+        ("look at the puzzle", ["How far"], "How far are you?"),
         ("still being tried", ["Remember"], "Remember what site Wordle is on and play it on that site when I ask."),
         ("I'll play it now", ["Try slate"], "Try slate instead."),
         ("Videos folder", ["the recording is in your", "video folder it took"], None),       # (the loudspeaker)
         ("Videos folder", ["No, wait", "No, wait, what was the word"], "No, wait, what was the word?"),
     ]:
         while after not in spoken():
+            time.sleep(0.05)
+        # (he is asked in the middle of the command, of which he says nothing by himself)
+        while not os.path.exists(os.path.join(home, "running")) and after:
             time.sleep(0.05)
         time.sleep(0.9)
         out(event="speech")
@@ -169,7 +172,8 @@ fn main() {
     let ears = std::fs::read_to_string(home.join("ears.log")).unwrap_or_default();
     assert!(done.get(), "it closed by itself\n{said}\n{ears}");
     let mut from = 0;
-    for h in ["I'm starting the recording", "begin with crane.", "I'm at my first guess", "I'll play it now", "Slate it is.", "The puzzle is solved", "as I said"] {
+    assert!(!said.contains("five letter word"), "he talks at work: {said}");
+    for h in ["I'm starting the recording", "I'm at my first guess", "I'll play it now", "Slate it is.", "The puzzle is solved", "as I said"] {
         let at = said[from..].find(h).unwrap_or_else(|| panic!("never heard, or too late: {h}\n{said}\n{ears}"));
         from += at + h.len();
         assert_eq!(said.matches(h).count(), 1, "said twice: {h}\n{said}");

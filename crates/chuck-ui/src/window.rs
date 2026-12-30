@@ -449,6 +449,10 @@ struct State {
     read_ahead: usize,
     /// What he said last and nobody has heard yet: it may be the answer itself, which is read at the end.
     unread: Option<String>,
+    /// What he found out on the way, longer than a word, and how much was done since: nobody has heard it.
+    found: Option<(String, u32)>,
+    /// He has said his first word to this job, on a call.
+    begun_aloud: bool,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -1305,7 +1309,7 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     }
     if !st.behind {
         st.voice.stop();
-        st.unread = None;
+        (st.unread, st.found, st.begun_aloud) = (None, None, false);
     }
     // "/continue", or "keep going" after a job that paused: that job, not a new one
     let resume = match text.strip_prefix("/continue").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
@@ -2418,7 +2422,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        trying: None, later: Vec::new(), putting_back: false, unread: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
+        trying: None, later: Vec::new(), putting_back: false, unread: None, found: None, begun_aloud: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what a button in the conversation says for you ("/diff")
