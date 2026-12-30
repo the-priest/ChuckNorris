@@ -162,14 +162,7 @@ pub fn hear(file: &Path, m: Model, want: &Want, stop: &dyn Fn() -> bool, on: &mu
     let mut c = std::process::Command::new(py);
     chuck_tools::tag(&mut c);
     c.arg("-I").arg(script).arg(ask.to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).current_dir("/");
-    use std::os::unix::process::CommandExt;
-    unsafe {
-        c.pre_exec(|| {
-            libc::setsid();
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    chuck_tools::helper(&mut c);
     let mut child = c.spawn().map_err(|e| bad(e.to_string()))?;
     let guard = chuck_tools::Service::register(child.id() as i32);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -225,9 +218,7 @@ pub fn hear(file: &Path, m: Model, want: &Want, stop: &dyn Fn() -> bool, on: &mu
             _ => {}
         }
     }
-    unsafe {
-        libc::killpg(child.id() as i32, libc::SIGKILL);
-    }
+    chuck_tools::end_all_of(child.id());
     let _ = child.wait();
     drop(guard);
     let _ = reader.join();

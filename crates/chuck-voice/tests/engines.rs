@@ -1,6 +1,8 @@
 //! The whole voice pipeline with stand-ins for the engines and the sound
 //! server (a private HOME and PATH): Kokoro streamed gaplessly in order, a
 //! broken Kokoro handing over to another voice, Stop, and listening.
+//! (Its stand-ins are scripts, which Windows starts no program from.)
+#![cfg(unix)]
 
 use chuck_voice::{Ear, Ears, Heard, Prefs, Voice};
 use std::os::unix::fs::PermissionsExt;

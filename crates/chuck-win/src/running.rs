@@ -75,6 +75,17 @@ pub fn children(pid: u32) -> Vec<u32> {
     out
 }
 
+/// It stands still, or goes on. (All of its threads: what it plays falls silent as soon as what it has handed over is over.)
+pub fn hold(pid: u32, still: bool) -> bool {
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtSuspendProcess(p: *mut std::ffi::c_void) -> i32;
+        fn NtResumeProcess(p: *mut std::ffi::c_void) -> i32;
+    }
+    // SAFETY: the handle is ours
+    open(pid, Threading::PROCESS_SUSPEND_RESUME).is_some_and(|h| unsafe { if still { NtSuspendProcess(h.as_raw_handle()) } else { NtResumeProcess(h.as_raw_handle()) } } == 0)
+}
+
 /// It ends at once, with nothing said to it.
 pub fn end(pid: u32) -> bool {
     // SAFETY: the handle is ours

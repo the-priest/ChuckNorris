@@ -15,10 +15,11 @@ others, and no Linux and no Mac ever gets it. (The other way round as well: this
 | The core, the connection to the AI, documents (`chuck-core`, `chuck-model`, `chuck-office`) | builds |
 | Running commands, searching, changing files (`chuck-tools`) | works, with a few loose ends |
 | Undo and memory, the web and the browser, code, mail, tool servers | builds, being tested |
-| Schedules, the voice, other devices, the work itself | next |
+| Schedules, reminders and messages with the window closed; making a voice | builds, being tested |
+| Other devices, the work itself | next |
 | His window | to do |
 | Seeing the screen, mouse and keyboard | to do |
-| Hearing and speaking | to do |
+| The loudspeaker and the microphone | to do |
 | Keeping commands in the project's folder (a sandbox) | to do |
 | The installer, the Start menu, updates of its own | to do |
 

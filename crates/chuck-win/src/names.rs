@@ -41,6 +41,11 @@ pub fn programs(dir: &Path, word: &str) -> Vec<PathBuf> {
     ["exe", "cmd", "bat", "com"].iter().map(|e| dir.join(format!("{word}.{e}"))).collect()
 }
 
+/// A program of a Python environment: `bin/pip`, and on Windows `Scripts/pip.exe`.
+pub fn in_venv(venv: &Path, program: &str) -> PathBuf {
+    if cfg!(windows) { venv.join("Scripts").join(format!("{program}.exe")) } else { venv.join("bin").join(program) }
+}
+
 /// May it be started? (On Windows that is a matter of its name, see [`programs`].)
 pub fn starts(p: &Path) -> bool {
     #[cfg(unix)]

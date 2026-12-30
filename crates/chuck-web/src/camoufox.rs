@@ -152,7 +152,7 @@ fn installed() -> Result<Install, String> {
             return found.clone();
         }
     }
-    let mut candidates = vec![venv().join("bin/python")];
+    let mut candidates = vec![chuck_win::names::in_venv(&venv(), "python")];
     if let Some(p) = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("python3"))
         .find(|p| p.is_file())
     {

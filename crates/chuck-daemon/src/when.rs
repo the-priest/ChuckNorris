@@ -51,25 +51,48 @@ const SAY_WHEN: &str = "say when: 'in 20m', 'at 17:30', 'tomorrow at 9am', 'frid
 
 // ── local time ──────────────────────────────────────────────────────────
 
-pub fn localtime(t: f64) -> libc::tm {
-    let tt = t as _;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::localtime_r(&tt, &mut tm);
+#[cfg(windows)]
+use chuck_win::clock;
+#[cfg(unix)]
+use libc as clock;
+
+/// The moment these are by the world's clock.
+fn the_worlds(t: &mut clock::tm) -> i64 {
+    #[cfg(windows)]
+    return clock::timegm(t);
+    // SAFETY: a value of our own
+    #[cfg(unix)]
+    unsafe { libc::timegm(t) as i64 }
+}
+
+pub fn localtime(t: f64) -> clock::tm {
+    #[cfg(windows)]
+    return clock::localtime(t as i64);
+    #[cfg(unix)]
+    {
+        let tt = t as _;
+        // SAFETY: a value of our own, which it fills
+        unsafe {
+            let mut tm: clock::tm = std::mem::zeroed();
+            libc::localtime_r(&tt, &mut tm);
+            tm
+        }
     }
-    tm
 }
 
 /// Local midnight-relative time built from the calendar (so the day the
 /// clocks change is still one day).
 pub fn local_at(year: i32, mon0: i32, mday: i32, h: i32, mi: i32) -> f64 {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let mut tm: clock::tm = unsafe { std::mem::zeroed() };
     tm.tm_year = year - 1900;
     tm.tm_mon = mon0;
     tm.tm_mday = mday;
     tm.tm_hour = h;
     tm.tm_min = mi;
     tm.tm_isdst = -1;
+    #[cfg(windows)]
+    return clock::mktime(&mut tm) as f64;
+    #[cfg(unix)]
     unsafe { libc::mktime(&mut tm) as f64 }
 }
 
@@ -294,7 +317,7 @@ fn exact(t: &str, now: f64) -> Option<Result<Value, String>> {
         let mut tm = localtime(0.0);
         (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_isdst) = (y - 1900, m, d, h, mi, 0, 0);
         let ahead = (n(8) * 60 + n(9)) * if &c[6][..1] == "-" { -60 } else { 60 };
-        (unsafe { libc::timegm(&mut tm) }) as f64 - f64::from(ahead)
+        the_worlds(&mut tm) as f64 - f64::from(ahead)
     };
     Some(to_come(at, now))
 }

@@ -74,22 +74,35 @@ impl Probe for SystemProbe {
     }
 
     fn disk_percent(&self, path: &str) -> Option<f64> {
+        // (`/` is the disk Windows is on)
+        #[cfg(windows)]
+        return chuck_win::fs::room(Path::new(&crate::when_expand(path))).map(|(free, all)| 100.0 * (1.0 - free as f64 / all.max(1) as f64));
+        #[cfg(unix)]
         let p = std::ffi::CString::new(crate::when_expand(path)).ok()?;
+        #[cfg(unix)]
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        #[cfg(unix)]
         if unsafe { libc::statvfs(p.as_ptr(), &mut s) } != 0 {
             return None;
         }
         // as df counts it: used / (used + available to users)
-        let used = (s.f_blocks - s.f_bfree) as f64;
-        let avail = s.f_bavail as f64;
+        #[cfg(unix)]
+        let (used, avail) = ((s.f_blocks - s.f_bfree) as f64, s.f_bavail as f64);
+        #[cfg(unix)]
         (used + avail > 0.0).then(|| 100.0 * used / (used + avail))
     }
 
     fn battery(&self) -> Option<(f64, bool)> {
+        #[cfg(windows)]
+        return chuck_win::battery().map(|(full, plugged)| (full * 100.0, plugged));
+        #[cfg(unix)]
         battery(Path::new("/sys/class/power_supply"))
     }
 
     fn boot(&self) -> String {
+        #[cfg(windows)]
+        return chuck_win::boot();
+        #[cfg(unix)]
         std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
     }
 

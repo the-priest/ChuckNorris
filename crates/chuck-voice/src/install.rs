@@ -40,6 +40,9 @@ fn mb(n: u64) -> String {
 /// what unpacks for tar): a window that closes halfway leaves nothing working, and nothing half in the place for
 /// temporary files. (The next set-up starts over.)
 fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg(windows)]
+    use chuck_win::process::CommandExt;
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(program);
     chuck_tools::tag(&mut c);
@@ -47,6 +50,10 @@ fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
         c.env("TMPDIR", d);
     }
     c.stdin(Stdio::null());
+    #[cfg(windows)]
+    c.unseen();
+    // SAFETY: a call that may be made between fork and exec
+    #[cfg(unix)]
     unsafe {
         c.pre_exec(|| {
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
@@ -73,13 +80,14 @@ fn or_no_room(why: String, at: &Path) -> String {
 }
 
 fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -> Result<(), String> {
-    let py = venv.join("bin/python");
+    let py = chuck_win::names::in_venv(venv, "python");
     let imports = || helper(&py).args(["-c", &format!("import {module}")])
         .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
     if py.exists() && imports() {
         return Ok(());
     }
-    let pip = || venv.join("bin/pip").exists() && helper(venv.join("bin/pip")).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let its = chuck_win::names::in_venv(venv, "pip");
+    let pip = || its.exists() && helper(&its).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
     // (one that was cut short as it was made may be there without a pip, or with half of one)
     if !py.exists() || !pip() {
         say("creating the voice's own Python environment");
@@ -95,7 +103,7 @@ fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -
         // (a package that was half written when the power went is "already there" for pip: then all of it once more)
         for again in [&[][..], &["--force-reinstall"]] {
             say(&if again.is_empty() { format!("installing {} (pip)", packages.join(", ")) } else { format!("{module} is damaged: installing it again") });
-            let o = helper(venv.join("bin/pip")).args(["install", "-q", "-U"]).args(again).args(packages)
+            let o = helper(&its).args(["install", "-q", "-U"]).args(again).args(packages)
                 .env("PIP_NO_INPUT", "1").output().map_err(|e| e.to_string())?;
             if !o.status.success() {
                 return Err(format!("pip install {} failed: {}", packages.join(" "), tail(&o.stderr, &o.stdout, 300)));
@@ -534,7 +542,7 @@ mod tests {
         let v = std::env::temp_dir().join(format!("chuck-venv-{}", std::process::id()));
         let said = std::cell::RefCell::new(Vec::new());
         ensure_venv(&v, &[], "json", &|m| said.borrow_mut().push(m.to_string())).unwrap();
-        if !v.join("bin/pip").exists() {
+        if !chuck_win::names::in_venv(&v, "pip").exists() {
             let _ = std::fs::remove_dir_all(&v);
             return; // a Python without ensurepip (Debian without python3-venv)
         }

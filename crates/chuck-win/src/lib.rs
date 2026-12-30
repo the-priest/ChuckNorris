@@ -4,6 +4,8 @@
 //! same way (who owns a file, whether two names are one file) isn't there on purpose: whoever needs it has to say how.
 pub mod names;
 #[cfg(windows)]
+pub mod clock;
+#[cfg(windows)]
 pub mod ffi;
 #[cfg(windows)]
 pub mod fs;

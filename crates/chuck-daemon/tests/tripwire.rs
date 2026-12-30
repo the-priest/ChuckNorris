@@ -1,6 +1,8 @@
 //! Which commands only look is decided by reading them, before they run. Here the shells have the last word:
 //! commands are thrown together from everything a shell knows, and those that are said to only look are really run
 //! by every shell there is on this computer. In reach stands a program that leaves a mark, and one mark is one too many.
+//! (What a command may do is told by its words, the same everywhere: this tries them on Linux.)
+#![cfg(unix)]
 
 use std::path::Path;
 use std::process::{Command, Stdio};

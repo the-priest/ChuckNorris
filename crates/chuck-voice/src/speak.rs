@@ -9,7 +9,6 @@ use crate::clean::{self, Piece};
 use crate::veteran::{self, VETERAN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -51,7 +50,7 @@ pub fn voice_dir() -> PathBuf {
 
 /// The voice environment's Python (kokoro-onnx, sherpa-onnx, numpy).
 pub fn voice_python() -> Option<PathBuf> {
-    Some(data_dir().join("voice/bin/python")).filter(|p| p.exists())
+    Some(chuck_win::names::in_venv(&data_dir().join("voice"), "python")).filter(|p| p.exists())
 }
 
 pub fn kokoro_files() -> (PathBuf, PathBuf) {
@@ -83,10 +82,33 @@ pub fn which(cmd: &str) -> Option<PathBuf> {
     if cmd.contains('/') {
         return Some(PathBuf::from(cmd)).filter(|p| p.is_file());
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(cmd)).find(|p| {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+    std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| chuck_win::names::programs(&d, cmd)).find(|p| chuck_win::names::starts(p))
+}
+
+/// What a player, or who makes the voice, is told in the middle of its work.
+#[derive(Clone, Copy)]
+enum Tell {
+    End,
+    Wait,
+    GoOn,
+    /// The sentence it is at is no longer wanted.
+    Hush,
+}
+
+/// `pid` is a program of our own that wasn't waited for yet.
+fn tell(pid: i32, what: Tell) {
+    #[cfg(windows)]
+    match what {
+        Tell::End => { chuck_win::running::end(pid as u32); }
+        Tell::Wait | Tell::GoOn => { chuck_win::running::hold(pid as u32, matches!(what, Tell::Wait)); }
+        // (there it goes on to the end of its sentence, which nobody hears)
+        Tell::Hush => {}
+    }
+    // SAFETY: a signal to a program of our own
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid, match what { Tell::End => libc::SIGKILL, Tell::Wait => libc::SIGSTOP, Tell::GoOn => libc::SIGCONT, Tell::Hush => libc::SIGUSR1 });
+    }
 }
 
 /// A command in its own process group, ended if Chuck dies, ended with
@@ -95,13 +117,7 @@ fn spawn(argv: &[String], stdin: Stdio, stdout: Stdio) -> std::io::Result<(Child
     let mut c = Command::new(&argv[0]);
     chuck_tools::tag(&mut c);
     c.args(&argv[1..]).stdin(stdin).stdout(stdout).stderr(Stdio::null());
-    unsafe {
-        c.pre_exec(|| {
-            libc::setsid();
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    chuck_tools::helper(&mut c);
     let child = c.spawn()?;
     let guard = chuck_tools::Service::register(child.id() as i32);
     Ok((child, guard))
@@ -129,13 +145,7 @@ impl Lasting {
             let mut c = Command::new(&argv[0]);
             chuck_tools::tag(&mut c);
             c.args(&argv[1..]).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-            unsafe {
-                c.pre_exec(|| {
-                    libc::setsid();
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                    Ok(())
-                });
-            }
+            chuck_tools::helper(&mut c);
             match c.spawn() {
                 Ok(mut child) => {
                     let _ = tx.send(Ok((child.stdin.take(), child.stdout.take(), child.id() as i32)));
@@ -157,7 +167,7 @@ impl Lasting {
     }
 
     pub fn kill(&self) {
-        self.guard.signal(libc::SIGKILL);
+        self.guard.end();
     }
 }
 
@@ -768,7 +778,7 @@ impl Voice {
         self.ended.fetch_max(g, Ordering::SeqCst);
         let mut p = self.playing.lock().unwrap();
         // SAFETY: a player of our own that wasn't waited for yet
-        if let Some(pid) = p.0 { unsafe { libc::kill(pid, libc::SIGKILL); } }
+        if let Some(pid) = p.0 { tell(pid, Tell::End) }
         p.1 = false;
         drop(p);
         self.hush();
@@ -801,7 +811,7 @@ impl Voice {
         if p.1 != hold && (speaks || !hold) {
             p.1 = hold;
             // SAFETY: as above
-            if let Some(pid) = p.0 { unsafe { libc::kill(pid, if hold { libc::SIGSTOP } else { libc::SIGCONT }); } }
+            if let Some(pid) = p.0 { tell(pid, if hold { Tell::Wait } else { Tell::GoOn }) }
         }
         speaks
     }
@@ -914,7 +924,7 @@ impl Voice {
     fn leave_it(&self) {
         if let Some((pid, _)) = self.inner.lock().unwrap().procs[1].as_ref().filter(|p| !p.1.load(Ordering::SeqCst)) {
             // SAFETY: a process of our own, not gone yet, that has said it is ready (it listens for this since)
-            unsafe { libc::kill(*pid, libc::SIGUSR1) };
+            tell(*pid, Tell::Hush);
         }
     }
 
@@ -929,7 +939,7 @@ impl Voice {
         let procs = self.inner.lock().map(|mut i| std::mem::take(&mut i.procs)).unwrap_or_default();
         for (pid, _) in procs.into_iter().flatten().filter(|p| !p.1.load(Ordering::SeqCst)) {
             // SAFETY: a process group of our own, not gone yet
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
+            chuck_tools::end_all_of(pid as u32);
         }
     }
 
@@ -1030,7 +1040,7 @@ impl Voice {
                 let mut p = self.playing.lock().unwrap();
                 if let (Some(pid), true) = *p {
                     // SAFETY: a player of our own that wasn't waited for yet
-                    unsafe { libc::kill(pid, libc::SIGKILL); }
+                    tell(pid, Tell::End);
                 }
                 p.1 = false;
                 g
