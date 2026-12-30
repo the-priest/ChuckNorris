@@ -17,4 +17,4 @@ thiserror = "2.0.21"
 walkdir = "2.5.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-chuck-mac = { version = "19.41.5", path = "../chuck-mac" }
+chuck-mac = { version = "19.42.1", path = "../chuck-mac" }

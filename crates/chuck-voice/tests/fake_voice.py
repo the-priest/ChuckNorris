@@ -39,6 +39,8 @@ if script in ("kokoro_server.py", "veteran_server.py"):
             f.write(req["text"] + "\n")
         with open(os.path.join(os.environ["HOME"], who + ".who"), "a") as f:
             f.write(f"{req['voice']} {req['lang']} {req.get('model', '-')}\n")
+        with open(os.path.join(os.environ["HOME"], who + ".speed"), "a") as f:
+            f.write(f"{req['speed']:.2f}\n")
         print(json.dumps({"id": req["id"], "ok": True, "samples": 2400}), flush=True)
 elif script == "stt_server.py":
     how = json.loads(args[1])

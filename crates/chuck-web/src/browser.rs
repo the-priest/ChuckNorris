@@ -1029,6 +1029,7 @@ impl Session {
         if page.tab().1 == 0 {
             page.new_tab("about:blank")?; // (the last one was closed)
         }
+        page.watched(true)?;
         // what happened while nobody looked is the last turn's story
         let end = Instant::now() + Duration::from_secs(3);
         while Instant::now() < end {
@@ -1040,6 +1041,7 @@ impl Session {
         }
         page.events.clear();
         page.asked.clear();
+        page.stuck.clear();
         page.judge.refused.clear();
         page.answer = (false, String::new());
         let before = files_in(self.downloads.as_deref());
@@ -1158,7 +1160,13 @@ impl Session {
             page.pump(Duration::from_millis(200))?;
             downloaded = new_files(self.downloads.as_deref(), &before);
         }
-        let (errors, warnings, logs, failed) = collect(&page.events);
+        let (mut errors, mut warnings, logs, failed) = collect(&page.events);
+        if final_url.starts_with("file:") {
+            let modules = page.evaluate("[...document.querySelectorAll('script[type=module][src]')].map(s => s.src)").unwrap_or(Value::Null);
+            warnings.splice(0..0, only_from_a_server(&modules, &page.events));
+        }
+        errors.splice(0..0, page.stuck.drain(..));
+        let _ = page.watched(false);
         let status = page.events.iter().rev().find(|e| page.is_top(e, "Network.responseReceived") && e.pointer("/params/type").and_then(Value::as_str) == Some("Document"))
             .and_then(|e| e.pointer("/params/response/status").and_then(Value::as_u64)).map(|s| s as u16);
         Ok(Report { url, final_url, title, text, errors, warnings, logs, failed, refused: dedup(page.judge.refused.clone()), steps, shot, looks,
@@ -1194,6 +1202,9 @@ impl Session {
                 let _ = page.js(None, "unmark()");
                 let types = ["press", "key", "type"].iter().any(|v| raw.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(v)));
                 let plain = types && t == "NOTHING" && act::cursor(page).1 != 0 || fills && (t == "NOTHING" || t.starts_with("no words") || t.starts_with("the cursor is in") && !t.contains(';'));
+                // (Enter, and nothing came of it: a word of four letters where five belong, say. Again won't help)
+                let not_taken = if types && (t == "NOTHING" || t == "no words on the page changed") && raw.to_lowercase().split_whitespace().nth(1).is_some_and(|k| k == "enter" || k == "return")
+                    { ". If nothing else came of it either, it wasn't taken: read what really stands there, letter by letter, and count it against what it takes, before you press that again" } else { "" };
                 // (in a frame of another site it can't be seen from here)
                 // (something went out and nothing has come of it yet: done twice, it is paid twice)
                 let sent = page.events[from.min(page.events.len())..].iter().filter(|e| page.is(e, "Network.requestWillBeSent")).rev()
@@ -1205,7 +1216,7 @@ impl Session {
                     return Ok(if over { format!(" → it sent something to the site ({how} {}), and nothing on the page tells of it: see whether it worked before you do it again", html::cut(&to, 80)) }
                         else { format!(" → it sent something to the site ({how} {}) and the answer isn't there yet. DON'T do it again: `wait` for what comes of it", html::cut(&to, 80)) });
                 }
-                return Ok(if t.is_empty() || plain || t == "NOTHING" && !page.frames().is_empty() { String::new() } else if t == "NOTHING" { " → NOTHING on the page changed".into() } else { format!(" → {t}") });
+                return Ok(if t.is_empty() || plain || t == "NOTHING" && !page.frames().is_empty() { String::new() } else if t == "NOTHING" { format!(" → NOTHING on the page changed{not_taken}") } else { format!(" → {t}{not_taken}") });
             }
             page.pump(Duration::from_millis(50))?;
         }
@@ -1249,6 +1260,19 @@ pub fn local(url: &str) -> bool {
     let host = u.split("://").nth(1).unwrap_or(&u).split(['/', '?', '#']).next().unwrap_or("");
     let host = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[') } else { host.split(':').next().unwrap_or("") };
     u.starts_with("file:") || host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+}
+
+/// A page opened from a file: does it work only here? In this browser a file may load files; in the user's, after a double click, it
+/// may not, and what is a game here is an empty page there.
+fn only_from_a_server(modules: &Value, events: &[Value]) -> Option<String> {
+    let loads = events.iter().filter(|e| e["method"] == "Network.requestWillBeSent" && matches!(e.pointer("/params/type").and_then(Value::as_str), Some("Fetch" | "XHR")))
+        .filter_map(|e| e.pointer("/params/request/url").and_then(Value::as_str));
+    let mut what: Vec<String> = modules.as_array().into_iter().flatten().filter_map(Value::as_str).chain(loads).filter(|u| u.starts_with("file:"))
+        .map(|u| u.split(['?', '#']).next().unwrap_or(u).rsplit('/').next().unwrap_or(u).to_string()).collect();
+    what.sort();
+    what.dedup();
+    (!what.is_empty()).then(|| format!("Works here, but NOT when the user double-clicks the file: their browser loads no modules and no data from the disk ({}{}). Either put it \
+        into plain <script> tags or into the page itself, or tell them how to start a server and which address to open", what.iter().take(3).cloned().collect::<Vec<_>>().join(", "), if what.len() > 3 { ", …" } else { "" }))
 }
 
 /// The page as it looks right now, no larger than a model reads (PNG).

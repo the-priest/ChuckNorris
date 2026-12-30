@@ -20,6 +20,9 @@ pub(crate) const MODEL_FILES: &[&str] = &["preprocess.onnx", "encode.int8.onnx",
 pub(crate) const MODEL_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2";
 
+/// What takes his own voice out of the microphone: beside the listener, which reads it.
+const ROOM: &str = include_str!("room.py");
+
 /// How long the listener stays up with nothing to do: it holds the model.
 const IDLE: Duration = Duration::from_secs(600);
 
@@ -148,6 +151,17 @@ pub enum Heard {
     Nothing,
     Cancelled,
     Error(String),
+    /// What is heard from now on isn't the loudspeaker (false: it may be).
+    Clear(bool),
+}
+
+/// What records what the loudspeaker plays, best first.
+fn played() -> Vec<Vec<String>> {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    [v(&["parecord", "--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=60", "--device=@DEFAULT_MONITOR@"]),
+     v(&["pw-record", "-P", "{ stream.capture.sink=true }", "--rate", "16000", "--channels", "1", "--format", "s16", "--raw", "-"]),
+     v(&["pw-record", "-P", "{ stream.capture.sink=true }", "--rate", "16000", "--channels", "1", "--format", "s16", "-"])]
+        .into_iter().filter(|a| which(&a[0]).is_some()).collect()
 }
 
 /// Recorders to try, best first (or the user's own command alone).
@@ -239,7 +253,7 @@ impl Ears {
             i.started
         };
         let py = voice_python().ok_or("voice input isn't installed")?;
-        let script = sidecar("stt_server.py", STT_SERVER).map_err(|e| e.to_string())?;
+        let script = sidecar("stt_server.py", STT_SERVER).and_then(|p| sidecar("room.py", ROOM).map(|_| p)).map_err(|e| e.to_string())?;
         let _ = std::fs::create_dir_all(data_dir());
         let how = json!({"kind": ear.kind(), "model": ear.dir(), "vad": vad(), "language": ear.language, "idle": IDLE.as_secs()});
         let mut proc = Lasting::start(&[py.display().to_string(), "-u".into(), script.display().to_string(), how.to_string()], &data_dir())?;
@@ -271,6 +285,7 @@ impl Ears {
                     "level" => Heard::Level(ev.get("rms").and_then(Value::as_f64).unwrap_or(0.0) as f32),
                     "partial" => Heard::Partial(text("text")),
                     "loading" => Heard::Loading,
+                    "clear" => Heard::Clear(ev.get("is").and_then(Value::as_bool).unwrap_or(false)),
                     "final" => Heard::Final(text("text")),
                     "nothing" => Heard::Nothing,
                     "cancelled" => Heard::Cancelled,
@@ -366,7 +381,9 @@ impl Ears {
                 chain.retain(|a| *a != g);
                 chain.insert(0, g);
             }
-            let msg = json!({"cmd": "listen", "recorders": chain, "max_wait": max_wait, "max_len": max_len, "stay": stay});
+            let mut msg = json!({"cmd": "listen", "recorders": chain, "max_wait": max_wait, "max_len": max_len, "stay": stay});
+            // (on a call the microphone is open while he speaks, and has him in it)
+            if stay { msg["played"] = json!(played()) }
             if !i.tell(&msg) {
                 drop(i);
                 fail("the listener stopped".into());

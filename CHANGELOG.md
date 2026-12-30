@@ -5,6 +5,45 @@
 - **Chuck in a Mac's Terminal, to try out**: without the window, without a sandbox and without `sudo`. [What there is and what isn't](docs/MAC.md). It is only on the branch `chuck-on-mac`, and no Linux gets it.
 - **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
 
+## 19.42.1
+
+**What he says on the phone, he does.**
+
+- **"I'll look into it" begins the work, always.** The one who talks is an AI, and it can say that and forget the line that tells the one who works: nothing began, and asked about it he said that it was being looked into. Now it has to say each time whether there is something to do; where it says nothing, or promises something and says that there is nothing, it is asked, and the work begins. With nothing at work he is told that nothing is.
+- **He stops for you from his first sentence on.** He needed two to five seconds of his own voice to know your room, and until then it was hard to talk over him. The sound the line opens with tells him most of it now, and he learns from what he has heard more than once: about a second and a half.
+- **An internet that is away for a moment** is a note beside the clock, gone when it is back. Three orange lines stood in the conversation each time. Only when it takes longer than a minute there is one.
+- **A game that froze is told as that.** On a page whose script never ends (`while (jumping)`) Chuck spent a minute and a half, and then he read "JS errors: none". Now that script is stopped after seconds, and he reads which line of which file it was in.
+- **"It works", and then you double-click it and it is empty:** Chuck's own browser lets a page from the disk load its modules and its data, and yours doesn't. He is told now which page works only from a server, and what to do about it.
+- **Of several commands in one, each has to end well.** `npm test; npm run build` was a success with every test failed, because the build was. Now he reads which one failed, and it doesn't count as a test that passed.
+- **Tabs and spaces.** An edit that differed from the file only in that (Godot's scripts have tabs, and AIs write spaces) was refused; it goes in now, set in as the file is. So does a patch, which left spaces among the tabs before.
+- **Enter, and nothing comes of it:** he is told to read what really stands there before he presses it again. (Four letters, in a game of five.)
+
+## 19.42.0
+
+**The call (Ctrl+T) is one now.**
+
+- **You can talk over him, and he hears you.** His own voice is taken out of the microphone: Chuck knows what the loudspeaker plays, learns what your room makes of it, and subtracts it. It works with loudspeakers louder than you are, with music, and while you move the computer about; with headphones it isn't needed, and he notices. Until now he told his words from yours by guessing.
+- **He falls silent when you begin**, in the middle of a word, and stays so. Was it a cough or a door, he goes on from there, and not a word is missing. "Wait" and "hold on" make him listen, "go on" makes him finish.
+- **He answers at once, and works meanwhile.** With nothing at work, what you said became a job before he said a word. Now somebody picks up: he says what he will do, and it begins behind that. A question between the two of you he answers himself. Ask how far he is, change it, or give him the next thing: the line stays open.
+- He waits less long after your last word: a question is over when it sounds over.
+- "Stop" is understood, also when all that is heard of it is "Starbed". "Okay, that's all, goodbye" hangs up, and the work goes on.
+- The line opens and closes with a soft sound, and the bar shows how long you have been talking.
+- Speech begins sooner: the player no longer collects two seconds of it first.
+
+## 19.41.7
+
+- **He is silent while he works.** Since 19.39 he read out everything he wrote on the way, step after step. Now he speaks when there is something for you: the answer when he is done, and a question he waits with.
+- **On a call he says one sentence when he begins**, so that you know he heard you, and then works in silence. Ask him how it goes, or tell him something, at any time: that he answers at once, as before. What he found on the way is in what he tells you at the end.
+
+19.41.6 didn't come out (one of its tests failed on GitHub); what is in it comes with this one.
+
+## 19.41.6
+
+- **He reads a third faster, and as clearly.** Aloud Chuck says about 265 words a minute now, and not 200, with shorter pauses between them. It goes for every voice, also the simple one that is there before the natural one is set up. If it is too quick for you: Settings › Voice › Speed, where 0.75 is as it was.
+- **Faster than that swallows no words any more.** Asked to hurry, the voice itself left sounds out ("look" for "I looked") and went in jumps. Now it says everything as it says it best, and is made faster afterwards, without sounding higher.
+- When this computer needs longer to make the Veteran's voice than he needs to speak, Settings say that this is why he stops between sentences.
+- What Chuck records for you, a narration or a film's voice, stays at its natural pace.
+
 ## 19.41.5
 
 - **Rewind no longer loses a file that got capitals, on a USB stick or a Windows drive.** Where `readme.md` and `README.md` are the same file, a snapshot taken after such a rename held both names. Going back took "the new one" away, and with it the only one there was; a folder went the same way. Chuck said that all was well. (What was lost is still in his snapshots: rewind to the point before, with this version.)

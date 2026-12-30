@@ -284,8 +284,9 @@ const SPOKEN: &str = "(Said out loud: a word that doesn't fit was misheard, so t
     of what they need to know, in whole, plain sentences of different lengths; as short as the question allows, and as long as it needs. No headings, lists, \
     tables, lines across, links, footnotes or sources, unless they ask for them. Only what has to be copied letter by letter, a command or some code, goes into a \
     block of code: that is shown, not read out, so say what it does. \
-    With something to do, you are on the phone while you do it: say in one short sentence what you are at when it begins and when something worth hearing comes up (\"It's a five letter word, \
-    I'll begin with crane.\"), in the same reply as the calls that do it. They hear it at once and may talk to you meanwhile. Don't tell each click. \
+    With something to do, you are on the phone while you do it: say in one short sentence what you will do when it begins (\"It's a five letter word, I'll begin with crane.\"), in the same \
+    reply as the calls that do it. They hear that one. After it you work in silence: nothing you write on the way is read out to them, and they ask when they want to know how it goes. \
+    So your answer at the end has everything in it that they should know, also what you found on the way. \
     What they say while you work is answered for you, and comes to you with what they were told: take it into the work, exactly as they said it, and don't answer it a second time.)";
 
 impl Job {

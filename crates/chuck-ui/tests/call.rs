@@ -21,7 +21,7 @@ const FIRST: &str = "Two things were wrong. The first is the clock: it ran nine 
 const LAST: &str = "Both are right now ([Arch Wiki](https://wiki.archlinux.org/title/Time)).[1]\n\n---\n\nThe clock follows the internet again. Here is what the disk looks like:\n\n\
     | Folder | Size |\n|---|---|\n| Games | 40 GB |\n| Videos | 12 GB |\n\n***\n\nWould you like me to tidy the videos?\n\n**Sources:**\n- [Arch Wiki](https://wiki.archlinux.org)";
 /// What has to be heard, in this order.
-const HEARD: &[&str] = &["Two things were wrong.", "it ran nine minutes late", "The second is the disk.", "why the updates stopped on Sunday", "I'll check once more", "Both are right now.",
+const HEARD: &[&str] = &["I'll see what is wrong there.", "Two things were wrong.", "it ran nine minutes late", "The second is the disk.", "why the updates stopped on Sunday", "I'll check once more", "Both are right now.",
     "The clock follows the internet again.", "Games: size 40 gigabytes.", "Videos: 12 gigabytes.", "Would you like me to tidy the videos?"];
 
 fn exe(p: &Path, body: &str) {
@@ -102,6 +102,10 @@ fn main() {
     let asked = Arc::new(Mutex::new(String::new()));
     let a2 = asked.clone();
     let model = Arc::new(Scripted::new().respond(move |r| {
+        // (who answers the phone)
+        if r.messages[0]["content"].as_str().is_some_and(|s| s.contains("The other half of you has their computer")) {
+            return "I'll see what is wrong there.\n```pass\nfind out what is wrong\n```".into();
+        }
         let n = r.messages.iter().filter(|m| m["role"] == "assistant").count();
         if n == 0 {
             *a2.lock().unwrap() = r.messages.last().unwrap()["content"].to_string();
@@ -121,7 +125,7 @@ fn main() {
     }
     assert!(!said.contains("Arch Wiki") && !said.to_lowercase().contains("source") && !said.contains("[1]") && !said.contains('|'), "{said}");
     let asked = asked.lock().unwrap();
-    assert!(asked.contains("read out to them, all of it"), "{asked}");
+    assert!(asked.contains("read out to them, all of it") && asked.contains("“I'll see what is wrong there.”"), "{asked}");
     let wrong = wrong.lock().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let _ = std::fs::remove_dir_all(&home);

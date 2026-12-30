@@ -173,6 +173,12 @@ fn is_tts_piper(p: &Path) -> bool {
     !["piper.application", "gi.require_version", "ratbag"].iter().any(|b| t.contains(b))
 }
 
+/// So much faster than a voice speaks by itself Chuck reads to you, when the speed in Settings is 1: as fast as every word is still
+/// understood (tried with the model that listens). By itself Kokoro says 200 words a minute, and the Veteran 225: both come to
+/// about 265. What is made to be kept, a narration or a film's voice, stays as it is.
+const LIVELY: f64 = 1.35;
+const LIVELY_VETERAN: f64 = 1.2;
+
 /// What the settings say about speaking.
 #[derive(Clone, Debug)]
 pub struct Prefs {
@@ -211,6 +217,11 @@ impl Prefs {
     /// The Veteran is the one chosen (Piper and espeak-ng have voices of their own).
     pub fn veteran(&self) -> bool {
         self.kokoro_voice == VETERAN && matches!(self.engine.as_str(), "auto" | "kokoro")
+    }
+
+    /// The same, for somebody who sits in front of it and wants to know what is in it.
+    fn lively(&self) -> Prefs {
+        Prefs { speed: self.speed * if self.veteran() { LIVELY_VETERAN } else { LIVELY }, ..self.clone() }
     }
 
     /// The same, read by Chuck's own voice.
@@ -372,7 +383,7 @@ fn raw_players() -> Vec<Vec<String>> {
     let r = KOKORO_RATE.to_string();
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     vec![
-        v(&["paplay", "--raw", &format!("--rate={r}"), "--channels=1", "--format=s16le"]),
+        v(&["paplay", "--raw", &format!("--rate={r}"), "--channels=1", "--format=s16le", "--latency-msec=200"]),
         v(&["pw-play", "--raw", "--rate", &r, "--channels", "1", "--format", "s16", "-"]),
         v(&["pw-play", "--rate", &r, "--channels", "1", "--format", "s16", "-"]),
         v(&["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", &r, "-c", "1"]),
@@ -404,13 +415,26 @@ fn probe(argv: &[String]) -> Result<(), String> {
 /// One player for a whole reply: chunks go into it back to back.
 struct Stream {
     child: Option<(Child, chuck_tools::Service)>,
+    /// (whoever wants him to be quiet has the player stop, whatever is in its pipe yet)
+    player: Playing,
 }
+
+/// The player that plays, and whether it is held.
+type Playing = Arc<Mutex<(Option<i32>, bool)>>;
 
 impl Stream {
     fn write(&mut self, argv: &[String], pcm: &[u8], current: &dyn Fn() -> bool) -> bool {
+        // (held before a sound of it was heard: it waits)
+        while self.child.is_none() && self.player.lock().unwrap().1 {
+            if !current() { return false }
+            std::thread::sleep(Duration::from_millis(15));
+        }
         if self.child.is_none() {
             match spawn(argv, Stdio::piped(), Stdio::null()) {
-                Ok(c) => self.child = Some(c),
+                Ok(c) => {
+                    self.player.lock().unwrap().0 = Some(c.0.id() as i32);
+                    self.child = Some(c);
+                }
                 Err(_) => return false,
             }
         }
@@ -434,7 +458,12 @@ impl Stream {
         let Some((child, _)) = self.child.as_mut() else { return };
         drop(child.stdin.take());
         loop {
-            match child.try_wait() {
+            // (under one lock: once it was waited for, its number is somebody else's)
+            let mut p = self.player.lock().unwrap();
+            let done = child.try_wait();
+            if !matches!(done, Ok(None)) { p.0 = None }
+            drop(p);
+            match done {
                 Ok(None) if current() => std::thread::sleep(Duration::from_millis(50)),
                 Ok(None) => {
                     self.kill();
@@ -447,6 +476,8 @@ impl Stream {
 
     fn kill(&mut self) {
         if let Some((mut c, _)) = self.child.take() {
+            // (its number is nobody's once it was waited for)
+            self.player.lock().unwrap().0 = None;
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -525,6 +556,18 @@ fn silence(seconds: f64) -> Vec<u8> {
     vec![0u8; (KOKORO_RATE as f64 * seconds.clamp(0.0, 3.0)) as usize * 2]
 }
 
+/// Notes one after the other, each struck softly and dying away.
+fn tune(all: &[(f64, f64)]) -> Vec<u8> {
+    let rate = KOKORO_RATE as f64;
+    all.iter().flat_map(|&(high, long)| (0..(long * rate) as usize).flat_map(move |i| {
+        let t = i as f64 / rate;
+        let loud = (t / 0.006).min(1.0) * (-t * 4.5 / long).exp() * ((long - t) / 0.01).clamp(0.0, 1.0);
+        // (struck like a small bell: with all its pitches the room is known by it, and how long the sound is on its way)
+        let wave = [(1.0, 1.0), (2.0, 0.3), (2.76, 0.22), (5.4, 0.16), (8.93, 0.1)].iter().map(|(n, k)| k * (-t * 9.0 * (n - 1.0)).exp() * (t * n * high * std::f64::consts::TAU).sin()).sum::<f64>();
+        ((wave * loud * 0.11 * 32767.0) as i16).to_le_bytes()
+    })).collect()
+}
+
 /// `clean` cut at the end of a sentence, at most `most` characters.
 fn at_most(clean: String, most: usize) -> String {
     let Some((end, _)) = clean.char_indices().nth(most) else { return clean };
@@ -549,6 +592,7 @@ pub struct Voice {
     inner: Arc<Mutex<Inner>>,
     /// Kokoro is used by one reply at a time; so is the Veteran, who is only there once he is chosen.
     engines: [Arc<Mutex<Option<Kokoro>>>; 2],
+    playing: Playing,
     /// The Veteran is at a sentence of a reply now.
     at_it: Arc<std::sync::atomic::AtomicBool>,
     /// What he has made of a reply that is still being written: the words, how fast, the sound (None: he is at it).
@@ -598,7 +642,11 @@ impl Voice {
             Some(_) => "A robotic one (espeak-ng). The natural one isn't set up yet".into(),
             None => "Not set up yet".into(),
         };
-        if err.is_empty() { base } else { format!("{base}. The last problem: {err}") }
+        // (as it was with the last sentences he made)
+        let late = p.veteran() && self.engine_for(p) == Some("veteran") && self.inner.lock().unwrap().pace[1].is_some_and(|p| p > 1.1);
+        if !err.is_empty() { format!("{base}. The last problem: {err}") }
+            else if late { "The Veteran. This computer needs longer to make his voice than he needs to speak, so he stops between sentences. Chuck's own voice is several times quicker".into() }
+            else { base }
     }
 
     /// Start Kokoro (or the Veteran) now, so the first reply speaks at once.
@@ -720,7 +768,44 @@ impl Voice {
         next.clear();
         let g = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         self.ended.fetch_max(g, Ordering::SeqCst);
+        let mut p = self.playing.lock().unwrap();
+        // SAFETY: a player of our own that wasn't waited for yet
+        if let Some(pid) = p.0 { unsafe { libc::kill(pid, libc::SIGKILL); } }
+        p.1 = false;
+        drop(p);
         self.hush();
+    }
+
+    /// A few soft notes (how high, how long), by themselves: the line is open, or it is closed.
+    pub fn notes(&self, all: &'static [(f64, f64)], p: &Prefs) {
+        let (me, own) = (self.clone(), p.player.clone());
+        std::thread::Builder::new().name("notes".into()).spawn(move || {
+            let Some(player) = (if own.is_empty() { me.player() } else { Some(own.split_whitespace().map(String::from).collect()) }) else { return };
+            let mut s = Stream { child: None, player: Default::default() };
+            s.write(&player, &tune(all), &|| true);
+            s.finish(&|| true);
+        }).ok();
+    }
+
+    /// He falls silent in the middle of a word, and can go on from there: somebody may be speaking. -> he was speaking
+    pub fn hold(&self) -> bool {
+        self.signal(true)
+    }
+
+    /// It was nobody: he goes on.
+    pub fn go_on(&self) {
+        self.signal(false);
+    }
+
+    fn signal(&self, hold: bool) -> bool {
+        let speaks = self.speaking(self.speaking_gen());
+        let mut p = self.playing.lock().unwrap();
+        if p.1 != hold && (speaks || !hold) {
+            p.1 = hold;
+            // SAFETY: as above
+            if let Some(pid) = p.0 { unsafe { libc::kill(pid, if hold { libc::SIGSTOP } else { libc::SIGCONT }); } }
+        }
+        speaks
     }
 
     /// There is something newer to say than `gen`: it ends with the sentence it is at, or right here if nobody has heard any
@@ -746,6 +831,7 @@ impl Voice {
     }
 
     fn make_ready(&self, so_far: &str, p: &Prefs, all: bool) {
+        let p = &p.lively();
         if self.engine_for(p) != Some("veteran") || crate::tongue::of(so_far).is_none_or(|l| l.0 != "en") {
             return;
         }
@@ -891,7 +977,7 @@ impl Voice {
     pub fn speak(&self, text: &str, p: &Prefs) -> u64 {
         let mut next = self.next.lock().unwrap();
         next.clear();
-        self.begin(text, p, None)
+        self.begin(text, &p.lively(), None)
     }
 
     /// The same, when all that is being said, and waits to be, has been said in full. -> the number of what is said now
@@ -899,9 +985,9 @@ impl Voice {
         let mut next = self.next.lock().unwrap();
         let now = self.gen.load(Ordering::SeqCst);
         if next.is_empty() && !self.speaking(now) {
-            return self.begin(text, p, None);
+            return self.begin(text, &p.lively(), None);
         }
-        next.push_back((text.to_string(), p.clone()));
+        next.push_back((text.to_string(), p.lively()));
         now
     }
 
@@ -940,7 +1026,17 @@ impl Voice {
         let gen = match after {
             Some(g) if self.gen.compare_exchange(g, g + 1, Ordering::SeqCst, Ordering::SeqCst).is_err() => return 0,
             Some(g) => g + 1,
-            None => self.gen.fetch_add(1, Ordering::SeqCst) + 1,
+            None => {
+                let g = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
+                // (one that is held can't make way by itself)
+                let mut p = self.playing.lock().unwrap();
+                if let (Some(pid), true) = *p {
+                    // SAFETY: a player of our own that wasn't waited for yet
+                    unsafe { libc::kill(pid, libc::SIGKILL); }
+                }
+                p.1 = false;
+                g
+            }
         };
         self.hush();
         let me = self.clone();
@@ -1097,7 +1193,7 @@ impl Voice {
                 }
             }
         });
-        let mut stream = Stream { child: None };
+        let mut stream = Stream { child: None, player: self.playing.clone() };
         let mut made: std::collections::VecDeque<Vec<u8>> = Default::default();
         // the next piece, waiting for it at most `most`; Err: there is none to come
         let get = |made: &mut std::collections::VecDeque<Vec<u8>>, most: Duration| -> Result<bool, bool> {
@@ -1289,7 +1385,7 @@ pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang:
         }
     }
     if which("espeak-ng").is_some() {
-        let rate = ((p.speed * 150.0) as i32).clamp(80, 400);
+        let rate = ((p.speed * 180.0) as i32).clamp(80, 450);
         return run(vec!["espeak-ng".into(), "-v".into(), crate::voices::espeak(lang).into(), "-p".into(), p.pitch.clamp(0, 99).to_string(),
                         "-s".into(), rate.to_string(), "-w".into(), out.display().to_string()]);
     }

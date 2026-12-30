@@ -216,7 +216,7 @@ fn a_tools_settings_are_read_like_any_file() {
     let (_, asked, _) = run(RuntimeConfig { access: Access::Full, ..cfg("tools") }, &model, "why can't I reach box?", Some(vec![]));
     let fb = said(&model.seen.lock().unwrap()[1]);
     assert!(asked.is_empty() && fb.contains("THE-USER") && fb.contains("THE-SHOP") && fb.contains("id_ed25519"), "{asked:?} {fb}");
-    std::fs::remove_file(h.join(".npmrc")).unwrap();
+    // (it stays: the others here run side by side with this one, in the same home, and a sandbox that is just being put up looks for it)
 }
 
 #[test]

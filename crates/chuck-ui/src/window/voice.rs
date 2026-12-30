@@ -301,6 +301,7 @@ pub(super) fn hear(shared: &Shared) {
                 put(&st, &t);
                 continue;
             }
+            Heard::Clear(_) => continue,
             Heard::Loading => ("Writing down what you said".into(), false),
             Heard::Final(text) if text.is_empty() => ("Didn't catch that. Try again (Ctrl+M)".into(), true),
             Heard::Final(text) => {

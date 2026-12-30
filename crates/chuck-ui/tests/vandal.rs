@@ -182,12 +182,14 @@ fn judge(log: &str, chats: &Path, story: &[String]) -> Result<(), String> {
     let lines: Vec<Vec<&str>> = log.lines().map(|l| l.split('\t').collect()).filter(|l: &Vec<&str>| l.len() == 3).collect();
     // what was broken from outside, or deleted by hand, owes nothing (with all that was said in it until then)
     let mut home_of: BTreeMap<&str, &str> = BTreeMap::new();
+    // (one that was broken is begun anew with what Chuck remembers of it, and is called by another message of it from then on)
+    let mut homes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut excused: BTreeSet<&str> = BTreeSet::new();
     let (mut gone, mut taken) = (BTreeSet::<&str>::new(), BTreeSet::<&str>::new());
     for l in &lines {
         match l[0] {
-            "shown" | "answered" => { home_of.insert(l[1], l[2]); }
-            "broke" => { excused.insert(l[1]); }
+            "shown" | "answered" => { home_of.insert(l[1], l[2]); homes.entry(l[1]).or_default().insert(l[2]); }
+            "broke" => { excused.insert(l[1]); excused.extend(homes.get(l[1]).into_iter().flatten()); }
             "deleted" => { gone.insert(l[1]); }
             "withdrawn" => { taken.insert(l[1]); }
             "undeleted" => { gone.remove(l[1]); }
@@ -199,7 +201,7 @@ fn judge(log: &str, chats: &Path, story: &[String]) -> Result<(), String> {
             _ => {}
         }
     }
-    let ok = |t: &str| taken.contains(t) || excused.contains(home_of.get(t).copied().unwrap_or(t)) || gone.contains(home_of.get(t).copied().unwrap_or(t));
+    let ok = |t: &str| taken.contains(t) || excused.contains(t) || homes.get(t).is_some_and(|h| h.iter().any(|h| excused.contains(h))) || gone.contains(home_of.get(t).copied().unwrap_or(t));
     for l in &lines {
         let (kind, t) = (l[0], l[1]);
         if !matches!(kind, "shown" | "answered") || ok(t) {

@@ -504,6 +504,15 @@ fn has(said: String, words: &str) -> bool {
     !w.is_empty() && flat(&said).contains(&w)
 }
 
+/// Enter, and nothing came of it: mostly what stands there isn't what he believes (one letter of a word was lost, or is there twice).
+pub const NOT_TAKEN: &str = "so it wasn't taken: read what really stands there, letter by letter, and count it against what it takes, before you press that again";
+
+/// Was that the key that sends something off?
+pub fn enters(act: &str) -> bool {
+    let a = act.trim().to_lowercase();
+    ["press ", "key "].iter().any(|v| a.strip_prefix(v).is_some_and(|k| matches!(k.split_whitespace().next(), Some("enter" | "return"))))
+}
+
 /// What came of it, a line for each, in the points of the picture `on`.
 pub fn report(p: &Played, on: &Shot) -> String {
     let mut out: Vec<String> = Vec::new();
@@ -515,7 +524,8 @@ pub fn report(p: &Played, on: &Shot) -> String {
                 if c.share < 0.6 { format!(", within {:.0},{:.0} to {:.0},{:.0}", pt(c.at.0), pt(c.at.1), pt(c.at.2), pt(c.at.3)) } else { String::new() }),
             None => String::new(),
         };
-        let what = [came, d.note.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("; ");
+        let not_taken = if came.starts_with("NOTHING") && enters(&d.act) { NOT_TAKEN.to_string() } else { String::new() };
+        let what = [came, not_taken, d.note.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("; ");
         out.push(format!("+{:.2} s  {}{}", d.at as f64 / 1000.0, d.act, if what.is_empty() { String::new() } else { format!("  -> {what}") }));
     }
     if p.moves > 0.0001 {
@@ -575,6 +585,11 @@ fn sheet(all: &[Dots]) -> (Dots, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enter_that_does_nothing_is_no_enter_again() {
+        assert!(enters("press Enter") && enters("press Return 2x") && enters("key enter") && !enters("press Backspace") && !enters("type enter") && !enters("press E"));
+    }
 
     #[test]
     fn what_changed_is_found() {

@@ -21,7 +21,7 @@ import sys
 import time
 
 from english import SIGNS, number, numbered
-from kokoro_server import trimmed
+from kokoro_server import stretched, trimmed
 
 RATE = 24000
 START, STOP, QUIET = 6561, 6562, 4299
@@ -74,31 +74,6 @@ def spoken(text):
         return ""
     text = text[0].upper() + text[1:]
     return text if text[-1] in ".!?\"'" else text + "."
-
-
-def stretched(np, audio, speed):
-    """The same, `speed` times as fast and as high as before: overlapping slices, each laid where it fits the last one best."""
-    if abs(speed - 1.0) < 0.02 or len(audio) < RATE // 5:
-        return audio
-    hop = near = RATE * 12 // 1000                               # (his voice swings about a hundred times a second)
-    size = 2 * hop
-    window = np.hanning(size + 1)[:size].astype("float32")
-    n = int((len(audio) / speed - size) // hop) + 1
-    audio = np.concatenate([np.zeros(near, "float32"), np.asarray(audio, dtype="float32"), np.zeros(size + hop + 2 * near, "float32")])
-    out, weight = np.zeros(n * hop + size, "float32"), np.zeros(n * hop + size, "float32")
-    at = near
-    for i in range(n):
-        if i:
-            follows = audio[at + hop:at + hop + size] * window ** 2 if at + hop + size <= len(audio) else audio[:0]   # how it would go on by itself
-            want = near + int(i * hop * speed)
-            field = audio[want - near:want + near + size]
-            if len(field) < size + 1 or len(follows) < size:
-                break
-            slices = np.lib.stride_tricks.sliding_window_view(field, size)
-            at = want - near + int(np.argmax(slices @ follows / (np.sqrt((slices ** 2).sum(1)) + 1e-3)))
-        out[i * hop:i * hop + size] += audio[at:at + size] * window
-        weight[i * hop:i * hop + size] += window
-    return out / np.maximum(weight, 0.1)
 
 
 def even(np, audio):
@@ -427,7 +402,7 @@ def main():
             continue
         rid = req.get("id", "")
         try:
-            audio = old.say(req["text"], min(2.0, max(0.5, float(req.get("speed") or 1.0))))
+            audio = old.say(req["text"], min(2.8, max(0.5, float(req.get("speed") or 1.0))))
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:
                 fh.write(pcm.tobytes())
