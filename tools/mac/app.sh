@@ -47,7 +47,7 @@ done
 # ── what GTK reads beside its libraries ──
 q="$(ls "$tools"/bin/gdk-pixbuf-query-loaders "$tools"/opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders 2>/dev/null | head -n 1 || true)"
 "$q" "$tools"/lib/gdk-pixbuf-2.0/2.10.0/loaders/* 2>/dev/null | sed "s|\"$tools[^\"]*/loaders/|\"@LIB@/loaders/|" > "$lib/loaders.cache" || : > "$lib/loaders.cache"
-cp -L "$brew"/share/glib-2.0/schemas/*.xml "$lib/schemas/"; PATH="$tools/bin:$PATH" glib-compile-schemas "$lib/schemas"; rm -f "$lib"/schemas/*.xml
+cp -L "$brew"/share/glib-2.0/schemas/*.xml "$lib/schemas/"; rm -f "$lib"/schemas/*Demo*; PATH="$tools/bin:$PATH" glib-compile-schemas "$lib/schemas"; rm -f "$lib"/schemas/*.xml
 mkdir -p "$out/Contents/Resources/share/icons"
 for i in Adwaita hicolor; do for b in "$brew" "$tools"; do [ -d "$b/share/icons/$i" ] && [ ! -d "$out/Contents/Resources/share/icons/$i" ] && cp -RL "$b/share/icons/$i" "$out/Contents/Resources/share/icons/"; done; done || true
 [ ! -d "$tools/share/mime" ] || cp -RL "$tools/share/mime" "$out/Contents/Resources/share/"

@@ -260,6 +260,18 @@ impl Desk {
     /// The window has the keyboard, and is where it is now. -> as it is now.
     pub fn ready(&mut self, w: &Win) -> Result<Win, String> {
         let now = self.windows()?.into_iter().find(|x| x.id == w.id).ok_or_else(|| format!("the window “{}” is gone", w.title))?;
+        // (a Mac's windows grow to their size as they open: a point is on it only when it has that)
+        #[cfg(target_os = "macos")]
+        let now = {
+            let mut now = now;
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(60));
+                let next = self.windows()?.into_iter().find(|x| x.id == w.id).ok_or_else(|| format!("the window “{}” is gone", w.title))?;
+                if (next.x, next.y, next.w, next.h) == (now.x, now.y, now.w, now.h) { break }
+                now = next;
+            }
+            now
+        };
         if now.active && !now.minimized {
             return Ok(now);
         }

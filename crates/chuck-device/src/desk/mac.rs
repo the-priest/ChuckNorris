@@ -173,7 +173,7 @@ mod tests {
         }).unwrap();
         with(|d| { d.point(f64::from(w.x + w.w / 2), f64::from(w.y + w.h / 2))?; d.button(1, true)?; d.button(1, false) }).unwrap();
         std::thread::sleep(Duration::from_millis(400));
-        with(|d| d.text("Čuck was here: 5 > 3, {ok}?\nßü 🎮", Duration::from_millis(12))).unwrap();
+        with(|d| d.text("Čuck was here: 5 > 3, {ok}?\nA ßü 🎮", Duration::from_millis(12))).unwrap();
         std::thread::sleep(Duration::from_millis(600));
         press("cmd+a");
         press("cmd+c");
@@ -184,7 +184,7 @@ mod tests {
         let (all, _) = with(|d| d.look(None)).unwrap();
         println!("the whole: {}x{}", all.w, all.h);
         run("/usr/bin/pkill", &["-x", "TextEdit"]);
-        assert_eq!(got.trim_end(), "Čuck was here: 5 > 3, {ok}?\nßü 🎮");
+        assert_eq!(got.trim_end(), "Čuck was here: 5 > 3, {ok}?\nA ßü 🎮");
         assert!(d.w >= w.w as u32 && all.w >= 800);
     }
 }
