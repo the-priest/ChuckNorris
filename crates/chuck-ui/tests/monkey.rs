@@ -103,9 +103,10 @@ fn main() {
                 return glib::ControlFlow::Continue;
             }
             if quiet > 60 {
-                // (a notice that is about to go is waited for)
+                // (a notice that is about to go is waited for, and whatever a busy computer hasn't come to yet. What is really
+                // kept stays, however long one waits)
                 let still = seen.strays();
-                if !still.is_empty() && quiet < 300 {
+                if !still.is_empty() && quiet < 1500 {
                     return glib::ControlFlow::Continue;
                 }
                 strays2.replace(still);
@@ -168,7 +169,8 @@ fn main() {
                 }
             }
             14 => {
-                let (w, h) = (420 + d.roll(1100) as i32, 420 + d.roll(600) as i32);
+                // (without a window manager GTK takes ten of it for a shadow, and it is never less than 420 with one)
+                let (w, h) = (430 + d.roll(1100) as i32, 420 + d.roll(600) as i32);
                 told(format!("make it {w}×{h}"));
                 win.set_default_size(w, h);
             }

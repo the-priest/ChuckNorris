@@ -8,6 +8,8 @@
 
 - **Nothing outlives Chuck when he is closed.** A command that began in the very moment he was closed could leave a program running, on a computer that was busy.
 - **What you said just before you stopped him is back in the box**, when the AI never got it, to be sent again or not. He only remembered it for the next time, and you couldn't see that.
+- What Chuck starts for himself, such as a helper that sets the voice up, doesn't begin any more either once he is closed.
+- Settings give back all of their memory when they are closed. Now and then a page stayed.
 - Four more tests no longer depend on how fast the computer is.
 
 ## 19.41.0

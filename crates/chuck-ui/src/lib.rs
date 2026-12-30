@@ -300,7 +300,7 @@ fn hidden_lets_go() {
 /// hidden twice in a moment, and that happens to all of an open dialog when the window gets narrow: then a bare frame stays
 /// in memory, and not the whole page.
 pub(crate) fn emptied(w: &gtk::Widget) {
-    use gtk::prelude::*;
+    use adw::prelude::*;
     let nothing = gtk::Widget::NONE;
     let inside: Vec<gtk::Widget> = if let Some(s) = w.downcast_ref::<motion::Soft>() {
         s.leave().into_iter().collect()
@@ -313,6 +313,18 @@ pub(crate) fn emptied(w: &gtk::Widget) {
         two.into_iter().flatten().map(|p| p.upcast()).collect()
     } else if let Some(p) = w.downcast_ref::<adw::NavigationPage>() {
         p.child().inspect(|_| p.set_child(nothing)).into_iter().collect()
+    } else if let Some(s) = w.downcast_ref::<gtk::Stack>() {
+        std::iter::from_fn(|| s.first_child().inspect(|c| s.remove(c))).collect()
+    } else if let Some(p) = w.downcast_ref::<adw::PreferencesPage>() {
+        // (what stands in it are its groups, somewhere inside)
+        fn groups(w: &gtk::Widget, out: &mut Vec<adw::PreferencesGroup>) {
+            if let Some(g) = w.downcast_ref::<adw::PreferencesGroup>() { return out.push(g.clone()) }
+            std::iter::successors(w.first_child(), |c| c.next_sibling()).for_each(|c| groups(&c, out));
+        }
+        let mut all = Vec::new();
+        groups(p.upcast_ref(), &mut all);
+        all.iter().for_each(|g| p.remove(g));
+        return;
     } else if let Some(v) = w.downcast_ref::<adw::ToolbarView>() {
         v.content().inspect(|_| v.set_content(nothing)).into_iter().collect()
     } else {

@@ -575,9 +575,14 @@ pub fn session() -> &'static str {
     })
 }
 
-/// Tag a command Chuck is about to start.
+/// Tag a command Chuck is about to start. Once Chuck closes, it doesn't start any more: nobody would end it.
 pub fn tag(c: &mut Command) {
+    use std::os::unix::process::CommandExt;
     c.env(SESSION_VAR, session());
+    // SAFETY: only looks at a number, between fork and exec
+    unsafe {
+        c.pre_exec(|| if CLOSING.load(Ordering::SeqCst) { Err(std::io::Error::from_raw_os_error(libc::ECANCELED)) } else { Ok(()) });
+    }
 }
 
 /// Processes carrying this run's tag (never Chuck itself).

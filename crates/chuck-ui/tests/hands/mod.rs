@@ -111,6 +111,8 @@ impl Seen {
             } else if w == top && w.first_child().is_none() && ["ChuckSoft", "AdwNavigationPage"].contains(&w.type_().name())
                 || w.downcast_ref::<adw::Dialog>().is_some_and(|d| d.child().is_none()) {
                 // (nor an empty frame, which GTK forgets when a dialog gets narrow: see `emptied`)
+            } else if top.type_().name() == "AdwPreferencesPage" && !within(&top, &|w| w.type_().name() == "AdwPreferencesGroup") {
+                // (nor an empty page of Settings, for the same reason)
             } else if within(&top, &|w| w.type_().name() == "AdwBackButton") {
                 // (nor libadwaita's own button back, which it forgets then, too)
             } else if within(&top, &|w| w.has_css_class("message-area")) {

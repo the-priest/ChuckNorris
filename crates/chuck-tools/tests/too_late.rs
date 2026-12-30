@@ -33,6 +33,14 @@ fn nothing_begins_any_more_once_it_closes() {
     }
     let r = bash("echo hello", RunOpts::new(&d));
     assert!(r.exit == 130 && r.stopped && r.output.contains("closing"), "{r:?}");
+    // (and what Chuck starts by himself, a helper of the voice or a browser, neither)
+    let begins = || {
+        let mut c = std::process::Command::new("true");
+        chuck_tools::tag(&mut c);
+        c.status().is_ok_and(|s| s.success())
+    };
+    assert!(!begins(), "a helper began after the end");
     open();
+    assert!(begins());
     assert_eq!(bash("echo hello", RunOpts::new(&d)).output.trim(), "hello");
 }
