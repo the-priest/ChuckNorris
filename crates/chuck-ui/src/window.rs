@@ -1749,7 +1749,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("All settings", "Settings", "preferences options configure", "Ctrl+,", with(|sh| settings_dialog(sh, "ai"))),
         it("Choose the AI", "Settings", "model deepseek claude", "", run("/model")),
         it("How hard it thinks", "Settings", "effort thinking reasoning auto off low mid medium high max deep", "", run("/effort")),
-        it("Conservative personality, on or off", "Settings", "character politics right wing opinions values", "", with(|sh| settings_dialog(sh, "ai"))),
+        it("Conservative personality", "Settings", "character politics right wing opinions values", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
         it("A second AI: takes over, gives advice", "Settings", "fallback backup stronger other model stand in", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),

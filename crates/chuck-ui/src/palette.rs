@@ -86,7 +86,7 @@ fn icon(i: &Item) -> &'static str {
                  ("Remind", "bell"), ("Watch", "eye"), ("Schedule", "clock"), ("Work in", "folder"), ("Work on", "computer"), ("Undo", "undo"), ("See every", "code"), ("Talk", "talk"), ("Say it", "mic"),
                  ("Read replies", "speaker"), ("Show or hide", "panel"), ("Bigger", "plus"), ("Smaller", "minus"), ("Dark, light", "palette"), ("Choose the AI", "spark"), ("Connect an AI", "key"), ("Limits", "shield"), ("Voice", "mic"), ("More tools", "plug"),
                  ("What was spent", "list"), ("Does everything", "check"), ("Try the AI", "pulse"), ("Update", "history"), ("Every command", "question"), ("Ask Chuck", "send"),
-                 ("Plan first", "plan"), ("Go on in a copy", "branch"), ("How hard", "flag"), ("A second AI", "people"), ("Skills", "book"), ("Take Chuck", "expand"), ("Bring in", "save")];
+                 ("Plan first", "plan"), ("Go on in a copy", "branch"), ("How hard", "flag"), ("Conservative", "chat"), ("A second AI", "people"), ("Skills", "book"), ("Take Chuck", "expand"), ("Bring in", "save")];
     if i.group == "Skills" {
         return "book";
     }
