@@ -84,6 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # (a Mac gets programs for Macs and nothing else, each for the processor in its name)
+          for a in arm64 x86_64; do tar -xzOf "dist/chuck-on-mac-$a.tar.gz" chuck > one; file one; file one | grep -q "Mach-O 64-bit executable $a" || { echo "::error::that is not for a Mac with $a"; exit 1; }; done; rm one
           # (a release of its own, marked as a trial, and never GitHub's "latest": that is Linux's)
           gh release view mac >/dev/null 2>&1 || gh release create mac --prerelease --latest=false --target main --title "Chuck on Mac" --notes-file docs/RELEASE-MAC.md
           gh release edit mac --prerelease --latest=false --title "Chuck on Mac" --notes-file docs/RELEASE-MAC.md

@@ -48,9 +48,6 @@ chuck chat
 
 `chuck update` brings the newest version for Macs. `chuck help` shows the rest.
 
-> [!NOTE]
-> The first version is being tested on a real Mac right now. Until that has passed, step 1 says that there is nothing to download yet.
-
 ## What he does on a Mac
 
 - **Files and documents**: Word, Excel, PowerPoint and PDF, made, changed and read; tidying folders, turning files into others.
