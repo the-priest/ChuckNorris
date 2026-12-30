@@ -37,7 +37,7 @@ fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
     (used + mine > 0.0).then(|| (used / (used + mine), (mine * s.f_frsize as f64) as u64))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 fn battery(dir: &std::path::Path) -> Option<(f64, bool)> {
     chuck_daemon::battery(dir).map(|(full, charging)| (full / 100.0, charging))
 }
