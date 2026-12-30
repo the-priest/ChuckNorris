@@ -62,8 +62,8 @@ pub struct LeadRun<'a> {
     no_more_points: bool,
     /// The user's words while the job runs.
     pub steer: Option<Receiver<String>>,
-    /// What they said meanwhile that is in the conversation, with no answer since: the AI may never have seen it.
-    pub(crate) unanswered: Vec<String>,
+    /// What they said meanwhile that is in the conversation, and didn't go out to the AI yet.
+    pub(crate) unsent: Vec<String>,
     /// What came in while something was waited for, not read yet.
     pub(crate) heard: Mutex<Vec<String>>,
     /// Carrying on a paused job: where it stopped.
@@ -372,7 +372,7 @@ impl<'a> LeadRun<'a> {
         LeadRun { ctx, id, root: root.to_path_buf(), gate: Arc::new(Mutex::new(gate)),
                   answers: answers.map(|a| Arc::new(Mutex::new(a))), store, mutated: false,
                   snapshot: None, snapshot_job, checkpoint_job: None, shadow,
-                  first_checkpoint: None, no_more_points: false, steer: None, unanswered: Vec::new(), heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
+                  first_checkpoint: None, no_more_points: false, steer: None, unsent: Vec::new(), heard: Mutex::default(), resume: None, resumed: false, last_msgs: Vec::new(),
                   last_head: 1, paused_why: None, grants: Arc::default(), whole, started_in: root.to_path_buf(), there: names_in(root),
                   first: String::new(), before: (0.0, 0), acted: 0, looked: false, told_try: false, refused: Vec::new(), held: Default::default(), programs: Default::default(), keys: Default::default(), drawn: 0, spoken: Vec::new(), skills: Vec::new(), shown: Vec::new(), think_hard: 0, scheduled: false, on_the_phone: false, planning: false, saved: false, thread: String::new(),
                   words: Vec::new(), asked_plan: false, asked_use: 0, untried: Vec::new(), slow_checks: Default::default(), unticked: 0, order: None, barred: 0, kept_it: false, held_to: false, ran_here: 0, held_back: 0, half_done: 0, unread: Default::default(), doubted: false, used: (false, false), opened: false, paper: false, standing: None, guesses: Default::default(), failed: None, last_said: String::new(), done_since: false, opinions: 0 }
@@ -541,7 +541,7 @@ impl<'a> LeadRun<'a> {
                 Some(o) if o.waits() && self.keeps(&o) => notes.push(format!("{USER_SPOKE}, asked you to remember something: “{s}”. It is kept already. It is no job: nothing of it is to be begun now. \
                     Where it says how things are to be done, hold to it from here on. Go on with what you were at]")),
                 Some(o) => {
-                    self.unanswered.push(raw);
+                    self.unsent.push(raw);
                     if !o.waits() { left.push(format!("{s}\n\n{}", o.note())) } else { left.push(s) }
                     let was = self.order.take().unwrap_or_default();
                     self.held_to = false;
@@ -551,7 +551,7 @@ impl<'a> LeadRun<'a> {
                 None => {
                     // (a plain word is something to do: what was only to be kept is behind them)
                     if self.order.as_ref().is_some_and(crate::order::Order::waits) { self.order = None }
-                    if !raw.starts_with("(answering your earlier question)") { self.unanswered.push(raw) }
+                    if !raw.starts_with("(answering your earlier question)") { self.unsent.push(raw) }
                     left.push(s);
                 }
             }
@@ -1425,7 +1425,10 @@ impl<'a> LeadRun<'a> {
             if self.last_msgs.is_empty() {
                 (self.last_msgs, self.last_head) = (convo.msgs.clone(), convo.head());
             }
-            let (reply, told) = match crate::agent::think_told(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None, Some(&|| self.spoken_to())) {
+            let sent = std::cell::Cell::new(false);
+            let thought = crate::agent::think_told(ctx, self.id, &model, &convo, LEAD_TAGS, reasoning, None, Some(&|| self.spoken_to()), Some(&sent));
+            if sent.get() { self.unsent.clear() }
+            let (reply, told) = match thought {
                 Ok(r) => r,
                 // spoken to in the middle of a thought: what they say now comes first, and the thought isn't lost
                 Err(Halt::Spoken(so_far)) => {
@@ -1440,7 +1443,6 @@ impl<'a> LeadRun<'a> {
             };
             // calls in the model's own format run as the blocks they mean; what it wrote as the
             // user's next words (and anything after) is invented
-            self.unanswered.clear();
             let reply = chuck_tools::sql::asked(&chuck_tools::normalize_calls(&reply, LEAD_TAGS).0);
             let reply = chuck_tools::without_made_up_turns(&reply).to_string();
             convo.assistant(&reply);

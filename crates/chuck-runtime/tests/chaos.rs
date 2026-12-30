@@ -197,8 +197,9 @@ fn one(seed: u64) -> Result<String, String> {
         told.push(format!("{how} in {:.1} s", t0.elapsed().as_secs_f64()));
         {
             let seen = model.seen.lock().unwrap();
-            // (the last request of a job that was stopped was perhaps never answered)
-            let answered: String = seen[before..seen.len().saturating_sub(usize::from(how == "paused")).max(before)].iter().flat_map(|r| &r.messages).map(|m| m["content"].to_string()).collect();
+            // (the last request of a job that was stopped was perhaps never answered. With nothing kept to carry on with, what
+            // went out in it is told again with the next thing they ask, by the window and the terminal)
+            let answered: String = seen[before..seen.len().saturating_sub(usize::from(how == "paused" && report.resume.is_some())).max(before)].iter().flat_map(|r| &r.messages).map(|m| m["content"].to_string()).collect();
             let kept = report.unheard.clone().unwrap_or_default() + &report.resume.iter().flat_map(|r| &r.convo).map(|m| m.to_string()).collect::<String>();
             let lost: Vec<&String> = words.iter().filter(|w| !answered.contains(w.as_str()) && !kept.contains(w.as_str())).collect();
             if !lost.is_empty() {

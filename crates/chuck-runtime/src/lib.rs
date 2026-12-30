@@ -504,9 +504,10 @@ impl Runtime {
             }
             _ => None,
         };
-        // (it was in a conversation that nobody goes on with, and had no answer yet: stopped at once, say)
-        if resume.is_none() && !run.unanswered.is_empty() {
-            unheard = Some(std::mem::take(&mut run.unanswered).into_iter().chain(unheard).collect::<Vec<_>>().join("\n\n"));
+        // (it was in a conversation that nobody goes on with, and the AI never got it: stopped at once, say. What it did get is told
+        // it with the next thing they ask)
+        if resume.is_none() && !run.unsent.is_empty() {
+            unheard = Some(std::mem::take(&mut run.unsent).into_iter().chain(unheard).collect::<Vec<_>>().join("\n\n"));
         }
         self.events.emit(Event::Finished(outcome.clone()));
         run.tidy();

@@ -1,4 +1,4 @@
-**What you say isn't lost, and nothing stays behind when Chuck is closed.**
+**Nothing stays behind when Chuck is closed, and what the AI never got comes back to you.**
 
-- **What you say while he works isn't lost when you stop him right after.** When the AI hadn't read it yet, it was gone. It is back in the box now, to be sent again or not.
 - **Nothing outlives Chuck when he is closed.** A command that began in that very moment could leave a program running, on a computer that was busy.
+- **What you said just before you stopped him is back in the box**, when the AI never got it, to be sent again or not. Until now he only remembered it for the next time.

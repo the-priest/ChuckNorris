@@ -892,23 +892,25 @@ pub fn think_with(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&s
 /// each: the agent's own, the full `max_tokens`).
 pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str],
                 reasoning: Option<chuck_model::Reasoning>, max_tokens: Option<u32>) -> Result<String, Halt> {
-    think_told(ctx, id, model, convo, tags, reasoning, max_tokens, None).map(|r| r.0)
+    think_told(ctx, id, model, convo, tags, reasoning, max_tokens, None, None).map(|r| r.0)
 }
 
 /// [`think_as`], and what the AI (and nobody else) is to hear about its reply when it had to be stopped. `heard`: whether
 /// somebody spoke to it, which ends a thought ([`Halt::Spoken`]); a reply that has begun is heard out.
 #[allow(clippy::too_many_arguments)]
+/// `sent`: set once the conversation has gone out to the AI.
+#[allow(clippy::too_many_arguments)]
 pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str], reasoning: Option<chuck_model::Reasoning>,
-                max_tokens: Option<u32>, heard: Option<&dyn Fn() -> bool>) -> Result<(String, Option<String>), Halt> {
+                max_tokens: Option<u32>, heard: Option<&dyn Fn() -> bool>, sent: Option<&std::cell::Cell<bool>>) -> Result<(String, Option<String>), Halt> {
     let mut mind = Mind::default();
-    let r = think_through(ctx, id, model, convo, tags, (reasoning, max_tokens), heard, &mut mind);
+    let r = think_through(ctx, id, model, convo, tags, (reasoning, max_tokens), (heard, sent), &mut mind);
     mind.close(ctx, id);
     r
 }
 
 #[allow(clippy::too_many_arguments)]
 fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str], (reasoning, max_tokens): (Option<chuck_model::Reasoning>, Option<u32>),
-                heard: Option<&dyn Fn() -> bool>, mind: &mut Mind) -> Result<(String, Option<String>), Halt> {
+                (heard, out): (Option<&dyn Fn() -> bool>, Option<&std::cell::Cell<bool>>), mind: &mut Mind) -> Result<(String, Option<String>), Halt> {
     let mut told = None;
     // how often its thoughts lost their way, how often one went on in another reply, and what it hears about that
     let (mut astray, mut replies, mut aside) = (0, 0, None::<String>);
@@ -992,6 +994,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
                                    live: None, live_at: None, fenced_write: false,
                                    tags: if first { tags } else { &[] }, typed: 0, typed_at: None, closed_at: None,
                                    other: stand_in.is_none() && ctx.cfg.second.as_ref().is_some_and(|s| s.goes_on), given_up: None };
+        if let Some(o) = out { o.set(true) }
         let r = chuck_model::chat_interruptible(client, &req, &mut sink);
         if sink.live.is_some() {
             sink.live_file(true); // the file as the reply left it

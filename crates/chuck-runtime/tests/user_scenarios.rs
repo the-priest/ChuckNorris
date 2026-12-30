@@ -217,20 +217,24 @@ fn a_word_during_the_last_answer_is_taken_up() {
     let kept = r.resume.as_ref().and_then(|r| r.convo.last()).map(|m| m.to_string());
     assert!(r.unheard.as_deref() == Some("use blue") || kept.as_deref().is_some_and(|k| k.contains("use blue")), "{:?} {kept:?}", r.outcome);
 
-    // stopped when it was in the conversation, with no answer yet and nothing done: it isn't gone with that
+    // stopped when it was in the conversation already, and that hadn't gone out to the AI yet: it isn't gone with it. (What
+    // is said is first read for what it asks for: that is when they stop it here)
     struct Never(std::sync::Arc<std::sync::atomic::AtomicBool>);
     impl chuck_model::ChatModel for Never {
-        fn chat(&self, _: &chuck_model::ChatRequest, _: &mut dyn chuck_model::Sink) -> Result<chuck_model::Outcome, chuck_model::ModelError> {
-            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-            Err(chuck_model::ModelError::Stopped)
+        fn chat(&self, r: &chuck_model::ChatRequest, _: &mut dyn chuck_model::Sink) -> Result<chuck_model::Outcome, chuck_model::ModelError> {
+            assert!(!r.messages.iter().any(|m| m["content"].as_str().is_some_and(|t| t.contains("[the user, while you work"))), "it went out after all");
+            if r.messages.iter().any(|m| m["content"].as_str().is_some_and(|t| t.contains("use blue"))) {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(chuck_model::Outcome { text: "no order".into(), finish: Some("stop".into()), ..Default::default() })
         }
     }
     let (stx, srx) = channel();
     let mut job = Job::new("a page that says hi", &dir);
     (job.steer, job.stop) = (Some(srx), Default::default());
-    stx.send("use blue".to_string()).unwrap();
-    let r = Runtime::new(Arc::new(Never(job.stop.clone())), cfg(), Events::none()).run(job);
-    assert!(r.resume.is_none() && r.unheard.as_deref() == Some("use blue"), "{:?} {:?}", r.outcome, r.unheard);
+    stx.send("don't make it red, use blue, and remember that I like it large".to_string()).unwrap();
+    let r = Runtime::new(Arc::new(Never(job.stop.clone())), RuntimeConfig { read_orders: true, ..cfg() }, Events::none()).run(job);
+    assert!(matches!(r.outcome, Outcome::Paused { .. }) && r.resume.is_none() && r.unheard.as_deref().is_some_and(|u| u.contains("use blue")), "{:?} {:?}", r.outcome, r.unheard);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
