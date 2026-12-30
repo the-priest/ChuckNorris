@@ -222,8 +222,8 @@ pub struct Turn {
     pub stop: bool,
 }
 
-/// `reply` as it is meant, to what they `said`.
-fn turn(reply: &str, said: &str) -> Turn {
+/// `reply` as it is meant, to what they `said`. `busy`: there is work that they may ask about.
+fn turn(reply: &str, said: &str, busy: bool) -> Turn {
     let mut t = Turn::default();
     let (mut open, mut body): (Option<String>, String) = (None, String::new());
     let mut say = String::new();
@@ -261,7 +261,6 @@ fn turn(reply: &str, said: &str) -> Turn {
     if let Some(was) = open.filter(|_| !body.trim().is_empty()) {
         match was.as_str() { "pass" => t.pass.push(body.trim().into()), "keep" => t.keep.push(body.trim().into()), "next" => t.next.push(body.trim().into()), _ => works = true }
     }
-    if works && t.pass.is_empty() && t.next.is_empty() { t.pass.push(said.trim().to_string()) }
     t.say = say.trim().to_string();
     // (what is only to be remembered is only remembered, whatever it made of it)
     if let Some(o) = order::guess(said) {
@@ -269,7 +268,8 @@ fn turn(reply: &str, said: &str) -> Turn {
         if t.keep.is_empty() { t.keep = o.facts() }
     }
     // (they ask how it goes, and have heard it: that is nothing for the work)
-    if order::how_it_goes(said) && !t.say.is_empty() { t.pass.clear() }
+    if busy && order::how_it_goes(said) && !t.say.is_empty() { t.pass.clear() }
+    else if works && t.pass.is_empty() && t.next.is_empty() && t.keep.is_empty() { t.pass.push(said.trim().to_string()) }
     if t.say == "-" { t.say.clear() }
     t
 }
@@ -298,7 +298,7 @@ impl Front {
         let user = format!("{}{memory}\n\nBEFORE THIS JOB:\n{}\n\nTHE JOB AT WORK, as they asked for it: {}\n{}\n\nTHIS CALL SO FAR:\n{}\n\nTHEY SAY NOW: {said}",
             chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"), if earlier.is_empty() { "(nothing)".into() } else { earlier.join("\n") }, clip(ask, 3000), live.told(),
             if talk.is_empty() { "(nothing yet)".into() } else { talk.join("\n") });
-        self.says(TALKER, said, &user, each)
+        self.says(TALKER, said, &user, true, each)
     }
 
     /// The same with nothing at work: he answers himself, or says what he does now, and passes it on.
@@ -311,7 +311,7 @@ impl Front {
         }
         let user = format!("{}{memory}\n\nWHAT WAS SAID UP TO NOW:\n{}\n\nTHEY SAY NOW: {said}", chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"),
             if earlier.is_empty() { "(nothing yet: they have just called)".into() } else { earlier.join("\n") });
-        let mut t = self.says(RECEIVER, said, &user, each)?;
+        let mut t = self.says(RECEIVER, said, &user, false, each)?;
         // (nothing goes on that could be stopped, or come after it)
         t.pass.append(&mut t.next);
         t.stop = false;
@@ -327,7 +327,7 @@ impl Front {
         t.iter().rev().take(12).rev().map(|(me, t)| format!("{}: {t}", if *me { "You" } else { "They" })).collect()
     }
 
-    fn says(&self, who: &str, said: &str, user: &str, each: &mut dyn FnMut(&str)) -> Option<Turn> {
+    fn says(&self, who: &str, said: &str, user: &str, busy: bool, each: &mut dyn FnMut(&str)) -> Option<Turn> {
         // (what he says comes first: it is told as soon as a sentence of it is there)
         let mut told = 0;
         let mut words = |t: &str| {
@@ -340,7 +340,7 @@ impl Front {
         };
         let talker = if self.ctx.cfg.conservative { format!("{who}\n\n{}", crate::prompts::CONSERVATIVE) } else { who.to_string() };
         let r = aside(&self.ctx, AgentId(0), &talker, user, 600, Duration::from_secs(20), &mut words)?;
-        let t = turn(&r, said);
+        let t = turn(&r, said, busy);
         let left = t.say.get(told..).unwrap_or("").trim().to_string();
         if !left.is_empty() {
             each(&left);
@@ -378,26 +378,29 @@ mod tests {
 
     #[test]
     fn what_he_answers_is_taken_apart() {
-        let t = turn("Blue instead of red, got it.\n```pass\nmake it blue, not red\n```", "blue not red");
+        let t = turn("Blue instead of red, got it.\n```pass\nmake it blue, not red\n```", "blue not red", true);
         assert_eq!((t.say.as_str(), t.pass, t.stop), ("Blue instead of red, got it.", vec!["make it blue, not red".to_string()], false));
-        let t = turn("Okay, I'll stop.\n```stop```", "stop it");
+        let t = turn("Okay, I'll stop.\n```stop```", "stop it", true);
         assert!(t.stop && t.say == "Okay, I'll stop.");
-        let t = turn("After this, sure.\n```next clean up my downloads```\n```keep\nThey like it tidy.", "clean my downloads when you're done with that");
+        let t = turn("After this, sure.\n```next clean up my downloads```\n```keep\nThey like it tidy.", "clean my downloads when you're done with that", true);
         assert_eq!((t.next, t.keep), (vec!["clean up my downloads".to_string()], vec!["They like it tidy.".to_string()]));
-        assert_eq!(turn("-", "blah"), Turn::default());
+        assert_eq!(turn("-", "blah", true), Turn::default());
         // (one that began to work himself)
-        let t = turn("Let me see.\n```bash\nuptime\n```", "how long has it been on?");
+        let t = turn("Let me see.\n```bash\nuptime\n```", "how long has it been on?", false);
         assert_eq!((t.say.as_str(), t.pass), ("Let me see.", vec!["how long has it been on?".to_string()]));
+        // (with nothing at work nobody asks how it goes: that is something to look up)
+        assert_eq!(turn("I'll look.\n```pass\nhow far is it to Zagreb\n```", "how far is it?", false).pass, ["how far is it to Zagreb"]);
+        assert!(turn("Nearly there.\n```pass\nhow far is it\n```", "how far is it?", true).pass.is_empty());
         // (what a small AI really made of it)
-        let t = turn("I'm still working on the build.\n\n```pass\nhow far are you\n```", "how far are you");
+        let t = turn("I'm still working on the build.\n\n```pass\nhow far are you\n```", "how far are you", true);
         assert!(t.pass.is_empty() && t.say.starts_with("I'm still"), "{t:?}");
-        assert_eq!(turn("Blue it is.\n```pass\nmake it blue\n```", "how is it going, and make it blue please").pass.len(), 1);
+        assert_eq!(turn("Blue it is.\n```pass\nmake it blue\n```", "how is it going, and make it blue please", true).pass.len(), 1);
     }
 
     #[test]
     fn remember_it_never_becomes_work() {
         let said = "Remember what site Wordle is on and play it on that site when I ask.";
-        let t = turn("Sure, playing it now!\n```pass\nplay wordle\n```\n```next play it```", said);
+        let t = turn("Sure, playing it now!\n```pass\nplay wordle\n```\n```next play it```", said, true);
         assert!(t.pass.is_empty() && t.next.is_empty() && t.keep == [said], "{t:?}");
     }
 }
