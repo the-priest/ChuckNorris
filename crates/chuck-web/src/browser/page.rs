@@ -109,7 +109,7 @@ impl Page {
     /// Connected to a freshly started browser, on its first tab.
     pub fn connect(address: &str, judge: Judge, stop: Option<Arc<AtomicBool>>, size: (u32, u32), shown: bool) -> Result<Page, String> {
         let judged = judge.net != Net::Any || judge.files.root.is_some();
-        let mut p = Page { ws: Ws::connect(address, Duration::from_secs(10))?, next: 0, events: Vec::new(), judge, stop,
+        let mut p = Page { ws: Ws::connect(address, Duration::from_secs(30))?, next: 0, events: Vec::new(), judge, stop,
                            deadline: Instant::now() + Duration::from_secs(60), answer: (true, String::new()), held: 0, asked: Vec::new(), tabs: Vec::new(),
                            at: 0, far: Vec::new(), judged, shown, agent: None, size, crashed: false, stuck: Vec::new(), dead: String::new(), scripts: Default::default(), worked_on: false, held_still: false, numbers: Vec::new() };
         // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright

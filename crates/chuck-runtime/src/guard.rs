@@ -407,7 +407,9 @@ impl Exec<'_> {
         // (an address or a list of them; not those a text only speaks of)
         let mail = MAIL.get_or_init(|| regex::Regex::new(r"^(?:[^<>@]*<)?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>?$").expect("valid regex"));
         let whole = |t: &str| url.find(t.trim()).is_some_and(|m| m.as_str() == t.trim());
-        let much = all.iter().filter(|t| !whole(t)).map(|t| t.len()).sum::<usize>() > 80 || all.iter().any(|t| leaks::key(t));
+        // (where something lies on this computer says little, however long it is)
+        let here = |t: &str| { let p = Path::new(t); p.is_absolute() && p.parent().is_some_and(Path::is_dir) };
+        let much = all.iter().filter(|t| !whole(t) && !here(t)).map(|t| t.len()).sum::<usize>() > 80 || all.iter().any(|t| leaks::key(t));
         let mut to: Vec<To> = all.iter().filter(|t| much && whole(t)).filter_map(|t| out::host(t.trim())).filter(|h| !out::near(h)).map(To::Host).collect();
         for t in &all {
             let who: Vec<_> = t.split([',', ';']).map(|p| mail.captures(p.trim()).map(|c| c[1].to_lowercase())).collect();
