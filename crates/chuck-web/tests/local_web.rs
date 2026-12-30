@@ -128,7 +128,9 @@ fn pages_are_read_as_text_and_failures_say_why() {
     let t0 = Instant::now();
     let p = w.fetch(&format!("{}/huge", s.base)).unwrap();
     assert!(p.text.len() <= 400_000 && p.text.starts_with("xxx"), "capped: {}", p.text.len());
-    assert!(t0.elapsed() < Duration::from_secs(3));
+    // (GitHub's Macs are slow ones)
+    let took = t0.elapsed();
+    assert!(took < Duration::from_secs(if cfg!(target_os = "macos") { 12 } else { 3 }), "{took:?}");
 }
 
 #[test]

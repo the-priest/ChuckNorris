@@ -380,7 +380,7 @@ impl Shadow {
             .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1").env("LC_ALL", "C").envs(env.iter().map(|(k, v)| (k, v)));
         for o in ["core.autocrlf=false", "core.quotepath=off", "core.attributesFile=/dev/null", "core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "core.symlinks=true",
-                  "core.fileMode=true", "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
+                  "core.fileMode=true", "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.precomposeUnicode=false", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
                   "gc.auto=0", "submodule.recurse=false", "diff.noprefix=false", "diff.mnemonicPrefix=false", "color.ui=false"] {
             c.args(["-c", o]);
         }
