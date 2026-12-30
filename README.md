@@ -281,9 +281,6 @@ A Mac gets **Chuck on Mac**: `chuck` in the Terminal, for Apple's processors and
 your files and your code, looks things up, and uses the browser. There is no window, no sandbox, and no hands on the desktop:
 [what is missing](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md). Begin with `chuck setup` in a new Terminal window.
 
-> [!NOTE]
-> The first version for Macs is being tested on a real Mac right now. Until that has passed, the line for the Mac says that there is nothing to download yet.
-
 <details>
 <summary><b>All 238 skills</b>, each a short how-to by somebody who knows. Chuck reads the right one before it starts.</summary>
 <br>
