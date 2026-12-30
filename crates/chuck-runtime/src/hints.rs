@@ -88,28 +88,68 @@ fn port(cmd: &str, said: &str, dir: &Path) -> Option<String> {
     let ports = |t: &str| rx(&PORT, r"(?i)(?:port[ =:]+|:|-p[ =]?|\bhttp\.server )(\d{2,5})\b").captures_iter(t).filter_map(|c| c[1].parse::<u32>().ok()).filter(|p| (80..65536).contains(p)).collect::<Vec<_>>();
     let all = listening();
     let who = |port: u32, pid: u32| {
-        let read = |f: &str| std::fs::read(format!("/proc/{pid}/{f}")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
-        let place = std::fs::read_link(format!("/proc/{pid}/cwd")).map(|d| format!(", in {}", d.display())).unwrap_or_default();
-        format!("port {port} is held by {} (process {pid}{place}): {}", read("comm"), crate::exec::clip(&read("cmdline"), 160))
+        let (name, words) = named(pid);
+        let place = place(pid).map(|d| format!(", in {}", d.display())).unwrap_or_default();
+        format!("port {port} is held by {name} (process {pid}{place}): {}", crate::exec::clip(&words, 160))
     };
     let Some(p) = ports(said).last().or(ports(cmd).last()).copied() else {
         // it doesn't say which: those started from here before are the likely ones (the browser Chuck looks with
         // isn't, nor is adb's own server)
         let here = dir.canonicalize().ok()?;
-        let browser = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.contains("chrom") || c.trim() == "adb");
+        let browser = |pid: u32| { let n = named(pid).0; n.to_lowercase().contains("chrom") || n == "adb" };
         let held: Vec<String> = all.into_iter().filter_map(|(port, pid)| Some((port, pid?)))
-            .filter(|(_, pid)| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|d| d == here) && !browser(*pid))
+            .filter(|(_, pid)| place(*pid).is_some_and(|d| d == here) && !browser(*pid))
             .take(4).map(|(port, pid)| who(port, pid)).collect();
         return (!held.is_empty()).then(|| held.join("\n"));
     };
     Some(match all.iter().find(|l| l.0 == p)?.1 {
         Some(pid) => who(p, pid),
-        None => format!("port {p} is held by another user's program (root sees which: `sudo ss -ltnp 'sport = :{p}'`)"),
+        None => format!("port {p} is held by another user's program (root sees which: `{}`)", if cfg!(target_os = "macos") { format!("sudo lsof -nP -iTCP:{p} -sTCP:LISTEN") } else { format!("sudo ss -ltnp 'sport = :{p}'") }),
     })
+}
+
+/// What a program is called, and what it was started with.
+#[cfg(not(target_os = "macos"))]
+fn named(pid: u32) -> (String, String) {
+    let read = |f: &str| std::fs::read(format!("/proc/{pid}/{f}")).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string()).unwrap_or_default();
+    (read("comm"), read("cmdline"))
+}
+
+#[cfg(target_os = "macos")]
+fn named(pid: u32) -> (String, String) {
+    (chuck_mac::proc(pid as i32).map(|p| p.name).unwrap_or_default(), String::from_utf8_lossy(&chuck_mac::cmdline(pid as i32).unwrap_or_default()).replace('\0', " ").trim().to_string())
+}
+
+/// The folder it is in.
+fn place(pid: u32) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    return chuck_mac::cwd(pid as i32);
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+/// Every port something of this user listens on, and the process that does.
+#[cfg(target_os = "macos")]
+fn listening() -> Vec<(u32, Option<u32>)> {
+    let said = Command::new("/usr/sbin/lsof").args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    // (a line for the process, "p123", and then one for each place it listens at: "n127.0.0.1:8000", "n*:8000")
+    let (mut out, mut pid): (Vec<(u32, Option<u32>)>, _) = (Vec::new(), None);
+    for l in said.lines() {
+        match (l.strip_prefix('p'), l.strip_prefix('n').and_then(|n| n.rsplit(':').next()?.parse().ok())) {
+            (Some(p), _) => pid = p.parse().ok(),
+            (_, Some(port)) => match out.iter_mut().find(|o| o.0 == port) {
+                Some(o) => o.1 = o.1.min(pid),
+                None => out.push((port, pid)),
+            },
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Every port something listens on, and the process that does (one of
 /// another user can't be seen), from the kernel itself.
+#[cfg(not(target_os = "macos"))]
 fn listening() -> Vec<(u32, Option<u32>)> {
     let mut sockets: Vec<(u32, String)> = Vec::new();
     for f in ["/proc/net/tcp", "/proc/net/tcp6"] {

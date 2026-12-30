@@ -413,7 +413,7 @@ mod tests {
         let own = UNIX.lines().take_while(|l| !l.starts_with("D=")).collect::<Vec<_>>().join("\n");
         let long = format!("37.{}", std::process::id());
         let mut sh = std::process::Command::new("sh").args(["-c", &format!("{own}\nt 40 sleep {long}; echo")]).process_group(0).spawn().unwrap();
-        let there = || std::fs::read_dir("/proc").unwrap().flatten().any(|p| std::fs::read(p.path().join("cmdline")).is_ok_and(|c| c == format!("sleep\0{long}\0").as_bytes()));
+        let there = || chuck_tools::programs().iter().any(|p| p.said() == format!("sleep {long}"));
         let wait = |is: bool| (0..200).any(|_| { std::thread::sleep(std::time::Duration::from_millis(25)); there() == is });
         assert!(wait(true), "it never began");
         // SAFETY: the group of a child of ours that hasn't been waited for

@@ -196,7 +196,7 @@ fn written(name: &str, files: Vec<(String, String)>, most: usize, how: usize, br
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let lines: usize = files.iter().map(|f| f.1.lines().count()).sum();
-    std::fs::write(work.join("check.sh"), format!("n=$(find . -name '*.js' -exec cat {{}} + | wc -l)\n[ \"$n\" = {lines} ] && echo ALL THERE || {{ echo \"only $n of {lines}\"; exit 1; }}\n")).unwrap();
+    std::fs::write(work.join("check.sh"), format!("n=$(find . -name '*.js' -exec cat {{}} + | wc -l | tr -d ' ')\n[ \"$n\" = {lines} ] && echo ALL THERE || {{ echo \"only $n of {lines}\"; exit 1; }}\n")).unwrap();
     let (base, far) = serve(Far { files: files.clone(), most, how, breaks, asked: 0, longest: 0, log: vec![] });
     let (tx, rx) = channel();
     let cfg = RuntimeConfig { store: dir.join("store"), access: chuck_sandbox::Access::Full, native_tools: true, outage_wait: Duration::from_secs(20), ..RuntimeConfig::default() };

@@ -616,6 +616,41 @@ pub fn pids_with_env(kv: &str) -> Vec<i32> {
         .filter(|&pid| chuck_mac::environ(pid).is_some_and(|env| env.split(|b| *b == 0).any(|x| x == kv.as_bytes()))).collect()
 }
 
+/// A program that runs: what it was started with (its words, each with a 0 behind it), and in what environment.
+pub struct Running {
+    pub pid: i32,
+    pub parent: i32,
+    pub words: Vec<u8>,
+    pub env: Vec<u8>,
+}
+
+/// All that run, without those that are over and only wait to be fetched.
+#[cfg(not(target_os = "macos"))]
+pub fn programs() -> Vec<Running> {
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| {
+        let pid = e.file_name().to_str()?.parse().ok()?;
+        let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+        let mut rest = stat[stat.rfind(')')? + 1..].split_whitespace();
+        let (state, parent) = (rest.next()?, rest.next()?.parse().ok()?);
+        (state != "Z").then(|| Running { pid, parent, words: std::fs::read(e.path().join("cmdline")).unwrap_or_default(), env: std::fs::read(e.path().join("environ")).unwrap_or_default() })
+    }).collect()
+}
+
+#[cfg(target_os = "macos")]
+pub fn programs() -> Vec<Running> {
+    chuck_mac::pids().into_iter().filter_map(|pid| {
+        let p = chuck_mac::proc(pid).filter(|p| !p.over)?;
+        Some(Running { pid, parent: p.parent, words: chuck_mac::cmdline(pid).unwrap_or_default(), env: chuck_mac::environ(pid).unwrap_or_default() })
+    }).collect()
+}
+
+impl Running {
+    /// The words with spaces between them.
+    pub fn said(&self) -> String {
+        String::from_utf8_lossy(&self.words).replace('\0', " ").trim().to_string()
+    }
+}
+
 /// KILL every process whose environment holds `kv` (see [`pids_with_env`]).
 pub fn kill_env(kv: &str) {
     for _ in 0..2 {
@@ -937,7 +972,7 @@ mod tests {
         let name = format!("chuck_srv_{}", std::process::id());
         let r = bash(&format!("bash -c 'sleep 60; : {name}' & sleep 0.2\npkill -f {name}; echo \"ended $?\"\necho 'it goes on'; no_such_thing"), RunOpts::new(&d));
         assert_eq!(r.exit, 127, "{}", r.output);
-        assert!(r.output.contains("ended 0") && r.output.contains("it goes on") && r.output.contains("bash: line 3: no_such_thing"), "{}", r.output);
+        assert!(r.output.contains("ended 0") && r.output.contains("it goes on") && r.output.contains(if cfg!(target_os = "macos") { "bash: line 2: no_such_thing" } else { "bash: line 3: no_such_thing" }), "{}", r.output);
         // nothing of it is left in what the command sees
         assert_eq!(bash("# a remark\nenv | grep -c CHUCK_RUN; cat <<'E'\n$x \"q\"\nE", RunOpts::new(&d)).output.trim(), "0\n$x \"q\"");
         assert!(bash("if true; then", RunOpts::new(&d)).output.contains("syntax error"));

@@ -15,8 +15,7 @@ fn a_set_up_cut_short_leaves_nothing() {
     // SAFETY: nothing else runs in this program yet
     unsafe { std::env::set_var("TMPDIR", d.join("tmp")) };
     let running = || -> Vec<String> {
-        std::fs::read_dir("/proc").unwrap().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok()).filter(|p| *p != std::process::id())
-            .filter_map(|p| Some(std::fs::read_to_string(format!("/proc/{p}/cmdline")).ok()?.replace('\0', " "))).filter(|c| c.contains(&*d.to_string_lossy())).collect()
+        chuck_tools::programs().iter().filter(|p| p.pid != std::process::id() as i32).map(|p| p.said()).filter(|c| c.contains(&*d.to_string_lossy())).collect()
     };
     let venv = d.join("voice");
     // cut at different moments: as it begins, and when pip is already at it

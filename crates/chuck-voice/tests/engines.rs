@@ -237,10 +237,7 @@ fn speaking_listening_and_stopping() {
     assert!(voice5.status(&old).contains("model exploded"), "{}", voice5.status(&old));
     // somebody else is chosen: he doesn't stay in the memory
     let voice6 = Voice::new();
-    let gone = || !std::fs::read_dir("/proc").unwrap().flatten().any(|e| {
-        let c = String::from_utf8_lossy(&std::fs::read(e.path().join("cmdline")).unwrap_or_default()).into_owned();
-        c.contains("veteran_server.py") && c.contains(&*h.display().to_string())
-    });
+    let gone = || !chuck_tools::programs().iter().any(|p| p.said().contains("veteran_server.py") && p.said().contains(&*h.display().to_string()));
     for (p, there) in [(&old, true), (&p, false)] {
         let n = voice6.speak("There is nothing left to do here.", p);
         assert!(wait_for(|| !voice6.speaking(n) && gone() != there, 20), "{there}");
@@ -290,9 +287,6 @@ fn speaking_listening_and_stopping() {
     ears.shutdown();
     chuck_tools::kill_all();
     std::thread::sleep(Duration::from_millis(300));
-    let left = std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
-        let cmd = String::from_utf8_lossy(&std::fs::read(e.path().join("cmdline")).unwrap_or_default()).into_owned();
-        cmd.contains("fake_voice.py") && cmd.contains(&*h.display().to_string())
-    }).count();
+    let left = chuck_tools::programs().iter().filter(|p| p.said().contains("fake_voice.py") && p.said().contains(&*h.display().to_string())).count();
     assert_eq!(left, 0);
 }

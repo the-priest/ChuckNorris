@@ -5,9 +5,7 @@ use chuck_tools::{bash, kill_all, session_pids, RunOpts};
 use std::time::Duration;
 
 fn alive(marker: &str) -> usize {
-    std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
-        std::fs::read(e.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).replace('\0', " ").contains(marker))
-    }).count()
+    chuck_tools::programs().iter().filter(|p| p.said().contains(marker)).count()
 }
 
 #[test]
@@ -16,7 +14,7 @@ fn nothing_survives_the_quit() {
     let m = format!("{}", 7_000 + std::process::id() % 1000);
     // three ways to outlive the command that started them
     for cmd in [format!("nohup sleep {m}1 >/dev/null 2>&1 &"),
-                format!("setsid sleep {m}2 >/dev/null 2>&1 < /dev/null &"),
+                format!("{} sleep {m}2 >/dev/null 2>&1 < /dev/null &", if cfg!(target_os = "macos") { "perl -e 'use POSIX; setsid; exec @ARGV'" } else { "setsid" }),
                 format!("(sleep {m}3 >/dev/null 2>&1 &) ; disown 2>/dev/null; true")] {
         let r = bash(&cmd, RunOpts::new(&d));
         assert_eq!(r.exit, 0, "{cmd}: {}", r.output);

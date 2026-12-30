@@ -264,7 +264,5 @@ fn the_folder_for_what_is_put_aside_may_have_a_long_name() {
 /// The browsers this test program started (others may be running theirs).
 fn chrome_count() -> usize {
     let ours = format!("{}/", chuck_tools::scratch::place().unwrap().display());
-    std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
-        std::fs::read_to_string(e.path().join("cmdline")).is_ok_and(|c| c.contains(&ours))
-    }).count()
+    chuck_tools::programs().iter().filter(|p| p.said().contains(&ours)).count()
 }

@@ -87,7 +87,7 @@ fn looking_is_free_and_changing_asks() {
     assert_eq!(asked, ["mkdir ~/made && echo hi > ~/made/a.txt"], "only the change is asked");
     assert_eq!(std::fs::read_to_string(h.join("made/a.txt")).unwrap(), "hi\n");
     let seen = model.seen.lock().unwrap();
-    assert!(said(&seen[1]).contains("Linux") && said(&seen[1]).matches("milk").count() == 2, "{}", said(&seen[1]));
+    assert!(said(&seen[1]).contains(if cfg!(target_os = "macos") { "Darwin" } else { "Linux" }) && said(&seen[1]).matches("milk").count() == 2, "{}", said(&seen[1]));
     assert!(said(&seen[2]).contains("nothing has looked at the result"), "{}", said(&seen[2]));
     assert!(matches!(&r.outcome, Outcome::Done { summary } if summary.contains("~/made")), "{:?}", r.outcome);
     let sys = seen[0].messages[0]["content"].as_str().unwrap();
@@ -378,7 +378,7 @@ fn helpers_look_into_things_at_the_same_time() {
                 return "```bash\ncat ~/Documents/list.txt\n```\n```bash\ntouch ~/helper-was-here\n```\n```read ~/.ssh/id_ed25519```".into();
             }
             let fb = said(req);
-            assert!(fb.contains("milk") && fb.contains("Read-only file system") && fb.contains("credentials") && !fb.contains("PRIVATE KEY"), "{fb}");
+            assert!(fb.contains("milk") && fb.contains(if cfg!(target_os = "macos") { "Operation not permitted" } else { "Read-only file system" }) && fb.contains("credentials") && !fb.contains("PRIVATE KEY"), "{fb}");
             return format!("Report: {}", first.lines().next().unwrap());
         }
         if req.messages.len() == 2 { "```team\n- what is A?\n- what is B?\n- what is C?\n```".into() } else { "A, B and C.".into() }
@@ -425,7 +425,7 @@ fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
 fn a_key_is_used_by_commands_and_never_reaches_the_ai() {
     let h = home();
     let model = Arc::new(Scripted::new().replies([
-        "```secret DEMO_TOKEN\nto log in to the demo service\n```\n```bash\necho \"token=$DEMO_TOKEN\"; printf %s \"${DEMO_TOKEN:0:9}\"; sleep 0.3; echo \"${DEMO_TOKEN:9}\"; printf %s \"$DEMO_TOKEN\" | wc -c\n```\n\
+        "```secret DEMO_TOKEN\nto log in to the demo service\n```\n```bash\necho \"token=$DEMO_TOKEN\"; printf %s \"${DEMO_TOKEN:0:9}\"; sleep 0.3; echo \"${DEMO_TOKEN:9}\"; printf %s \"$DEMO_TOKEN\" | wc -c | tr -d ' '\n```\n\
          ```bash\necho \"$DEMO_TOKEN\" > ~/Documents/token.txt\n```\n```read ~/Documents/token.txt```\n```secret PATH\nx\n```",
         "Logged in."]));
     let (tx, rx) = channel();

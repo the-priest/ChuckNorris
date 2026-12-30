@@ -58,10 +58,7 @@ impl Drop for Fake {
 }
 
 fn alive(pid: i64) -> bool {
-    // a zombie isn't running: look at its state
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-        s.rsplit(')').next().and_then(|r| r.split_whitespace().next()).is_some_and(|st| st != "Z")
-    })
+    chuck_tools::programs().iter().any(|p| i64::from(p.pid) == pid)
 }
 
 #[test]

@@ -508,7 +508,7 @@ fn on_a_screen() -> bool {
 fn main() {
     // (on a Mac he is his own loudspeaker and microphone)
     #[cfg(target_os = "macos")]
-    if let Some(code) = chuck_mac::audio::called(&std::env::args().skip(1).collect::<Vec<_>>()) {
+    if let Some(code) = chuck_mac::audio::called(&std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()) {
         std::process::exit(code);
     }
     thrifty();

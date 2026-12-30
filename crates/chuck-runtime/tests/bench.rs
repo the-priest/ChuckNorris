@@ -23,6 +23,8 @@ fn does(how: fn(&str) -> (&'static str, &'static str)) -> Scripted {
     Scripted::new().respond(move |r| {
         let t = all(r);
         let (does, says) = how(&t);
+        // (a Mac's `sed` wants to be told that no copy is to be kept)
+        let does = &if cfg!(target_os = "macos") { does.replace("sed -i ", "sed -i '' ") } else { does.to_string() };
         let changes = !does.is_empty() && !does.starts_with("```read") && !does.starts_with("```bash\ngrep");
         if !does.is_empty() && !r.messages.iter().any(|m| m["role"] == "assistant") {
             return if changes { format!("```criteria\n- it is as asked :: verify: test -n \"$(ls)\"\n```\n{does}") } else { does.to_string() };

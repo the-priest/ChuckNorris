@@ -141,9 +141,7 @@ impl Place {
         // (one that lets go of its children may need a moment to end them)
         let left = || -> Vec<String> {
             let mark = [b"CHUCK_ROUGH=", self.top.as_os_str().as_bytes(), b"\0"].concat();
-            std::fs::read_dir("/proc").unwrap().flatten().filter(|e| e.file_name().as_bytes()[0].is_ascii_digit())
-                .filter(|e| std::fs::read(e.path().join("environ")).is_ok_and(|b| b.windows(mark.len()).any(|w| w == mark)))
-                .map(|e| std::fs::read_to_string(e.path().join("cmdline")).unwrap_or_default().replace('\0', " ")).filter(|c| !c.is_empty()).collect()
+            chuck_tools::programs().iter().filter(|p| p.env.windows(mark.len()).any(|w| w == mark)).map(|p| p.said()).filter(|c| !c.is_empty()).collect()
         };
         let end = Instant::now() + Duration::from_secs(5);
         while !left().is_empty() && Instant::now() < end {
@@ -294,7 +292,7 @@ fn a_service_goes_on_when_chuck_is_closed() {
     let out = c.output().unwrap();
     let pid = std::fs::read_to_string(work.join("pid")).unwrap_or_else(|_| panic!("never started: {}", String::from_utf8_lossy(&out.stdout))).trim().to_string();
     std::thread::sleep(Duration::from_millis(500));
-    let there = std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.starts_with(b"sleep"));
+    let there = chuck_tools::programs().iter().any(|p| p.pid.to_string() == pid && p.said().starts_with("sleep"));
     let _ = Command::new("kill").arg(&pid).status();
     assert!(there, "it was ended with Chuck: {}", String::from_utf8_lossy(&out.stdout));
 }

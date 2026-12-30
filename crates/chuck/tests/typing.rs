@@ -110,7 +110,8 @@ impl Chat {
         // SAFETY: fills a termios of our own
         unsafe {
             let mut t: libc::termios = std::mem::zeroed();
-            assert_eq!(libc::tcgetattr(self.theirs.as_raw_fd(), &mut t), 0);
+            // (when who it belonged to has ended, a Mac takes it away from everybody but the side that made it)
+            assert_eq!(libc::tcgetattr(if cfg!(target_os = "macos") { self.term.as_raw_fd() } else { self.theirs.as_raw_fd() }, &mut t), 0);
             t.c_lflag & (libc::ECHO | libc::ICANON | libc::ISIG) == libc::ECHO | libc::ICANON | libc::ISIG && t.c_iflag & libc::ICRNL != 0
         }
     }

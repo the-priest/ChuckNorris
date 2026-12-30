@@ -33,6 +33,12 @@ jobs:
           # (a second disk, for what has to be copied from one to the other)
           diskutil erasevolume APFS other "$(hdiutil attach -nomount ram://1400000 | tr -d ' \t')" > /dev/null; export CHUCK_OTHER_DISK=/Volumes/other
           export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
-          args=""
-          for n in $(printf '%s' "$SAID" | sed -n 's/.*\[try \([a-z_ ]*\)\].*/\1/p' | head -n 1); do args="$args --test $n"; done
-          cargo test --locked --workspace --exclude chuck-ui --exclude chuck --no-fail-fast $args 2>&1 | grep -v '^warning\|\.\.\. ok$' | cut -c1-1500 | tail -n 400; exit "${PIPESTATUS[0]}"
+          args="" own="" lib="" bad=0
+          for n in $(printf '%s' "$SAID" | sed -n 's/.*\[try \([a-z_ -]*\)\].*/\1/p' | head -n 1); do
+            if [ -e "crates/chuck/tests/$n.rs" ]; then own="$own --test $n"; elif [ -d "crates/$n" ]; then lib="$lib -p $n"; else args="$args --test $n"; fi
+          done
+          run() { cargo test --locked --no-fail-fast "$@" 2>&1 | grep -v '^warning\|\.\.\. ok$' | cut -c1-1500 | tail -n 400; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; }
+          [ -z "$lib" ] || run $lib --lib
+          [ -z "$args" ] || run --workspace --exclude chuck-ui --exclude chuck $args
+          [ -z "$own" ] || run -p chuck --no-default-features $own
+          exit $bad

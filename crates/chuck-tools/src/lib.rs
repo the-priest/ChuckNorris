@@ -29,5 +29,5 @@ pub use blocks::{close_up, for_the_user, written_from, with_password, written_li
 pub use snapshot::{changes_between, diff_between, ChangeKind, Snapshot};
 pub use fs::{append_file, read_keep, delete_file, edit_file, edit_office, edit_pdf, read_page, safe, unified, write_file, Change, FsError};
 pub use run::{bash, call_myself, close, open, end_leftovers, kill_all, kill_env, kill_session, pids_with_env, readable, running, session, session_pids, tag, RunOpts, RunResult, Service, Wrap,
-    SESSION_VAR};
+    SESSION_VAR, programs, Running};
 pub use search::{fingerprint, glob, glob_in, glob_spec, grep, grep_in, grep_ask, grep_over, listing};
