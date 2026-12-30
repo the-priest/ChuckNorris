@@ -22,83 +22,77 @@ env:
 
 jobs:
   window:
-    # (whichever is free: macOS 14, 15 and 26, and one with an Intel processor)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26, macos-14, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # (an Intel Mac builds for both kinds: those with Apple's processor are few at GitHub)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: actions/cache/restore@v5
-        id: had
         with:
           path: |
             ~/.cargo/registry
+            ~/chuck-libs
             target
-          key: mac-window-${{ matrix.os }}-${{ github.sha }}
-          restore-keys: |
-            mac-window-${{ matrix.os }}-
-      - run: brew install gtk4 libadwaita pkgconf
-      - name: It is built
-        run: cargo build --locked -p chuck
-      - name: A program that is to stay open does
+          key: mac-window-intel-${{ github.sha }}
+          restore-keys: mac-window-intel-
+      - name: What the window is made of
+        run: tools/mac/libs.sh
+      - name: The app, for this Mac
+        run: tools/mac/build.sh x86_64 dist/x86_64
+      - name: The app, for a Mac with Apple's processor
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p chuck-runtime --lib what_is_opened_stays
+        run: |
+          tools/mac/build.sh arm64 dist/arm64
+          file dist/*/Chuck.app/Contents/MacOS/chuck
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/chuck-libs
+            target
+          key: mac-window-intel-${{ github.sha }}
+      - name: It opens
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p shots; mv ~/chuck-libs ~/chuck-libs.away
+          c="$PWD/dist/x86_64/Chuck.app/Contents/MacOS/chuck"; "$c" version
+          ("$c" > shots/out.txt 2>&1 & echo $! > pid); sleep 15
+          kill -0 "$(cat pid)" && echo "it is up" || { cat shots/out.txt; exit 1; }
+          screencapture -x shots/desktop.png || true
+          kill "$(cat pid)"; sleep 1
+          open dist/x86_64/Chuck.app; sleep 12; pgrep -fl Chuck.app; screencapture -x shots/opened.png || true
+          pkill -f Chuck.app; cat shots/out.txt
+          mv ~/chuck-libs.away ~/chuck-libs
+      - name: Its sound
+        if: ${{ !cancelled() }}
+        run: |
+          c="$PWD/dist/x86_64/Chuck.app/Contents/MacOS/chuck"
+          python3 -c "import math,struct,sys;sys.stdout.buffer.write(b''.join(struct.pack('<h',int(9000*math.sin(i*.1))) for i in range(24000)))" > tone
+          time "$c" mac-play 24000 < tone || echo "no loudspeaker here"
+          ("$c" mac-record 16000 & r=$!; sleep 2; kill $r) | wc -c
+          ("$c" mac-played & r=$!; sleep 2; kill $r) | wc -c
+      - name: Its own voice
+        if: ${{ !cancelled() }}
+        run: |
+          c="$PWD/dist/x86_64/Chuck.app/Contents/MacOS/chuck"
+          export HOME="$RUNNER_TEMP/voice"; mkdir -p "$HOME"
+          # (as on a Mac with nothing on it: no Python but Apple's)
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+          "$c" voice status || true
+          time "$c" voice say "This is the voice that every Mac has." || true
+          time "$c" voice install || true
+          "$c" voice status
+          time "$c" voice say "And this is the one that Chuck brings along."
       - name: Its eyes and hands
         if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p chuck-mac -- --nocapture --test-threads 1
           cargo test --locked -p chuck-device --lib desk::
           cargo test --locked -p chuck-device --lib a_text_is_written -- --ignored --nocapture
-      - name: Its sound
-        if: ${{ !cancelled() }}
-        run: |
-          python3 -c "import math,struct,sys;sys.stdout.buffer.write(b''.join(struct.pack('<h',int(9000*math.sin(i*.1))) for i in range(24000)))" > tone
-          time target/debug/chuck mac-play 24000 < tone || echo "no loudspeaker here"
-          (target/debug/chuck mac-record 16000 & r=$!; sleep 2; kill $r) | wc -c
-          (target/debug/chuck mac-played & r=$!; sleep 2; kill $r) | wc -c
-      - name: Its own voice
-        if: ${{ !cancelled() }}
-        run: |
-          export HOME="$RUNNER_TEMP/voice"; mkdir -p "$HOME"
-          # (as on a Mac with nothing on it: no Python but Apple's)
-          export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
-          c="$PWD/target/debug/chuck"
-          "$c" voice status || true
-          time "$c" voice say "This is the voice that every Mac has." || true
-          time "$c" voice install || true
-          "$c" voice status
-          time "$c" voice say "And this is the one that Chuck brings along."
-      - name: An app, with all it needs
-        if: ${{ !cancelled() }}
-        run: |
-          cargo build --release --locked -p chuck
-          mkdir -p dist; tools/mac/app.sh target/release/chuck dist
-      - uses: actions/cache/save@v5
-        if: always()
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: mac-window-${{ matrix.os }}-${{ github.sha }}
-      - name: It opens
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p shots
-          # (as on a Mac without Homebrew)
-          sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar.away"
-          c="$PWD/dist/Chuck.app/Contents/MacOS/chuck"; "$c" version
-          ("$c" > shots/out.txt 2>&1 & echo $! > pid); sleep 15
-          kill -0 "$(cat pid)" && echo "it is up" || { cat shots/out.txt; exit 1; }
-          screencapture -x shots/desktop.png || true
-          kill "$(cat pid)"; sleep 1
-          ("$c" chat < /dev/null > /dev/null 2>&1 || true)
-          open dist/Chuck.app; sleep 12; pgrep -fl Chuck.app; screencapture -x shots/opened.png || true
-          cat shots/out.txt
+          cargo test --locked -p chuck-runtime --lib what_is_opened_stays
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: shots-${{ matrix.os }}
+          name: shots
           path: shots

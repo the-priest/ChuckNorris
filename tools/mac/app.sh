@@ -1,10 +1,11 @@
 #!/bin/bash
 # Chuck.app: the window, with every library it needs inside, so that nothing has to be installed beside it.
 #   tools/mac/app.sh <the program chuck, with its window> <folder to put Chuck.app into>
-# Wants Homebrew's gtk4 and libadwaita, where the libraries come from.
+# The libraries come from CHUCK_LIBS (see tools/mac/libs.sh), or from Homebrew's gtk4 and libadwaita. What has to be run for it comes
+# from CHUCK_TOOLS: that can be another kind of Mac's.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-bin="$1"; out="$2/Chuck.app"; brew="$(brew --prefix)"
+bin="$1"; out="$2/Chuck.app"; brew="${CHUCK_LIBS:-$(brew --prefix)}"; tools="${CHUCK_TOOLS:-$brew}"
 v="$(grep -m1 '^version = ' "$here/Cargo.toml" | cut -d'"' -f2)"
 rm -rf "$out"; mkdir -p "$out/Contents/MacOS" "$out/Contents/lib/loaders" "$out/Contents/lib/schemas" "$out/Contents/Resources/share"
 lib="$out/Contents/lib"
@@ -44,14 +45,14 @@ for f in "$out/Contents/MacOS/chuck" "$lib"/*.dylib "$lib"/loaders/*; do
 done
 
 # ── what GTK reads beside its libraries ──
-q="$(ls "$brew"/bin/gdk-pixbuf-query-loaders "$brew"/opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders 2>/dev/null | head -n 1)"
-"$q" "$brew"/lib/gdk-pixbuf-2.0/2.10.0/loaders/* 2>/dev/null | sed "s|\"$brew[^\"]*/loaders/|\"@LIB@/loaders/|" > "$lib/loaders.cache" || : > "$lib/loaders.cache"
-cp -L "$brew"/share/glib-2.0/schemas/*.xml "$lib/schemas/"; glib-compile-schemas "$lib/schemas"; rm -f "$lib"/schemas/*.xml
+q="$(ls "$tools"/bin/gdk-pixbuf-query-loaders "$tools"/opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders 2>/dev/null | head -n 1 || true)"
+"$q" "$tools"/lib/gdk-pixbuf-2.0/2.10.0/loaders/* 2>/dev/null | sed "s|\"$tools[^\"]*/loaders/|\"@LIB@/loaders/|" > "$lib/loaders.cache" || : > "$lib/loaders.cache"
+cp -L "$brew"/share/glib-2.0/schemas/*.xml "$lib/schemas/"; PATH="$tools/bin:$PATH" glib-compile-schemas "$lib/schemas"; rm -f "$lib"/schemas/*.xml
 mkdir -p "$out/Contents/Resources/share/icons"
-for i in Adwaita hicolor; do [ -d "$brew/share/icons/$i" ] && cp -RL "$brew/share/icons/$i" "$out/Contents/Resources/share/icons/"; done
-[ -d "$brew/share/mime" ] && cp -RL "$brew/share/mime" "$out/Contents/Resources/share/"
+for i in Adwaita hicolor; do for b in "$brew" "$tools"; do [ -d "$b/share/icons/$i" ] && [ ! -d "$out/Contents/Resources/share/icons/$i" ] && cp -RL "$b/share/icons/$i" "$out/Contents/Resources/share/icons/"; done; done || true
+[ ! -d "$tools/share/mime" ] || cp -RL "$tools/share/mime" "$out/Contents/Resources/share/"
 # (gtksourceview and the like bring share folders of their own)
-for d in gtksourceview-5 gtk-4.0; do [ -d "$brew/share/$d" ] && cp -RL "$brew/share/$d" "$out/Contents/Resources/share/"; done
+for d in gtksourceview-5 gtk-4.0; do [ ! -d "$brew/share/$d" ] || cp -RL "$brew/share/$d" "$out/Contents/Resources/share/"; done
 
 # ── what macOS wants to know of it ──
 set="$(mktemp -d)/Chuck.iconset"; mkdir "$set"
