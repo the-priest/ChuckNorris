@@ -1,10 +1,11 @@
 # The terminal Chuck on a Mac: an extra. It has a workflow of its own, so that nothing about a Mac ever holds up a version
-# for Linux (ci.yml doesn't know of it), and it publishes nothing.
+# for Linux (ci.yml doesn't know of it), and it publishes nothing. Not on main: GitHub often has no Mac free, and gives up.
+# By hand: Actions, mac, Run workflow.
 name: mac
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: ['claude/**']
     paths: ['crates/**', 'Cargo.*', '.github/workflows/mac.yml']
   workflow_dispatch:
 

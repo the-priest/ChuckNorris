@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.42.0
+
+- **Chuck in a Mac's Terminal, to try out.** Built from the source, without the window, without a sandbox and without `sudo`: [what there is and what isn't](docs/GUIDE.md#on-a-mac). For Linux nothing changes by it.
+- **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
+
 ## 19.41.5
 
 - **Rewind no longer loses a file that got capitals, on a USB stick or a Windows drive.** Where `readme.md` and `README.md` are the same file, a snapshot taken after such a rename held both names. Going back took "the new one" away, and with it the only one there was; a folder went the same way. Chuck said that all was well. (What was lost is still in his snapshots: rewind to the point before, with this version.)
