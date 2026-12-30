@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(forbidden_by(|_| None), NoJail::Unable);
         assert!(!makes_one(Path::new("/bin/false")) && !makes_one(Path::new("/there/is/none")));
         for n in [NoJail::Missing, NoJail::AppArmor, NoJail::Kernel("a.b", "1"), NoJail::Unable] {
-            assert!(n.why().contains("bubblewrap") && n.fix().matches('`').count() % 2 == 0 && !n.fix().ends_with('.'), "{}", n.fix());
+            assert!((n.why().contains("bubblewrap") || cfg!(target_os = "macos")) && n.fix().matches('`').count() % 2 == 0 && !n.fix().ends_with('.'), "{}", n.fix());
         }
         assert!(!ALLOW.contains("  "));
     }

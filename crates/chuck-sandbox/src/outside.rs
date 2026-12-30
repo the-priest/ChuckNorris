@@ -326,7 +326,9 @@ mod tests {
         assert_eq!(outside_paths("../.tools/gradle-8.11.1/bin/gradle build", &root), vec![up]);
         assert_eq!(outside_paths("cat ~/Documents/notes.txt", &root), vec![h.join("Documents/notes.txt")]);
         assert_eq!(outside_paths("rm -rf /home/someone/x", &root), vec![PathBuf::from("/home/someone/x")]);
-        assert_eq!(outside_paths("cp a.txt --target-directory=/srv/data", &root), vec![PathBuf::from("/srv/data")]);
+        // (a Mac has no /srv: what names nothing there is taken for a pattern)
+        let far = if cfg!(target_os = "macos") { "/Users/Shared" } else { "/srv/data" };
+        assert_eq!(outside_paths(&format!("cp a.txt --target-directory={far}"), &root), vec![PathBuf::from(far)]);
         assert_eq!(outside_paths("ls /", &root), vec![PathBuf::from("/")]);
         // (up from where it went, and back again)
         let up = root.parent().unwrap().to_path_buf();
