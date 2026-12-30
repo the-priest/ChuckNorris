@@ -1,0 +1,55 @@
+# Chuck.app before all of its tests are through: apps that another run has built and opened come out, are installed as people
+# do it, and make room for the tested ones by themselves (see mac.yml). Only when a commit asks for it: [early <run>].
+name: mac-early
+
+on:
+  push:
+    branches: [chuck-on-mac]
+    paths: ['.github/workflows/early.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  out:
+    if: ${{ contains(github.event.head_commit.message, '[early ') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          SAID: ${{ github.event.head_commit.message }}
+        run: |
+          run="$(printf '%s' "$SAID" | sed -n 's/.*\[early \([0-9]*\)\].*/\1/p' | head -n 1)"
+          sha="$(gh api "repos/$GH_REPO/actions/runs/$run" --jq 'select(.head_branch == "chuck-on-mac").head_sha')"; [ -n "$sha" ]
+          gh run download "$run" -n apps -D dist; cd dist; ls -la
+          for a in arm64 x86_64; do
+            tar -xzOf "chuck-app-on-mac-$a.tar.gz" Chuck.app/Contents/MacOS/chuck > one; file one; file one | grep -q "Mach-O 64-bit.*$a"; rm one
+          done
+          gh release download mac -p 'chuck-on-mac-*.tar.gz'
+          sha256sum *.tar.gz > SHA256SUMS
+          v="$(gh api "repos/$GH_REPO/contents/Cargo.toml?ref=$sha" -H 'Accept: application/vnd.github.raw' | grep -m1 '^version = ' | cut -d'"' -f2)"
+          { echo "commit $sha"; echo "version $v"; } > latest; cat SHA256SUMS latest
+          for f in chuck-app-on-mac-*.tar.gz SHA256SUMS latest; do gh release upload mac "$f" --clobber; done
+  installed:
+    needs: out
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: As the README has it
+        run: |
+          sleep 15
+          curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh
+          sleep 12; pgrep -fl Chuck.app
+          zsh -lc 'chuck version'; "$HOME/.local/bin/chuck" doctor || true
+          pkill -f Chuck.app || true
+      - name: What is in its window
+        run: tar -C /Applications -czf app.tar.gz Chuck.app && bash tools/mac/opens.sh app.tar.gz
