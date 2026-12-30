@@ -30,7 +30,7 @@ jobs:
       - name: What the tests use
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb xdotool bubblewrap poppler-utils tesseract-ocr ripgrep busybox-static zsh openssh-server tmux python3-numpy python3-tk >/dev/null
+          sudo apt-get install -y -qq libgtk-4-dev libadwaita-1-dev xvfb xdotool bubblewrap poppler-utils tesseract-ocr ripgrep busybox-static zsh openssh-server tmux python3-numpy python3-tk ciopfs fuse3 >/dev/null
           # Ubuntu 24.04 forbids bubblewrap to make sandboxes. What Chuck tells people to do about it has to work:
           # (chuck-sandbox/src/jail.rs, ALLOW)
           box() { bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --unshare-net --die-with-parent true; }

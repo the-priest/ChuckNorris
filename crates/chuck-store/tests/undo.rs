@@ -856,6 +856,41 @@ fn deed(d: &mut Dice, l: &Lab) -> String {
     format!("{what}: {:?}", p.strip_prefix(&l.proj).unwrap_or(&p))
 }
 
+/// A file, and a folder, that got capitals, on a disk that takes both names for the same one.
+#[test]
+fn capitals() {
+    let l = Lab::new("capitals");
+    // (a Mac's disk is one; on Linux `ciopfs` makes one, where there is such a program)
+    let (under, on) = (l.dir.join("under"), l.dir.join("on"));
+    std::fs::create_dir_all(&under).and_then(|()| std::fs::create_dir_all(&on)).unwrap();
+    let ignores = |d: &Path| std::fs::write(d.join("probe"), "").is_ok() && d.join("PROBE").exists();
+    let mounted = !ignores(&l.dir) && Command::new("ciopfs").arg(&under).arg(&on).status().is_ok_and(|s| s.success());
+    if !ignores(&on) {
+        eprintln!("skipped: no such disk here");
+        return;
+    }
+    let l = Lab { proj: on.join("proj"), store: l.store.clone(), outside: l.outside.clone(), dir: l.dir.clone() };
+    std::fs::create_dir_all(&l.proj).unwrap();
+    let words = || look(&l.proj).into_iter().filter_map(|(p, t)| if let Thing::File(_, b) = t { Some((p, String::from_utf8(b).unwrap())) } else { None }).collect::<Vec<_>>();
+    let rename = |a: &str, b: &str| std::fs::rename(l.proj.join(a), l.proj.join("in-between")).and_then(|()| std::fs::rename(l.proj.join("in-between"), l.proj.join(b))).unwrap();
+    l.write("readme.md", "my words");
+    l.write("src/main.rs", "fn main() {}");
+    l.write("other", "x");
+    let (one, first) = (l.sh().snapshot("one").unwrap(), words());
+    rename("readme.md", "README.md");
+    rename("src", "Src");
+    let (two, second) = (l.sh().snapshot("two").unwrap(), words());
+    assert_ne!(first, second);
+    for (sha, was) in [(&one, &first), (&two, &second), (&one, &first), (&one, &first), (&two, &second)] {
+        l.sh().restore(sha).unwrap();
+        assert_eq!(&words(), was);
+    }
+    if mounted {
+        assert!([&["fusermount", "-u"][..], &["fusermount3", "-u"], &["umount"]].iter().any(|c| Command::new(c[0]).args(&c[1..]).arg(&on).status().is_ok_and(|s| s.success())));
+    }
+    let _ = std::fs::remove_dir_all(&l.dir);
+}
+
 /// Anything, in any order; then back to any point, forth, and back to another.
 #[test]
 fn mayhem() {
