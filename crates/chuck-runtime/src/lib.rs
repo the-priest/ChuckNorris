@@ -504,6 +504,10 @@ impl Runtime {
             }
             _ => None,
         };
+        // (it was in a conversation that nobody goes on with, and had no answer yet: stopped at once, say)
+        if resume.is_none() && !run.unanswered.is_empty() {
+            unheard = Some(std::mem::take(&mut run.unanswered).into_iter().chain(unheard).collect::<Vec<_>>().join("\n\n"));
+        }
         self.events.emit(Event::Finished(outcome.clone()));
         run.tidy();
         JobReport { outcome, gate, lead, folder: run.root.clone(), tokens, usd, checkpoint, resume, unheard }

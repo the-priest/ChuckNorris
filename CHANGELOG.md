@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 19.41.1
 
 - **Nothing outlives Chuck when he is closed.** A command that began in the very moment he was closed could leave a program running, on a computer that was busy.
+- **What you say while he works isn't lost when you stop him right after.** When the AI hadn't read it yet and nothing had been done, it was gone. It is back in the box now, to be sent again or not.
 - Four more tests no longer depend on how fast the computer is.
 
 ## 19.41.0

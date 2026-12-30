@@ -216,6 +216,21 @@ fn a_word_during_the_last_answer_is_taken_up() {
     let r = Runtime::new(model, cfg(), Events::none()).run(job);
     let kept = r.resume.as_ref().and_then(|r| r.convo.last()).map(|m| m.to_string());
     assert!(r.unheard.as_deref() == Some("use blue") || kept.as_deref().is_some_and(|k| k.contains("use blue")), "{:?} {kept:?}", r.outcome);
+
+    // stopped when it was in the conversation, with no answer yet and nothing done: it isn't gone with that
+    struct Never(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl chuck_model::ChatModel for Never {
+        fn chat(&self, _: &chuck_model::ChatRequest, _: &mut dyn chuck_model::Sink) -> Result<chuck_model::Outcome, chuck_model::ModelError> {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err(chuck_model::ModelError::Stopped)
+        }
+    }
+    let (stx, srx) = channel();
+    let mut job = Job::new("a page that says hi", &dir);
+    (job.steer, job.stop) = (Some(srx), Default::default());
+    stx.send("use blue".to_string()).unwrap();
+    let r = Runtime::new(Arc::new(Never(job.stop.clone())), cfg(), Events::none()).run(job);
+    assert!(r.resume.is_none() && r.unheard.as_deref() == Some("use blue"), "{:?} {:?}", r.outcome, r.unheard);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
