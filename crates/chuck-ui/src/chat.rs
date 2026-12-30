@@ -1106,7 +1106,8 @@ mod tests {
         assert_eq!(all.entries[was..], ["a1", "b1", "b2", "a2", "a3", "b3"].map(said));
         assert_eq!(all.history.iter().skip(1).map(|h| h.1.as_str()).collect::<Vec<_>>(), ["a1", "b1", "b2", "a2", "a3", "b3"]);
         // each window has a box of its own: neither's text takes the place of the other's, and what one that is gone left is taken over once
-        let init = window_of(1).unwrap();
+        // (a Mac says nothing about its first program: who started this one will do as well)
+        let init = window_of(if cfg!(target_os = "macos") { std::os::unix::process::parent_id() } else { 1 }).unwrap();
         let mut t = had(&one).unwrap();
         t.drafts = vec![(init.clone(), "theirs".into()), ("4194999-7".into(), "left behind".into())];
         assert!(save_to(&one, &t));

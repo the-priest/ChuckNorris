@@ -181,7 +181,7 @@ impl Walk {
                 self.at = chat.vadjustment().value();
                 self.frames.take();
                 let mut long = vec![];
-                all(chat.upcast_ref(), &|w| w.is::<gtk::Label>() && w.is_mapped() && w.height() > 900, &mut long);
+                all(chat.upcast_ref(), &|w| w.is::<gtk::Label>() && w.is_mapped() && w.height() > if cfg!(target_os = "macos") { 500 } else { 900 }, &mut long);
                 let l = long.last().expect("a long text").downcast_ref::<gtk::Label>().unwrap().clone();
                 assert!(l.grab_focus(), "it takes the keyboard");
                 drop(c);

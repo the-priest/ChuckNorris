@@ -38,6 +38,10 @@ fn menus() -> usize {
 }
 
 fn main() {
+    if cfg!(target_os = "macos") {
+        // (xdotool and Xvfb are X11's own. A Mac's mouse is tried out in chuck-device: `a_text_is_written`)
+        return eprintln!("skipped: this is about the mouse of X11");
+    }
     if std::env::var_os("CHUCK_MOUSE_INSIDE").is_none() {
         let there = |p: &str| Command::new("sh").args(["-c", &format!("command -v {p}")]).output().is_ok_and(|o| o.status.success());
         if !there("xvfb-run") || !there("xdotool") {
