@@ -14,6 +14,8 @@ Then, per command line on stdin:
 
     {"cmd": "listen", "recorders": [[argv...], ...], "max_wait": 8, "max_len": 120}
     {"cmd": "listen", "stay": true, ...}     a call: the microphone stays open from one sentence to the next, until "cancel"
+        "played": [[argv...], ...]           what records what the loudspeaker plays (as the microphone is recorded): with it
+                                             that is taken out of the microphone (room.py)
     {"cmd": "finish"}                        that was all: write down what was said up to now
     {"cmd": "drop"}                          that was nobody (the loudspeaker): forget what was said up to now, and go on
     {"cmd": "cancel"}
@@ -31,6 +33,7 @@ naming why each failed. Events go to stdout, one JSON object per line:
     {"event": "listening"}                   the recorder is running, nothing said yet
     {"event": "level", "rms": 0.08}          about twenty a second, for a meter
     {"event": "speech"}                      you started talking
+    {"event": "clear", "is": true}           what is heard from now on isn't the loudspeaker (false: it may be)
     {"event": "partial", "text": "..."}      what you said up to now
     {"event": "loading"}                     you were heard; the model isn't there yet
     {"event": "final", "text": "..."}        what you said
@@ -54,8 +57,9 @@ MIN_AUDIO = RATE * 2 // 5          # 0.2 s of 16-bit samples, in bytes
 # one that runs but sends nothing for this long (no source linked, a
 # suspended device) is dead too: the next one is tried, not "silence"
 NO_AUDIO_AFTER = 3.0
-# how long it is quiet (seconds) after a sentence that is plainly over, after a few words that may be all, and after half of one
-SURE, DONE, MORE = 0.62, 0.9, 2.2
+# how long it is quiet (seconds) after a sentence that is plainly over, after a few words that may be all, after a sentence
+# without a mark at its end, and after half of one
+SURE, DONE, MAYBE, MORE = 0.55, 0.8, 1.1, 2.0
 # nobody ends a sentence with one of these, whatever mark the model put after it
 HANGING = set("the a an and or but to of for with in on at from into my your our is are was because so if that which when um uh er "
               "i you we they und oder aber der die das mit für weil dass i ili ali da za sa na u kad jer et ou mais le la les de y o el con".split())
@@ -87,6 +91,10 @@ class Ear:
         cfg.silero_vad.min_speech_duration = 0.25
         cfg.silero_vad.max_speech_duration = 25
         cfg.sample_rate = RATE
+        self.call = so.VadModelConfig()                # on a call nobody waits: he is to fall silent when you begin
+        self.call.silero_vad.model, self.call.sample_rate = self.o["vad"], RATE
+        self.call.silero_vad.threshold, self.call.silero_vad.min_silence_duration = 0.5, 0.4
+        self.call.silero_vad.min_speech_duration, self.call.silero_vad.max_speech_duration = 0.14, 25
         self.so, self.np, self.vad = so, numpy, cfg
 
     def tools(self):
@@ -168,8 +176,11 @@ def whole(text):
 
 def patience(text):
     """How long to wait for more."""
+    end = text.rstrip("\"'”»)")[-1:]
+    if end and end in "?!？！" and len(text.split()) > 1:
+        return SURE                                        # ("how far are you?")
     if not whole(text):
-        return MORE
+        return MORE if text.lower().split()[-1].strip(".,!?\"'") in HANGING or text.rstrip().endswith(("..", ",", "…")) else MAYBE
     return SURE if len(text.split()) > 3 and text.rstrip("\"'”»)")[-1:] in ".!?。！？" and not text.rstrip().endswith("..") else DONE
 
 
@@ -213,6 +224,45 @@ class Recorder:
             self.proc.wait(timeout=2)
         except Exception:
             pass
+
+
+class Played:
+    """What comes out of the loudspeaker, with the first recorder that gives any. (None: nothing can be known of it.)"""
+
+    def __init__(self, np, argvs):
+        self.np, self.left, self.rec, self.got = np, list(argvs), None, 0
+        self.odd = b""
+
+    def __call__(self):
+        out = [self.odd]
+        while True:
+            if self.rec is None:
+                if not self.left:
+                    return None
+                try:
+                    self.rec, self.got = Recorder(self.left.pop(0)), 0
+                except OSError:
+                    continue
+            try:
+                data = self.rec.sound.get_nowait()
+            except queue.Empty:
+                break
+            if not data:
+                self.end()
+                if self.got > MIN_AUDIO:           # (it worked, and is gone: another device was plugged in, say)
+                    self.left = []
+                continue
+            self.got += len(data)
+            out.append(data)
+        out = b"".join(out)
+        k = len(out) // 2 * 2
+        self.odd = out[k:]
+        return self.np.frombuffer(out[:k], dtype="<i2").astype(self.np.float32) / 32768
+
+    def end(self):
+        if self.rec:
+            self.rec.end()
+        self.rec = None
 
 
 class Orders:
@@ -267,6 +317,15 @@ def main():
 
 def listen(c, ear, orders):
     failed, told = [], False
+    played = None
+    if c.get("stay") and c.get("played"):
+        try:
+            import room
+            np = ear.tools()[1]
+            played = Played(np, c["played"])
+            c["without"] = room.Without(np, played)
+        except Exception:                          # (then his own words are told from yours, as ever)
+            played = None
     for i, argv in enumerate(c.get("recorders") or []):
         try:
             mic = Recorder(argv)
@@ -280,6 +339,8 @@ def listen(c, ear, orders):
             dead = listen_on(mic, c, ear, orders, announce=argv if (i or failed) else None)
         finally:
             mic.end()
+            if played and (dead is None or i + 1 == len(c.get("recorders") or [])):
+                played.end()
         if dead is None:
             return
         failed.append(f"{argv[0]}: {dead or 'stopped at once, with no sound'}")
@@ -292,17 +353,23 @@ def listen_on(mic, c, ear, orders, announce=None):
     """One recorder -> None, or why it gave no sound."""
     t0 = time.monotonic()
     so, np, cfg = ear.tools()                 # (it records meanwhile)
+    if c.get("stay"):
+        cfg = ear.call
     ears = lambda: so.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)      # noqa: E731
     vad, window = ears(), cfg.silero_vad.window_size
     stay = bool(c.get("stay"))
     max_wait, max_len = float(c.get("max_wait", 8)), float(c.get("max_len", 120))
     got = 0                                   # bytes that came in
+    loudest = 0.0
     at = since = 0                            # samples looked at, and from which on we wait for a word
     buf = np.zeros(0, dtype=np.float32)
     before = collections.deque(maxlen=8)      # the moment before you were noticed
     now = None                                # the sound of the stretch you are in
     parts, first, ended = [], None, 0         # what was said, since when, until when (samples)
     look = 0
+    read = 0                                  # up to where it was read last
+    lately = collections.deque(maxlen=5)      # how loud it was in the last quarter of a second
+    without, clear = c.get("without"), False
     seen = ""                                 # the stretch you are in, as it was read last
 
     def written():
@@ -311,8 +378,11 @@ def listen_on(mic, c, ear, orders, announce=None):
         while not vad.empty():
             s = vad.front
             ended = s.start + len(s.samples)
-            # (with a breath after it: cut off at the last sound, a question loses its mark)
-            text = ear.write(np.concatenate([np.array(s.samples, dtype=np.float32), np.zeros(RATE // 3, dtype=np.float32)]))
+            # (all of it was read already, with the breath after it? With one: cut off at the last sound, a question loses its mark)
+            if stay and seen and read >= ended + RATE // 10:
+                text = seen
+            else:
+                text = ear.write(np.concatenate([np.array(s.samples, dtype=np.float32), np.zeros(RATE // 3, dtype=np.float32)]))
             vad.pop()
             text, seen = marked(text, seen), ""
             if text:
@@ -320,10 +390,10 @@ def listen_on(mic, c, ear, orders, announce=None):
 
     def anew(tail=None):
         """Nothing was said yet. `tail`: the last moment of sound, which may be the beginning of something."""
-        nonlocal vad, at, since, buf, now, parts, first, ended, look, seen
+        nonlocal vad, at, since, buf, now, parts, first, ended, look, seen, read
         # (a new one: it counts from here on)
         vad = ears()
-        at = since = ended = look = 0
+        at = since = ended = look = read = 0
         now, parts, first, seen = None, [], None, ""
         before.clear()
         if tail is not None:
@@ -374,6 +444,11 @@ def listen_on(mic, c, ear, orders, announce=None):
             emit(event="recorder", argv=announce)
         got += len(data)
         pcm = np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768
+        if without:
+            pcm = without(pcm)
+            if without.knows != clear:
+                clear = without.knows
+                emit(event="clear", **{"is": clear})
         emit(event="level", rms=round(float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0, 4))
         buf = np.concatenate([buf, pcm])
         while buf.size >= window:
@@ -385,7 +460,7 @@ def listen_on(mic, c, ear, orders, announce=None):
                 first = at
                 emit(event="speech")
             if now is None:
-                now, look = list(before), at + int(0.5 * RATE)
+                now, look, loudest = list(before), at + int(0.5 * RATE), 0.0
             now.append(pcm)
         else:
             before.append(pcm)
@@ -394,9 +469,14 @@ def listen_on(mic, c, ear, orders, announce=None):
             now = None
             if parts:
                 emit(event="partial", text=joined(parts))
-        if speaking and now and at >= look and ear.quick():
-            text = ear.write(np.concatenate(now))
-            look = at + int(RATE * max(0.5, 5 * ear.cost))
+        lately.append(float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0)
+        # (quiet for a quarter of a second: that may be all, and is read now, and not when that is certain)
+        done = stay and now and len(now) > 8 and max(lately) < 0.12 * loudest and read < at - RATE // 2
+        if speaking and now:
+            loudest = max(loudest, lately[-1])
+        if speaking and now and (at >= look or done) and ear.quick():
+            text = ear.write(np.concatenate([*now, np.zeros(RATE // 3, dtype=np.float32)]) if done else np.concatenate(now))
+            look, read = at + int(RATE * max(0.5, 5 * ear.cost)), at
             if text:
                 seen = text
                 emit(event="partial", text=joined(parts + [text]))

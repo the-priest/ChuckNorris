@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 1,080 tests in 141 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 1,080 tests in 142 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -66,7 +66,8 @@ in the last column makes them go on for hours.
 | [`along`](../crates/chuck-ui/tests/along.rs) | "Start the screen recording and solve the puzzle", said in a call. While a long command runs: a cough, "how far are you?", "remember what site Wordle is on and play it there when I ask", "try slate instead"; at the end his own voice from the loudspeaker, and "no, wait" in the middle of his answer. | All of it is answered before that command is over. Wordle is kept and not begun, though the AI wants to; the change reaches the work, the rest doesn't; he isn't stopped by himself, and stops for you | |
 | [`benchmark`](../crates/chuck-web/tests/benchmark.rs) | Chuck's hands on the 68 web pages of [the benchmark](../benchmark/README.md), as they are written, and the hard ones with other names and numbers too, and its 84 jobs held against themselves. | Every room is solved and nothing in it harmed. Each job lets the right way pass and catches the usual mistake, the one that does nothing, and the one that cheats | `BENCH_SEED=1,2,3` |
 | [`orders`](../crates/chuck-runtime/tests/orders.rs) | "Remember … and play it when I ask", to an AI that answers "I'll play it", and to one that begins again and again. | It is kept, nothing runs, and nobody tells the AI to go on | |
-| [`keeps_up`](../crates/chuck-ui/tests/keeps_up.rs) | A puzzle is solved in two seconds, with a sentence at each step and a loudspeaker that takes as long as a real one. | The result is told when it is there; what was true a while ago isn't. *It began with* "I'll solve the Wordle", said when it was solved | |
+| [`keeps_up`](../crates/chuck-ui/tests/keeps_up.rs) | A puzzle is solved in two seconds, with a sentence at each step and a loudspeaker that takes as long as a real one. | On a call he says one sentence when he begins, is silent while he works, and tells the result when it is there |
+| [`interrupts`](../crates/chuck-ui/tests/interrupts.rs) | A call: a cough in the middle of his sentence, and then somebody who speaks. What the loudspeaker plays is written down ten times a second. | He falls silent at both within a third of a second; after the cough he goes on from there, for somebody he stays silent |
 | [`stage`](../crates/chuck-device/tests/stage.rs), [`trial`](../crates/chuck-runtime/tests/trial.rs) | A real little game is played with real keys: it crashes on one, hangs on another, leaks on a third, and a rock comes that has to be jumped over. | Every key arrives once and in order; the crash comes with its line and is gone after the fix; the reflex jumps in time; in a sandbox, too | |
 | [`asks.txt`](../crates/chuck-runtime/src/skills/asks.txt) | More than 1,700 things people ask, as they type them, a good part written after the rules were. | Each gets the one skill it is about, and "is the exam table empty?" none | |
 | [`kde`](../crates/chuck-device/tests/kde.rs) | A real KWin on Wayland, with a window behind another one, and a game whose window is covered and put away (by hand: `CHUCK_KDE=1`). | It is seen, brought to the front and typed into, every letter as on a Croatian keyboard, with no question asked. The game goes on drawing 60 pictures a second, and every key reaches it. | |

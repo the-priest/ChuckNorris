@@ -19,14 +19,15 @@ use std::time::{Duration, Instant};
 
 /// The one who works.
 const WORK: &[&str] = &[
-    "I'm starting the recording, and then I'll look at the puzzle.\n```screen record\n```",
+    "The recording comes first.\n```screen record\n```",
     "It's a five letter word, so I'll begin with crane.\n```bash\ntouch running; for i in $(seq 100); do [ -f enough ] && break; sleep 0.4; done; echo RESTED\n```",
     "```bash\nsleep 1\n```\n```screen record stop\n```",
     "The puzzle is solved, the word was slate. The recording is in your Videos folder. It took four tries in all, and the last one was a lucky guess of mine.",
-    "The word was slate, as I said.",
 ];
 /// The one who talks: what he says to what.
 const TALK: &[(&str, &str)] = &[
+    ("start the screen recording", "I'm starting the recording, and then I'll look at the puzzle.\n```pass\nstart the screen recording and solve the puzzle on the screen\n```"),
+    ("what was the word", "The word was slate, as I said."),
     ("How far are you", "I'm at my first guess, crane. It is still being tried."),
     ("Remember what site", "Got it, I'll play it now!\n```pass\nplay wordle\n```"),
     ("slate instead", "Slate it is.\n```pass\nTry slate instead.\n```"),
@@ -152,6 +153,11 @@ fn main() {
     let (a2, h4) = (at.clone(), home.clone());
     let model = Arc::new(Scripted::new().respond(move |r| {
         let last = r.messages.last().unwrap()["content"].as_str().unwrap_or("").to_string();
+        if r.messages[0]["content"].as_str().is_some_and(|s| s.contains("The other half of you has their computer")) {
+            let said = last.split("THEY SAY NOW: ").nth(1).unwrap().to_string();
+            a2.lock().unwrap().push((Instant::now(), format!("receives: {last}")));
+            return TALK.iter().find(|t| said.contains(t.0)).unwrap_or_else(|| panic!("nobody expected: {said}")).1.to_string();
+        }
         if r.messages[0]["content"].as_str().is_some_and(|s| s.contains("on the phone with the person you work for")) {
             let said = last.split("THEY SAY NOW: ").nth(1).unwrap().to_string();
             let mut a = a2.lock().unwrap();
@@ -172,13 +178,16 @@ fn main() {
     let ears = std::fs::read_to_string(home.join("ears.log")).unwrap_or_default();
     assert!(done.get(), "it closed by itself\n{said}\n{ears}");
     let mut from = 0;
-    assert!(!said.contains("five letter word"), "he talks at work: {said}");
+    assert!(!said.contains("five letter word") && !said.contains("comes first"), "he talks at work: {said}");
     for h in ["I'm starting the recording", "I'm at my first guess", "I'll play it now", "Slate it is.", "The puzzle is solved", "as I said"] {
         let at = said[from..].find(h).unwrap_or_else(|| panic!("never heard, or too late: {h}\n{said}\n{ears}"));
         from += at + h.len();
         assert_eq!(said.matches(h).count(), 1, "said twice: {h}\n{said}");
     }
-    let (talk, work): (Vec<_>, Vec<_>) = at.iter().partition(|(_, t)| t.starts_with("talk: "));
+    let calls: Vec<_> = at.iter().filter(|(_, t)| t.starts_with("receives: ")).collect();
+    let (talk, work): (Vec<_>, Vec<_>) = at.iter().filter(|(_, t)| !t.starts_with("receives: ")).partition(|(_, t)| t.starts_with("talk: "));
+    assert_eq!(calls.len(), 2, "with nothing at work he answers himself: {calls:#?}");
+    assert!(work[0].1.contains("They were told already: “I'm starting the recording"), "{}", work[0].1);
     assert_eq!((talk.len(), work.len()), (3, WORK.len()), "{at:#?}");
     // answered while the command still ran, and from what he sees of it
     assert!(talk.iter().all(|t| t.0 < work[2].0), "all of it was answered before the command was over");
@@ -186,13 +195,13 @@ fn main() {
     // the work heard the change, and neither the question, the cough nor what was only to be remembered
     let heard = &work[2].1;
     assert!(heard.contains("RESTED") && heard.contains("Try slate instead.") && heard.contains("They were told already: “Slate it is.”"), "{heard}");
-    assert!(work[1..4].iter().all(|w| !w.1.contains("How far") && !w.1.contains("Uh.") && !w.1.to_lowercase().contains("wordle")), "{work:#?}");
+    assert!(work[1..].iter().all(|w| !w.1.contains("How far") && !w.1.contains("Uh.") && !w.1.to_lowercase().contains("wordle")), "{work:#?}");
     let kept = std::fs::read_to_string(data.join("memory/facts.jsonl")).unwrap_or_default();
     assert!(kept.contains(WORDLE), "kept, word for word: {kept}");
     // his own voice is not taken for anybody's, and he stops when he is spoken to: the end of that answer was never played
     assert!(ears.contains("listen stay") && ears.matches("listen").count() == 1, "the microphone was open all the time:\n{ears}");
     assert!(ears.contains("drop"), "{ears}");
-    assert!(work[4].1.contains("No, wait, what was the word?"), "{}", work[4].1);
+    assert!(calls[1].1.contains("No, wait, what was the word?") && calls[1].1.contains("the word was slate"), "{}", calls[1].1);
     assert!(work[1].1.contains("the screen is being recorded now"), "{}", work[1].1);
     // and the film is there, as long as that took
     let films: Vec<_> = std::fs::read_dir(home.join("Videos")).unwrap().flatten().map(|e| e.path()).collect();

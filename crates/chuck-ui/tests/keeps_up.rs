@@ -115,6 +115,8 @@ fn main() {
         glib::ControlFlow::Continue
     });
     let model = Arc::new(Scripted::new().respond(move |r| {
+        // (nobody answers the phone: then it is a job like any other)
+        if r.messages[0]["content"].as_str().is_some_and(|s| s.contains("The other half of you has their computer")) { return String::new() }
         let n = r.messages.iter().filter(|m| m["role"] == "assistant").count();
         if n + 1 >= REPLIES.len() { over.lock().unwrap().get_or_insert_with(Instant::now); }
         REPLIES[n.min(REPLIES.len() - 1)].to_string()

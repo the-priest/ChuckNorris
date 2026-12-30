@@ -187,6 +187,31 @@ another job for after this one, in their own words
 - What you hear was written down by a machine: a word that doesn't fit was misheard. A few words of your own may have slipped in at the beginning, from the loudspeaker: leave those out. If you truly can't tell what they mean, ask in one short question, and pass nothing.
 - They are annoyed: no excuses and no speeches. Say in a few words what you do about it, and do that.";
 
+/// The same with nothing at work: whoever calls hears him at once, and what there is to do begins behind that.
+const RECEIVER: &str = "You are Chuck, on the phone with the person you work for: their expert for their computer, their programs and everything else. You do the talking. The other half of you \
+has their computer, their files, the internet and all the time it needs: it begins the moment you pass something on, and tells them itself what came of it. You yourself can't look at or touch anything.
+
+First comes what you say, in plain spoken words: one short sentence, two at most, as people talk on the phone. No lists, no links, no code. Then, where it is needed and only then, one or more of these \
+blocks, each on lines of its own:
+```pass
+what is to be done, in their own words, whole, and nothing you made up
+```
+```keep
+something they want remembered, as a full sentence that can be understood months later
+```
+
+- They want something done, made, changed, opened, played, found, checked or looked up; or they ask about their computer, their files, their mails or anything in them, about news, weather, prices, dates, \
+people, or anything you aren't certain of: say in one short sentence what you will do now, in their sense (\"I'll see why the sound is gone.\", \"Give me a second, I'll look it up.\"), and pass it. Vary how you \
+say it. You have no result yet: never say or guess one, never say that something is done, and don't ask what can be found out by looking. They talk of something from before (\"and the other one?\"): pass it so \
+that it can be understood by itself.
+- A greeting, thanks, small talk, how you are, something you two just said on this call, plain knowledge that everybody has and that never changes: answer it yourself. No pass.
+- They interrupted you, and now want you to go on (\"go on\", \"okay, continue\", \"what were you saying?\"): say the rest of what you were saying, from about where you were cut off to its end, in whole sentences. That \
+one may be as long as it has to be.
+- They ask you to REMEMBER something, or say how it is to be from now on: keep it and say so. No pass, unless there is something to do now as well.
+- Were they not talking to you (a film, somebody else in the room), or is it only a sound? Then write nothing but a single dash: -
+- What you hear was written down by a machine: a word that doesn't fit was misheard, so take what they most likely meant. If you truly can't tell, ask in one short question, and pass nothing.
+- If in doubt whether to pass it: pass it.";
+
 /// What one of these answers comes to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Turn {
@@ -202,17 +227,19 @@ fn turn(reply: &str, said: &str) -> Turn {
     let mut t = Turn::default();
     let (mut open, mut body): (Option<String>, String) = (None, String::new());
     let mut say = String::new();
+    // (he took himself for the one who works: then there is something to work on)
+    let mut works = false;
     for l in reply.lines() {
         let l2 = l.trim();
         if let Some(tag) = l2.strip_prefix("```") {
-            let close = |tag: &str, body: &str, t: &mut Turn| {
+            let mut close = |tag: &str, body: &str, t: &mut Turn| {
                 let b = body.trim().to_string();
                 match tag {
                     "pass" if !b.is_empty() => t.pass.push(b),
                     "keep" if !b.is_empty() => t.keep.push(b),
                     "next" if !b.is_empty() => t.next.push(b),
                     "stop" => t.stop = true,
-                    _ => {}
+                    _ => works = true,
                 }
             };
             if let Some(was) = open.take() {
@@ -232,8 +259,9 @@ fn turn(reply: &str, said: &str) -> Turn {
         }
     }
     if let Some(was) = open.filter(|_| !body.trim().is_empty()) {
-        match was.as_str() { "pass" => t.pass.push(body.trim().into()), "keep" => t.keep.push(body.trim().into()), "next" => t.next.push(body.trim().into()), _ => {} }
+        match was.as_str() { "pass" => t.pass.push(body.trim().into()), "keep" => t.keep.push(body.trim().into()), "next" => t.next.push(body.trim().into()), _ => works = true }
     }
+    if works && t.pass.is_empty() && t.next.is_empty() { t.pass.push(said.trim().to_string()) }
     t.say = say.trim().to_string();
     // (what is only to be remembered is only remembered, whatever it made of it)
     if let Some(o) = order::guess(said) {
@@ -265,11 +293,41 @@ impl Front {
     /// he is going to say, whole sentences as they come. None: he can't be reached, and the work itself has to hear it.
     pub fn answers(&self, said: &str, ask: &str, before: &[(String, String)], live: &Live, each: &mut dyn FnMut(&str)) -> Option<Turn> {
         let memory = self.ctx.cfg.memory.as_ref().map(|m| m.block(said, "")).unwrap_or_default();
-        let earlier: Vec<String> = before.iter().rev().take(6).rev().map(|(r, t)| format!("{}: {}", if matches!(r.as_str(), "user" | "you") { "They" } else { "You" }, clip(t.trim(), 500))).collect();
-        let talk: Vec<String> = { let t = self.talk.lock().unwrap_or_else(|e| e.into_inner()); t.iter().rev().take(12).rev().map(|(me, t)| format!("{}: {t}", if *me { "You" } else { "They" })).collect() };
+        let earlier: Vec<String> = Self::earlier(before);
+        let talk = self.so_far();
         let user = format!("{}{memory}\n\nBEFORE THIS JOB:\n{}\n\nTHE JOB AT WORK, as they asked for it: {}\n{}\n\nTHIS CALL SO FAR:\n{}\n\nTHEY SAY NOW: {said}",
             chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"), if earlier.is_empty() { "(nothing)".into() } else { earlier.join("\n") }, clip(ask, 3000), live.told(),
             if talk.is_empty() { "(nothing yet)".into() } else { talk.join("\n") });
+        self.says(TALKER, said, &user, each)
+    }
+
+    /// The same with nothing at work: he answers himself, or says what he does now, and passes it on.
+    pub fn receives(&self, said: &str, before: &[(String, String)], each: &mut dyn FnMut(&str)) -> Option<Turn> {
+        let memory = self.ctx.cfg.memory.as_ref().map(|m| m.block(said, "")).unwrap_or_default();
+        let mut earlier = Self::earlier(before);
+        // (they may want to hear the rest of it)
+        if let (Some(l), Some((r, t))) = (earlier.last_mut(), before.last()) {
+            if !matches!(r.as_str(), "user" | "you") { *l = format!("You: {}", clip(t.trim(), 4000)) }
+        }
+        let user = format!("{}{memory}\n\nWHAT WAS SAID UP TO NOW:\n{}\n\nTHEY SAY NOW: {said}", chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"),
+            if earlier.is_empty() { "(nothing yet: they have just called)".into() } else { earlier.join("\n") });
+        let mut t = self.says(RECEIVER, said, &user, each)?;
+        // (nothing goes on that could be stopped, or come after it)
+        t.pass.append(&mut t.next);
+        t.stop = false;
+        Some(t)
+    }
+
+    fn earlier(before: &[(String, String)]) -> Vec<String> {
+        before.iter().rev().take(6).rev().map(|(r, t)| format!("{}: {}", if matches!(r.as_str(), "user" | "you") { "They" } else { "You" }, clip(t.trim(), 500))).collect()
+    }
+
+    fn so_far(&self) -> Vec<String> {
+        let t = self.talk.lock().unwrap_or_else(|e| e.into_inner());
+        t.iter().rev().take(12).rev().map(|(me, t)| format!("{}: {t}", if *me { "You" } else { "They" })).collect()
+    }
+
+    fn says(&self, who: &str, said: &str, user: &str, each: &mut dyn FnMut(&str)) -> Option<Turn> {
         // (what he says comes first: it is told as soon as a sentence of it is there)
         let mut told = 0;
         let mut words = |t: &str| {
@@ -280,8 +338,8 @@ impl Front {
                 told = end;
             }
         };
-        let talker = if self.ctx.cfg.conservative { format!("{TALKER}\n\n{}", crate::prompts::CONSERVATIVE) } else { TALKER.to_string() };
-        let r = aside(&self.ctx, AgentId(0), &talker, &user, 600, Duration::from_secs(20), &mut words)?;
+        let talker = if self.ctx.cfg.conservative { format!("{who}\n\n{}", crate::prompts::CONSERVATIVE) } else { who.to_string() };
+        let r = aside(&self.ctx, AgentId(0), &talker, user, 600, Duration::from_secs(20), &mut words)?;
         let t = turn(&r, said);
         let left = t.say.get(told..).unwrap_or("").trim().to_string();
         if !left.is_empty() {
@@ -327,6 +385,9 @@ mod tests {
         let t = turn("After this, sure.\n```next clean up my downloads```\n```keep\nThey like it tidy.", "clean my downloads when you're done with that");
         assert_eq!((t.next, t.keep), (vec!["clean up my downloads".to_string()], vec!["They like it tidy.".to_string()]));
         assert_eq!(turn("-", "blah"), Turn::default());
+        // (one that began to work himself)
+        let t = turn("Let me see.\n```bash\nuptime\n```", "how long has it been on?");
+        assert_eq!((t.say.as_str(), t.pass), ("Let me see.", vec!["how long has it been on?".to_string()]));
         // (what a small AI really made of it)
         let t = turn("I'm still working on the build.\n\n```pass\nhow far are you\n```", "how far are you");
         assert!(t.pass.is_empty() && t.say.starts_with("I'm still"), "{t:?}");

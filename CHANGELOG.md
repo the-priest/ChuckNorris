@@ -1,5 +1,17 @@
 # Changelog
 
+## 19.42.0
+
+**The call (Ctrl+T) is one now.**
+
+- **You can talk over him, and he hears you.** His own voice is taken out of the microphone: Chuck knows what the loudspeaker plays, learns what your room makes of it, and subtracts it. It works with loudspeakers louder than you are, with music, and while you move the computer about; with headphones it isn't needed, and he notices. Until now he told his words from yours by guessing.
+- **He falls silent when you begin**, in the middle of a word, and stays so. Was it a cough or a door, he goes on from there, and not a word is missing. "Wait" and "hold on" make him listen, "go on" makes him finish.
+- **He answers at once, and works meanwhile.** With nothing at work, what you said became a job before he said a word. Now somebody picks up: he says what he will do, and it begins behind that. A question between the two of you he answers himself. Ask how far he is, change it, or give him the next thing: the line stays open.
+- He waits less long after your last word: a question is over when it sounds over.
+- "Stop" is understood, also when all that is heard of it is "Starbed". "Okay, that's all, goodbye" hangs up, and the work goes on.
+- The line opens and closes with a soft sound, and the bar shows how long you have been talking.
+- Speech begins sooner: the player no longer collects two seconds of it first.
+
 ## 19.41.7
 
 - **He is silent while he works.** Since 19.39 he read out everything he wrote on the way, step after step. Now he speaks when there is something for you: the answer when he is done, and a question he waits with.

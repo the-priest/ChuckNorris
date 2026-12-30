@@ -453,6 +453,8 @@ struct State {
     found: Option<(String, u32)>,
     /// He has said his first word to this job, on a call.
     begun_aloud: bool,
+    /// What he said on a call to the job that begins now, and what the job hears of that.
+    told: Option<(String, String)>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -1308,8 +1310,9 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         st.add(Entry::Pasted { paths: shown });
     }
     if !st.behind {
-        st.voice.stop();
-        (st.unread, st.found, st.begun_aloud) = (None, None, false);
+        // (on a call he has just said that he does it)
+        if st.told.is_none() { st.voice.stop() }
+        (st.unread, st.found, st.begun_aloud) = (None, None, st.told.is_some());
     }
     // "/continue", or "keep going" after a job that paused: that job, not a new one
     let resume = match text.strip_prefix("/continue").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
@@ -1340,22 +1343,15 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
             }
         }
     }
+    if let Some((say, note)) = st.told.take() {
+        st.add(Entry::Lead { text: say, model: String::new() });
+        ask = format!("{ask}\n{note}");
+    }
     let settings = Settings::load();
     voice::get_ready(st, &settings);
     let folder = st.folder.clone();
     let shared_with = (st.mcp.clone(), st.lsp.clone(), st.memory.clone());
-    // a scripted session brings its own model and web; the rest is as set
-    let scripted = st.opts.model.clone().map(|m| {
-        let mut models = setup::models(&settings);
-        if models.main.is_empty() {
-            models = chuck_core::Models::default();
-        }
-        let mut cfg = chuck_runtime::RuntimeConfig { access: setup::access_of(&settings, &folder), models, web: st.opts.web.clone(), check_facts: true, prove: true, find_cause: true, conservative: setup::conservative(&settings), skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
-                                           browser: Some(setup::browser_pref(&settings)),
-                                           resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() };
-        setup::think_as(&settings, &mut cfg);
-        (m, cfg)
-    });
+    let scripted = stands_in(st, &settings, &folder);
     if scripted.is_none() {
         if let Err(e) = chuck_runtime::account::account(&settings) {
             st.add(Entry::Card { kind: "Not connected".into(), class: "gap-card".into(), text: e, opens: vec![] });
@@ -1425,6 +1421,21 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     glib::timeout_add_local(Duration::from_millis(50), move || {
         if within(&mut sh.borrow_mut(), &id, |st| pump(st, &sh)) == Some(true) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
     });
+}
+
+/// A scripted session brings its own model and web; the rest is as set.
+fn stands_in(st: &State, settings: &Settings, folder: &Path) -> Option<(Arc<dyn chuck_model::ChatModel>, chuck_runtime::RuntimeConfig)> {
+    st.opts.model.clone().map(|m| {
+        let mut models = setup::models(settings);
+        if models.main.is_empty() {
+            models = chuck_core::Models::default();
+        }
+        let mut cfg = chuck_runtime::RuntimeConfig { access: setup::access_of(settings, folder), models, web: st.opts.web.clone(), check_facts: true, prove: true, find_cause: true, conservative: setup::conservative(settings), skills_auto: settings.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false),
+                                           browser: Some(setup::browser_pref(settings)),
+                                           resume_dir: Some(chuck_runtime::resume::default_dir()), checkpoints: st.opts.checkpoints.clone(), ..Default::default() };
+        setup::think_as(settings, &mut cfg);
+        (m, cfg)
+    })
 }
 
 /// Drain the job's events into the window. False: no job runs any more.
@@ -2422,7 +2433,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        trying: None, later: Vec::new(), putting_back: false, unread: None, found: None, begun_aloud: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
+        trying: None, later: Vec::new(), putting_back: false, unread: None, found: None, begun_aloud: false, told: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what a button in the conversation says for you ("/diff")

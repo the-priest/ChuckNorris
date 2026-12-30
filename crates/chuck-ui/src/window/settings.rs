@@ -901,7 +901,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let voice_group = adw::PreferencesGroup::builder().title("Speaking")
         .description("Spoken and heard on this computer: nothing is uploaded.").build();
     let ear_group = adw::PreferencesGroup::builder().title("Listening")
-        .description("Ctrl+M writes down what you say. Ctrl+T starts a talk, hands free: Chuck answers aloud and listens again.").build();
+        .description("Ctrl+M writes down what you say. Ctrl+T calls Chuck: talk whenever you like, also while he speaks or works.").build();
     let get_group = adw::PreferencesGroup::new();
     let tts = adw::SwitchRow::builder().title("Read replies aloud")
         .active(s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true)).build();

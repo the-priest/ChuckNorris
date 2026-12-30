@@ -15,6 +15,9 @@ const ECHO: Duration = Duration::from_millis(650);
 const QUIET: Duration = Duration::from_secs(300);
 /// So long a word on the way is still true: work goes faster than telling of it, and in a game it is about the move before.
 const STALE: Duration = Duration::from_secs(8);
+/// He falls silent as soon as somebody seems to speak, and goes on when that is heard to have been nobody. Should nothing be
+/// heard of it at all, after so long.
+const HELD: Duration = Duration::from_secs(8);
 /// From the last word it says to its listening: the loudspeaker is quiet by then.
 const BREATH: Duration = Duration::from_millis(180);
 
@@ -66,16 +69,33 @@ pub(super) struct Aloud {
     quiet: Option<Instant>,
     /// What is heard now began while he spoke: his own words may be in it.
     mixed: bool,
+    /// And he was in the middle of it.
+    amid: bool,
     /// That sounded like you, the last time something was heard while he spoke.
     maybe: bool,
     /// You cut him short: "stop" was said to his words, not to his work.
     cut: bool,
+    /// And what he was saying then has more to it.
+    broke_off: bool,
     /// A single word of yours as it was first understood ("Stop."): at its end it is often heard as something else.
     first: String,
     /// Since when nobody has said anything.
     since: Instant,
     /// The last thing he said was a question.
     asked_you: bool,
+    /// His own voice is taken out of what is heard: whatever is heard is you.
+    clear: bool,
+    /// He fell silent in the middle of a word then, as somebody seemed to speak.
+    held: Option<Instant>,
+    /// Who answers while nothing is at work, once he is there.
+    front: Option<chuck_runtime::front::Front>,
+    comes: Option<Receiver<chuck_runtime::front::Front>>,
+    /// He is at an answer; and what you said since then.
+    receives: bool,
+    more: Vec<String>,
+    /// When the call began, and whether that was heard.
+    began: Instant,
+    open: bool,
 }
 
 /// What comes back from the one who talks.
@@ -92,6 +112,8 @@ pub(super) struct Bar {
     pub root: gtk::Box,
     words: gtk::Label,
     state: gtk::Label,
+    /// How long you have been talking.
+    clock: gtk::Label,
     face: gtk::Button,
     stop: gtk::Button,
     pause: gtk::Button,
@@ -110,6 +132,10 @@ enum Look {
     Works,
     Speaks,
 }
+
+/// The line is open; and it is closed.
+const OPENS: &[(f64, f64)] = &[(523.3, 0.11), (784.0, 0.24)];
+const CLOSES: &[(f64, f64)] = &[(523.3, 0.11), (392.0, 0.26)];
 
 const BARS: usize = 160;
 
@@ -161,6 +187,9 @@ impl Bar {
         state.set_wrap(false);
         state.set_width_chars(13);
         row.append(&state);
+        let clock = label("0:00", &["talk-clock", "numeric", "dim-label"]);
+        clock.set_wrap(false);
+        row.append(&clock);
         let wave = gtk::DrawingArea::builder().hexpand(true).content_height(34).valign(gtk::Align::Center).build();
         wave.add_css_class("talk-wave");
         row.append(&wave);
@@ -179,7 +208,7 @@ impl Bar {
             let t = if crate::glyphs::animations_on() { t0.elapsed().as_secs_f64() } else { 0.4 };
             draw(cr, (w as f64, h as f64), a.color(), l2.get(), &v2.borrow(), t);
         });
-        Bar { root, words, state, face, stop, pause, end, wave, look, levels }
+        Bar { root, words, state, clock, face, stop, pause, end, wave, look, levels }
     }
 
     fn level(&self, l: f32) {
@@ -200,9 +229,23 @@ impl Bar {
 fn goodbye(text: &str) -> bool {
     let t: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
     let t = t.split_whitespace().filter(|w| !matches!(*w, "chuck" | "ok" | "okay" | "thanks" | "thank" | "you")).collect::<Vec<_>>().join(" ");
-    matches!(t.as_str(), "goodbye" | "good bye" | "bye" | "bye bye" | "thats all" | "that is all" | "that was all" | "thatll be all" | "thats it" | "stop listening" | "stop talking"
+    // ("okay, that's all, goodbye", "bye, see you later": nothing in it but a farewell)
+    let parting = ["thats", "that", "is", "was", "all", "it", "for", "today", "now", "good", "goodbye", "bye", "byebye", "see", "ya", "later", "soon", "talk", "to", "have", "a", "nice", "great", "day", "night", "evening", "one", "ciao", "then", "so", "well"];
+    let farewell = ["goodbye", "bye", "byebye", "ciao"];
+    let words: Vec<&str> = t.split_whitespace().collect();
+    words.iter().all(|w| parting.contains(w)) && (words.iter().any(|w| farewell.contains(w)) || t.contains("see ya") || t.contains("talk to later") || t == "see later")
+        || matches!(t.as_str(), "goodbye" | "good bye" | "bye" | "bye bye" | "thats all" | "that is all" | "that was all" | "thatll be all" | "thats it" | "stop listening" | "stop talking"
         | "end the talk" | "end the conversation" | "tschüss" | "auf wiedersehen" | "das wars" | "doviđenja" | "to je sve" | "adiós" | "eso es todo" | "au revoir" | "cest tout"
         | "arrivederci" | "tchau" | "tot ziens")
+}
+
+/// Said to his words, and not to his work: he is to be quiet, and to listen.
+fn only_quiet(text: &str) -> bool {
+    let t: String = text.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+    let t = t.split_whitespace().filter(|w| !matches!(*w, "chuck" | "ok" | "okay" | "please" | "no" | "hey" | "just" | "now" | "bro" | "man")).collect::<Vec<_>>().join(" ");
+    chuck_runtime::words::stop(text) || matches!(t.as_str(), "wait" | "wait wait" | "wait a second" | "wait a minute" | "wait a moment" | "hold on" | "hold on a second" | "hold on a minute" | "hang on" | "hang on a second"
+        | "one second" | "one moment" | "a second" | "quiet" | "be quiet" | "shut up" | "shush" | "enough" | "thats enough" | "pause" | "silence" | "warte" | "moment" | "ruhe" | "sei still" | "čekaj" | "samo malo"
+        | "tiho" | "espera" | "silencio" | "attends" | "tais toi" | "aspetta" | "zitto")
 }
 
 /// A sound that was taken for a word, and is none one would say to somebody at work ("Uh.", "Thank you.").
@@ -269,7 +312,7 @@ impl State {
         let before = if a.quiet.is_none_or(|t| t.elapsed() < 3 * ECHO) { std::mem::take(&mut a.saying) } else { String::new() };
         let from = before.char_indices().rev().nth(1500).map_or(0, |x| x.0);
         a.saying = format!("{} {}", &before[from..], chuck_voice::clean::clean(text) + " " + text);
-        (a.quiet, a.maybe, a.since) = (None, false, Instant::now());
+        (a.quiet, a.maybe, a.since, a.broke_off) = (None, false, Instant::now(), false);
         a.asked_you = text.trim_end().ends_with('?');
         self.turn(Turn::Speaking(n));
     }
@@ -283,8 +326,18 @@ impl State {
     fn hush(&mut self) {
         self.voice.stop();
         if let Some(a) = &mut self.aloud {
+            a.held = None;
+            a.broke_off = matches!(a.turn, Turn::Speaking(_));
             if matches!(a.turn, Turn::Speaking(_)) { a.quiet = Some(Instant::now()) }
             a.later.clear();
+        }
+    }
+
+    /// That was nobody: he goes on in the middle of the word he was at.
+    fn goes_on(&mut self) {
+        if self.aloud.as_mut().and_then(|a| a.held.take()).is_some() {
+            self.voice.go_on();
+            self.show_turn();
         }
     }
 
@@ -364,7 +417,8 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false, saying: String::new(), quiet: None, mixed: false, maybe: false, cut: false, first: String::new(), since: Instant::now(), asked_you: false });
+    st.aloud = Some(Aloud { turn: Turn::Opening, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false, saying: String::new(), quiet: None, mixed: false, amid: false, maybe: false, cut: false, broke_off: false, first: String::new(), since: Instant::now(), asked_you: false, clear: false, held: None, front: None, comes: Some(who_answers(&st)), receives: false, more: Vec::new(), began: Instant::now(), open: false });
+    st.ui.talk.clock.set_label("0:00");
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -381,12 +435,107 @@ pub(super) fn talk_clicked(shared: &Shared) {
     });
 }
 
+/// He is there before the first word is said to him.
+fn who_answers(st: &State) -> Receiver<chuck_runtime::front::Front> {
+    let (tx, rx) = channel();
+    let (settings, folder) = (Settings::load(), st.folder.clone());
+    let (scripted, memory) = (stands_in(st, &settings, &folder), st.memory.clone());
+    std::thread::Builder::new().name("chuck-receives".into()).spawn(move || {
+        let Some((model, cfg)) = scripted.or_else(|| setup::from_settings(&settings, &folder, None).ok().map(|s| (s.model, s.cfg))) else { return };
+        let rt = Runtime::new(model, chuck_runtime::RuntimeConfig { memory: Some(memory), ..cfg }, Events(None));
+        let _ = tx.send(chuck_runtime::front::Front::new(rt.kernel.clone(), rt.model.clone(), rt.cfg.clone()));
+    }).ok();
+    rx
+}
+
+/// Nothing is at work, and somebody says something: he answers at once, and what there is to do begins behind that. -> he does
+fn receives(shared: &Shared, said: &str) -> bool {
+    let mut st = shared.borrow_mut();
+    if !st.aloud() || st.running.is_some() || said.starts_with('/') || !st.folder.is_dir() || st.waiting.iter().any(Waits::open)
+        || st.saved.plan_first || st.plan_here().is_some() || chuck_runtime::resume::go_on(said) && st.paused_here(false).is_some() {
+        return false;
+    }
+    let mut before = st.saved.history.clone();
+    let Some(a) = &mut st.aloud else { return false };
+    if let Some(l) = before.last_mut().filter(|_| a.broke_off) { l.1.push_str("\n(They interrupted you while you were saying this.)") }
+    if a.receives {
+        a.more.push(said.to_string());
+        return true;
+    }
+    if let Some(f) = a.comes.as_ref().and_then(|c| c.try_recv().ok()) { (a.front, a.comes) = (Some(f), None) }
+    let Some(front) = a.front.clone() else { return false };
+    let (tx, rx) = channel();
+    let words = said.to_string();
+    if std::thread::Builder::new().name("chuck-front".into()).spawn(move || {
+        let t = front.receives(&words, &before, &mut |s| { let _ = tx.send(Reply::Sentence(s.to_string())); });
+        let _ = tx.send(Reply::Over(t));
+    }).is_err() {
+        return false;
+    }
+    a.receives = true;
+    let (sh, id, said) = (shared.clone(), st.saved.id.clone(), said.to_string());
+    glib::timeout_add_local(Duration::from_millis(30), move || {
+        let mut more = Vec::new();
+        let over = within(&mut sh.borrow_mut(), &id, |st| {
+            for r in rx.try_iter() {
+                match r {
+                    Reply::Sentence(s) => replies(st, &s),
+                    Reply::Over(t) => {
+                        if let Some(a) = &mut st.aloud {
+                            a.receives = false;
+                            more = std::mem::take(&mut a.more);
+                        }
+                        received(st, &sh, &said, t);
+                        return true;
+                    }
+                }
+            }
+            false
+        });
+        // (said while he was still answering: now it is its turn)
+        for m in more {
+            if !receives(&sh, &m) { start(&sh, m) }
+        }
+        if over == Some(false) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+    });
+    true
+}
+
+/// What it comes to: that was all, or it is worked on now.
+fn received(st: &mut State, shared: &Shared, said: &str, t: Option<chuck_runtime::front::Turn>) {
+    // (nobody answered: it is a job like any other)
+    let Some(t) = t else { return begin(st, shared, said.to_string(), Vec::new()) };
+    if !t.pass.is_empty() {
+        st.told = Some((t.say.clone(), format!("(Said aloud, on the phone. They were told already: “{}”. For the work it means: {})", t.say, t.pass.join(" / ")))).filter(|t| !t.0.is_empty());
+        begin(st, shared, said.to_string(), Vec::new());
+        st.told = None;
+    } else if !t.say.is_empty() {
+        st.add(Entry::User { text: said.to_string() });
+        st.add(Entry::Lead { text: t.say.clone(), model: String::new() });
+        st.saved.history.push(("user".into(), said.to_string()));
+        st.saved.history.push(("lead".into(), t.say.clone()));
+    }
+    let folder = st.folder.display().to_string();
+    for k in &t.keep {
+        let Some((ok, msg)) = st.aloud.as_ref().and_then(|a| a.front.as_ref()).map(|f| f.keeps(k, &folder)) else { continue };
+        st.say(if ok { "step" } else { "warn" }, if ok { format!("Remembered: {}", one_line(k, 160)) } else { format!("Couldn't remember that: {msg}") });
+    }
+    st.save();
+}
+
+/// One word, said while he speaks, that was heard as nothing one would say then: it was "stop". (The ear knows sentences; of half
+/// a second it makes "Starbed", "So?" or "Stuff".)
+fn nearly_stop(text: &str) -> bool {
+    let w: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(String::from).collect();
+    let [w] = &w[..] else { return false };
+    matches!(w.as_str(), "so" | "sob" | "sub" | "dab" | "top" | "stub" | "stab" | "stuff" | "stock" | "stomach" | "starbed" | "starbeam" | "starman" | "starve" | "stopped" | "stopping" | "stops")
+}
+
 /// Back to typing.
 fn end(shared: &Shared, why: &str) {
     let mut st = shared.borrow_mut();
-    if st.aloud.take().is_none() {
-        return;
-    }
+    let Some(a) = st.aloud.take() else { return };
+    if a.open { st.voice.notes(CLOSES, &chuck_voice::Prefs::from(&Settings::load())) }
     if st.heard.take().is_some() {
         st.ears.cancel();
     }
@@ -485,21 +634,22 @@ fn step(shared: &Shared) {
         }
         // ("stop", said to his words: he has stopped. The work goes on, and a second one ends that)
         let cut = shared.borrow_mut().aloud.as_mut().is_some_and(|a| std::mem::take(&mut a.cut));
-        if cut && chuck_runtime::words::stop(&text) && !shared.borrow().waiting.iter().any(Waits::open) {
+        if cut && only_quiet(&text) && !shared.borrow().waiting.iter().any(Waits::open) {
             let mut st = shared.borrow_mut();
             st.turn(Turn::Between(Instant::now()));
-            if st.running.is_some() { st.ui.talk.say("Quiet now, and still at work. Say stop once more to stop the work.", true) }
+            if st.running.is_some() { st.ui.talk.say("Quiet now, and still at work. Say stop to stop the work.", true) }
             return;
         }
-        start(shared, text);
+        if !receives(shared, &text) { start(shared, text) }
     }
     let mut st = shared.borrow_mut();
     st.keep_listening();
     let Some(a) = &st.aloud else { return };
-    let (running, cards) = (st.running.is_some(), st.waiting.iter().filter(|w| w.open()).count());
+    let (running, cards) = (st.running.is_some() || a.receives, st.waiting.iter().filter(|w| w.open()).count());
     let by_hand = st.waiting.iter().rev().find(|w| w.open()).is_some_and(|w| w.by_hand);
     let (asked, more) = (a.asked, !a.later.is_empty());
     match a.turn.clone() {
+        Turn::Speaking(_) if a.held.is_some_and(|t| t.elapsed() > HELD) => st.goes_on(),
         Turn::Speaking(n) if !st.voice.speaking(n) => {
             if let Some(a) = &mut st.aloud { (a.quiet, a.since) = (Some(Instant::now()), Instant::now()) }
             if let Some(why) = st.voice.trouble(n) {
@@ -535,7 +685,11 @@ fn step(shared: &Shared) {
             a.asked = cards;
         }
     }
+    let running = st.running.is_some();
     let b = &st.ui.talk;
+    let long = st.aloud.as_ref().map_or(0, |a| a.began.elapsed().as_secs());
+    let long = if long < 3600 { format!("{}:{:02}", long / 60, long % 60) } else { format!("{}:{:02}:{:02}", long / 3600, long / 60 % 60, long % 60) };
+    if b.clock.label() != long { b.clock.set_label(&long) }
     if b.stop.is_sensitive() != running {
         // (its place is kept: the wave doesn't jump)
         b.stop.set_sensitive(running);
@@ -556,8 +710,10 @@ fn hear(shared: &Shared) -> Option<String> {
         let asked = st.waiting.iter().any(Waits::open);
         if e == Heard::Speech {
             let him = st.may_be_him();
-            st.aloud.as_mut()?.mixed = him;
+            let a = st.aloud.as_mut()?;
+            (a.mixed, a.amid) = (him, speaks);
         }
+        let clear = st.aloud.as_ref()?.clear;
         let him = speaks || st.aloud.as_ref()?.mixed;
         let saying = if him { st.aloud.as_ref()?.saying.clone() } else { String::new() };
         // whose turn it is when that was nobody
@@ -567,11 +723,24 @@ fn hear(shared: &Shared) -> Option<String> {
         };
         match e {
             Heard::Listening => match st.aloud.as_ref()?.turn {
-                Turn::Opening => st.turn(Turn::Yours),
+                Turn::Opening => {
+                    if !std::mem::replace(&mut st.aloud.as_mut()?.open, true) {
+                        st.voice.notes(OPENS, &chuck_voice::Prefs::from(&Settings::load()));
+                    }
+                    st.turn(Turn::Yours);
+                }
                 // (that was a cough, or a door)
                 Turn::Heard => back(&mut st),
-                _ => {}
+                _ => st.goes_on(),
             },
+            Heard::Clear(is) => st.aloud.as_mut()?.clear = is,
+            // (that is no loudspeaker: he falls silent at once, as people do, and hears what it is)
+            Heard::Speech if speaks && clear => {
+                if st.voice.hold() {
+                    st.aloud.as_mut()?.held = Some(Instant::now());
+                    st.ui.talk.say("I'm listening.", true);
+                }
+            }
             // (while he speaks, a sound is him until there are words)
             Heard::Speech if him => {}
             Heard::Speech => {
@@ -585,10 +754,13 @@ fn hear(shared: &Shared) -> Option<String> {
                     let left = echo::without(&t, &saying);
                     // (twice in a row more yours than his, or a word that is only said to somebody: that is you)
                     let likely = who == Who::You || who == Who::Unsure && left.split_whitespace().count() >= 2;
-                    let you = echo::calls(&t, &saying) || who == Who::You && st.aloud.as_ref()?.maybe;
+                    let you = echo::calls(&t, &saying) || who == Who::You && (clear || st.aloud.as_ref()?.maybe) || clear && who == Who::Unsure && !a_stray_sound(&t);
                     st.aloud.as_mut()?.maybe = likely;
                     if !you {
-                        if who == Who::Himself { st.ears.forget() }
+                        if who == Who::Himself {
+                            st.ears.forget();
+                            st.goes_on();
+                        }
                         continue;
                     }
                     // he is cut short, and listens
@@ -598,7 +770,7 @@ fn hear(shared: &Shared) -> Option<String> {
                     }
                     st.turn(Turn::Heard);
                 }
-                let t = if saying.is_empty() { t } else { echo::without(&t, &saying) };
+                let t = if saying.is_empty() || clear { t } else { echo::without(&t, &saying) };
                 if let Some(a) = &mut st.aloud {
                     if t.split_whitespace().count() == 1 && a.first.is_empty() { a.first = t.clone() }
                 }
@@ -610,14 +782,20 @@ fn hear(shared: &Shared) -> Option<String> {
                 st.aloud.as_mut()?.since = Instant::now();
                 // ("Stop." is "Dab." by the time the breath after it is heard, too)
                 let t = if t.split_whitespace().count() <= 1 && chuck_runtime::words::stop(&first) { first } else { t };
+                let t = if speaks && nearly_stop(&t) { "Stop.".to_string() } else { t };
                 let mine = st.aloud.as_ref()?.turn == Turn::Heard;
-                let t = if saying.is_empty() { t } else { echo::without(&t, &saying) };
+                let t = if saying.is_empty() || clear { t } else { echo::without(&t, &saying) };
                 let (likely, asked_you) = { let a = st.aloud.as_mut()?; (std::mem::take(&mut a.maybe), a.asked_you) };
                 if him && !mine {
                     let (who, n) = (echo::who(&t, &saying), t.split_whitespace().count());
                     // (in the middle of his words it takes more than a scrap; when he has ended, a "yes" to what he asked is one)
-                    let you = echo::calls(&t, &saying) || who == Who::You && (likely || n > 3 || !speaks) || who == Who::Unsure && !speaks && n > 0 && (asked_you || n > 1);
-                    if !you { continue }
+                    let you = echo::calls(&t, &saying) || who == Who::You && (likely || clear || n > 3 || !speaks) || clear && n > 0 && !a_stray_sound(&t) && who != Who::Himself || who == Who::Unsure && !speaks && n > 0 && (asked_you || n > 1)
+                            // (begun while he spoke, and heard as something odd: "And tap passport", for his own "half past four")
+                            && (clear || !st.aloud.as_ref()?.amid);
+                    if !you {
+                        st.goes_on();
+                        continue;
+                    }
                 }
                 // (a single sound while he works is no order: somebody else's word, a cough, the film it plays)
                 let quiet = st.running.is_some() && !asked && !st.aloud.as_ref()?.asked_you;
@@ -834,13 +1012,21 @@ mod tests {
     #[test]
     fn a_goodbye_ends_it_and_a_sentence_with_one_in_it_doesnt() {
         assert!(["Goodbye.", "Okay, that's all, thanks.", "Bye, Chuck!", "Das war's."].iter().all(|t| goodbye(t)));
-        assert!(!["Say goodbye to Ana in the letter.", "That's it, the second one.", "Stop", "Thank you."].iter().any(|t| goodbye(t)));
+        assert!(["Okay, that's all goodbye.", "Bye, see you later!", "That's it for today, thanks, bye.", "Good night, bye"].iter().all(|t| goodbye(t)));
+        assert!(["Wait", "Hold on a second.", "Chuck, be quiet please", "Stop."].iter().all(|t| only_quiet(t)) && !["Wait for the build", "Hold on to that file", "What?"].iter().any(|t| only_quiet(t)));
+        assert!(!["Say goodbye to Ana in the letter.", "That is all for today, now close the window", "Is that all?", "That's it, the second one.", "Stop", "Thank you."].iter().any(|t| goodbye(t)));
     }
 
     #[test]
     fn a_cough_is_no_order_and_a_word_is() {
         assert!(["Uh.", "Mm-hmm.", "", "...", "Thank you.", "Okay."].iter().all(|t| a_stray_sound(t)));
         assert!(!["Stop.", "Wait!", "Faster.", "No, the second one.", "Try crane.", "Thank you, and now stop the recording."].iter().any(|t| a_stray_sound(t)));
+    }
+
+    #[test]
+    fn a_stop_that_was_misheard_is_one() {
+        assert!(["Starbed", "So?", "Stomach.", "Stuff"].iter().all(|t| nearly_stop(t)));
+        assert!(!["Start", "So what", "Yes", "Stop", "", "Sure."].iter().any(|t| nearly_stop(t)));
     }
 
     #[test]
