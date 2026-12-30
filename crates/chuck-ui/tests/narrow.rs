@@ -53,7 +53,13 @@ fn main() {
             if !stop || !plan.is_active() || waited < 30 {
                 return glib::ControlFlow::Continue;
             }
-        } else if !(0..=10).contains(&(widths[at - 1] - win.width())) && waited < 40 {
+        // (as long as a busy computer takes for it. One that a small screen won't let grow is seen at once)
+        } else if !(0..=10).contains(&(widths[at - 1] - win.width())) && waited < if widths[at - 1] > 1200 { 40 } else { 600 } {
+            // (GTK forgets what it was asked for when the screen's word of the size before comes late: a program that asks for
+            // one size after the other meets that, a hand at the window's edge doesn't)
+            if waited % 20 == 0 && win.default_size().0 != widths[at - 1] {
+                win.set_default_size(widths[at - 1], 700);
+            }
             return glib::ControlFlow::Continue;
         }
         // (without a window manager GTK takes the room of the shadow off; and a screen can be smaller than that)

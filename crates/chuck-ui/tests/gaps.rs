@@ -309,12 +309,19 @@ fn main() {
     let live = found.clone();
     let n = Rc::new(std::cell::Cell::new(0));
     let counted = n.clone();
-    let mut before = Vec::<String>::new();
+    let (mut before, mut drawn) = (Vec::<String>::new(), 0);
     glib::timeout_add_local(Duration::from_millis(110), move || {
         let win = gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible());
         let Some(x) = win.filter(|x| find(x.upcast_ref(), "user-bubble").is_some_and(|b| b.height() > 0)) else { return glib::ControlFlow::Continue };
         counted.set(counted.get() + 1);
-        // (one that is gone a moment later was between a change and its layout, never on the screen)
+        // (one that is gone some pictures later was between a change and its layout, never on the screen. A busy computer draws
+        // few of them)
+        let at = x.frame_clock().map_or(0, |c| c.frame_counter());
+        if at < drawn + 4 {
+            x.queue_draw();
+            return glib::ControlFlow::Continue;
+        }
+        drawn = at;
         let now = holes(&x, 1);
         for h in now.iter().filter(|h| before.contains(h)).map(|h| format!("live: {h}")) {
             if !live.borrow().contains(&h) {
