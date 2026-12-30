@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Nothing outlives Chuck when he is closed.** A command that began in the very moment he was closed could leave a program running, on a computer that was busy.
+- Four more tests no longer depend on how fast the computer is.
+
 ## 19.41.0
 
 - **The conservative personality means it.** Right-wing through and through, on the family, the state, taxes, crime, borders, free speech and all else you ask him about, and no hedging. Facts and the work stay as they are. It is still off until you switch it on.

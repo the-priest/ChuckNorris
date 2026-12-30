@@ -215,6 +215,11 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             Ok(())
         });
     }
+    // (from here until it is among those that are ended: `close` waits for that)
+    let beginning = BEGINNING.read().unwrap_or_else(|e| e.into_inner());
+    if CLOSING.load(Ordering::SeqCst) {
+        return too_late();
+    }
     let mut child = match c.spawn() {
         Ok(ch) => ch,
         Err(e) => return RunResult { exit: 127, output: format!("couldn't start: {e}"), timed_out: false,
@@ -226,12 +231,13 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         b.watch(pgid, o.password.take());
     }
     let live = Live::register(pgid);
-    // (it began while everything was being ended: before it starts anything of its own)
+    // (everything is being ended meanwhile: before it starts anything of its own. What it did start is ended right after)
     if CLOSING.load(Ordering::SeqCst) {
         live.0.signal(libc::SIGKILL);
         let _ = child.wait();
         return too_late();
     }
+    drop(beginning);
     let to: Option<Box<dyn std::io::Write + Send>> = match &tty {
         Some(t) => t.try_clone().ok().map(|f| Box::new(f) as _),
         None => child.stdin.take().map(|p| Box::new(p) as _),
@@ -667,9 +673,18 @@ pub fn end_leftovers() -> usize {
 /// Chuck is on its way out: what a thread of its would begin now, nobody would end.
 static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Held by each command from the look at that until it is known here.
+static BEGINNING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 /// The last thing before Chuck ends: nothing runs any more, and nothing begins (see [`kill_all`]).
 pub fn close() {
     CLOSING.store(true, Ordering::SeqCst);
+    // (one that is beginning right now would come too late to be ended, and what it starts in a group of its own would live on.
+    // Not for ever: a folder on a drive that is gone holds a command up, and must not hold up the end)
+    let t0 = Instant::now();
+    while matches!(BEGINNING.try_write(), Err(std::sync::TryLockError::WouldBlock)) && t0.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
     kill_all();
 }
 

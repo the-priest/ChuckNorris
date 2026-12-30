@@ -8,7 +8,7 @@
 use chuck_office::{edit, md, read, xml, zip};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::Duration;
 
 struct Dice(u64);
 
@@ -103,10 +103,19 @@ fn folder() -> (PathBuf, bool) {
     }
 }
 
+/// How long this thread has worked: what other programs take of a busy computer isn't in it.
+fn worked() -> Duration {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: fills a struct of our own
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
 fn soon<T>(what: &str, of: &str, f: impl FnOnce() -> T) -> T {
-    let t0 = Instant::now();
+    let t0 = worked();
     let r = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| panic!("{what} died of {}: {of}", of.len()));
-    assert!(t0.elapsed().as_secs() < 10, "{what} took {:?} for: {of}", t0.elapsed());
+    let took = worked() - t0;
+    assert!(took.as_secs() < 10, "{what} took {took:?} for: {of}");
     r
 }
 

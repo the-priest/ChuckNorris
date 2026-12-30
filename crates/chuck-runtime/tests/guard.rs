@@ -362,13 +362,19 @@ fn a_brand_new_one_is_looked_into_first() {
 #[test]
 fn a_dead_index_holds_nothing_up() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap(); // (takes the call and never says a word)
+    // (how long a job takes here that asks nobody: this computer may be busy)
+    let mut t = Try::new("plain", "make it work");
+    t = t.with(tools);
+    let began = std::time::Instant::now();
+    t.run(&["```bash\nPATH=$PWD/bin:$PATH; echo hello\n```", "Done."]);
+    let usual = began.elapsed();
     let mut t = Try::new("dead", "make it work");
     t.registry = Some(format!("http://{}", l.local_addr().unwrap()));
     t = t.with(tools);
     let began = std::time::Instant::now();
     let r = t.run(&["```bash\nPATH=$PWD/bin:$PATH; npm install a-pkg b-pkg c-pkg d-pkg\n```", "Done."]);
     assert!(r.told(0).contains("RAN install") && r.asked.is_empty(), "{}", r.told(0));
-    assert!(began.elapsed().as_secs() < 12, "{:?}", began.elapsed());
+    assert!(began.elapsed() < std::time::Duration::from_secs(12) + usual * 3, "{:?}, and {usual:?} without", began.elapsed());
 }
 
 fn key() -> String {

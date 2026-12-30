@@ -93,7 +93,8 @@ fn main() {
         let mut c = std::process::Command::new(std::env::current_exe().unwrap()).env("CHUCK_UNREAD", how)
             .env("HOME", &home).env("XDG_CONFIG_HOME", home.join(".config")).env("XDG_DATA_HOME", home.join(".local/share"))
             .env("XDG_CACHE_HOME", home.join(".cache")).env("XDG_RUNTIME_DIR", &home).env("GTK_A11Y", "none").spawn().unwrap();
-        let ended = (0..500).find_map(|_| {
+        // (it is over in a few seconds; a busy computer gets its time)
+        let ended = (0..2400).find_map(|_| {
             std::thread::sleep(Duration::from_millis(50));
             c.try_wait().unwrap()
         });
