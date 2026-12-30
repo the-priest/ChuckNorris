@@ -12,11 +12,11 @@
 //! folder's sandbox when it has one (some servers run project code:
 //! rust-analyzer builds proc macros), ended with the app.
 
+use chuck_win::names::Real;
 use crate::syntax::{self, Def, Ref};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -102,10 +102,7 @@ fn runs(argv0: &str) -> Option<PathBuf> {
 
 /// Where a program is, if it is installed.
 pub(crate) fn on_path(cmd: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(cmd)).find(|p| {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).flat_map(|d| chuck_win::names::programs(&d, cmd)).find(|p| chuck_win::names::starts(p))
 }
 
 /// typescript-language-server needs a TypeScript: the project's, else the
@@ -115,7 +112,7 @@ fn ts_options(root: &Path) -> Option<Value> {
         return Some(json!({}));
     }
     for cand in ["tsserver", "tsc"] {
-        if let Some(p) = on_path(cand).and_then(|p| p.canonicalize().ok()) {
+        if let Some(p) = on_path(cand).and_then(|p| p.real().ok()) {
             let lib = p.parent()?.parent()?.join("lib/tsserver.js");
             if lib.is_file() {
                 return Some(json!({"tsserver": {"path": lib}}));
@@ -150,7 +147,7 @@ pub fn server_for(lang: &str, root: &Path) -> Option<Vec<String>> {
 }
 
 pub fn uri(p: &Path) -> String {
-    let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let p = p.real().unwrap_or_else(|_| p.to_path_buf());
     let mut out = String::from("file://");
     for b in p.to_string_lossy().bytes() {
         match b {
@@ -265,7 +262,7 @@ fn on_disk(root: &Path, lang: &str) -> HashMap<PathBuf, Stamp> {
 
 impl Client {
     pub fn start(argv: Vec<String>, root: &Path, lang: &'static str, wrap: Option<&Wrap>) -> Result<Client, LspError> {
-        let root = root.canonicalize().map_err(|e| LspError(e.to_string()))?;
+        let root = root.real().map_err(|e| LspError(e.to_string()))?;
         let name = Path::new(&argv[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let argv = match wrap {
             Some(w) => w(argv).ok_or_else(|| LspError("this folder's access needs bubblewrap to run a language server".into()))?,
@@ -281,13 +278,7 @@ impl Client {
             let mut c = Command::new(&argv[0]);
             chuck_tools::tag(&mut c);
             c.args(&argv[1..]).current_dir(&r2).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-            unsafe {
-                c.pre_exec(|| {
-                    libc::setsid();
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                    Ok(())
-                });
-            }
+            chuck_tools::helper(&mut c);
             match c.spawn() {
                 Ok(mut child) => {
                     let _ = tx.send(Ok((child.stdin.take(), child.stdout.take(), child.id() as i32)));
@@ -387,7 +378,7 @@ impl Client {
     /// didOpen, or didChange when the file changed on disk since the server
     /// last saw it, or didClose when it's gone.
     pub fn open(&self, path: &Path) {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let path = path.real().unwrap_or_else(|_| path.to_path_buf());
         let mut opened = self.opened.lock().unwrap();
         let (text, stamp) = match (std::fs::read(&path), path.metadata()) {
             (Ok(b), Ok(m)) => (String::from_utf8_lossy(&b).into_owned(), stamp(&m)),
@@ -438,7 +429,7 @@ impl Client {
 
     fn kill(&self) {
         self.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
-        self.guard.signal(libc::SIGKILL);
+        self.guard.end();
         self.dead.store(true, Ordering::SeqCst);
     }
 
@@ -526,7 +517,7 @@ impl Manager {
     /// A running server, or None: none installed, or it failed to start
     /// (then the syntax and text fallbacks answer, and `failed` says why).
     pub fn client(&self, root: &Path, lang: &'static str) -> Option<Arc<Client>> {
-        let key = (root.canonicalize().ok()?, lang);
+        let key = (root.real().ok()?, lang);
         let mut cs = self.clients.lock().unwrap();
         if let Some(c) = cs.get(&key).filter(|c| c.alive()) {
             *c.used.lock().unwrap() = Instant::now();
@@ -937,7 +928,7 @@ mod tests {
         assert_eq!(name_col("x = saver + save", "save", 0), Some(12));
         assert_eq!(name_col("nothing", "save", 0), None);
         assert_eq!(lang_of("src/a.TSX"), Some("typescript"));
-        assert_eq!(path_of(&uri(Path::new("/tmp"))), Path::new("/tmp").canonicalize().unwrap());
+        assert_eq!(path_of(&uri(Path::new("/tmp"))), Path::new("/tmp").real().unwrap());
         assert_eq!(path_of("file:///a%20b/c%C3%A9.py"), PathBuf::from("/a b/cé.py"));
     }
 }

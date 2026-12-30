@@ -3,6 +3,7 @@
 //! agent's edits) is a diff against it. Links are copied as links, never
 //! followed; pipes, sockets and devices are left out.
 
+use chuck_win::names::Real;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -224,7 +225,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn take(source: &Path, dir: &Path) -> Result<Snapshot, CowError> {
-        let source = source.canonicalize().map_err(|e| CowError::Io(format!("no such folder {}: {e}", source.display())))?;
+        let source = source.real().map_err(|e| CowError::Io(format!("no such folder {}: {e}", source.display())))?;
         if dir.exists() {
             let _ = fs::remove_dir_all(dir);
         }

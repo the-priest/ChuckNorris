@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Word, Excel, PowerPoint and PDF: read, written and changed without any of them installed"
 
 [dependencies]
+chuck-win = { version = "19.42.3", path = "../chuck-win" }
 regex = "1.13.1"
 base64 = "0.23"
 flate2 = "1.1"
@@ -16,6 +17,3 @@ md-5 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
-
-[target.'cfg(windows)'.dependencies]
-chuck-win = { version = "19.42.3", path = "../chuck-win" }

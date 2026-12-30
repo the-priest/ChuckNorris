@@ -3,6 +3,7 @@
 #![allow(clippy::type_complexity)]
 
 #[macro_use]
+use chuck_win::names::Real;
 mod out;
 mod connect;
 mod cost;
@@ -485,9 +486,9 @@ fn thrifty() {
 
 /// `chuck open FILE… | DIR`, `chuck .`: Chuck where they are, with the files in the message box.
 fn open(args: &[String]) -> i32 {
-    let all: Vec<PathBuf> = args.iter().map(|a| Path::new(a).canonicalize().unwrap_or_else(|_| fail(&format!("there is no {a}")))).collect();
+    let all: Vec<PathBuf> = args.iter().map(|a| Path::new(a).real().unwrap_or_else(|_| fail(&format!("there is no {a}")))).collect();
     let home = home();
-    let (folder, files) = if all.is_empty() { (None, vec![]) } else { let o = chuck_tools::named::opened(&all, &home.canonicalize().unwrap_or(home)); (Some(o.0), o.1) };
+    let (folder, files) = if all.is_empty() { (None, vec![]) } else { let o = chuck_tools::named::opened(&all, &home.real().unwrap_or(home)); (Some(o.0), o.1) };
     #[cfg(feature = "window")]
     if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
         return chuck_ui::run(chuck_ui::Options { folder, files, ..chuck_ui::Options::default() });
@@ -545,7 +546,7 @@ fn main() {
         Some("access") => {
             let dir = args.iter().position(|a| a == "-C" || a == "--dir").map(|i| {
                 let d = PathBuf::from(args.get(i + 1).unwrap_or_else(|| fail("-C needs a folder")));
-                d.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", d.display())))
+                d.real().unwrap_or_else(|e| fail(&format!("{}: {e}", d.display())))
             });
             connect::access_cmd(word(1).filter(|w| !w.starts_with('-')), word(2).filter(|w| !w.starts_with('-') && word(1) == Some("mail")), dir.as_deref());
             0

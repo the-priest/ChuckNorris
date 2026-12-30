@@ -1,3 +1,4 @@
+use chuck_win::names::Real;
 use super::*;
 use std::fs;
 
@@ -8,7 +9,7 @@ impl Dir {
         let d = std::env::temp_dir().join(format!("chuck-skills-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        Dir(d.canonicalize().unwrap())
+        Dir(d.real().unwrap())
     }
 
     fn put(&self, p: &str, t: &str) -> PathBuf {

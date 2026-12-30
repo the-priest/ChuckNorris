@@ -9,6 +9,7 @@
 //!   * the user's other agents: `~/.agents/skills`, `~/.claude/skills`,
 //!   * Chuck itself.
 
+use chuck_win::names::Real;
 mod fit;
 pub mod front;
 pub mod get;
@@ -253,7 +254,7 @@ impl Skill {
         let Some(h) = self.home() else {
             return self.built(file).map(String::from).ok_or_else(there);
         };
-        let (Ok(h), Ok(p)) = (h.canonicalize(), h.join(file).canonicalize()) else { return Err(there()) };
+        let (Ok(h), Ok(p)) = (h.real(), h.join(file).real()) else { return Err(there()) };
         if !p.starts_with(&h) {
             return Err(format!("`{file}` isn't one of {}'s files", self.name));
         }
@@ -355,7 +356,7 @@ impl Shelf {
         found.sort();
         for f in found {
             // (a project's are its own files: a link out of it would hand over someone's private ones)
-            let inside = from != From::Project || root.and_then(|r| r.canonicalize().ok()).zip(f.canonicalize().ok()).is_some_and(|(r, f)| f.starts_with(r));
+            let inside = from != From::Project || root.and_then(|r| r.real().ok()).zip(f.real().ok()).is_some_and(|(r, f)| f.starts_with(r));
             let name = match f.file_name().map(|n| n.to_string_lossy()) {
                 Some(n) if n.eq_ignore_ascii_case("SKILL.md") => f.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned(),
                 Some(n) => n.trim_end_matches(".md").to_string(),

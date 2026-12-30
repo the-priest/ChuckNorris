@@ -416,6 +416,7 @@ fn guarded(says: Papers, refresh: bool) -> Guard {
 
 #[test]
 fn the_user_signs_in_in_the_browser_and_stays_signed_in() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let d = tmp("sign");
     let (at, seen, pass) = guarded(|_| {}, true);
@@ -436,6 +437,7 @@ fn the_user_signs_in_in_the_browser_and_stays_signed_in() {
     assert_eq!(s.call("who", json!({}), T).unwrap().text, "you");
     assert!(page.lock().unwrap().contains("You're signed in"));
     let logins = d.join("mcp-logins.json");
+    #[cfg(unix)]
     assert_eq!(std::fs::metadata(&logins).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(m.status()[0].signed_in && m.status()[0].state == State::Running);
     // what may not be done with it is said, and asked for the next time

@@ -2,6 +2,7 @@
 //! failure: who holds the port, where the program is after all, who has
 //! committed here so far. Facts only; what to do is the agent's to decide.
 
+use chuck_win::names::Real;
 use regex::Regex;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -95,7 +96,7 @@ fn port(cmd: &str, said: &str, dir: &Path) -> Option<String> {
     let Some(p) = ports(said).last().or(ports(cmd).last()).copied() else {
         // it doesn't say which: those started from here before are the likely ones (the browser Chuck looks with
         // isn't, nor is adb's own server)
-        let here = dir.canonicalize().ok()?;
+        let here = dir.real().ok()?;
         let browser = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.contains("chrom") || c.trim() == "adb");
         let held: Vec<String> = all.into_iter().filter_map(|(port, pid)| Some((port, pid?)))
             .filter(|(_, pid)| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|d| d == here) && !browser(*pid))

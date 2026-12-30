@@ -1,6 +1,7 @@
 //! Files that are never half written, never lost to another Chuck writing at
 //! the same moment, and never thrown away because they couldn't be read.
 
+use chuck_win::names::Real;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -44,7 +45,7 @@ pub fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 fn whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
-    let real = if path.is_symlink() { path.canonicalize().unwrap_or_else(|_| path.to_path_buf()) } else { path.to_path_buf() };
+    let real = if path.is_symlink() { path.real().unwrap_or_else(|_| path.to_path_buf()) } else { path.to_path_buf() };
     if let Some(d) = real.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -76,7 +77,12 @@ pub fn set_aside(path: &Path) -> Option<PathBuf> {
 }
 
 /// Something in Chuck's own folder that isn't a file, but a pipe or the like, would have it wait for ever: out of the way.
-/// (First thing in `main`.)
+/// (First thing in `main`.) Windows has no such things in folders.
+#[cfg(windows)]
+pub fn only_files() {}
+
+/// Something in Chuck's own folder that isn't a file is moved out of the way.
+#[cfg(unix)]
 pub fn only_files() {
     use std::os::unix::fs::FileTypeExt;
     for e in std::fs::read_dir(crate::settings::config_dir()).into_iter().flatten().flatten() {
@@ -199,7 +205,7 @@ mod tests {
         // a link into somebody's dotfiles stays one
         std::fs::create_dir_all(d.join("dots")).unwrap();
         std::fs::write(d.join("dots/s.json"), "{}").unwrap();
-        std::os::unix::fs::symlink(d.join("dots/s.json"), d.join("s.json")).unwrap();
+        chuck_win::names::symlink(d.join("dots/s.json"), d.join("s.json")).unwrap();
         write_whole(&d.join("s.json"), b"[7]").unwrap();
         assert!(d.join("s.json").is_symlink() && std::fs::read(d.join("dots/s.json")).unwrap() == b"[7]");
         let _ = std::fs::remove_dir_all(d);

@@ -440,10 +440,12 @@ mod tests {
 
     #[test]
     fn one_server_is_changed_and_the_rest_stays() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         let d = dir("edit");
         let p = d.join("mcp.json");
         put(&p, "gh", &typed("TOKEN=abc npx -y '@x/server github' --all").unwrap()).unwrap();
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600, "there may be keys in it");
         let c = load_config(&p).unwrap();
         assert_eq!((c["gh"].what().as_str(), c["gh"].env["TOKEN"].as_str()), ("npx -y '@x/server github' --all", "abc"));

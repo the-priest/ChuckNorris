@@ -96,6 +96,8 @@ $(ls -d \"$HOME\"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1); do 
 mod tests {
     use super::*;
 
+    // (nvm for Windows and the like put themselves into the PATH, which has other signs there)
+    #[cfg(unix)]
     #[test]
     fn what_a_terminal_would_find_is_found() {
         let h = std::env::temp_dir().join(format!("chuck-path-{}", std::process::id()));

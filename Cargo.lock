@@ -189,6 +189,7 @@ dependencies = [
  "chuck-tools",
  "chuck-ui",
  "chuck-voice",
+ "chuck-win",
  "libc",
  "regex",
  "serde_json",
@@ -200,6 +201,7 @@ name = "chuck-code"
 version = "19.42.3"
 dependencies = [
  "chuck-tools",
+ "chuck-win",
  "fancy-regex",
  "libc",
  "regex",
@@ -222,6 +224,7 @@ dependencies = [
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",
+ "chuck-win",
  "libc",
  "regex",
  "serde_json",
@@ -237,6 +240,7 @@ dependencies = [
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",
+ "chuck-win",
  "libc",
  "png",
  "regex",
@@ -251,6 +255,7 @@ version = "19.42.3"
 dependencies = [
  "base64",
  "chuck-web",
+ "chuck-win",
  "encoding_rs",
  "jiff",
  "libc",
@@ -266,6 +271,7 @@ dependencies = [
  "chuck-model",
  "chuck-store",
  "chuck-tools",
+ "chuck-win",
  "libc",
  "regex",
  "serde_json",
@@ -320,6 +326,7 @@ dependencies = [
  "chuck-tools",
  "chuck-voice",
  "chuck-web",
+ "chuck-win",
  "flate2",
  "libc",
  "regex",
@@ -335,6 +342,7 @@ name = "chuck-sandbox"
 version = "19.42.3"
 dependencies = [
  "chuck-tools",
+ "chuck-win",
  "fancy-regex",
  "regex",
  "serde_json",
@@ -345,6 +353,7 @@ dependencies = [
 name = "chuck-store"
 version = "19.42.3"
 dependencies = [
+ "chuck-win",
  "fancy-regex",
  "hex",
  "libc",
@@ -389,6 +398,7 @@ dependencies = [
  "chuck-tools",
  "chuck-voice",
  "chuck-web",
+ "chuck-win",
  "gtk4",
  "libadwaita",
  "libc",
@@ -405,6 +415,7 @@ dependencies = [
  "chuck-model",
  "chuck-store",
  "chuck-tools",
+ "chuck-win",
  "fancy-regex",
  "libc",
  "serde_json",
@@ -419,6 +430,7 @@ dependencies = [
  "base64",
  "chuck-model",
  "chuck-tools",
+ "chuck-win",
  "encoding_rs",
  "libc",
  "png",

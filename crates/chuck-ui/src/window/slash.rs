@@ -1,5 +1,6 @@
 //! What a message that starts with a slash does.
 
+use chuck_win::names::Real;
 use super::*;
 use chuck_core::escapes::{code, plain};
 use chuck_runtime::account;
@@ -67,7 +68,7 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
     let card = |kind: &str, class: &str, text: String| Entry::Card { kind: kind.into(), class: class.into(), text, opens: vec![] };
     match cmd {
         "/folder" | "/open" if !arg.is_empty() => {
-            let Some(to) = chuck_sandbox::resolve(arg, &st.folder).filter(|p| p.is_dir()).and_then(|p| p.canonicalize().ok()) else {
+            let Some(to) = chuck_sandbox::resolve(arg, &st.folder).filter(|p| p.is_dir()).and_then(|p| p.real().ok()) else {
                 st.add(card("No such folder", "gap-card", format!("There is no folder {}.", code(arg))));
                 return Slash::Done;
             };

@@ -1,6 +1,7 @@
 //! Carrying out one reply: every block, in order, through the capability
 //! guard and the Done gate, with its evidence recorded.
 
+use chuck_win::names::Real;
 pub use crate::command::{Approve, AskSecret, Grant, Grants, Need};
 use crate::events::{Event, Events};
 use chuck_core::{tool_cap, AgentId, CriterionId, DoneGate, EvidenceKind, Kernel, Role, Unmet};
@@ -303,13 +304,13 @@ pub fn split_for(arg: &str) -> (String, Vec<CriterionId>) {
 pub fn as_checked(cmd: &str, root: &Path) -> String {
     static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let rx = RX.get_or_init(|| regex::Regex::new(r#"^\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:&&|;)\s*"#).unwrap());
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = root.real().unwrap_or_else(|_| root.to_path_buf());
     let mut c = cmd.trim().to_string();
     while let Some(m) = rx.captures(&c) {
         let dir = m.get(1).or(m.get(2)).or(m.get(3)).map_or("", |d| d.as_str());
         let p = Path::new(dir);
         let p = if p.is_absolute() { p.to_path_buf() } else { root.join(p) };
-        if p.canonicalize().unwrap_or(p) != root {
+        if p.real().unwrap_or(p) != root {
             break;
         }
         let end = m.get(0).unwrap().end();
@@ -499,7 +500,7 @@ impl<'a> Exec<'a> {
     /// Err: refused (said why).
     fn tool_outside(&self, raw: &str, what: &str, res: &mut StepResult) -> Result<Option<PathBuf>, String> {
         let Some(abs) = chuck_sandbox::resolve(raw, self.root) else { return Ok(None) };
-        let root = self.root.canonicalize().unwrap_or_else(|_| self.root.to_path_buf());
+        let root = self.root.real().unwrap_or_else(|_| self.root.to_path_buf());
         if abs.starts_with(&root) {
             return Ok(None);
         }

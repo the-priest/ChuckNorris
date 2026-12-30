@@ -1,6 +1,7 @@
 //! The three choices under your thumb: where Chuck works, what it may do
 //! without asking, and which model thinks.
 
+use chuck_win::names::Real;
 use super::*;
 use chuck_runtime::account;
 use chuck_runtime::setup::Thinking;
@@ -217,7 +218,7 @@ pub(super) fn pick_folder(shared: &Shared) {
     let dialog = gtk::FileDialog::builder().title("Work in this folder").modal(true).build();
     let (sh, win) = (shared.clone(), shared.borrow().ui.window.clone());
     dialog.select_folder(Some(&win), gtk::gio::Cancellable::NONE, move |r| {
-        if let Some(p) = r.ok().and_then(|f| f.path()).and_then(|p| p.canonicalize().ok()) {
+        if let Some(p) = r.ok().and_then(|f| f.path()).and_then(|p| p.real().ok()) {
             later(&sh, move |st, sh| st.work_in(p, sh));
         }
     });

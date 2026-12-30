@@ -31,12 +31,17 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+/// (Windows puts them in one of three folders and tells no `PATH` of it. Edge is there on every one.)
+#[cfg(windows)]
+fn installed(what: &[&str]) -> Option<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).flat_map(|d| what.iter().map(move |w| Path::new(&d).join(w))).find(|p| p.is_file())
+}
 
 const BRAVE: &[&str] = &["brave", "brave-browser", "brave-browser-stable", "brave-browser-beta", "/opt/brave-bin/brave",
     "/opt/brave.com/brave/brave", "/usr/lib/brave-bin/brave", "/snap/bin/brave",
@@ -57,17 +62,24 @@ fn expand(p: &str) -> PathBuf {
 }
 
 fn executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    chuck_win::names::starts(p)
 }
 
 fn first(names: &[&str]) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(p) = installed(match names.first() {
+        Some(&"brave") => &["BraveSoftware/Brave-Browser/Application/brave.exe"],
+        Some(&"chromium") => &["Chromium/Application/chrome.exe"],
+        _ => &["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "Vivaldi/Application/vivaldi.exe"],
+    }) {
+        return Some(p);
+    }
     names.iter().find_map(|n| {
         let p = expand(n);
         if n.contains('/') {
             return executable(&p).then_some(p);
         }
-        std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(n)).find(|p| executable(p))
+        std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| chuck_win::names::programs(&d, n)).find(|p| executable(p))
     })
 }
 
@@ -542,9 +554,7 @@ struct Browser {
 
 impl Drop for Browser {
     fn drop(&mut self) {
-        unsafe {
-            libc::killpg(self.child.id() as i32, libc::SIGKILL);
-        }
+        chuck_tools::end_all_of(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
         if self.kept.is_none() {
@@ -555,12 +565,18 @@ impl Drop for Browser {
 
 /// The kept profile, for one browser at a time (None: another job has it).
 fn hold(dir: &Path) -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
     std::fs::create_dir_all(dir).ok()?;
+    #[cfg(unix)]
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     let f = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join("chuck.lock")).ok()?;
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    #[cfg(windows)]
+    let ours = chuck_win::fs::hold(&f);
+    // SAFETY: a file that is open
+    #[cfg(unix)]
+    let ours = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    if !ours {
         return None;
     }
     // a browser that was killed leaves its own lock behind
@@ -599,6 +615,7 @@ fn launch(exe: &Path, o: &Options, startup: Duration) -> Result<(Browser, String
         Some(Proxy::Url(u)) => args.push(format!("--proxy-server={u}")),
         _ => {}
     }
+    #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
         args.push("--no-sandbox".into()); // Chromium refuses to run as root otherwise
     }
@@ -612,13 +629,7 @@ fn launch(exe: &Path, o: &Options, startup: Duration) -> Result<(Browser, String
         c.env("TMPDIR", d);
     }
     c.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    unsafe {
-        c.pre_exec(|| {
-            libc::setsid();
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    chuck_tools::helper(&mut c);
     let mut child = c.spawn().map_err(|e| {
         if kept.is_none() {
             let _ = std::fs::remove_dir_all(&profile);

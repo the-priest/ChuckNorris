@@ -5,6 +5,7 @@
 //! `chuck_store::kept`). What only shows while it runs (a loop's variable) is
 //! not seen here; for deleting, Chuck's own `rm` sees it.
 
+use chuck_win::names::Real;
 use chuck_store::kept::How;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,7 +42,7 @@ pub fn takes(cmd: &str, cwd: &Path) -> Vec<(PathBuf, How)> {
     }
     sh.command(&words);
     // (written over is what a link leads to: that counts by its own name, and the link by its own)
-    let own = |p: PathBuf, h| if h == How::Changed && p.is_symlink() { p.canonicalize().unwrap_or(p) } else { p.components().collect() };
+    let own = |p: PathBuf, h| if h == How::Changed && p.is_symlink() { p.real().unwrap_or(p) } else { p.components().collect() };
     let mut out: Vec<(PathBuf, How)> = Vec::new();
     let mut seen: HashMap<PathBuf, usize> = HashMap::new();
     for (p, how) in sh.out.into_iter().map(|(p, h)| (own(p, h), h)) {
@@ -396,7 +397,7 @@ mod tests {
         assert!(std::process::Command::new("tar").arg("-C").arg(d.join("new")).arg("-cf").arg(d.join("new.tar")).arg(".").status().unwrap().success());
         std::os::unix::fs::symlink("a.txt", d.join("link")).unwrap();
         std::fs::write(d.join("fix.patch"), "--- a/b/a.txt\t2026-01-01\n+++ b/b/a.txt\t2026-01-01\n@@ -1 +1 @@\n-b/a.txt\n+x\n--- /dev/null\n+++ b/b/new one\n@@ -0,0 +1 @@\n+x\n").unwrap();
-        let d = d.canonicalize().unwrap();
+        let d = d.real().unwrap();
         let of = |cmd: &str| { let mut v: Vec<String> = takes(cmd, &d).into_iter().map(|(p, h)| format!("{}{}", if h == How::Gone { "-" } else { "~" }, p.strip_prefix(&d).unwrap_or(&p).display())).collect(); v.sort(); v.join(" ") };
         let mut wrong = Vec::new();
         for (cmd, what) in [

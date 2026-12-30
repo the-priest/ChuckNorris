@@ -3,6 +3,7 @@
 //! is room for that in it, and this writes it in. What comes out is one program like any other: it starts by its own
 //! name, finds itself, and what it starts knows nothing of its libraries.
 
+use chuck_win::names::Real;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -50,7 +51,7 @@ fn write_in(bytes: &mut [u8], mark: &[u8], what: &[u8]) -> Result<usize, String>
 }
 
 fn settle(program: &Path, lib: &Path, out: &Path) -> Result<(), String> {
-    let lib = lib.canonicalize().map_err(|e| format!("{}: {e}", lib.display()))?;
+    let lib = lib.real().map_err(|e| format!("{}: {e}", lib.display()))?;
     // (a `:` parts one folder from the next in there, and `$` begins a word)
     if lib.as_os_str().as_bytes().iter().any(|b| b":;$\n\"\\".contains(b)) {
         return Err(format!("no program can be told of libraries in {}", lib.display()));

@@ -10,12 +10,12 @@ use windows_sys::Win32::Storage::FileSystem;
 pub trait PermissionsExt {
     fn mode(&self) -> u32;
     fn set_mode(&mut self, mode: u32);
-    fn from_mode(mode: u32) -> Permissions;
+    fn from_mode(mode: u32) -> Self;
 }
 
 impl PermissionsExt for Permissions {
     fn mode(&self) -> u32 {
-        if self.readonly() { 0o555 } else { 0o755 }
+        if self.readonly() { 0o444 } else { 0o644 }
     }
 
     fn set_mode(&mut self, mode: u32) {
@@ -61,7 +61,7 @@ pub trait MetadataExt {
 impl MetadataExt for Metadata {
     fn mode(&self) -> u32 {
         let kind = if self.is_symlink() { 0o120_000 } else if self.is_dir() { 0o040_000 } else { 0o100_000 };
-        kind | self.permissions().mode()
+        kind | self.permissions().mode() | if self.is_dir() { 0o111 } else { 0 }
     }
 
     fn size(&self) -> u64 {
@@ -120,6 +120,11 @@ pub fn symlink(to: impl AsRef<Path>, at: impl AsRef<Path>) -> Result<()> {
     if dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }
 }
 
+/// Holds it for this program alone, for as long as it is open. -> not if another has it
+pub fn hold(f: &File) -> bool {
+    f.try_lock().is_ok()
+}
+
 /// Which file it is: the disk, and its number there. Two names with the same are one file.
 pub fn id(f: &File) -> Option<(u64, u64)> {
     // SAFETY: the handle is open for as long as `f` is, and it fills a value of our own
@@ -134,6 +139,38 @@ pub fn id(f: &File) -> Option<(u64, u64)> {
 pub fn id_of(p: &Path) -> Option<(u64, u64)> {
     use std::os::windows::fs::OpenOptionsExt;
     id(&OpenOptions::new().access_mode(0).custom_flags(FileSystem::FILE_FLAG_BACKUP_SEMANTICS | FileSystem::FILE_FLAG_OPEN_REPARSE_POINT).open(p).ok()?)
+}
+
+/// How many names it has.
+pub fn links(p: &Path) -> Option<u64> {
+    let f = File::open(p).ok()?;
+    // SAFETY: as in `id`
+    unsafe {
+        let mut i: FileSystem::BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        (FileSystem::GetFileInformationByHandle(f.as_raw_handle(), &mut i) != 0).then(|| u64::from(i.nNumberOfLinks))
+    }
+}
+
+/// A second name for the same files, in folders of their own; or, not `linked`, a second copy of all of it, its dates with it.
+/// It isn't there before. -> done, whole
+pub fn twice(from: &Path, to: &Path, linked: bool) -> Result<()> {
+    let m = from.symlink_metadata()?;
+    if m.is_symlink() {
+        return symlink(std::fs::read_link(from)?, to);
+    }
+    if m.is_file() {
+        if linked {
+            return std::fs::hard_link(from, to);
+        }
+        std::fs::copy(from, to)?;
+        return set_mtime(to, m.modified()?);
+    }
+    std::fs::create_dir(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        twice(&e.path(), &to.join(e.file_name()), linked)?;
+    }
+    set_mtime(to, m.modified()?)
 }
 
 /// When it was written last becomes `t`.

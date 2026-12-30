@@ -4,9 +4,15 @@ use std::ffi::{OsStr, OsString};
 
 pub trait OsStrExt {
     fn as_bytes(&self) -> &[u8];
+    /// (Bytes that are no text are no name here: they lead nowhere.)
+    fn from_bytes(b: &[u8]) -> &OsStr;
 }
 
 impl OsStrExt for OsStr {
+    fn from_bytes(b: &[u8]) -> &OsStr {
+        OsStr::new(std::str::from_utf8(b).unwrap_or("\u{fffd}"))
+    }
+
     fn as_bytes(&self) -> &[u8] {
         self.as_encoded_bytes()
     }

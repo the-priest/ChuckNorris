@@ -4,7 +4,6 @@ use crate::{Ear, Spec};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::channel;
@@ -22,14 +21,11 @@ pub struct Pipe {
 
 /// `cmd` on PATH (or as a path).
 pub fn which(cmd: &str) -> Option<PathBuf> {
-    if cmd.contains('/') {
+    if cmd.contains('/') || cfg!(windows) && cmd.contains('\\') {
         let p = PathBuf::from(cmd);
         return p.is_file().then_some(p);
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(cmd)).find(|p| {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+    std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| chuck_win::names::programs(&d, cmd)).find(|p| chuck_win::names::starts(p))
 }
 
 fn send(stdin: &Mutex<Option<ChildStdin>>, msg: &Value) -> Result<(), String> {
@@ -84,14 +80,7 @@ impl Pipe {
             if let Some(d) = &cwd {
                 c.current_dir(d);
             }
-            // SAFETY: only calls that may be made between fork and exec
-            unsafe {
-                c.pre_exec(|| {
-                    libc::setsid();
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                    Ok(())
-                });
-            }
+            chuck_tools::helper(&mut c);
             let mut child = match c.spawn() {
                 Ok(ch) => ch,
                 Err(e) => {
@@ -163,6 +152,6 @@ impl Pipe {
         }
         self.guard.signal(libc::SIGTERM);
         std::thread::sleep(Duration::from_millis(50));
-        self.guard.signal(libc::SIGKILL);
+        self.guard.end();
     }
 }

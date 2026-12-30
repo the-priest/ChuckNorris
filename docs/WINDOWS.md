@@ -13,9 +13,9 @@ others, and no Linux and no Mac ever gets it. (The other way round as well: this
 |:--|:--|
 | What Windows does another way (files, programs, memory, clocks): `crates/chuck-win` | made |
 | The core, the connection to the AI, documents (`chuck-core`, `chuck-model`, `chuck-office`) | builds |
-| Running commands, searching, changing files (`chuck-tools`) | builds, being tested |
-| Undo and memory, the web, the browser and mail | next |
-| Code, skills, schedules, the work itself | to do |
+| Running commands, searching, changing files (`chuck-tools`) | works, with a few loose ends |
+| Undo and memory, the web and the browser, code, mail, tool servers | builds, being tested |
+| Schedules, the voice, other devices, the work itself | next |
 | His window | to do |
 | Seeing the screen, mouse and keyboard | to do |
 | Hearing and speaking | to do |

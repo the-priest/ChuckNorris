@@ -7,6 +7,9 @@
 //! latest entries.
 
 use std::io::Write;
+#[cfg(windows)]
+use chuck_win::fs::OpenOptionsExt;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -88,7 +91,9 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].1, "panic in thread main");
         assert_eq!(r[0].2, "index out of bounds at src/x.rs:3");
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(super::log_path()).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&d);
     }

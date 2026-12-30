@@ -5,6 +5,7 @@
 //! for your yes; the jail hides the rest of your home either way, so a path
 //! this misses is still out of reach.
 
+use chuck_win::names::Real;
 use crate::jail::{home, CACHE_DIRS, TOOLCHAIN_DIRS};
 use std::path::{Component, Path, PathBuf};
 
@@ -160,7 +161,7 @@ pub fn without_data_heredocs(cmd: &str) -> String {
 /// The paths outside `root` that `cmd` names (each once), resolved against
 /// `root`. Empty: it stays in the folder.
 pub fn outside_paths(cmd: &str, root: &Path) -> Vec<PathBuf> {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = root.real().unwrap_or_else(|_| root.to_path_buf());
     let h = home();
     let mut out: Vec<PathBuf> = Vec::new();
     // (`cd build && cmake ..`: that is the folder again. Not where it only goes there for a moment: `(cd a; x); ls ..`)
@@ -268,7 +269,7 @@ pub fn resolve(raw: &str, root: &Path) -> Option<PathBuf> {
 /// Somewhere any command may look without asking (the system, temporary
 /// files, toolchains), or inside `root`.
 pub fn free_to_reach(p: &Path, root: &Path) -> bool {
-    allowed(p, &root.canonicalize().unwrap_or_else(|_| root.to_path_buf()), &home())
+    allowed(p, &root.real().unwrap_or_else(|_| root.to_path_buf()), &home())
 }
 
 /// What to make writable in the jail so `p` can be used: the folder it's in
@@ -309,7 +310,7 @@ mod tests {
         // under home: /tmp is fine to name, so a root there would hide what this checks
         let root = home().join(format!("chuck-outside-test-{}/proj", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = root.real().unwrap();
         let h = home();
         let r = root.display().to_string();
         // inside, the system, temporary files, toolchains: nothing to ask

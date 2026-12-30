@@ -2,6 +2,7 @@
 //! one model) answers it or does it, on the computer or in a project, and
 //! finishes only when the work is done and checked.
 
+use chuck_win::names::Real;
 pub mod doctor;
 pub mod update;
 pub mod account;
@@ -403,7 +404,7 @@ impl Runtime {
     /// Run one job to its end: done, answered, paused (with what's missing)
     /// or failed. Blocks; call it from its own thread in a UI.
     pub fn run(&self, job: Job) -> JobReport {
-        let folder = match job.folder.canonicalize() {
+        let folder = match job.folder.real() {
             Ok(f) if f.is_dir() => f,
             _ => {
                 let outcome = Outcome::Failed { error: format!("no such folder: {}", job.folder.display()) };

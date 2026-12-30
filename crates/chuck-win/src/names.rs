@@ -1,0 +1,120 @@
+//! The names of files, as people and an AI write them.
+
+use std::path::{Path, PathBuf};
+
+/// `canonicalize`, without the `\\\\?\\` that Windows puts before it and that hardly a program understands.
+pub trait Real {
+    fn real(&self) -> std::io::Result<PathBuf>;
+}
+
+impl Real for Path {
+    fn real(&self) -> std::io::Result<PathBuf> {
+        self.canonicalize().map(plain)
+    }
+}
+
+fn plain(p: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return p;
+    }
+    match p.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        // (a folder of another computer)
+        Some(s) if s.starts_with(r"UNC\") => format!(r"\\{}", &s[4..]).into(),
+        // (a very long one is understood only with it)
+        Some(s) if s.len() < 250 => s.into(),
+        _ => p,
+    }
+}
+
+/// Written with `/`, as commands, code and an AI have it. (Windows takes it as well as its own `\`; elsewhere a `\` is a letter.)
+pub fn slashed(p: impl AsRef<Path>) -> String {
+    let s = p.as_ref().to_string_lossy();
+    if cfg!(windows) { s.replace('\\', "/") } else { s.into_owned() }
+}
+
+/// The programs a word may mean in a folder: on Windows `node` is `node.exe`, and `npm` is `npm.cmd`.
+pub fn programs(dir: &Path, word: &str) -> Vec<PathBuf> {
+    let as_it_is = dir.join(word);
+    if !cfg!(windows) || as_it_is.extension().is_some_and(|e| ["exe", "cmd", "bat", "com"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
+        return vec![as_it_is];
+    }
+    ["exe", "cmd", "bat", "com"].iter().map(|e| dir.join(format!("{word}.{e}"))).collect()
+}
+
+/// May it be started? (On Windows that is a matter of its name, see [`programs`].)
+pub fn starts(p: &Path) -> bool {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    return p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    #[cfg(not(unix))]
+    p.is_file()
+}
+
+/// A name that leads to another, as this system makes one.
+pub fn symlink(to: impl AsRef<Path>, at: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(to, at);
+    #[cfg(windows)]
+    return crate::fs::symlink(to, at);
+    #[cfg(not(any(unix, windows)))]
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Which file it is: its disk, and its number there. (Of a link: the link itself.) Two names with the same are one file.
+pub fn id_of(p: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    return p.symlink_metadata().ok().map(|m| (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m)));
+    #[cfg(windows)]
+    return crate::fs::id_of(p);
+    #[cfg(not(any(unix, windows)))]
+    None
+}
+
+/// Has it more names than this one?
+pub fn has_more_names(p: &Path) -> bool {
+    #[cfg(unix)]
+    return p.symlink_metadata().is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1);
+    #[cfg(windows)]
+    return crate::fs::links(p).is_some_and(|n| n > 1);
+    #[cfg(not(any(unix, windows)))]
+    false
+}
+
+/// A path as Git's bash has it: `C:\Users\Kim` is `/c/Users/Kim` there.
+pub fn for_the_shell(p: &Path) -> String {
+    let s = slashed(p);
+    match s.as_bytes() {
+        [d, b':', b'/', ..] if cfg!(windows) && d.is_ascii_alphabetic() => format!("/{}{}", d.to_ascii_lowercase() as char, &s[2..]),
+        _ => s,
+    }
+}
+
+/// And back.
+pub fn from_the_shell(s: &str) -> PathBuf {
+    match s.as_bytes() {
+        [b'/', d] if cfg!(windows) && d.is_ascii_alphabetic() => format!("{}:\\", d.to_ascii_uppercase() as char).into(),
+        [b'/', d, b'/', ..] if cfg!(windows) && d.is_ascii_alphabetic() => format!("{}:{}", d.to_ascii_uppercase() as char, s[2..].replace('/', "\\")).into(),
+        _ => s.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_the_same_place_on_both_sides() {
+        for (win, bash) in [(r"C:\Users\Kim\a b.txt", "/c/Users/Kim/a b.txt"), (r"D:\", "/d/")] {
+            if cfg!(windows) {
+                assert_eq!((for_the_shell(Path::new(win)).as_str(), from_the_shell(bash)), (bash, PathBuf::from(win)));
+                assert_eq!(slashed(win), win.replace('\\', "/"));
+            } else {
+                assert_eq!((for_the_shell(Path::new(bash)).as_str(), from_the_shell(bash)), (bash, PathBuf::from(bash)));
+            }
+        }
+        let here = std::env::current_dir().unwrap();
+        assert!(here.real().unwrap().is_absolute() && !here.real().unwrap().to_string_lossy().starts_with(r"\\?\"));
+        assert!(id_of(&here).is_some() && id_of(&here) != id_of(here.parent().unwrap()));
+    }
+}

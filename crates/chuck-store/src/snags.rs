@@ -8,6 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Write;
+#[cfg(windows)]
+use chuck_win::fs::OpenOptionsExt;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

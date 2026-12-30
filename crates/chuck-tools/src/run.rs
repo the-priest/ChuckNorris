@@ -101,25 +101,9 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
-/// The shell commands run in: the `bash` of Git for Windows, which brings `grep`, `sed` and the like along. The one Chuck has
-/// beside himself comes first, then one that is installed. (Never Windows' own `bash`: that one is WSL's, another computer.)
 #[cfg(windows)]
 pub fn shell() -> &'static str {
-    use std::sync::OnceLock;
-    static BASH: OnceLock<String> = OnceLock::new();
-    if let Some(b) = BASH.get() {
-        return b;
-    }
-    let of = |v: &str, more: &str| std::env::var_os(v).map(|d| Path::new(&d).join(more));
-    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("git")));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let on_path = std::env::split_paths(&path).filter(|d| d.join("git.exe").is_file()).filter_map(|d| Some(d.parent()?.to_path_buf()));
-    let all = beside.into_iter().chain(on_path).chain([of("ProgramFiles", "Git"), of("LOCALAPPDATA", "Programs/Git"), of("ProgramFiles(x86)", "Git")].into_iter().flatten());
-    match all.map(|g| g.join("bin").join("bash.exe")).find(|b| b.is_file()) {
-        // (it may come while Chuck runs)
-        Some(b) => BASH.get_or_init(|| b.to_string_lossy().into_owned()),
-        None => "bash-of-git-for-windows",
-    }
+    chuck_win::shell()
 }
 
 /// The shell commands run in: bash, or where there is none (Alpine, Void, a router) the one every system has.
@@ -134,7 +118,11 @@ pub fn shell() -> &'static str {
     if BASH.get().is_some() { "bash" } else { "sh" }
 }
 
+#[cfg(unix)]
 const UNSAID: &str = r#"eval "unset CHUCK_RUN; $CHUCK_RUN""#;
+/// (Git's bash puts its own programs before all others as it starts: what is to be found first is named to it apart.)
+#[cfg(windows)]
+const UNSAID: &str = r#"[ -z "$CHUCK_FIRST" ] || PATH="$CHUCK_FIRST:$PATH"; eval "unset CHUCK_RUN CHUCK_FIRST; $CHUCK_RUN""#;
 
 /// (Windows shows it to this user's programs only, and nothing ends by a word in it.)
 #[cfg(windows)]
@@ -415,6 +403,9 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt;
     let exit = match status {
+        // (Git's bash tells it as the number of the signal, 256 times)
+        #[cfg(windows)]
+        Ok(s) if s.code().is_some_and(|c| c & 0xff == 0 && (1..=64).contains(&(c >> 8))) => 128 + (s.code().unwrap_or(0) >> 8),
         Ok(s) => s.code().or_else(|| s.signal().map(|n| 128 + n)).unwrap_or(128),
         Err(_) => 128,
     };
@@ -648,6 +639,11 @@ impl Service {
     pub fn signal(&self, sig: i32) -> bool {
         self.0.signal(sig)
     }
+
+    /// All of it ends, at once.
+    pub fn end(&self) -> bool {
+        self.0.signal(KILL)
+    }
 }
 
 impl Drop for Service {
@@ -676,6 +672,37 @@ pub fn session() -> &'static str {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         format!("{}-{t:x}", std::process::id())
     })
+}
+
+/// A helper that Chuck keeps at his side (a browser, a language server, a voice): a group of its own, with no terminal, that
+/// ends when Chuck does.
+pub fn helper(c: &mut Command) {
+    #[cfg(windows)]
+    chuck_win::process::CommandExt::unseen(c);
+    #[cfg(unix)]
+    use std::os::unix::process::CommandExt;
+    // SAFETY: two calls that may be made between fork and exec
+    #[cfg(unix)]
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+}
+
+/// All of a group ends, at once.
+pub fn end_all_of(group: u32) {
+    // SAFETY: a signal to a group this program made
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(group as i32, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    for p in chuck_win::running::children(group).into_iter().chain([group]) {
+        chuck_win::running::end(p);
+    }
 }
 
 /// Tag a command Chuck is about to start. Once Chuck closes, it doesn't start any more: nobody would end it.
@@ -1020,6 +1047,8 @@ mod tests {
         let _ = std::fs::remove_file(log);
     }
 
+    // (Windows ends a program without a word to it)
+    #[cfg(unix)]
     #[test]
     fn what_is_stopped_may_put_its_things_in_order() {
         let d = std::env::temp_dir().join(format!("chuck-grace-{}", std::process::id()));
@@ -1044,6 +1073,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // (Git's bash has no `pkill`)
+    #[cfg(unix)]
     #[test]
     fn a_command_can_end_everything_with_a_name_in_it_but_itself() {
         let d = std::env::temp_dir();

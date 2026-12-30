@@ -1,5 +1,6 @@
 //! Files inside a working folder, the way a careful engineer edits them.
 
+use chuck_win::names::{slashed, Real};
 use crate::letters::{letters_of, read_text, Letters};
 use crate::blocks::{edit_pairs, edits, halves};
 use std::fs;
@@ -23,7 +24,7 @@ pub fn safe(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     if rel.is_empty() {
         return Err(FsError::Refused("no filename given".into()));
     }
-    let base = root.canonicalize().map_err(|e| FsError::Failed(format!("no such folder {}: {e}", root.display())))?;
+    let base = root.real().map_err(|e| FsError::Failed(format!("no such folder {}: {e}", root.display())))?;
     let rel_owned: String;
     let rel = if rel.starts_with('/') || rel.starts_with('~') {
         let home = std::env::var("HOME").unwrap_or_default();
@@ -33,7 +34,7 @@ pub fn safe(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
         match resolved.strip_prefix(&base) {
             Ok(r) => {
                 // the project folder itself, by its full path: "."
-                rel_owned = if r.as_os_str().is_empty() { ".".into() } else { r.to_string_lossy().into_owned() };
+                rel_owned = if r.as_os_str().is_empty() { ".".into() } else { slashed(r) };
                 rel_owned.as_str()
             }
             _ => return Err(FsError::Refused(format!("give a path inside the project ({}), not {rel:?}",
@@ -64,7 +65,7 @@ fn resolve_existing(p: &Path) -> PathBuf {
     let mut existing = p.to_path_buf();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     loop {
-        if let Ok(c) = existing.canonicalize() {
+        if let Ok(c) = existing.real() {
             let mut out = c;
             for t in tail.iter().rev() {
                 out.push(t);
@@ -99,7 +100,7 @@ fn normalize(p: &Path) -> PathBuf {
 /// files (a hook written there runs the next time you commit).
 pub fn writable(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     let p = safe(root, rel)?;
-    let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let base = root.real().unwrap_or_else(|_| root.to_path_buf());
     let inside = p.strip_prefix(&base).unwrap_or(&p);
     if inside.components().any(|c| c.as_os_str() == ".git") {
         return Err(FsError::Refused("git's own files (.git/: hooks, config) aren't edited directly — use git \
@@ -231,8 +232,8 @@ pub fn append_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsEr
 }
 
 fn rel_of(root: &Path, p: &Path) -> String {
-    let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    p.strip_prefix(&base).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| p.display().to_string())
+    let base = root.real().unwrap_or_else(|_| root.to_path_buf());
+    p.strip_prefix(&base).map(slashed).unwrap_or_else(|_| slashed(p))
 }
 
 /// Locate `needle` ignoring trailing whitespace on each line, only when the
@@ -486,7 +487,7 @@ pub fn edit_file(root: &Path, rel: &str, body: &str) -> Result<Change, FsError> 
 
 pub fn delete_file(root: &Path, rel: &str) -> Result<Change, FsError> {
     let p = writable(root, rel)?;
-    if p == root.canonicalize().unwrap_or_else(|_| root.to_path_buf()) {
+    if p == root.real().unwrap_or_else(|_| root.to_path_buf()) {
         return Err(FsError::Refused("that's the whole project".into()));
     }
     let before = if p.is_file() { read_text(&p).ok().map(|t| t.0) } else { None };
@@ -854,7 +855,7 @@ mod tests {
         #[cfg(unix)]
         fs::set_permissions(r.join("run"), fs::Permissions::from_mode(0o750)).unwrap();
         write_file(&r, "run", "new\n").unwrap();
-        assert_eq!(fs::metadata(r.join("run")).unwrap().permissions().mode() & 0o777, if cfg!(windows) { 0o755 } else { 0o750 });
+        assert_eq!(fs::metadata(r.join("run")).unwrap().permissions().mode() & 0o777, if cfg!(windows) { 0o644 } else { 0o750 });
         assert!(!fs::read_dir(&r).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("chuck-")),
                 "no temp file left behind");
         let _ = fs::remove_dir_all(&r);
@@ -892,7 +893,7 @@ mod tests {
         for bad in ["../x", "/etc/passwd", "a/../../x", "..\\x", "~/.bashrc"] {
             assert!(write_file(&r, bad, "no").is_err(), "{bad}");
         }
-        let inside = format!("{}/b.py", r.canonicalize().unwrap().display());
+        let inside = format!("{}/b.py", r.real().unwrap().display());
         assert!(write_file(&r, &inside, "ok\n").is_ok(), "an absolute path inside is fine");
         #[cfg(windows)]
         chuck_win::fs::symlink("C:\\Windows", r.join("out")).unwrap();
@@ -901,7 +902,7 @@ mod tests {
         assert!(write_file(&r, "out/evil", "x").is_err(), "a link out is refused");
         // `.` is the folder: it can be listed and named on the way in, never deleted or escaped
         assert!(read_page(&r, ".", 4000).unwrap().contains("src/"));
-        assert!(read_page(&r, &r.canonicalize().unwrap().display().to_string(), 4000).unwrap().contains("b.py"));
+        assert!(read_page(&r, &r.real().unwrap().display().to_string(), 4000).unwrap().contains("b.py"));
         assert!(read_page(&r, "./src/a.py", 4000).unwrap().contains("x = 1"));
         assert!(delete_file(&r, ".").is_err() && delete_file(&r, "./").is_err());
         assert!(write_file(&r, ".", "x").is_err());

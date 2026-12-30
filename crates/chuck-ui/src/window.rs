@@ -4,6 +4,7 @@
 //! devices on the right, in sections you open when you want them. One
 //! Chuck, whatever you ask of it.
 
+use chuck_win::names::Real;
 mod attach;
 mod aloud;
 mod back;
@@ -2432,7 +2433,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let folder = opts.folder.clone()
         .or_else(|| std::env::current_dir().ok().filter(|d| *d != home && !home.starts_with(d) && d != Path::new("/")))
         .or_else(|| settings.str("fleet_last_folder").map(PathBuf::from))
-        .and_then(|f| f.canonicalize().ok()).filter(|f| f.is_dir()).unwrap_or(home);
+        .and_then(|f| f.real().ok()).filter(|f| f.is_dir()).unwrap_or(home);
     INPUT.with(|i| i.replace(Some(input.clone())));
     show_where_the_keys_are(&window, &scroller);
     let ui = Ui { jump, asked, window: window.clone(), trouble: trouble.clone(), stack, transcript, input: input.clone(), hint, send: send.clone(), stop: stop.clone(), stop_room, talk_view,

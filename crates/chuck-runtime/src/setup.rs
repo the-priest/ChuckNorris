@@ -2,6 +2,7 @@
 //! budgets, the folder's access, the ledgers — the same for `chuck run` and
 //! the window, so the two can never disagree.
 
+use chuck_win::names::Real;
 use crate::account::{account, account_of, get, put, Account};
 use crate::backup::{Ready, Second};
 use crate::RuntimeConfig;
@@ -131,7 +132,7 @@ pub fn access_of(s: &Settings, folder: &Path) -> Access {
 
 fn same_folder(key: &str, folder: &Path) -> bool {
     let p = Path::new(key);
-    p == folder || p.canonicalize().is_ok_and(|c| c == folder)
+    p == folder || p.real().is_ok_and(|c| c == folder)
 }
 
 /// Choose it, for one folder or (None) for every folder without a choice of

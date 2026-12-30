@@ -1,6 +1,7 @@
 //! Documents: made from Markdown, changed in place, and looked at as they
 //! come out (what the AI made is shown to it, page by page).
 
+use chuck_win::names::Real;
 use crate::agent::Ctx;
 use chuck_core::AgentId;
 use chuck_office::{ext, see};
@@ -28,8 +29,8 @@ pub fn edit(dir: &Path, rel: &str, root: &Path, body: &str, access: Access) -> R
     let own = chuck_tools::safe(dir, rel).map_err(|e| e.to_string())?.parent().unwrap_or(dir).to_path_buf();
     let find = |n: &str| {
         let n = n.trim().strip_prefix("file://").unwrap_or(n.trim());
-        let p = [place(root, n), own.join(n)].into_iter().find(|p| p.is_file())?.canonicalize().ok()?;
-        let inside = access.full() || root.canonicalize().is_ok_and(|r| p.starts_with(r));
+        let p = [place(root, n), own.join(n)].into_iter().find(|p| p.is_file())?.real().ok()?;
+        let inside = access.full() || root.real().is_ok_and(|r| p.starts_with(r));
         (inside && !chuck_sandbox::secret_path(&p)).then_some(p)
     };
     chuck_tools::edit_pdf(dir, rel, body, &find).map(|(c, e)| (c, e.said, e.pages)).map_err(|e| e.to_string())
@@ -49,10 +50,10 @@ pub fn write(dir: &Path, rel: &str, body: &str, access: Access) -> Result<(chuck
     }
     if !access.full() {
         // in a restricted folder a document shows the folder's own pictures only
-        let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let root = dir.real().unwrap_or_else(|_| dir.to_path_buf());
         if let Some(out) = pictures(body).into_iter().find(|f| {
             let f = p.parent().unwrap_or(dir).join(f.strip_prefix("file://").unwrap_or(f));
-            f.canonicalize().is_ok_and(|f| !f.starts_with(&root) || chuck_sandbox::secret_path(&f))
+            f.real().is_ok_and(|f| !f.starts_with(&root) || chuck_sandbox::secret_path(&f))
         }) {
             return Err(format!("the picture {out} is outside this folder, which has restricted access"));
         }
@@ -60,7 +61,7 @@ pub fn write(dir: &Path, rel: &str, body: &str, access: Access) -> Result<(chuck
     let before = p.is_file().then(|| chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default());
     let said = if ext(&p) == "pdf" { pdf(&p, body, dir, access)? } else { chuck_office::write(&p, body)? };
     let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
-    let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let root = dir.real().unwrap_or_else(|_| dir.to_path_buf());
     let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
     Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }
@@ -91,7 +92,7 @@ pub fn fill(dir: &Path, rel: &str, like: &Path, body: &str) -> Result<(chuck_too
         chuck_office::zip::replace(&p, &bytes)?;
     }
     let after = chuck_office::say(&p).and_then(|t| t.ok()).unwrap_or_default();
-    let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let root = dir.real().unwrap_or_else(|_| dir.to_path_buf());
     let rel = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
     Ok((chuck_tools::Change { rel, path: p, before, after: Some(after), note: None }, said))
 }

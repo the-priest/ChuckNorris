@@ -263,7 +263,9 @@ mod tests {
         let h = search(&t, "the checkout thing", 5);
         assert_eq!((h.len(), h[0].folder.as_str()), (1, "/home/x/shop"), "{h:?}");
         assert_eq!(t.iter().find(|t| t.id == h[0].id).map(|t| (t.title(), t.turns.len())), Some(("Checkout rework".to_string(), 4)));
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         for e in std::fs::read_dir(d.join("fleet-chats")).unwrap().flatten() {
             assert_eq!(e.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         }

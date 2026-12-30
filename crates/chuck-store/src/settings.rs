@@ -252,7 +252,9 @@ mod tests {
         assert_eq!(s.num("missing", 120.0, 0.0, 1800.0), 120.0);
         s.set("theme", Value::String("dark".into()));
         s.save().unwrap();
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         let again = Settings::load_from(&p, &d.join("none.json"));
         assert_eq!(again.str("theme"), Some("dark"));

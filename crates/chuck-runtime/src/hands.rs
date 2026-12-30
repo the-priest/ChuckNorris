@@ -2,6 +2,7 @@
 //! health checks, things left running, the plan the user watches. Whatever
 //! changes a device or uses the user's screen is theirs to allow first.
 
+use chuck_win::names::Real;
 use crate::events::Event;
 use crate::exec::{Exec, LeadCall, Need, StepResult};
 use crate::lead::LeadRun;
@@ -358,8 +359,8 @@ impl LeadRun<'_> {
             }
             Want::Give(file, url) => {
                 let p = chuck_sandbox::resolve(file, &self.root).unwrap_or_else(|| self.root.join(file));
-                let real = p.canonicalize().unwrap_or_else(|_| p.clone());
-                if !self.ctx.cfg.access.full() && !real.starts_with(self.root.canonicalize().unwrap_or_else(|_| self.root.clone())) {
+                let real = p.real().unwrap_or_else(|_| p.clone());
+                if !self.ctx.cfg.access.full() && !real.starts_with(self.root.real().unwrap_or_else(|_| self.root.clone())) {
                     return Err(format!("{} is outside this folder (its access is restricted)", p.display()));
                 }
                 if secret_path(&p) || secret_path(&real) {
@@ -508,7 +509,7 @@ impl LeadRun<'_> {
         let dev = match self.device(name) { Ok(d) => d, Err(e) => return bad(e) };
         let (here, there) = if push { (from, to) } else { (to, from) };
         let abs = chuck_sandbox::resolve(here, &self.root).unwrap_or_else(|| self.root.join(here));
-        let real = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+        let real = abs.real().unwrap_or_else(|_| abs.clone());
         let inside = if push { chuck_sandbox::holds_secret(&real) } else { None };
         if secret_path(&abs) || secret_path(&real) || inside.is_some() {
             let what = format!("{tag} {}{}", abs.display(), inside.map(|p| format!(" (with {} in it)", p.display())).unwrap_or_default());

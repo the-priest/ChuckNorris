@@ -5,6 +5,7 @@
 //! "Keep going" works after Chuck was closed, too, and two jobs in one
 //! folder never pick up each other's work; a job that finishes clears it.
 
+use chuck_win::names::Real;
 use chuck_core::DoneGate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -84,7 +85,7 @@ pub fn default_dir() -> PathBuf {
 }
 
 fn key(folder: &Path) -> String {
-    let f = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let f = folder.real().unwrap_or_else(|_| folder.to_path_buf());
     chuck_store::checkpoint::sha1_hex(f.to_string_lossy().as_bytes())[..16].to_string()
 }
 

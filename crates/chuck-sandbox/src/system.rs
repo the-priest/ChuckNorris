@@ -3,6 +3,7 @@
 //! command runs on the real computer — looking freely, changing only after
 //! the user's yes.
 
+use chuck_win::names::Real;
 use fancy_regex::{Captures, Regex};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -131,7 +132,7 @@ pub fn keeps_settings(cmd: &str) -> String {
 /// Is `root` the computer rather than a project: the home folder, something
 /// above it, or a system folder? A job there has no snapshot and no jail.
 pub fn whole_computer(root: &Path) -> bool {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let real = |p: &Path| p.real().unwrap_or_else(|_| p.to_path_buf());
     let (r, h) = (real(root), real(&crate::jail::home()));
     h.starts_with(&r) || ["/etc", "/usr", "/var", "/boot", "/opt", "/srv", "/proc", "/sys", "/dev", "/run"].iter()
         .any(|s| r.starts_with(s)) && !r.starts_with(&h) && !r.starts_with("/var/tmp")

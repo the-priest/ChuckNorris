@@ -2,6 +2,7 @@
 //! on this computer. What comes is looked through and shown first; nothing
 //! of it runs, and nothing is written outside the skill's own folder.
 
+use chuck_win::names::Real;
 use super::{front, risk, valid, Skill};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -152,7 +153,7 @@ pub fn look(s: &Source) -> Result<Vec<Found>, String> {
             skills_in(&BTreeMap::from([("SKILL.md".to_string(), b)]), "", &name, |_| u.clone())
         }
         Source::Folder(d) => {
-            let d = d.canonicalize().map_err(|e| format!("{}: {e}", d.display()))?;
+            let d = d.real().map_err(|e| format!("{}: {e}", d.display()))?;
             if d.is_file() {
                 let b = std::fs::read(&d).map_err(|e| e.to_string())?;
                 let name = d.file_stem().unwrap_or_default().to_string_lossy().into_owned();

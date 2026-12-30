@@ -1,5 +1,6 @@
 //! Jobs from a terminal: one (`chuck run`), or a conversation (`chuck chat`).
 
+use chuck_win::names::Real;
 use crate::{look, term};
 use crate::tty::{echo, fail, give_back, is_tty, Above, Keys};
 use chuck_runtime::programs::Programs;
@@ -130,7 +131,7 @@ pub fn parse_run(args: &[String], allow_empty: bool) -> Result<RunArgs, String> 
             "-i" | "--image" => {
                 i += 1;
                 let p = PathBuf::from(args.get(i).ok_or("--image needs a picture")?);
-                a.images.push(p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?);
+                a.images.push(p.real().map_err(|e| format!("{}: {e}", p.display()))?);
             }
             "-v" | "--verbose" => a.verbose = true,
             "--json" => a.json = true,
@@ -198,7 +199,7 @@ impl Session {
     fn new(a: &RunArgs, chat: bool) -> Session {
         let s = Settings::load();
         watch_signals();
-        let folder = a.dir.canonicalize().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
+        let folder = a.dir.real().unwrap_or_else(|e| fail(&format!("{}: {e}", a.dir.display())));
         let keys = std::io::stdin().is_terminal().then(|| Keys::start(&folder, chat));
         Session { folder, max_usd: a.max_usd, verbose: a.verbose, json: a.json, access: a.access, effort: a.effort, plan_first: a.plan, plan: None, history: Vec::new(), unheard: None, keys,
                   mcp: Arc::new(chuck_mcp::Manager::new(chuck_mcp::config_path())), mcp_started: false,
@@ -688,7 +689,7 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
             }
             "/cd" => {
                 let p = chuck_sandbox::resolve(if rest.is_empty() { "~" } else { rest }, &se.folder).filter(|p| p.is_dir());
-                match p.and_then(|p| p.canonicalize().ok()) {
+                match p.and_then(|p| p.real().ok()) {
                     Some(p) => {
                         eprintln!("Now in {}.", look::tilde(&p));
                         se.paused = resume::load(&p);

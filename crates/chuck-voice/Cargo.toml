@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chuck-win = { version = "19.42.3", path = "../chuck-win" }
 chuck-core = { version = "19.42.3", path = "../chuck-core" }
 chuck-model = { version = "19.42.3", path = "../chuck-model" }
 chuck-store = { version = "19.42.3", path = "../chuck-store" }

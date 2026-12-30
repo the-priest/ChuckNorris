@@ -4,6 +4,9 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+#[cfg(windows)]
+use chuck_win::fs::FileExt;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 

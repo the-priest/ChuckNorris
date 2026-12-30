@@ -24,7 +24,6 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -349,9 +348,7 @@ struct Bridge {
 impl Drop for Bridge {
     fn drop(&mut self) {
         // the bridge's group, then whatever it started elsewhere (Playwright puts the browser in a group of its own)
-        unsafe {
-            libc::killpg(self.child.id() as i32, libc::SIGKILL);
-        }
+        chuck_tools::end_all_of(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
         chuck_tools::kill_env(&self.marker);
@@ -384,13 +381,7 @@ fn start(python: &Path) -> Result<Running, String> {
     c.args(["-c", BRIDGE]).current_dir(&dir).env("CHUCK_BROWSE", &id).env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONUNBUFFERED", "1").env_remove("PYTHONPATH").env_remove("PYTHONSTARTUP")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    unsafe {
-        c.pre_exec(|| {
-            libc::setsid();
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    chuck_tools::helper(&mut c);
     let mut child = c.spawn().map_err(|e| {
         let _ = std::fs::remove_dir_all(&dir);
         format!("couldn't start Camoufox's Python ({}): {e}", python.display())
@@ -584,7 +575,7 @@ mod tests {
         std::fs::write(d.join("site/sub dir/a.js"), "x=1").unwrap();
         std::fs::write(d.join("site/.secret/key"), "k").unwrap();
         std::fs::write(d.join("beside.txt"), "no").unwrap();
-        std::os::unix::fs::symlink(d.join("beside.txt"), d.join("site/link.txt")).unwrap();
+        chuck_win::names::symlink(d.join("beside.txt"), d.join("site/link.txt")).unwrap();
         let root = std::fs::canonicalize(d.join("site")).unwrap();
         let files = Files { root: Some(root.clone()), hidden: vec![root.join(".secret")] };
         let sv = serve(&files).unwrap();

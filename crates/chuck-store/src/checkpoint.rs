@@ -21,11 +21,18 @@
 //! it is. What has to make way and isn't in a snapshot is moved aside, and
 //! comes back when that is undone.
 
+use chuck_win::names::Real;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
+#[cfg(windows)]
+use chuck_win::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+#[cfg(windows)]
+use chuck_win::fs::{DirBuilderExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -186,7 +193,7 @@ mod by_name {
 fn repo_id(git: &Path) -> Option<String> {
     let m = git.symlink_metadata().ok()?;
     let born = m.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
-    Some(format!("{}.{born}", m.ino()))
+    Some(format!("{}.{born}", chuck_win::names::id_of(git)?.1))
 }
 
 /// What a commit can't hold.
@@ -307,7 +314,7 @@ fn private_dir(d: &Path) -> std::io::Result<()> {
 
 /// The same place, whether or not the last part of it is there.
 fn real(p: &Path) -> std::io::Result<PathBuf> {
-    p.canonicalize().or_else(|e| match (p.parent(), p.file_name()) {
+    p.real().or_else(|e| match (p.parent(), p.file_name()) {
         (Some(d), Some(n)) if !d.as_os_str().is_empty() => Ok(real(d)?.join(n)),
         (Some(_), Some(n)) => Ok(std::env::current_dir()?.join(n)),
         _ => Err(e),
@@ -316,13 +323,16 @@ fn real(p: &Path) -> std::io::Result<PathBuf> {
 
 /// Which start of the computer this is.
 fn boot() -> String {
+    #[cfg(windows)]
+    return chuck_win::boot();
+    #[cfg(unix)]
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default()
 }
 
 impl Shadow {
     pub fn new(work: &Path, store: &Path) -> Result<Shadow, CheckpointError> {
         let there = real(work).map_err(|e| CheckpointError(format!("{}: {e}", work.display())))?;
-        let home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| h.canonicalize().ok());
+        let home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| h.real().ok());
         if there == Path::new("/") || Some(&there) == home.as_ref() {
             return Err(CheckpointError("checkpoints need a project folder, not / or your home".into()));
         }
@@ -376,7 +386,7 @@ impl Shadow {
             .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1").env("LC_ALL", "C").envs(env.iter().map(|(k, v)| (k, v)));
         for o in ["core.autocrlf=false", "core.quotepath=off", "core.attributesFile=/dev/null", "core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "core.symlinks=true",
-                  "core.fileMode=true", "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
+                  if cfg!(windows) { "core.fileMode=false" } else { "core.fileMode=true" }, "core.protectNTFS=false", "core.protectHFS=false", "core.ignoreCase=false", "core.looseCompression=1", "advice.addEmbeddedRepo=false", "commit.gpgsign=false",
                   "gc.auto=0", "submodule.recurse=false", "diff.noprefix=false", "diff.mnemonicPrefix=false", "color.ui=false"] {
             c.args(["-c", o]);
         }
@@ -386,7 +396,15 @@ impl Shadow {
         }
         c.args(args).current_dir(at).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
         // (a git that goes on after Chuck was closed would be in the way of the next one)
+        #[cfg(windows)]
+        {
+            chuck_win::running::session();
+            chuck_win::process::CommandExt::unseen(&mut c);
+        }
+        #[cfg(unix)]
         let me = std::process::id() as i32;
+        // SAFETY: only calls that may be made between fork and exec
+        #[cfg(unix)]
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
@@ -406,7 +424,7 @@ impl Shadow {
         match rx.recv_timeout(self.timeout) {
             Ok(o) => o.map_err(no),
             Err(_) => {
-                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                stop(pid);
                 let _ = rx.recv_timeout(Duration::from_secs(5));
                 self.sweep(false);
                 Err(CheckpointError(format!("the folder is too big to snapshot in {}s", self.timeout.as_secs())))
@@ -890,6 +908,10 @@ impl Shadow {
         self.git(&["update-ref", "-m", &format!("commit: {label}"), "HEAD", &sha])?;
         if !self.git_dir.join("chuck-folder").exists() {
             if let Ok(d) = std::fs::File::open(&self.git_dir) {
+                // (Windows lets only an administrator do that)
+                #[cfg(windows)]
+                drop(d);
+                #[cfg(unix)]
                 std::thread::spawn(move || unsafe { libc::syncfs(std::os::fd::AsRawFd::as_raw_fd(&d)) });
             }
         }
@@ -1123,10 +1145,17 @@ impl Shadow {
     /// Whatever git is at work in this store for this Chuck is stopped.
     fn stop_git(&self) {
         let here = format!("GIT_DIR={}", self.git_dir.display());
+        #[cfg(windows)]
+        for p in chuck_win::running::all().iter().filter(|p| p.name.starts_with("git")) {
+            if chuck_win::running::environ(p.pid).is_some_and(|e| e.contains(&here)) {
+                stop(p.pid);
+            }
+        }
+        #[cfg(unix)]
         for p in std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok()) {
             let ours = std::fs::read(format!("/proc/{p}/environ")).is_ok_and(|e| e.split(|b| *b == 0).any(|v| v == here.as_bytes()));
             if ours && std::fs::read_to_string(format!("/proc/{p}/comm")).is_ok_and(|c| c.starts_with("git")) {
-                unsafe { libc::kill(p, libc::SIGKILL) };
+                stop(p as u32);
             }
         }
         self.sweep(false);
@@ -1231,7 +1260,7 @@ impl Shadow {
 
         // 1. what comes back is written out next to the snapshots: if that fails, nothing here was touched
         let back: Vec<&Change> = changes.iter().filter(|c| c.is.as_ref().is_some_and(|e| !e.nested())).collect();
-        let near = self.work.metadata().ok().map(|m| m.dev()) == self.git_dir.metadata().ok().map(|m| m.dev());
+        let near = chuck_win::names::id_of(&self.work).map(|i| i.0) == chuck_win::names::id_of(&self.git_dir).map(|i| i.0);
         let out = if near { self.git_dir.join("chuck-out") } else { self.work.join(OUT) };
         let _ = std::fs::remove_dir_all(&out);
         let mut opened: BTreeMap<PathBuf, u32> = BTreeMap::new();
@@ -1410,6 +1439,10 @@ impl Shadow {
                 if m.is_symlink() || !(m.is_dir() || m.is_file()) {
                     continue;
                 }
+                // (Windows knows only "may not be written", and that is no matter of a snapshot)
+                if cfg!(windows) {
+                    continue;
+                }
                 let kind = if m.is_dir() { 2 } else { usize::from(was.get(n) == Some(&Kind::Program)) };
                 let mode = then.modes.get(n).copied().unwrap_or(usual[kind]);
                 if m.permissions().mode() & 0o7777 != mode && std::fs::set_permissions(&p, PermissionsExt::from_mode(mode)).is_ok() {
@@ -1549,7 +1582,7 @@ impl Shadow {
                 let is = std::fs::read_to_string(put.with_extension("repo")).ok().or_else(|| repo_id(&at));
                 at.symlink_metadata().ok()?;
                 let m = put.symlink_metadata().ok()?;
-                Some(((id.is_some() && id == is.as_ref(), m.ctime(), m.ctime_nsec()), at, put))
+                Some(((id.is_some() && id == is.as_ref(), changed(&m)), at, put))
             })
             .max_by_key(|(k, ..)| *k).map(|((sure, ..), at, put)| (at, put, sure))
     }
@@ -1577,6 +1610,25 @@ fn over_again(f: &mut dyn FnMut() -> std::io::Result<()>) -> std::io::Result<()>
     f()
 }
 
+/// It ends, at once.
+fn stop(pid: u32) {
+    #[cfg(windows)]
+    chuck_win::running::end(pid);
+    // SAFETY: a signal to a git this program started
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL)
+    };
+}
+
+/// When something about it changed last. (Windows tells only when it was written and when it was made.)
+fn changed(m: &std::fs::Metadata) -> std::time::SystemTime {
+    #[cfg(unix)]
+    return std::time::UNIX_EPOCH + Duration::new(m.ctime().max(0) as u64, m.ctime_nsec().clamp(0, 999_999_999) as u32);
+    #[cfg(not(unix))]
+    [m.modified(), m.created()].into_iter().flatten().max().unwrap_or(std::time::UNIX_EPOCH)
+}
+
 /// From one place to another, on another disk too (rights, dates, links and all).
 pub(crate) fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
     // (a folder that can't be written in can't be moved either)
@@ -1594,8 +1646,14 @@ pub(crate) fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn moved_open(from: &Path, to: &Path) -> std::io::Result<()> {
     match std::fs::rename(from, to) {
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            #[cfg(windows)]
+            chuck_win::fs::twice(from, to, false).inspect_err(|_| {
+                let _ = std::fs::remove_dir_all(to).or_else(|_| std::fs::remove_file(to));
+            })?;
+            #[cfg(unix)]
             let o = Command::new("cp").args(["-a", "--reflink=auto", "--"]).arg(from).arg(to).env("LC_ALL", "C").output()?;
+            #[cfg(unix)]
             if !o.status.success() {
                 let _ = std::fs::remove_dir_all(to).or_else(|_| std::fs::remove_file(to));
                 return Err(if String::from_utf8_lossy(&o.stderr).contains("No space left") { std::io::Error::from_raw_os_error(libc::ENOSPC) } else { e });
@@ -1627,18 +1685,24 @@ fn join(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+use chuck_win::fs::symlink;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+
 /// A file (or a link) from the store to where it belongs, in one step; copied where the two are on different disks.
 fn place(from: &Path, to: &Path) -> std::io::Result<()> {
     // (root puts files back as whoever they belonged to)
+    #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 {
         if let Some(m) = to.symlink_metadata().ok().or_else(|| to.parent()?.metadata().ok()).filter(|m| m.uid() != 0) {
             let _ = std::os::unix::fs::lchown(from, Some(m.uid()), Some(m.gid()));
         }
     }
     match std::fs::rename(from, to) {
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
-            let near = to.with_file_name(format!(".chuck-{}-{}", std::process::id(), from.symlink_metadata()?.ino()));
-            let r = if from.is_symlink() { std::fs::read_link(from).and_then(|l| std::os::unix::fs::symlink(l, &near)) } else { std::fs::copy(from, &near).map(|_| ()) };
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            let near = to.with_file_name(format!(".chuck-{}-{}", std::process::id(), chuck_win::names::id_of(from).map_or(0, |i| i.1)));
+            let r = if from.is_symlink() { std::fs::read_link(from).and_then(|l| symlink(l, &near)) } else { std::fs::copy(from, &near).map(|_| ()) };
             r.and_then(|()| std::fs::rename(&near, to)).inspect_err(|_| {
                 let _ = std::fs::remove_file(&near);
             })?;

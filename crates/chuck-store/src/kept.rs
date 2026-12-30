@@ -16,11 +16,18 @@
 //! took: `why`, then `<slot>/path` (the folder it was in) and `<slot>/is/`
 //! (what was in it), and `by` once the command is over.
 
+use chuck_win::names::Real;
 use serde::{Deserialize, Serialize};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
+#[cfg(windows)]
+use chuck_win::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+#[cfg(windows)]
+use chuck_win::fs::{DirBuilderExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -103,17 +110,25 @@ pub struct Keeper {
 
 fn base() -> PathBuf {
     let d = crate::ledger::data_dir();
-    d.canonicalize().unwrap_or_else(|_| real(&d)).join("kept")
+    d.real().unwrap_or_else(|_| real(&d)).join("kept")
 }
 
 fn real(p: &Path) -> PathBuf {
-    match (p.canonicalize(), p.parent(), p.file_name()) {
+    match (p.real(), p.parent(), p.file_name()) {
         (Ok(r), ..) if p.symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink()) => r,
         (_, Some(d), Some(n)) if d != Path::new("") => real(d).join(n),
         _ => p.to_path_buf(),
     }
 }
 
+/// (Of Git's own: Windows has none.)
+#[cfg(windows)]
+fn real_rm() -> PathBuf {
+    let bash = Path::new(chuck_win::shell());
+    bash.parent().and_then(Path::parent).map(|git| git.join("usr").join("bin").join("rm.exe")).unwrap_or_else(|| "rm.exe".into())
+}
+
+#[cfg(unix)]
 fn real_rm() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| d.is_absolute() && !d.starts_with(base()))
         .map(|d| d.join("rm")).find(|p| p.is_file()).unwrap_or_else(|| "/bin/rm".into())
@@ -133,6 +148,10 @@ fn size(p: &Path) -> (u64, u64) {
 fn worthless(p: &Path) -> bool {
     let home = real(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
     let named = |n: &str| p.components().any(|c| c.as_os_str() == n);
+    #[cfg(windows)]
+    if named("$Recycle.Bin") || !p.starts_with(&home) && p.starts_with(real(&std::env::temp_dir())) || p.starts_with(home.join("AppData/Local/Temp")) {
+        return true;
+    }
     let trash = p.components().any(|c| c.as_os_str() == "Trash" || c.as_os_str().as_bytes().starts_with(b".Trash-"));
     named(".cache") || named("node_modules") || named("__pycache__") || trash || p.starts_with(base())
         || p.extension().is_some_and(|x| PASSING.iter().any(|n| x == *n)) && !p.is_dir()
@@ -140,7 +159,20 @@ fn worthless(p: &Path) -> bool {
         || !p.starts_with(&home) && ["/tmp", "/var/tmp", "/dev", "/proc", "/sys", "/run", "/var/cache", "/var/log", "/var/lib/apt/lists"].iter().any(|d| p.starts_with(d))
 }
 
+/// Everything in `args` with these options, into the folder `to`. -> done, whole. (Windows has no `cp`, and nothing that shares
+/// what is in two files.)
+#[cfg(windows)]
+fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
+    let at = to.join(from.file_name().unwrap_or_default());
+    let ok = matches!(how, ["-al"] | ["-a"]) && chuck_win::fs::twice(from, &at, how == ["-al"]).is_ok();
+    if !ok && there(&at) {
+        gone(&at);
+    }
+    ok
+}
+
 /// Everything in `args` with these options, into the folder `to`. -> done, whole
+#[cfg(unix)]
 fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
     let ok = Command::new("cp").args(how).arg("-t").arg(to).arg("--").arg(from).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .status().is_ok_and(|s| s.success());
@@ -164,7 +196,10 @@ fn gone(p: &Path) {
 
 /// A small file copied without another program, if there is nothing about it that needs one.
 fn small(p: &Path, m: &std::fs::Metadata, to: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
     let name = std::ffi::CString::new(p.as_os_str().as_bytes())?;
+    // SAFETY: only asks how much there is
+    #[cfg(unix)]
     if unsafe { libc::llistxattr(name.as_ptr(), std::ptr::null_mut(), 0) } > 0 {
         return Err(std::io::ErrorKind::Unsupported.into());
     }
@@ -203,10 +238,12 @@ impl Keeper {
     /// What the command's environment needs for its `rm` to be ours. `or_not`: it deletes also what can't be kept.
     pub fn env(&self, or_not: bool) -> Vec<(String, String)> {
         let has = |n: &str| std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|d| d.join(n).is_file());
-        let Some(bin) = ours().filter(|_| ["cp", "xargs", "du", "awk", "find"].into_iter().all(has)) else { return Vec::new() };
-        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let Some(bin) = ours().filter(|_| cfg!(windows) || ["cp", "xargs", "du", "awk", "find"].into_iter().all(has)) else { return Vec::new() };
+        // (as the shell has them, which is another way on Windows)
+        let s = chuck_win::names::for_the_shell;
         let home = real(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
-        let mut e = vec![("PATH".into(), format!("{}:{}", s(&bin), std::env::var("PATH").unwrap_or_default())), ("CHUCK_KEPT".into(), s(&self.dir)),
+        let first = if cfg!(windows) { ("CHUCK_FIRST".into(), s(&bin)) } else { ("PATH".into(), format!("{}:{}", s(&bin), std::env::var("PATH").unwrap_or_default())) };
+        let mut e = vec![first, ("CHUCK_KEPT".into(), s(&self.dir)),
                          ("CHUCK_RM".into(), s(&real_rm())), ("CHUCK_HOME".into(), s(&home)), ("CHUCK_COPY".into(), (COPY >> 10).to_string()),
                          ("CHUCK_PROJECT".into(), self.project.as_deref().map(s).unwrap_or_default())];
         if or_not {
@@ -218,7 +255,7 @@ impl Keeper {
     /// `p` is about to go, or to be written over. -> it is kept (or needn't be)
     pub fn take(&self, p: &Path, how: How) -> Result<(), CannotKeep> {
         // (what is written over is what a link leads to; what goes is the link)
-        let p = if how == How::Changed { p.canonicalize().unwrap_or_else(|_| real(p)) } else { real(p) };
+        let p = if how == How::Changed { p.real().unwrap_or_else(|_| real(p)) } else { real(p) };
         let Ok(m) = p.symlink_metadata() else { return Ok(()) };
         let (Some(at), Some(name)) = (p.parent(), p.file_name()) else { return Err(CannotKeep(p, 0)) };
         if self.dir.starts_with(&p) {
@@ -245,7 +282,7 @@ impl Keeper {
             return Ok(());
         }
         // (a copy's own date of birth says nothing about what it is a copy of)
-        let _ = std::fs::write(slot.join("copied"), format!("{} {}", m.dev(), m.ino()));
+        let _ = std::fs::write(slot.join("copied"), { let i = chuck_win::names::id_of(&p).unwrap_or_default(); format!("{} {}", i.0, i.1) });
         if how == How::Changed && m.len() < 1 << 20 && small(&p, &m, &is.join(name)).is_ok() {
             return Ok(());
         }
@@ -283,7 +320,7 @@ impl Keeper {
         for e in std::fs::read_dir(&self.dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "at")) {
             if let (Ok(at), Ok(args)) = (std::fs::read(&e), std::fs::read(e.with_extension(""))) {
                 let args = args.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| OsStr::from_bytes(a).to_owned()).collect();
-                refused.push(Refused { args, at: PathBuf::from(OsString::from_vec(at.strip_suffix(b"\n").unwrap_or(&at).to_vec())) });
+                refused.push(Refused { args, at: written(at.strip_suffix(b"\n").unwrap_or(&at).to_vec()) });
             }
             let _ = std::fs::remove_file(e.with_extension(""));
             let _ = std::fs::remove_file(e);
@@ -302,7 +339,7 @@ pub fn copy(p: &Path, why: &str, project: Option<&Path>, since: SystemTime) -> O
 /// The folder with our `rm`, made where it isn't; with our `find` and `xargs` too, where theirs would use an `rm` of their own.
 fn ours() -> Option<PathBuf> {
     let inside = |n: &str| {
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(n)).find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(n)).find(|p| p.is_file()).and_then(|p| p.real().ok())
             .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).is_some_and(|n| n.contains("busybox") || n.contains("toybox"))
     };
     let own = inside("find") || inside("xargs");
@@ -313,7 +350,7 @@ fn ours() -> Option<PathBuf> {
     }
     for (name, text) in all {
         let at = bin.join(name);
-        if std::fs::read(&at).is_ok_and(|t| t == text.as_bytes()) && at.metadata().is_ok_and(|m| m.mode() & 0o100 != 0) {
+        if std::fs::read(&at).is_ok_and(|t| t == text.as_bytes()) && chuck_win::names::starts(&at) {
             continue;
         }
         std::fs::create_dir_all(&bin).ok()?;
@@ -325,10 +362,16 @@ fn ours() -> Option<PathBuf> {
     Some(bin)
 }
 
+/// A path that was written down here, or by `rm.sh` (which has its own way with them on Windows).
+fn written(b: Vec<u8>) -> PathBuf {
+    let p = OsString::from_vec(b);
+    match p.to_str() { Some(s) if cfg!(windows) => chuck_win::names::from_the_shell(s), _ => p.into() }
+}
+
 /// (slot, where it was, the kept thing) of an entry.
 fn slots(dir: &Path) -> Vec<(PathBuf, PathBuf, PathBuf)> {
     let mut v: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
-        .filter_map(|slot| Some((PathBuf::from(OsString::from_vec(std::fs::read(slot.join("path")).ok()?)), slot)))
+        .filter_map(|slot| Some((written(std::fs::read(slot.join("path")).ok()?), slot)))
         .flat_map(|(at, slot)| std::fs::read_dir(slot.join("is")).into_iter().flatten().flatten().map(move |e| (slot.clone(), at.join(e.file_name()), e.path())))
         .collect();
     v.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
@@ -339,9 +382,10 @@ fn slots(dir: &Path) -> Vec<(PathBuf, PathBuf, PathBuf)> {
 fn settled(dir: &Path, since: SystemTime, over: bool) -> Option<Kept> {
     let mut anything = false;
     for (slot, was, is) in slots(dir) {
-        let same = |a: &Path, b: &Path| match (a.symlink_metadata(), b.symlink_metadata()) {
+        let id = chuck_win::names::id_of;
+        let same = |p: &Path, q: &Path| match (p.symlink_metadata(), q.symlink_metadata()) {
             (Ok(a), Ok(b)) if a.is_dir() && b.is_dir() => true,
-            (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev() || a.is_file() && b.is_file() && a.len() == b.len() && a.modified().ok() == b.modified().ok(),
+            (Ok(a), Ok(b)) => id(p) == id(q) && id(p).is_some() || a.is_file() && b.is_file() && a.len() == b.len() && a.modified().ok() == b.modified().ok(),
             _ => false,
         };
         // it is still there as it was; everything in it was made by this job; there is nothing in it
@@ -458,7 +502,7 @@ fn fold(from: &Path, to: &Path, was: &Path, better: bool, now: &mut Option<Keepe
                 fold(&a, &b, &was, better, now)?;
                 continue;
             }
-            if x.ino() == y.ino() && x.dev() == y.dev() {
+            if chuck_win::names::id_of(&a).is_some_and(|i| Some(i) == chuck_win::names::id_of(&b)) {
                 continue;
             }
             aside(now, &was, if better { &b } else { &a })?;
@@ -524,7 +568,7 @@ pub fn back(id: &str) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     for (slot, was, is) in all {
         // written over in place, and it has another name somewhere: both get back what was in it
         let ino = std::fs::read_to_string(slot.join("copied")).unwrap_or_default();
-        let r = if was.symlink_metadata().is_ok_and(|m| m.is_file() && m.nlink() > 1 && ino == format!("{} {}", m.dev(), m.ino())) {
+        let r = if was.symlink_metadata().is_ok_and(|m| m.is_file()) && chuck_win::names::has_more_names(&was) && chuck_win::names::id_of(&was).is_some_and(|i| ino == format!("{} {}", i.0, i.1)) {
             if now.is_none() {
                 now = Keeper::new("what was there before something was brought back", None, never());
             }
@@ -564,6 +608,9 @@ pub fn let_go(id: &str) -> Result<u64, String> {
 
 /// What is older than a month goes, and the oldest where the disk is almost full.
 pub fn tidy() {
+    #[cfg(windows)]
+    let full = || chuck_win::fs::room(&base()).is_some_and(|(free, all)| (free as f64) < all as f64 * FREE);
+    #[cfg(unix)]
     let full = || {
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
         std::ffi::CString::new(base().as_os_str().as_bytes()).is_ok_and(|p| unsafe { libc::statvfs(p.as_ptr(), &mut s) } == 0 && (s.f_bavail as f64) < s.f_blocks as f64 * FREE)
@@ -595,7 +642,7 @@ impl Kept {
 
     /// Where the copy of one thing is.
     pub fn copy_of(&self, was: &Path) -> Option<PathBuf> {
-        slots(&base().join(&self.id)).into_iter().find(|(_, w, _)| w == was || Some(w) == was.canonicalize().ok().as_ref()).map(|(.., is)| is)
+        slots(&base().join(&self.id)).into_iter().find(|(_, w, _)| w == was || Some(w) == was.real().ok().as_ref()).map(|(.., is)| is)
     }
 
     pub fn until(&self) -> String {

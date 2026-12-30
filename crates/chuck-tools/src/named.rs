@@ -3,6 +3,7 @@
 //! message names in the end. Only what exists is a file: `@anna`,
 //! `me@home.org` and `@types/node` stay the words they are.
 
+use chuck_win::names::slashed;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -29,11 +30,11 @@ pub fn names(root: &Path, most: Duration) -> Vec<Name> {
                 continue;
             }
             let p = e.path();
-            let Some(rel) = p.strip_prefix(root).ok().and_then(Path::to_str) else { continue };
+            let Some(rel) = p.strip_prefix(root).ok().filter(|r| r.to_str().is_some()).map(slashed) else { continue };
             if kind.is_dir() && deep < 24 {
                 next.push_back((p.clone(), deep + 1));
             }
-            out.push(Name { path: if kind.is_dir() { format!("{rel}/") } else { rel.to_string() }, changed: e.metadata().and_then(|m| m.modified()).ok() });
+            out.push(Name { path: if kind.is_dir() { format!("{rel}/") } else { rel }, changed: e.metadata().and_then(|m| m.modified()).ok() });
         }
         if out.len() > MOST || t0.elapsed() > most {
             break;
@@ -116,9 +117,9 @@ pub fn written(path: &str) -> String {
 pub fn called(root: &Path, p: &Path) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.parent().is_some());
     let name = match (p.strip_prefix(root), home.as_ref().and_then(|h| p.strip_prefix(h).ok())) {
-        (Ok(r), _) if !r.as_os_str().is_empty() => r.display().to_string(),
-        (_, Some(r)) if !r.as_os_str().is_empty() => format!("~/{}", r.display()),
-        _ => p.display().to_string(),
+        (Ok(r), _) if !r.as_os_str().is_empty() => slashed(r),
+        (_, Some(r)) if !r.as_os_str().is_empty() => format!("~/{}", slashed(r)),
+        _ => slashed(p),
     };
     written(&if p.is_dir() && !name.ends_with('/') { name + "/" } else { name })
 }

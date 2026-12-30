@@ -4,6 +4,12 @@
 use chuck_tools::{bash, kill_all, session_pids, RunOpts};
 use std::time::Duration;
 
+#[cfg(windows)]
+fn alive(marker: &str) -> usize {
+    chuck_win::running::all().iter().filter(|p| p.pid != std::process::id() && chuck_win::running::cmdline(p.pid).is_some_and(|c| c.contains(marker))).count()
+}
+
+#[cfg(unix)]
 fn alive(marker: &str) -> usize {
     std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
         std::fs::read(e.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).replace('\0', " ").contains(marker))
@@ -35,6 +41,8 @@ fn nothing_survives_the_quit() {
     let _ = outside.wait();
 }
 
+// (on Windows it is over the moment its Chuck is: see `chuck_win::running::session`)
+#[cfg(unix)]
 #[test]
 fn what_a_chuck_that_was_killed_left_running_is_ended_by_the_next() {
     use chuck_tools::{end_leftovers, SESSION_VAR};

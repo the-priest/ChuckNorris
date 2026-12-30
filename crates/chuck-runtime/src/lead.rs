@@ -5,6 +5,7 @@
 //! each time the user's yes, and is looked at before it's called done.
 //! Stuck, it starts over with what is known and another approach.
 
+use chuck_win::names::Real;
 use crate::agent::{Convo, Ctx, Halt, USER_SPOKE};
 use crate::events::{Choice, Event, Outcome};
 use crate::exec::{Approve, AskSecret, Exec, Grant, Grants, LeadCall, Need, Sandbox, StepResult, LEAD_TAGS};
@@ -433,7 +434,7 @@ impl<'a> LeadRun<'a> {
         if let Err(e) = std::fs::create_dir_all(&abs) {
             return format!("[folder: {} can't be made: {e}]", abs.display());
         }
-        let root = abs.canonicalize().unwrap_or(abs);
+        let root = abs.real().unwrap_or(abs);
         self.checkpointed();
         self.snapped();
         if let Some(s) = self.snapshot.take() {
@@ -639,7 +640,7 @@ impl<'a> LeadRun<'a> {
     }
 
     fn names(&self, v: &[PathBuf]) -> String {
-        let root = self.root.canonicalize().unwrap_or_else(|_| self.root.clone());
+        let root = self.root.real().unwrap_or_else(|_| self.root.clone());
         let mut s = v.iter().take(20).map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ");
         if v.len() > 20 {
             s.push_str(&format!(" and {} more", v.len() - 20));

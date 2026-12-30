@@ -7,6 +7,9 @@ use crate::when;
 use jiff::civil::Date;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
+#[cfg(windows)]
+use chuck_win::fs::FileExt;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -6,6 +6,7 @@
 //! read-only, and whatever a jailed command did to git's program-running
 //! settings anywhere under the folder is disarmed afterwards.
 
+use chuck_win::names::Real;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -130,7 +131,7 @@ pub fn home() -> PathBuf {
 }
 
 fn real(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+    p.real().unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// A public key, the names of other computers, the ones one has been to: no login.
@@ -373,7 +374,7 @@ impl Jail {
             }
         }
         // DNS: resolv.conf usually points into /run
-        if let Ok(rc) = Path::new("/etc/resolv.conf").canonicalize() {
+        if let Ok(rc) = Path::new("/etc/resolv.conf").real() {
             if !self.looking && rc.starts_with("/run/") && rc.exists() {
                 a.extend(["--ro-bind".into(), s(&rc), s(&rc)]);
             }
@@ -547,8 +548,8 @@ fn git_dirs(root: &Path, limit: usize) -> Vec<PathBuf> {
             let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
             let Some(to) = text.lines().find_map(|l| l.trim().strip_prefix("gitdir:")).map(str::trim) else { continue };
             let dir = e.path().parent().unwrap_or(root).join(to);
-            if let Ok(real) = dir.canonicalize() {
-                if real.starts_with(root.canonicalize().unwrap_or_else(|_| root.to_path_buf())) && !out.contains(&real) {
+            if let Ok(real) = dir.real() {
+                if real.starts_with(root.real().unwrap_or_else(|_| root.to_path_buf())) && !out.contains(&real) {
                     out.push(real);
                 }
             }
@@ -558,6 +559,14 @@ fn git_dirs(root: &Path, limit: usize) -> Vec<PathBuf> {
 }
 
 /// ctime, not mtime: a process can backdate mtime (touch -d), not ctime.
+/// (Windows keeps no such time that a program could ask for: there it is when it was written, and when it was made.)
+#[cfg(windows)]
+fn changed_since(p: &Path, since: i64) -> bool {
+    let after = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).is_some_and(|d| d.as_secs() as i64 >= since - 1);
+    std::fs::symlink_metadata(p).is_ok_and(|m| after(m.modified()) || after(m.created()))
+}
+
+#[cfg(unix)]
 fn changed_since(p: &Path, since: i64) -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(p).map(|m| m.ctime() >= since - 1).unwrap_or(false)
@@ -747,7 +756,7 @@ mod tests {
         // a hooks folder swapped for a link, and a repo made of another folder by a `.git` file
         std::fs::create_dir_all(d.join("planted")).unwrap();
         std::fs::create_dir_all(d.join("ln/.git")).unwrap();
-        std::os::unix::fs::symlink(d.join("planted"), d.join("ln/.git/hooks")).unwrap();
+        chuck_win::names::symlink(d.join("planted"), d.join("ln/.git/hooks")).unwrap();
         std::fs::create_dir_all(d.join("elsewhere")).unwrap();
         std::fs::write(d.join("elsewhere/config"), "[protocol \"ext\"]\n\tallow = always\n[sendemail]\n\tsmtpserver = /tmp/x\n").unwrap();
         std::fs::create_dir_all(d.join("wt")).unwrap();

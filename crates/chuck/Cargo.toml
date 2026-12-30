@@ -17,6 +17,7 @@ default = ["window"]
 window = ["dep:chuck-ui"]
 
 [dependencies]
+chuck-win = { version = "19.42.3", path = "../chuck-win" }
 chuck-code = { version = "19.42.3", path = "../chuck-code" }
 chuck-daemon = { version = "19.42.3", path = "../chuck-daemon" }
 chuck-device = { version = "19.42.3", path = "../chuck-device" }

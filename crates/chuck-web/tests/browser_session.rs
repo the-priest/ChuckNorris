@@ -173,7 +173,9 @@ fn a_sign_in_is_still_there_next_time() {
     let r = s.turn(None, &lines(&["fresh"]), &o, &mut no).unwrap();
     assert!(r.text.contains("Please sign in"), "{} {:?}", r.text, r.steps);
     drop(s);
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     assert_eq!(std::fs::metadata(dir.join("profile")).unwrap().permissions().mode() & 0o777, 0o700, "only the user reads it");
     let _ = std::fs::remove_dir_all(&dir);
 }

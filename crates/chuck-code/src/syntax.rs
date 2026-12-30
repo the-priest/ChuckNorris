@@ -4,6 +4,7 @@
 //! first to know a project. The fallback when no language server is there,
 //! and always honest that it is one.
 
+use chuck_win::names::Real;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -466,8 +467,8 @@ pub fn code_at(root: &Path, rel: &str, line: usize, most: usize) -> Option<Strin
 
 /// An absolute path inside `root`, as a relative one (None: outside it).
 pub fn rel_in(root: &Path, p: &Path) -> Option<String> {
-    let root = root.canonicalize().ok()?;
-    let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let root = root.real().ok()?;
+    let p = p.real().unwrap_or_else(|_| p.to_path_buf());
     p.strip_prefix(&root).ok().map(|r| r.to_string_lossy().into_owned())
 }
 

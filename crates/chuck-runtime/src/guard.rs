@@ -4,6 +4,7 @@
 //! seen here, in the command, before it happens. (None of it is a wall: what
 //! a program does by itself, once it runs, can't be read from outside.)
 
+use chuck_win::names::Real;
 pub mod files;
 pub mod gits;
 pub mod leaks;
@@ -618,7 +619,7 @@ impl Exec<'_> {
             return None;
         }
         let t = String::from_utf8_lossy(&b).into_owned();
-        let stale = p.canonicalize().is_ok_and(|p| g.guard.files.stale.remove(&p));
+        let stale = p.real().is_ok_and(|p| g.guard.files.stale.remove(&p));
         g.guard.files.turned_to(p);
         // (they sent it along themselves, or there is nothing in it)
         if t.trim().is_empty() || g.guard.words.contains(t.trim().to_lowercase().as_str()) {
@@ -659,7 +660,7 @@ pub fn news(v: Vec<(PathBuf, Theirs)>, root: &Path) -> Option<String> {
     if v.is_empty() {
         return None;
     }
-    let name = |p: &Path| p.strip_prefix(root.canonicalize().as_deref().unwrap_or(root)).unwrap_or(p).display().to_string();
+    let name = |p: &Path| p.strip_prefix(root.real().as_deref().unwrap_or(root)).unwrap_or(p).display().to_string();
     let mut out = String::from("[changed meanwhile, not by you (the user, another conversation or a program did). Go on from how it is now, and keep it unless they ask for something else:");
     let many = v.len();
     for (n, (p, t)) in v.into_iter().enumerate() {

@@ -2,6 +2,7 @@
 //! too: the user in their editor, another conversation, a program. What they
 //! change meanwhile it hears, and it never writes over it unread.
 
+use chuck_win::names::Real;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -56,7 +57,7 @@ fn grows(p: &Path) -> bool {
 impl Files {
     /// It has read this one, or written it: that is how it knows it now.
     pub fn saw(&mut self, p: &Path) {
-        let Ok(p) = p.canonicalize() else { return };
+        let Ok(p) = p.real() else { return };
         if grows(&p) || self.known.len() >= MANY && !self.known.contains_key(&p) {
             return;
         }
@@ -69,13 +70,13 @@ impl Files {
     }
 
     pub fn knows(&self, p: &Path) -> bool {
-        p.canonicalize().is_ok_and(|p| self.known.contains_key(&p))
+        p.real().is_ok_and(|p| self.known.contains_key(&p))
     }
 
     /// It turned to this one itself: news about it matters again.
     pub fn turned_to(&mut self, p: &Path) {
         self.saw(p);
-        let Ok(p) = p.canonicalize() else { return };
+        let Ok(p) = p.real() else { return };
         self.news.retain(|(n, _)| *n != p);
         if let Some(k) = self.known.get_mut(&p) {
             k.by_itself = 0;
@@ -149,7 +150,7 @@ impl Files {
 
     /// Did somebody else change this one since?
     pub fn of(&mut self, p: &Path) -> Option<Theirs> {
-        let p = p.canonicalize().ok()?;
+        let p = p.real().ok()?;
         let told = self.news.iter().position(|(n, _)| *n == p).map(|i| self.news.remove(i).1);
         self.since(&p).or(told)
     }
@@ -233,7 +234,7 @@ mod tests {
         assert!(matches!(f.of(&a), Some(Theirs::Changed(d)) if d.contains("+saved while")));
         assert!(f.of(&a).is_none(), "told once");
         std::fs::remove_file(&a).unwrap();
-        assert_eq!(f.theirs(), [(a.canonicalize().unwrap_or(d.canonicalize().unwrap().join("a.py")), Theirs::Gone)]);
+        assert_eq!(f.theirs(), [(a.real().unwrap_or(d.real().unwrap().join("a.py")), Theirs::Gone)]);
         assert!(f.theirs().is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }

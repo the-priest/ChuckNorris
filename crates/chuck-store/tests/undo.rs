@@ -10,8 +10,10 @@
 use chuck_store::Shadow;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{symlink, PermissionsExt};
+#[cfg(windows)]
+use chuck_win::{ffi::{OsStrExt, OsStringExt}, fs::{symlink, PermissionsExt}};
+#[cfg(unix)]
+use std::os::unix::{ffi::{OsStrExt, OsStringExt}, fs::{symlink, PermissionsExt}};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -396,6 +398,7 @@ fn rights_and_empty_folders() {
     });
     // nobody else on the computer can read the copies
     let m = std::fs::metadata(&l.store).unwrap().permissions().mode() & 0o777;
+    #[cfg(unix)]
     assert_eq!(m, 0o700, "{m:o}");
 }
 

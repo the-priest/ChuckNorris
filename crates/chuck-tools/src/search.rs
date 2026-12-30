@@ -2,6 +2,7 @@
 //! whether anything changed (so a shell command that edited files counts as
 //! a change, and earlier verification stops counting).
 
+use chuck_win::names::slashed;
 use crate::snapshot::SKIP;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
@@ -54,7 +55,7 @@ pub fn listing(root: &Path, max: usize) -> (Vec<String>, usize) {
         .filter_entry(|e| e.depth() == 0 || !(e.file_type().is_dir()
             && SKIP.contains(&e.file_name().to_string_lossy().as_ref())))
         .flatten().filter(|e| e.file_type().is_file())
-        .filter_map(|e| Some((e.depth(), e.path().strip_prefix(root).ok()?.to_string_lossy().into_owned())))
+        .filter_map(|e| Some((e.depth(), slashed(e.path().strip_prefix(root).ok()?))))
         .take(max * 20).collect();
     let mut files = seen;
     files.sort();
@@ -87,7 +88,7 @@ fn grep_file(rx: &regex::Regex, whole: &regex::Regex, root: &Path, p: &Path) -> 
     if !whole.is_match(&text) {
         return Vec::new();
     }
-    let rel = p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let rel = slashed(p.strip_prefix(root).unwrap_or(p));
     text.lines().enumerate().filter(|(_, l)| rx.is_match(l))
         .map(|(i, line)| format!("{rel}:{}:{}", i + 1, line.chars().take(220).collect::<String>())).collect()
 }
@@ -112,7 +113,7 @@ fn grep_named(rx: &regex::Regex, root: &Path, p: &Path, keep: usize) -> Result<(
         return Ok((rows, n, None));
     }
     f.rewind().map_err(|e| format!("{}: {e}", p.display()))?;
-    let rel = p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let rel = slashed(p.strip_prefix(root).unwrap_or(p));
     let (mut r, mut line, mut rows, mut hits) = (std::io::BufReader::with_capacity(1 << 16, f), Vec::new(), Vec::new(), 0);
     let mut kinds = crate::kinds::Kinds::default();
     for n in 1.. {
@@ -356,7 +357,7 @@ fn grep_rows(root: &Path, base: &Path, wanted: &dyn Fn(&Path) -> bool, pattern: 
         }
         let small = e.metadata().is_ok_and(|m| m.len() <= BIG);
         if !small && e.metadata().is_ok_and(|m| m.is_file()) {
-            big.push(e.path().strip_prefix(root).unwrap_or(e.path()).display().to_string());
+            big.push(slashed(e.path().strip_prefix(root).unwrap_or(e.path())));
         }
         small
     }).map(|e| e.into_path()).collect();
@@ -414,7 +415,7 @@ pub fn glob_in(root: &Path, base: &Path, pattern: &str, max: usize) -> Result<St
     let look = |g: &globset::GlobMatcher, hidden: bool| -> Vec<String> {
         all_of(base, hidden).take_while(|_| t0.elapsed() < LIMIT).filter(|e| e.file_type().is_file() || folders && e.file_type().is_dir() && e.depth() > 0).filter_map(|e| {
             g.is_match(e.path().strip_prefix(base).ok()?)
-                .then(|| format!("{}{}", e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy(), if e.file_type().is_dir() { "/" } else { "" }))
+                .then(|| format!("{}{}", slashed(e.path().strip_prefix(root).unwrap_or(e.path())), if e.file_type().is_dir() { "/" } else { "" }))
         }).collect()
     };
     let (exact, loose) = (made(false)?, made(true)?);
@@ -451,7 +452,7 @@ pub fn fingerprint(root: &Path) -> u64 {
         let mt = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos() as i128;
         let log = e.path().extension().is_some_and(|x| x == "log");
         let (len, mt) = if log { (0, 0) } else { (m.len(), mt) };
-        Some((e.path().strip_prefix(root).ok()?.to_string_lossy().into_owned(), len, mt))
+        Some((slashed(e.path().strip_prefix(root).ok()?), len, mt))
     }).collect();
     rows.sort();
     rows.hash(&mut h);

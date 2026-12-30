@@ -4,6 +4,7 @@
 //! nothing anywhere. New files (--- /dev/null), deletions (+++ /dev/null)
 //! and renames work. A port of the Python app's builder.plan_patch.
 
+use chuck_win::names::Real;
 use crate::fs::{eol_of, read_keep, safe, FsError};
 use regex::Regex;
 use std::collections::HashMap;
@@ -166,7 +167,7 @@ pub fn plan(root: &Path, text: &str) -> Result<Vec<Planned>, FsError> {
         let rel = f.new.clone().or(f.old.clone()).ok_or_else(|| bad("a file with /dev/null on both sides".into()))?;
         for r in [&f.old, &f.new].into_iter().flatten() {
             let p = safe(root, r)?;
-            let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+            let base = root.real().unwrap_or_else(|_| root.to_path_buf());
             if p.strip_prefix(&base).unwrap_or(&p).components().any(|c| c.as_os_str() == ".git") {
                 return Err(bad(format!("{r}: git's own files aren't patched")));
             }

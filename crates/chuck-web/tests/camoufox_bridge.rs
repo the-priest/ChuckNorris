@@ -32,7 +32,9 @@ impl Fake {
         std::fs::write(&wrapper, format!("#!/bin/sh\nexport PYTHONPATH='{}' FAKE_SITE_FILE='{}' FAKE_LOG='{}'\nexec '{}' \"$@\"\n",
                                          pkg.display(), dir.join("site.json").display(), dir.join("log").display(),
                                          py.display())).unwrap();
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let install = chuck_web::camoufox::check(&wrapper)
             .unwrap_or(Install { python: wrapper, exe: None, addons: false, geoip: false });

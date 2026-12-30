@@ -2,6 +2,7 @@
 //! `git diff`, for `git log`. Whoever unpacks what somebody sent them, and asks what it is, hasn't agreed to that. So
 //! before git runs in a folder that does this, the user is asked, once for each of them.
 
+use chuck_win::names::Real;
 use super::{git, git_all};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -103,7 +104,7 @@ pub fn starts(cmd: &str, root: &Path) -> Vec<Starts> {
         if matches!(verb.as_str(), "config" | "init" | "clone" | "help" | "version" | "rev-parse" | "symbolic-ref" | "check-ignore" | "var") {
             continue;
         }
-        let top = std::cell::LazyCell::new(|| at.canonicalize().map(|p| p.ancestors().find(|a| a.join(".git").exists()).map(Path::to_path_buf).unwrap_or(p)).unwrap_or_else(|_| at.clone()));
+        let top = std::cell::LazyCell::new(|| at.real().map(|p| p.ancestors().find(|a| a.join(".git").exists()).map(Path::to_path_buf).unwrap_or(p)).unwrap_or_else(|_| at.clone()));
         for (key, value) in settings(at) {
             let hook = key.starts_with("hook ");
             if !hook && (!starts_one(&key, &value, verb) || known(&value)) {

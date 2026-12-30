@@ -132,6 +132,12 @@ pub fn day(at: i64) -> String {
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(of("%m") + 11) % 12])
 }
 
+#[cfg(windows)]
+pub fn stamp_at(secs: i64, fmt: &str) -> String {
+    chuck_win::stamp(secs, fmt)
+}
+
+#[cfg(unix)]
 pub fn stamp_at(secs: i64, fmt: &str) -> String {
     let t = secs as _;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -271,6 +277,7 @@ impl Ledger {
         }).unwrap_or(false);
         let mut o = std::fs::OpenOptions::new();
         o.create(true).append(true);
+        #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             o.mode(0o600);
@@ -338,7 +345,9 @@ mod tests {
         }
         let v = l.verify();
         assert!(v.ok && v.count == 4, "{v:?}");
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&l.path).unwrap().permissions().mode() & 0o777, 0o600);
         let text = std::fs::read_to_string(&l.path).unwrap().replace("echo 2", "echo 9");
         std::fs::write(&l.path, text).unwrap();

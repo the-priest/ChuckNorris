@@ -2,6 +2,7 @@
 //! commands checked to change nothing, then writes what it found. A daemon
 //! is one; so is each helper of a ```team```.
 
+use chuck_win::names::Real;
 use crate::agent::{think_told, Convo, Ctx, Halt};
 use crate::events::Event;
 use crate::exec::{research, LeadCall};
@@ -64,11 +65,11 @@ pub fn look(root: &Path, cmd: &str, stop: &Arc<AtomicBool>, page: usize) -> Stri
 fn spot(root: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let raw = raw.trim();
     let abs = chuck_sandbox::resolve(raw, root).unwrap_or_else(|| root.join(raw));
-    let real = abs.canonicalize().unwrap_or_else(|_| abs.clone());
+    let real = abs.real().unwrap_or_else(|_| abs.clone());
     if secret_path(&abs) || secret_path(&real) {
         return Err(format!("[refused: {} holds credentials, which no agent may touch]", abs.display()));
     }
-    let home = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let home = root.real().unwrap_or_else(|_| root.to_path_buf());
     if !real.starts_with(&home) && !chuck_sandbox::whole_computer(root) {
         return Err(format!("[refused: {} is outside the project]", abs.display()));
     }

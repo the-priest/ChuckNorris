@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Chuck's window"
 
 [dependencies]
+chuck-win = { version = "19.42.3", path = "../chuck-win" }
 adw = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
 chuck-code = { version = "19.42.3", path = "../chuck-code" }

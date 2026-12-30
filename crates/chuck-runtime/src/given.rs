@@ -3,6 +3,7 @@
 //! itself. What is too long comes as its beginning; what holds logins, and
 //! what can't be put into words, is only named.
 
+use chuck_win::names::Real;
 use crate::exec::clip;
 use chuck_tools::named::{named, Named};
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ pub(crate) fn along(root: &Path, said: &str, room: usize, sees: bool) -> Option<
 
 /// One of them. -> (what there is to read, is it the file's text)
 fn one(n: &Named, most: usize, sees: bool) -> (String, bool) {
-    let p = n.path.canonicalize().unwrap_or_else(|_| n.path.clone());
+    let p = n.path.real().unwrap_or_else(|_| n.path.clone());
     let spec = n.spec.strip_suffix(&n.lines).unwrap_or(&n.spec);
     if chuck_sandbox::secret_path(&p) {
         return (format!("holds logins, so it isn't put here (```read {spec}``` asks them first)"), false);

@@ -2,6 +2,7 @@
 //! up in, a second pair of eyes on its work, a way back from a wrong turn,
 //! and notes to itself when a job outgrows its context.
 
+use chuck_win::names::Real;
 use crate::agent::{Convo, Ctx};
 use crate::events::Event;
 use crate::exec::LeadCall;
@@ -232,7 +233,7 @@ impl LeadRun<'_> {
             Some(p) => sh.restore(&p.sha).map(|(_, changed)| (changed, format!("how it was {}", label(p)))),
             None => {
                 let abs = chuck_sandbox::resolve(what, &self.root).unwrap_or_else(|| self.root.join(what));
-                let root = self.root.canonicalize().unwrap_or_else(|_| self.root.clone());
+                let root = self.root.real().unwrap_or_else(|_| self.root.clone());
                 let Some(rel) = abs.strip_prefix(&root).ok().or_else(|| abs.strip_prefix(&self.root).ok()).filter(|r| !r.as_os_str().is_empty()) else {
                     return bad(format!("[undo: `{what}` is no point of this job and no file in this folder]"));
                 };
