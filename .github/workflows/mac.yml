@@ -36,6 +36,8 @@ jobs:
           target/debug/chuck help > /dev/null
       - name: What it asks of macOS
         run: cargo test --locked -p chuck-mac
+      - name: A program that is to stay open does
+        run: cargo test --locked -p chuck-runtime --lib what_is_opened_stays
       - name: The tests
         run: |
           said="$(mktemp -d)"
@@ -45,7 +47,7 @@ jobs:
           export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost
           # these take Linux for granted, in what they check or in the tools they check it with (/proc, GNU's date and sed,
           # setsid, timeout, a bubblewrap). They run, and are shown; the others have to pass
-          linux=" typing rough far chuck_device stdio guard computer chuck_runtime huge kept mail bench undo chuck_tools session_kill engines cut_short browser_real benchmark browser_hands "
+          linux=" typing rough far chuck_device stdio guard computer chuck_runtime huge kept mail bench undo chuck_tools session_kill engines cut_short browser_real benchmark "
           bad=""
           while IFS=$'\t' read -r dir program; do
             name="$(basename "$program")"; name="${name%-*}"; out="$said/$name.$RANDOM"

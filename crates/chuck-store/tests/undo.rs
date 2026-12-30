@@ -704,7 +704,9 @@ fn tidied_up() {
     });
     assert!(t.as_secs() < 3, "{t:?}");
     Shadow::tidy(&l.store, Some(&sh));
-    assert!(loose() < 100, "{} are packed", loose());
+    let why = || std::process::Command::new("git").arg("--git-dir").arg(&git_dir).args(["repack", "-a", "-d"]).output().map(|o| format!("{} {}{}", o.status, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)));
+    let left = || std::fs::read_dir(&git_dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    assert!(loose() < 100, "{} aren't packed; there: {:?}; by hand: {:?}, then {}", loose(), left(), why(), loose());
     for (p, was) in all.iter().rev() {
         sh.restore(p).unwrap();
         assert_eq!(differ(was, &look(&l.proj)), None);

@@ -4,6 +4,16 @@
 
 - **Chuck in a Mac's Terminal, to try out**: without the window, without a sandbox and without `sudo`. [What there is and what isn't](docs/MAC.md). It is only on the branch `chuck-on-mac`, and no Linux gets it.
 - **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
+- **A program started to stay open does.** `python3 game.py &` never began on a Mac, and Chuck said that it was open: a Mac has no `setsid`.
+
+## 19.42.2
+
+**More of what goes wrong when you make games and pages.**
+
+- **A game that stutters is told as that.** It looks well in every picture Chuck takes of it. Now he measures how long its script needs for one: "no more than 5 come in a second".
+- **The red box of a development server** (Vite, Next, webpack) is read: which import is wrong, in which file and line. He had "HTTP 500" and nothing else.
+- **What he just changed is what he looks at.** An edit and a look in one go were so fast that the server still had the old page, and one that begins anew for a change (Flask, nodemon) was not there at all. He waits for it.
+- **Windows takes one line now.** In PowerShell: `irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex`. It sets WSL up, puts Chuck into it, *Chuck* into the Start menu and `chuck` into every terminal. And `install.sh` knows which computer it is on: a Mac gets the Chuck for Macs, from its own branch.
 
 ## 19.42.1
 

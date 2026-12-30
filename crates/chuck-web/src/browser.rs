@@ -1165,6 +1165,12 @@ impl Session {
             let modules = page.evaluate("[...document.querySelectorAll('script[type=module][src]')].map(s => s.src)").unwrap_or(Value::Null);
             warnings.splice(0..0, only_from_a_server(&modules, &page.events));
         }
+        if local(&final_url) {
+            errors.splice(0..0, over_the_page(page));
+        }
+        if local(&final_url) && errors.iter().all(|e| !e.contains("the page was frozen")) {
+            warnings.splice(0..0, jerky(page));
+        }
         errors.splice(0..0, page.stuck.drain(..));
         let _ = page.watched(false);
         let status = page.events.iter().rev().find(|e| page.is_top(e, "Network.responseReceived") && e.pointer("/params/type").and_then(Value::as_str) == Some("Document"))
@@ -1260,6 +1266,33 @@ pub fn local(url: &str) -> bool {
     let host = u.split("://").nth(1).unwrap_or(&u).split(['/', '?', '#']).next().unwrap_or("");
     let host = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[') } else { host.split(':').next().unwrap_or("") };
     u.starts_with("file:") || host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+}
+
+/// The red box that a development server lays over the page when it can't build it (Vite, Next, webpack): it says what is wrong and
+/// where, and stands in a part of its own that the page's words don't have.
+fn over_the_page(page: &mut Page) -> Option<String> {
+    let said = page.evaluate("(() => { const t = (r, s) => [...(r ? r.querySelectorAll(s) : [])].map(e => e.innerText.trim()).filter(Boolean).join(' ');
+        const v = document.querySelector('vite-error-overlay'), n = document.querySelector('nextjs-portal'), w = document.querySelector('iframe#webpack-dev-server-client-overlay');
+        let f = ''; try { f = w ? w.contentDocument.body.innerText : '' } catch (_) {}
+        return t(v && v.shadowRoot, '.message, .file') || t(n && n.shadowRoot, '[data-nextjs-dialog-content], #nextjs__container_errors_desc') || f })()").ok()?;
+    let said = said.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!said.is_empty()).then(|| format!("The development server says over the page: {}", html::cut(&said, 340)))
+}
+
+/// A game that stutters looks well in every picture of it. What counts is what its script needs for one picture: how fast they
+/// come here says more about this browser, which draws without a graphics card.
+fn jerky(page: &mut Page) -> Option<String> {
+    if page.evaluate("[...document.querySelectorAll('canvas')].some(c => c.offsetWidth * c.offsetHeight > 10000)").ok()? != json!(true) {
+        return None;
+    }
+    let busy = |p: &mut Page| p.call("Performance.getMetrics", json!({}), SHORT).ok()?.get("metrics")?.as_array()?.iter().find(|m| m["name"] == "ScriptDuration")?["value"].as_f64();
+    page.call("Performance.enable", json!({}), SHORT).ok()?;
+    let before = busy(page)?;
+    let r = page.evaluate("new Promise(done => { let n = 0; const from = performance.now(), f = () => { n++; performance.now() - from > 350 ? done(n) : requestAnimationFrame(f) }; requestAnimationFrame(f); setTimeout(() => done(n), 3000) })").ok()?;
+    let needs = (busy(page)? - before) * 1000.0 / r.as_f64().filter(|n| *n >= 1.0)?;
+    let _ = page.call("Performance.disable", json!({}), SHORT);
+    (needs > 33.0).then(|| format!("IT STUTTERS: its script needs about {needs:.0} ms for each picture, so no more than {:.0} come in a second (a smooth game has 60, and 16 ms for each). \
+        No still picture shows that: find what takes so long in each step", (1000.0 / needs).max(1.0)))
 }
 
 /// A page opened from a file: does it work only here? In this browser a file may load files; in the user's, after a double click, it

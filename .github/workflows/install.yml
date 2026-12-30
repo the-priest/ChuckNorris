@@ -1,0 +1,92 @@
+# The one line of the README, pasted on each of the systems it is for, as somebody does who has never had Chuck: Linux gets the
+# Chuck for Linux, a Mac the one for Macs, and Windows one that lives in the Linux inside it.
+name: install
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: [install.sh, install.ps1, .github/workflows/install.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04-arm]
+    steps:
+      - name: The line for Linux
+        env:
+          CHUCK_VOICE: '0'
+          CHUCK_CAMOUFOX: '0'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh
+          v="$("$HOME/.local/bin/chuck" version)"; echo "$v"
+          case "$v" in "chuck "[0-9]*) ;; *) exit 1 ;; esac
+          file "$(readlink -f "$HOME/.local/bin/chuck")" | tee what
+          ! grep -q Mach-O what
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: The same line, on a Mac
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh
+          "$HOME/.local/bin/chuck" version
+          file "$HOME/.local/bin/chuck" | tee what; grep -q "Mach-O 64-bit executable arm64" what
+          zsh -lc 'command -v chuck && chuck version'
+          "$HOME/.local/bin/chuck" doctor || true
+
+  windows:
+    # (what Windows 11 is made of. GitHub's older one can't run WSL 2)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CHUCK_VOICE: '0'
+      CHUCK_CAMOUFOX: '0'
+      CHUCK_START: '0'
+    steps:
+      - name: The line for Windows, in the PowerShell that every Windows has
+        shell: powershell
+        run: |
+          $env:CHUCK_BRANCH = $env:GITHUB_SHA
+          irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/install.ps1" | iex
+      - name: The command, from both of Windows' shells
+        shell: powershell
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $v = "$(chuck version)"; Write-Host "PowerShell: $v"
+          $c = "$(cmd /c 'chuck version')"; Write-Host "cmd: $c"
+          if ($v -notmatch '^chuck \d' -or $c -notmatch '^chuck \d') { exit 1 }
+          $l = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk'))
+          Write-Host "Start menu: $($l.TargetPath) $($l.Arguments)"
+          if (-not (Test-Path $l.TargetPath)) { exit 1 }
+          Set-Content -Path "$env:TEMP\from windows.txt" -Value 'hello'
+          chuck doctor
+          exit 0
+      - name: Its window, from the Start menu
+        shell: powershell
+        run: |
+          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk')
+          $env:WSL_UTF8 = '1'
+          foreach ($i in 1..20) {
+            Start-Sleep 2
+            $runs = "$(wsl.exe -d Ubuntu -e sh -c 'pgrep -a chuck')"
+            $seen = @(Get-Process msrdc -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle })
+            if ($runs -and "$seen" -match 'Chuck') { break }
+          }
+          Write-Host "in Linux: $runs"
+          Write-Host "on Windows' desktop: $($seen -join ' | ')"
+          if (-not $runs) { exit 1 }
+          wsl.exe -d Ubuntu -e sh -c 'pkill chuck; true'
+          exit 0
+      - name: Once more over the one that is there, from Git Bash
+        shell: bash
+        run: |
+          export CHUCK_BRANCH="$GITHUB_SHA"
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh

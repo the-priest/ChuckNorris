@@ -179,6 +179,15 @@ jobs:
           { echo "commit $GITHUB_SHA"; echo "version $v"; cat ./*.line; } > latest
           cat latest
           rm ./*.line
+          # (Linux gets programs for Linux and nothing else: the Chuck for Macs has a branch and a release of its own)
+          for f in *.tar.gz; do
+            case "$f" in chuck-gtk-*) continue ;; *mac* | *darwin*) echo "::error::$f is not for Linux"; exit 1 ;; esac
+            for p in $(tar -tzf "$f" | grep -E '(^|/)chuck$'); do
+              kind="$(tar -xzOf "$f" "$p" 2>/dev/null | head -c 4 | od -An -tx1 | tr -d ' \n')"
+              [ "$kind" = 7f454c46 ] || { echo "::error::$p in $f is no program for Linux ($kind)"; exit 1; }
+              echo "$f: $p is for Linux"
+            done
+          done
           gh release view builds >/dev/null 2>&1 || gh release create builds --prerelease --target "$GITHUB_SHA" --title "Ready-made builds" \
             --notes "The newest Chuck that passed its tests, as install.sh and chuck update fetch it. To install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh"
           # what `latest` names is there before it says so (an archive of GTK is named after its checksum: one that is there

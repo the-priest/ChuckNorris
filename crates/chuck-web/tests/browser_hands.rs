@@ -368,3 +368,28 @@ fn what_works_only_here_is_told() {
         assert!(r.errors.is_empty() && if says.is_empty() { r.warnings.is_empty() } else { all.contains("NOT when the user double-clicks") && r.warnings[0].contains(says) }, "{all}");
     }
 }
+
+/// A game that comes to five pictures a second looks well in each of them.
+#[test]
+fn a_game_that_stutters_is_told_as_that() {
+    let dir = folder("stutters");
+    let Some((mut s, o, _)) = open(&dir) else { return };
+    for (works, says) in [(150, true), (1, false)] {
+        std::fs::write(dir.join("g.html"), format!("<!doctype html><title>G</title><canvas id=c width=400 height=300></canvas><script>const x = c.getContext('2d'); let n = 0;
+            function step() {{ const t = performance.now(); while (performance.now() - t < {works}); x.fillRect(n++ % 400, 9, 9, 9); requestAnimationFrame(step) }} step()</script>")).unwrap();
+        let (r, all) = go(&mut s, &o, Some(&format!("file://{}", dir.join("g.html").display())), &["wait 300"]);
+        assert!(r.errors.is_empty() && r.warnings.iter().any(|w| w.contains("IT STUTTERS")) == says, "{works}: {all}");
+    }
+}
+
+/// What a development server says over the page (Vite's red box, in a part of its own) is read like an error.
+#[test]
+fn the_red_box_of_a_development_server_is_read() {
+    let dir = folder("overlay");
+    std::fs::write(dir.join("i.html"), "<!doctype html><title>V</title><p>0</p><script>customElements.define('vite-error-overlay', class extends HTMLElement { constructor() { super();
+        this.attachShadow({ mode: 'open' }).innerHTML = '<div><pre class=message><span class=plugin>[plugin:vite:import-analysis] </span><span class=message-body>Failed to resolve import \"threee\" from \"src/main.js\".</span></pre><pre class=file>src/main.js:1:25</pre></div>' } });
+        document.body.append(document.createElement('vite-error-overlay'))</script>").unwrap();
+    let Some((mut s, o, _)) = open(&dir) else { return };
+    let (r, all) = go(&mut s, &o, Some(&format!("file://{}", dir.join("i.html").display())), &[]);
+    assert!(r.errors.len() == 1 && r.errors[0].contains("Failed to resolve import \"threee\" from \"src/main.js\"") && r.errors[0].contains("main.js:1:25"), "{all}");
+}

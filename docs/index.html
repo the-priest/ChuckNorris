@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chuck, the assistant that does the work</title>
-<meta name="description" content="A free assistant for Linux. Say what you need in your own words: it fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.">
+<meta name="description" content="A free assistant for Linux, Windows and Mac. Say what you need in your own words: it fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.">
 <meta property="og:title" content="Chuck: say what you need, your computer does it">
-<meta property="og:description" content="A free assistant for Linux that doesn't just answer. It does the work, and shows you every step.">
+<meta property="og:description" content="A free assistant for Linux, Windows and Mac that doesn't just answer. It does the work, and shows you every step.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://the-priest.github.io/ChuckNorris/">
 <meta property="og:image" content="https://the-priest.github.io/ChuckNorris/page/card.png">
@@ -37,8 +37,8 @@
 <section class="wrap hero">
   <div class="say">
     <h1><span>Say what you need.</span> <span>Your computer does it.</span></h1>
-    <p class="lede">Chuck is a free assistant for Linux. It doesn't just tell you what to do. It fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.</p>
-    <p class="go"><a class="btn" href="#get">Get Chuck</a><span>Free and open source, for every Linux and for Windows</span></p>
+    <p class="lede">Chuck is a free assistant for your computer: Linux, Windows or Mac. It doesn't just tell you what to do. It fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.</p>
+    <p class="go"><a class="btn" href="#get">Get Chuck</a><span>Free and open source, for Linux, Windows and Mac</span></p>
   </div>
   <div class="demo">
     <div class="win" id="demo" aria-label="An example of what Chuck does">
@@ -198,7 +198,7 @@
 <section class="wrap" id="get">
   <div class="head"><h2>Get it in three steps</h2></div>
   <ol class="dan">
-    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Put it on your computer</h3><p>Open a terminal, paste the line, press Enter. Chuck opens, usually within a minute, and is in your apps from then on.</p>
+    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Put it on your computer</h3><p>On Linux, open a terminal, paste the line, press Enter. Chuck opens, usually within a minute, and is in your apps from then on. <a href="#others">Windows and Mac</a> have a line of their own.</p>
       <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code><button class="copy" type="button">Copy</button></div></li>
     <li><span class="tip" aria-hidden="true"><i></i><i></i></span><h3>Give it a brain</h3><p>The first screen lists the AI services, with a link to the page where you make a key: a kind of password you paste in once. Not sure which? Take <a href="https://siliconflow.com">SiliconFlow</a> with DeepSeek V4.1 Flash. It's what Chuck is tuned for.</p></li>
     <li><span class="tip" aria-hidden="true"><i></i><i></i><i></i></span><h3>Tell it what you need</h3><p>In your own words, in your own language. If it isn't clear, Chuck asks. A good first try: click <b>check it</b> at the bottom left. That uses no AI and costs nothing.</p></li>
@@ -208,7 +208,10 @@
     <div><h3>With a desktop</h3><p>Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void and others, on a 64-bit PC or ARM: the window, and <code>chuck</code> in a terminal.</p></div>
     <div><h3>Without one</h3><p>A server, a Raspberry Pi of any age, a 32-bit PC, a RISC-V board: <code>chuck</code> in a terminal. One file that needs nothing installed and does the same work.</p></div>
   </div>
-  <p class="more">On Windows it runs through WSL, the Linux inside Windows: <a href="https://github.com/the-priest/ChuckNorris#windows">how to</a>. Macs, Windows PCs and Android phones it can look after from Linux.</p>
+  <div class="two runs" id="others">
+    <div><h3>On Windows 10 and 11</h3><p>The window, and <code>chuck</code> in a terminal, through WSL, the Linux inside Windows. One line in PowerShell sets all of it up:</p><div class="line"><code>irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex</code><button class="copy" type="button">Copy</button></div></div>
+    <div><h3>On a Mac</h3><p><code>chuck</code> in the Terminal: a young version of its own, <a href="https://github.com/the-priest/ChuckNorris#mac">with less in it</a>.</p><div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh</code><button class="copy" type="button">Copy</button></div></div>
+  </div>
 </section>
 </main>
 

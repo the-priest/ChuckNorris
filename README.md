@@ -59,7 +59,7 @@ chuck chat
 ## What is missing
 
 It is young, and has less in it than the one for Linux. There is **no window**, only the Terminal; **no sandbox**, so `chuck access ask` is the better choice here: he
-asks before he changes anything; **no `sudo`**: where it is needed he gives you the command; and **no hands on the desktop**. [All of it](docs/MAC.md).
+asks before he changes anything; **no `sudo`**: where it is needed he gives you the command; **no mail and calendar**; and **no hands on the desktop**. [All of it](docs/MAC.md).
 
 Something is wrong? `chuck doctor` looks, and [here you can say so](https://github.com/the-priest/ChuckNorris/issues).
 

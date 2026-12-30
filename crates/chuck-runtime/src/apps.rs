@@ -213,7 +213,9 @@ pub fn puts_a_service_up(cmd: &str, root: &std::path::Path) -> bool {
 
 /// One program for the user, started so that it stays.
 pub fn stays(cmd: &str) -> String {
-    format!("{OPEN}__open '{}'", cmd.replace('\'', r"'\''"))
+    // (a Mac has no `setsid`: without it nothing began, and he said that it stays open. Its perl does the same)
+    let open = if cfg!(target_os = "macos") { OPEN.replace("setsid ", "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' ") } else { OPEN.to_string() };
+    format!("{open}__open '{}'", cmd.replace('\'', r"'\''"))
 }
 
 /// Starts one: its first lines are read for three seconds, then it is on its own.
@@ -321,7 +323,10 @@ mod tests {
         let r = run("F=app.sh\nxdg-open \"$F\" &");
         assert!(r.exit == 0 && r.output.contains("hello there") && r.output.contains("it stays open"), "{r:?}");
         let pid: i32 = std::fs::read_to_string(d.join("pid")).unwrap().trim().parse().unwrap();
+        #[cfg(not(target_os = "macos"))]
         let there = || std::fs::read(format!("/proc/{pid}/environ")).ok().filter(|e| !e.is_empty());
+        #[cfg(target_os = "macos")]
+        let there = || chuck_mac::environ(pid).filter(|e| !e.is_empty());
         assert!(!chuck_tools::run::session_pids().contains(&pid));
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let env = there().expect("it goes on");

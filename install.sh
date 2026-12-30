@@ -1,7 +1,8 @@
 #!/bin/sh
 # ============================================================================
 #  Chuck installer: an AI agent for your computer, and the ones around it.
-#  Any Linux: whatever its packages, its C library or its age.
+#  Any Linux: whatever its packages, its C library or its age. On a Mac this gets the Chuck for Macs, and on
+#  Windows (Git Bash) the one for Windows; in PowerShell:  irm …/ChuckNorris/main/install.ps1 | iex
 #
 #  One line:
 #    curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh
@@ -32,6 +33,20 @@
 # here can swallow the rest of the script)
 main() {
 set -eu
+# Which computer is this? What follows is for Linux. A Mac has a Chuck of its own, from a branch of its own; on Windows, Chuck
+# lives in the Linux inside it, and install.ps1 sees to that.
+RAW="https://raw.githubusercontent.com/${CHUCK_REPO:-the-priest/ChuckNorris}"
+case "$(uname -s)" in
+  Linux) ;;
+  Darwin)
+    echo "This is a Mac: getting Chuck on Mac"
+    mac="$(curl -fsSL "$RAW/${CHUCK_MAC_BRANCH:-chuck-on-mac}/install-mac.sh")" || die "its installer couldn't be downloaded: is the internet there?"
+    exec sh -c "$mac" ;;
+  MINGW* | MSYS* | CYGWIN*)
+    echo "This is Windows: Chuck goes into the Linux inside it (WSL)"
+    exec powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm $RAW/${CHUCK_BRANCH:-main}/install.ps1 | iex" ;;
+  *) die "Chuck runs on Linux, Windows and Macs, and this is $(uname -s). From one of those it can look after this one: chuck connect" ;;
+esac
 
 if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ]; then
   HOME="$( (getent passwd "$(id -u)" 2>/dev/null || grep "^[^:]*:[^:]*:$(id -u):" /etc/passwd) | head -n 1 | cut -d: -f6)"
@@ -57,7 +72,6 @@ else
   c1=""; c2=""; cd=""; cr=""; c0=""
 fi
 
-[ "$(uname -s)" = "Linux" ] || die "Chuck runs on Linux. It can look after a Mac or a Windows PC from there: chuck connect"
 mkdir -p "$ASSET_DIR" "$BIN" "${HOME}/.local/share/applications" "${DATA_DIR}/voices" 2>/dev/null \
   || die "can't write to ${HOME}: Chuck lives in ${DATA_DIR} and ${BIN}"
 # (beside where it goes, not in /tmp: from there not every system lets a program start, and it may be small)
@@ -366,7 +380,7 @@ fi
 step(){ printf '%s▸ %s%s\n' "$c1" "$1" "$c0"; }
 ok(){   printf '%s✓ %s%s\n' "$c2" "$1" "$c0"; }
 info(){ printf '%s  %s%s\n' "$cd" "$1" "$c0"; }
-die(){  printf '%s✗ %s%s\n' "$cr" "$1" "$c0" >&2; exit 1; }
+die(){  printf '%s✗ %s%s\n' "${cr:-}" "$1" "${c0:-}" >&2; exit 1; }
 has(){  command -v "$1" >/dev/null 2>&1; }
 quoted(){ printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 any(){  for f in "$@"; do if [ -e "$f" ]; then return 0; fi; done; return 1; }

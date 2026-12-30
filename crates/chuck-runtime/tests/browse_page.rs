@@ -185,3 +185,47 @@ fn a_finish_waits_until_its_own_page_was_seen() {
     let last = text_of(seen[2].messages.last().unwrap());
     assert!(last.contains("above is how it looks") && last.contains("image_url"), "and how it looks is seen first");
 }
+
+/// A page is edited and looked at in one go. A development server needs a moment to see that, and one that begins anew for it is
+/// gone for as long: what he looks at is the new page, not the one the server had ready.
+#[test]
+fn what_was_just_edited_is_what_is_looked_at() {
+    use std::io::{Read, Write};
+    if !have_browser() {
+        return;
+    }
+    let dir = tmp("edited");
+    std::fs::write(dir.join("page.txt"), "The old page").unwrap();
+    let port = { let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); l.local_addr().unwrap().port() };
+    let file = dir.join("page.txt");
+    // (it looks at the file twice a second; when that changed it is gone for a second, and then there with the new one)
+    std::thread::spawn(move || loop {
+        let has = std::fs::read_to_string(&file).unwrap_or_default();
+        let l = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        l.set_nonblocking(true).unwrap();
+        let mut looked = std::time::Instant::now();
+        loop {
+            if let Ok((mut c, _)) = l.accept() {
+                let _ = c.set_nonblocking(false);
+                let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(300)));
+                let _ = c.read(&mut [0; 4096]);
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{has}", has.len());
+            }
+            if looked.elapsed().as_millis() > 500 {
+                looked = std::time::Instant::now();
+                if std::fs::read_to_string(&file).unwrap_or_default() != has { break }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        drop(l);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    });
+    let models = chuck_core::Models { main: "deepseek-ai/DeepSeek-V4-Pro".into(), ..Default::default() };
+    let lead = models.main.clone();
+    let model = Arc::new(Scripted::new().for_model(&lead, [format!("```write page.txt\nThe new page\n```\n```browse http://127.0.0.1:{port}/```"), "It is there.".to_string()]));
+    let cfg = RuntimeConfig { store: dir.join(".store"), data: dir.join(".data"), browser: Some("auto".into()), models, lead_steps: 3, ..RuntimeConfig::default() };
+    Runtime::new(model.clone(), cfg, Events(None)).run(Job::new("change the page", &dir));
+    let fb = &lead_turns(&model.seen.lock().unwrap(), &lead)[1];
+    assert!(fb.contains("Visible text: The new page"), "{fb}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -22,5 +22,6 @@ What is missing here:
 
 - **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask` makes him ask before anything is changed, and is the better choice on a Mac.
 - **Nothing as root.** Where `sudo` is needed, he gives you the command.
+- **No mail and no calendar.** He can write the mail for you, and you put it into your program.
 - **No hands on the desktop**, no computer of his own to try programs on, and no `chuck watch` that starts by itself.
 - **`rm` in a command can't be undone.** What he changes in a project can, as everywhere: `chuck rewind`.
