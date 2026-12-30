@@ -62,3 +62,13 @@ pub fn worked() -> std::time::Duration {
     let of = |f: windows_sys::Win32::Foundation::FILETIME| u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime);
     std::time::Duration::from_nanos((of(t[2]) + of(t[3])) * 100)
 }
+
+/// Bytes nobody can guess.
+pub fn random(b: &mut [u8]) -> std::io::Result<()> {
+    use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    // SAFETY: fills a place of our own, as long as we say
+    match unsafe { BCryptGenRandom(std::ptr::null_mut(), b.as_mut_ptr(), b.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } {
+        0 => Ok(()),
+        e => Err(std::io::Error::other(format!("Windows gives no random numbers ({e:#x})"))),
+    }
+}

@@ -55,7 +55,13 @@ fn files(root: &Path) -> Result<Vec<String>, CowError> {
     Ok(out)
 }
 
+#[cfg(windows)]
+fn set_mtime(p: &Path, t: std::time::SystemTime) {
+    let _ = chuck_win::fs::set_mtime(p, t);
+}
+
 /// Give `p` the modified time `t` (its access time untouched).
+#[cfg(unix)]
 fn set_mtime(p: &Path, t: std::time::SystemTime) {
     use std::os::unix::ffi::OsStrExt;
     let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) else { return };
@@ -108,6 +114,9 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), CowError> {
                 let (s, d) = (src.join(rel), dst.join(rel));
                 if s.is_symlink() {
                     if let Ok(t) = fs::read_link(&s) {
+                        #[cfg(windows)]
+                        let _ = chuck_win::fs::symlink(t, &d);
+                        #[cfg(unix)]
                         let _ = std::os::unix::fs::symlink(t, &d);
                     }
                 } else {
@@ -258,10 +267,15 @@ mod tests {
         fs::write(src.join("a.py"), "b\n").unwrap();
         fs::remove_file(src.join("gone.py")).unwrap();
         fs::write(src.join("new.py"), "n\n").unwrap();
-        std::os::unix::fs::symlink(&secret, src.join("leak.txt")).unwrap();
-        let fifo = src.join("pipe");
-        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-        unsafe { libc::mkfifo(c.as_ptr(), 0o644) };
+        #[cfg(windows)]
+        chuck_win::fs::symlink(&secret, src.join("leak.txt")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&secret, src.join("leak.txt")).unwrap();
+            let fifo = src.join("pipe");
+            let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            unsafe { libc::mkfifo(c.as_ptr(), 0o644) };
+        }
         let (d, lines) = snap.diff(100_000).unwrap();
         assert!(d.contains("-a") && d.contains("+b") && d.contains("+n") && d.contains("-x"), "{d}");
         assert!(!d.contains("PRIVATE"), "a link is shown as a link, never read through");

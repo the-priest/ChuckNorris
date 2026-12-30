@@ -193,6 +193,8 @@ pub fn write_file(root: &Path, rel: &str, content: &str) -> Result<Change, FsErr
         fs::create_dir_all(parent).map_err(|e| unwritten(rel, &e))?;
     }
     let note = put(&p, rel, &data, letters, true)?;
+    // (whether something may be started is no matter of the file on Windows)
+    #[cfg(unix)]
     if p.extension().is_some_and(|e| e == "sh") || data.starts_with("#!") {
         use std::os::unix::fs::PermissionsExt;
         if let Ok(m) = fs::metadata(&p) {
@@ -844,11 +846,15 @@ mod tests {
         assert!(edit_file(&r, ".git/config", "<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").is_err());
         assert!(delete_file(&r, ".git").is_err());
         assert!(write_file(&r, ".gitignore", "target/\n").is_ok(), ".gitignore is ordinary");
+        #[cfg(windows)]
+        use chuck_win::fs::PermissionsExt;
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         fs::write(r.join("run"), "old\n").unwrap();
+        #[cfg(unix)]
         fs::set_permissions(r.join("run"), fs::Permissions::from_mode(0o750)).unwrap();
         write_file(&r, "run", "new\n").unwrap();
-        assert_eq!(fs::metadata(r.join("run")).unwrap().permissions().mode() & 0o777, 0o750);
+        assert_eq!(fs::metadata(r.join("run")).unwrap().permissions().mode() & 0o777, if cfg!(windows) { 0o755 } else { 0o750 });
         assert!(!fs::read_dir(&r).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("chuck-")),
                 "no temp file left behind");
         let _ = fs::remove_dir_all(&r);
@@ -888,6 +894,9 @@ mod tests {
         }
         let inside = format!("{}/b.py", r.canonicalize().unwrap().display());
         assert!(write_file(&r, &inside, "ok\n").is_ok(), "an absolute path inside is fine");
+        #[cfg(windows)]
+        chuck_win::fs::symlink("C:\\Windows", r.join("out")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/etc", r.join("out")).unwrap();
         assert!(write_file(&r, "out/evil", "x").is_err(), "a link out is refused");
         // `.` is the folder: it can be listed and named on the way in, never deleted or escaped

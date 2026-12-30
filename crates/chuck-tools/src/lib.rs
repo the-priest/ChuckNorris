@@ -1,6 +1,10 @@
 //! chuck-tools — what agents do on the machine: read their blocks, change
 //! files safely, run commands, and keep the folder as a job found it.
 
+#[cfg(unix)]
+mod beside;
+#[cfg(windows)]
+#[path = "no_beside.rs"]
 mod beside;
 pub mod blocks;
 pub mod columns;

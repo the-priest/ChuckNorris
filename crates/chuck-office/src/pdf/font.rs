@@ -262,11 +262,19 @@ impl Fonts {
 }
 
 fn on_this_computer(s: &str) -> Option<File> {
+    // (Windows has them all in two folders, and no program to ask: which letters one has is looked up in itself below)
+    #[cfg(windows)]
+    let list = [("WINDIR", "Fonts"), ("LOCALAPPDATA", "Microsoft/Windows/Fonts")].iter().filter_map(|(v, d)| std::fs::read_dir(std::path::Path::new(&std::env::var_os(v)?).join(d)).ok()).flatten().flatten()
+        .map(|e| format!("{}|\n", e.path().display())).collect::<String>().into_bytes();
+    #[cfg(unix)]
     let need: BTreeSet<u32> = s.chars().filter(|c| !c.is_whitespace()).map(|c| c as u32).collect();
+    #[cfg(unix)]
     let set = need.iter().map(|c| format!("{c:x}")).collect::<Vec<_>>().join(" ");
+    #[cfg(unix)]
     let list = crate::see::tool("fc-list", &[&format!(":charset={set}"), "file", "style"], 20).ok()?;
     let mut files: Vec<(usize, String)> = String::from_utf8_lossy(&list).lines().filter_map(|l| {
-        let (f, rest) = l.split_once(':')?;
+        // (there a name has a `:` in it, after its drive)
+        let (f, rest) = l.split_once(if cfg!(windows) { '|' } else { ':' })?;
         let low = f.to_lowercase();
         if !low.ends_with(".ttf") && !low.ends_with(".ttc") {
             return None;

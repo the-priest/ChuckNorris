@@ -362,6 +362,7 @@ version = "19.42.3"
 dependencies = [
  "chardetng",
  "chuck-office",
+ "chuck-win",
  "encoding_rs",
  "globset",
  "libc",

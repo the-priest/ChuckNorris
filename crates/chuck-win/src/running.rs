@@ -89,6 +89,10 @@ pub struct Together(OwnedHandle);
 impl Together {
     /// `with_us`: they end when this value is dropped, or this program ends, however it does.
     pub fn new(with_us: bool) -> std::io::Result<Together> {
+        Together::with(if with_us { JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE } else { 0 })
+    }
+
+    fn with(limits: JobObjects::JOB_OBJECT_LIMIT) -> std::io::Result<Together> {
         // SAFETY: what it gives is ours to close; the value it reads is our own, and as long as we say
         unsafe {
             let h = JobObjects::CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -96,12 +100,10 @@ impl Together {
                 return Err(std::io::Error::last_os_error());
             }
             let me = Together(OwnedHandle::from_raw_handle(h));
-            if with_us {
-                let mut l: JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-                l.BasicLimitInformation.LimitFlags = JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                if JobObjects::SetInformationJobObject(h, JobObjects::JobObjectExtendedLimitInformation, (&raw const l).cast(), size_of_val(&l) as u32) == 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
+            let mut l: JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            l.BasicLimitInformation.LimitFlags = limits;
+            if limits != 0 && JobObjects::SetInformationJobObject(h, JobObjects::JobObjectExtendedLimitInformation, (&raw const l).cast(), size_of_val(&l) as u32) == 0 {
+                return Err(std::io::Error::last_os_error());
             }
             Ok(me)
         }
@@ -129,6 +131,97 @@ impl Together {
     }
 }
 
+impl Together {
+    /// Which they are.
+    pub fn pids(&self) -> Vec<u32> {
+        // SAFETY: fills a list of our own, as long as we say; how many of it are filled stands before them
+        unsafe {
+            let mut b = vec![0usize; 1 << 16];
+            let n = size_of_val(&b[..]) as u32;
+            if JobObjects::QueryInformationJobObject(self.0.as_raw_handle(), JobObjects::JobObjectBasicProcessIdList, b.as_mut_ptr().cast(), n, std::ptr::null_mut()) == 0 {
+                return Vec::new();
+            }
+            let many = (b[0] >> 32) as u32 as usize;
+            b[1..].iter().take(many).map(|p| *p as u32).collect()
+        }
+    }
+
+    /// One that runs already, by its number.
+    pub fn take_pid(&self, pid: u32) -> bool {
+        // SAFETY: both are open
+        open(pid, Threading::PROCESS_SET_QUOTA | Threading::PROCESS_TERMINATE).is_some_and(|h| unsafe { JobObjects::AssignProcessToJobObject(self.0.as_raw_handle(), h.as_raw_handle()) } != 0)
+    }
+}
+
+/// This program and all it starts from now on, but what is started to stay (see `CommandExt::to_stay`). Whatever is left of
+/// them ends when this program does, even if it is killed.
+pub fn session() -> Option<&'static Together> {
+    static ALL: std::sync::OnceLock<Option<Together>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let t = Together::with(JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JobObjects::JOB_OBJECT_LIMIT_BREAKAWAY_OK).ok()?;
+        // SAFETY: this very program, and a job that is open
+        (unsafe { JobObjects::AssignProcessToJobObject(t.0.as_raw_handle(), Threading::GetCurrentProcess()) } != 0).then_some(t)
+    }).as_ref()
+}
+
+/// Where a program keeps what it was started with: read from its memory, as every task manager does. (64-bit programs only,
+/// of this user only.)
+struct Within(OwnedHandle, usize);
+
+impl Within {
+    fn of(pid: u32) -> Option<Within> {
+        use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+        let h = open(pid, Threading::PROCESS_QUERY_INFORMATION | Threading::PROCESS_VM_READ)?;
+        // SAFETY: fills a value of our own, as long as we say
+        let peb = unsafe {
+            let mut i: Threading::PROCESS_BASIC_INFORMATION = std::mem::zeroed();
+            (NtQueryInformationProcess(h.as_raw_handle(), ProcessBasicInformation, (&raw mut i).cast(), size_of_val(&i) as u32, std::ptr::null_mut()) == 0).then_some(i.PebBaseAddress as usize)?
+        };
+        let mut w = Within(h, 0);
+        w.1 = w.number(peb + 0x20)?;
+        Some(w)
+    }
+
+    fn bytes(&self, at: usize, n: usize) -> Option<Vec<u8>> {
+        let (mut b, mut got) = (vec![0u8; n], 0);
+        // SAFETY: writes no more than `n` bytes into a place of that size, wherever it reads from
+        (unsafe { windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory(self.0.as_raw_handle(), at as _, b.as_mut_ptr().cast(), n, &mut got) } != 0 && got == n).then_some(b)
+    }
+
+    fn number(&self, at: usize) -> Option<usize> {
+        self.bytes(at, 8).map(|b| usize::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+
+    /// A text of Windows' own kind: how long it is, and where.
+    fn text(&self, at: usize) -> Option<String> {
+        let long = self.number(at)? & 0xffff;
+        Some(utf16(&self.bytes(self.number(at + 8)?, long)?))
+    }
+}
+
+fn utf16(b: &[u8]) -> String {
+    String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+}
+
+/// What it was started with, as one line.
+pub fn cmdline(pid: u32) -> Option<String> {
+    let w = Within::of(pid)?;
+    w.text(w.1 + 0x70)
+}
+
+/// The folder it is in.
+pub fn cwd(pid: u32) -> Option<std::path::PathBuf> {
+    let w = Within::of(pid)?;
+    w.text(w.1 + 0x38).map(|d| if d.len() > 3 { d.trim_end_matches('\\').into() } else { d.into() })
+}
+
+/// Its environment: `NAME=value`, one after the other.
+pub fn environ(pid: u32) -> Option<Vec<String>> {
+    let w = Within::of(pid)?;
+    let long = w.number(w.1 + 0x3f0)?.min(1 << 20);
+    Some(utf16(&w.bytes(w.number(w.1 + 0x80)?, long)?).split('\0').filter(|v| !v.is_empty()).map(String::from).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,10 +233,13 @@ mod tests {
     fn all_of_it_ends() {
         let here = Together::new(true).unwrap();
         // (one that starts another, and that one goes on by itself)
-        let mut c = Command::new("cmd").args(["/c", "start /b ping -n 60 127.0.0.1 > nul & ping -n 60 127.0.0.1 > nul"]).stdin(Stdio::null()).stdout(Stdio::null()).unseen().spawn().unwrap();
+        let mut c = Command::new("cmd").args(["/c", "start /b ping -n 60 127.0.0.1 > nul & ping -n 60 127.0.0.1 > nul"]).env("CHUCK_WIN", "it is").stdin(Stdio::null()).stdout(Stdio::null()).unseen().spawn().unwrap();
         here.take(&c).unwrap();
         std::thread::sleep(Duration::from_secs(2));
         let started = children(c.id());
+        assert_eq!(here.pids().len(), here.many());
+        assert!(cmdline(c.id()).unwrap().contains("ping -n 60") && cwd(c.id()).unwrap() == std::env::current_dir().unwrap());
+        assert!(environ(c.id()).unwrap().contains(&"CHUCK_WIN=it is".to_string()));
         assert!(here.many() >= 3 && started.len() >= 2 && started.iter().all(|p| alive(*p)), "{} {started:?}", here.many());
         assert!(all().iter().any(|p| started.contains(&p.pid) && p.name.eq_ignore_ascii_case("ping.exe")));
         assert!(began(c.id()).unwrap() > began(std::process::id()).unwrap());

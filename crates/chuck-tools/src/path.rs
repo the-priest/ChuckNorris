@@ -3,6 +3,7 @@
 //! `node` of nvm, `cargo`, whatever `pip install --user` put in place. Those
 //! folders are the same for everybody, so they are looked for by name.
 
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -15,7 +16,13 @@ const LAST: &[&str] = &[".local/bin", "bin", ".cargo/bin", "go/bin", ".bun/bin",
 const SYSTEM: &[&str] = &["/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin", "/snap/bin", "/usr/local/go/bin",
     "/home/linuxbrew/.linuxbrew/bin", "/opt/homebrew/bin", "/var/lib/flatpak/exports/bin"];
 
+#[cfg(windows)]
+pub fn room(p: &Path) -> Option<u64> {
+    chuck_win::fs::room(p).map(|r| r.0)
+}
+
 /// The bytes free for this user where `p` is, or would be.
+#[cfg(unix)]
 pub fn room(p: &Path) -> Option<u64> {
     let there = p.ancestors().find(|a| a.exists())?;
     let c = std::ffi::CString::new(there.as_os_str().as_bytes()).ok()?;
@@ -53,7 +60,10 @@ pub fn full(path: &str, home: &Path) -> String {
 /// one the system has for this user then. What is said about places that way counts for nothing, as the rules for it have it.
 fn at_home() {
     if !std::env::var_os("HOME").is_some_and(|h| Path::new(&h).is_absolute()) {
+        #[cfg(windows)]
+        let known = std::env::var_os("USERPROFILE").map(PathBuf::from);
         // SAFETY: nothing else runs yet that could ask the same
+        #[cfg(unix)]
         let known = unsafe {
             let u = libc::getpwuid(libc::geteuid());
             (!u.is_null() && !(*u).pw_dir.is_null()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(std::ffi::CStr::from_ptr((*u).pw_dir).to_bytes())))

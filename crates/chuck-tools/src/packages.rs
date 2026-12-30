@@ -35,7 +35,10 @@ fn line(what: &str, m: &str) -> String {
     // (nix writes a `#` of its own)
     let cmd = match how.split_once("##") { Some((a, b)) => format!("{a}#{name}{b}"), None => how.replace('#', name) };
     // SAFETY: asks who this program runs as
+    #[cfg(unix)]
     let root = unsafe { libc::geteuid() } == 0;
+    #[cfg(windows)]
+    let root = false;
     match cmd.strip_prefix("sudo ") {
         Some(c) if !on_path("sudo") => if root { c.to_string() } else if on_path("doas") { format!("doas {c}") } else { format!("su -c '{}", c.replacen('`', "'`", 1)) },
         _ => cmd,

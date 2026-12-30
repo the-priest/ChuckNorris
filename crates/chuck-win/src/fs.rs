@@ -136,6 +136,13 @@ pub fn id_of(p: &Path) -> Option<(u64, u64)> {
     id(&OpenOptions::new().access_mode(0).custom_flags(FileSystem::FILE_FLAG_BACKUP_SEMANTICS | FileSystem::FILE_FLAG_OPEN_REPARSE_POINT).open(p).ok()?)
 }
 
+/// When it was written last becomes `t`.
+pub fn set_mtime(p: &Path, t: std::time::SystemTime) -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // (a folder is opened only when it is asked for as one)
+    OpenOptions::new().access_mode(FileSystem::FILE_WRITE_ATTRIBUTES).custom_flags(FileSystem::FILE_FLAG_BACKUP_SEMANTICS).open(p)?.set_modified(t)
+}
+
 /// What is free on the disk a path is on, and how big that is, in bytes.
 pub fn room(p: &Path) -> Option<(u64, u64)> {
     let at = p.ancestors().find(|p| p.is_dir())?;

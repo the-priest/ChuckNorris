@@ -27,4 +27,4 @@ jobs:
           key: windows-${{ hashFiles('Cargo.lock') }}
           restore-keys: windows-
       # (part by part: here is what works there by now)
-      - run: cargo test --no-fail-fast -p chuck-win -p chuck-core -p chuck-model -p chuck-office
+      - run: cargo test --no-fail-fast -p chuck-win -p chuck-core -p chuck-model -p chuck-office -p chuck-tools

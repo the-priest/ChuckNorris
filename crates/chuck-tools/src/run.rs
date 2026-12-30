@@ -65,7 +65,14 @@ impl<'a> RunOpts<'a> {
     }
 }
 
+/// (Not made for Windows yet: such a program reads what is typed all the same, but sees no terminal.)
+#[cfg(windows)]
+fn terminal(_: &mut Command) -> Option<std::fs::File> {
+    None
+}
+
 /// Gives the command a terminal of its own for input and output. -> our side of it.
+#[cfg(unix)]
 fn terminal(c: &mut Command) -> Option<std::fs::File> {
     use std::os::fd::{FromRawFd, OwnedFd};
     let (mut ours, mut theirs) = (0, 0);
@@ -94,7 +101,29 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
+/// The shell commands run in: the `bash` of Git for Windows, which brings `grep`, `sed` and the like along. The one Chuck has
+/// beside himself comes first, then one that is installed. (Never Windows' own `bash`: that one is WSL's, another computer.)
+#[cfg(windows)]
+pub fn shell() -> &'static str {
+    use std::sync::OnceLock;
+    static BASH: OnceLock<String> = OnceLock::new();
+    if let Some(b) = BASH.get() {
+        return b;
+    }
+    let of = |v: &str, more: &str| std::env::var_os(v).map(|d| Path::new(&d).join(more));
+    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("git")));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = std::env::split_paths(&path).filter(|d| d.join("git.exe").is_file()).filter_map(|d| Some(d.parent()?.to_path_buf()));
+    let all = beside.into_iter().chain(on_path).chain([of("ProgramFiles", "Git"), of("LOCALAPPDATA", "Programs/Git"), of("ProgramFiles(x86)", "Git")].into_iter().flatten());
+    match all.map(|g| g.join("bin").join("bash.exe")).find(|b| b.is_file()) {
+        // (it may come while Chuck runs)
+        Some(b) => BASH.get_or_init(|| b.to_string_lossy().into_owned()),
+        None => "bash-of-git-for-windows",
+    }
+}
+
 /// The shell commands run in: bash, or where there is none (Alpine, Void, a router) the one every system has.
+#[cfg(unix)]
 pub fn shell() -> &'static str {
     use std::sync::OnceLock;
     static BASH: OnceLock<()> = OnceLock::new();
@@ -107,9 +136,14 @@ pub fn shell() -> &'static str {
 
 const UNSAID: &str = r#"eval "unset CHUCK_RUN; $CHUCK_RUN""#;
 
+/// (Windows shows it to this user's programs only, and nothing ends by a word in it.)
+#[cfg(windows)]
+pub fn call_myself(_: &str) {}
+
 /// This program's own command line in the list of processes becomes `line`:
 /// what was asked of it is nobody else's business, and a command it runs
 /// that ends "everything about X" doesn't end it.
+#[cfg(unix)]
 pub fn call_myself(line: &str) {
     let done = || -> Option<()> {
         let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
@@ -173,6 +207,12 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         None => (argv, None),
     };
     let mut c = Command::new(&argv[0]);
+    // (Windows takes no variable of more than 32767 letters: a longer command is read from a file)
+    #[cfg(windows)]
+    let script = &match script.filter(|s| s.len() > 30_000) {
+        Some(long) => crate::scratch::name("sh").and_then(|f| std::fs::write(&f, long).map(|()| f).map_err(|e| e.to_string())).ok().map(|f| format!(". '{}'", f.display().to_string().replace('\\', "/"))),
+        None => script.map(String::from),
+    };
     if let Some(s) = script {
         c.env("CHUCK_RUN", s);
     }
@@ -198,9 +238,17 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let tty = if o.terminal { terminal(&mut c) } else { None };
     let own_tty = tty.is_some();
     let mut beside = if o.root && !own_tty { crate::beside::Beside::new() } else { None };
+    #[cfg(windows)]
+    {
+        use chuck_win::process::CommandExt;
+        if o.theirs { c.to_stay() } else { c.unseen() };
+    }
+    #[cfg(unix)]
     let beside_fd = beside.as_ref().map(|b| b.fd());
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     // if Chuck itself dies (even SIGKILL), the command's shell dies with it
+    #[cfg(unix)]
     unsafe {
         c.pre_exec(move || {
             // a session of its own: its own process group (so it can be stopped whole), and no terminal —
@@ -233,7 +281,7 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let live = Live::register(pgid);
     // (everything is being ended meanwhile: before it starts anything of its own. What it did start is ended right after)
     if CLOSING.load(Ordering::SeqCst) {
-        live.0.signal(libc::SIGKILL);
+        live.0.signal(KILL);
         let _ = child.wait();
         return too_late();
     }
@@ -362,6 +410,9 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
         output.push_str("\n(the command finished, but processes it started in the background kept running and were \
             stopped — to try a server, start it and test it in ONE command, e.g. `./serve & sleep 2; curl -s localhost:8000`)");
     }
+    #[cfg(windows)]
+    use chuck_win::process::ExitStatusExt;
+    #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt;
     let exit = match status {
         Ok(s) => s.code().or_else(|| s.signal().map(|n| 128 + n)).unwrap_or(128),
@@ -474,7 +525,21 @@ impl Capped {
     }
 }
 
+#[cfg(unix)]
+use libc::{SIGKILL as KILL, SIGTERM as TERM};
+/// (Windows has no signals. These end it, and 0 asks whether it is there.)
+#[cfg(windows)]
+const TERM: i32 = 15;
+#[cfg(windows)]
+const KILL: i32 = 9;
+
+#[cfg(windows)]
+fn began(pid: i32) -> Option<u64> {
+    chuck_win::running::alive(pid as u32).then(|| chuck_win::running::began(pid as u32)).flatten()
+}
+
 /// When a process began, in ticks since the computer did. (None: there is none with that number.)
+#[cfg(unix)]
 fn began(pid: i32) -> Option<u64> {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(19)?.parse().ok()
 }
@@ -487,12 +552,48 @@ struct Group {
     began: Option<u64>,
 }
 
+/// What belongs to each group on Windows, by the number of its first program.
+#[cfg(windows)]
+fn jobs() -> &'static std::sync::Mutex<std::collections::HashMap<i32, chuck_win::running::Together>> {
+    static JOBS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<i32, chuck_win::running::Together>>> = std::sync::OnceLock::new();
+    JOBS.get_or_init(Default::default)
+}
+
 impl Group {
+    #[cfg(windows)]
+    fn of(id: i32) -> Group {
+        // (what it started in the first thousandth of a second isn't in there, but among all that this Chuck started)
+        if let Ok(j) = chuck_win::running::Together::new(false) {
+            j.take_pid(id as u32);
+            jobs().lock().unwrap_or_else(|e| e.into_inner()).insert(id, j);
+        }
+        Group { id, began: began(id) }
+    }
+
+    /// Is one there? Any signal but 0 ends all of them.
+    #[cfg(windows)]
+    fn signal(self, sig: i32) -> bool {
+        let jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(j) = jobs.get(&self.id).filter(|j| j.many() > 0) else { return false };
+        if sig != 0 {
+            j.end();
+        }
+        true
+    }
+
+    /// Nobody asks for it any more.
+    fn over(self) {
+        #[cfg(windows)]
+        jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+    }
+
+    #[cfg(unix)]
     fn of(id: i32) -> Group {
         Group { id, began: began(id) }
     }
 
     /// Is one there, and still this one? (While any of a group lives, nobody else gets its number.)
+    #[cfg(unix)]
     fn signal(self, sig: i32) -> bool {
         if self.id <= 1 || began(self.id).is_some_and(|b| Some(b) != self.began) {
             return false;
@@ -522,6 +623,7 @@ impl Live {
 impl Drop for Live {
     fn drop(&mut self) {
         live().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+        self.0.over();
     }
 }
 
@@ -551,6 +653,7 @@ impl Service {
 impl Drop for Service {
     fn drop(&mut self) {
         services().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+        self.0.over();
     }
 }
 
@@ -577,22 +680,45 @@ pub fn session() -> &'static str {
 
 /// Tag a command Chuck is about to start. Once Chuck closes, it doesn't start any more: nobody would end it.
 pub fn tag(c: &mut Command) {
-    use std::os::unix::process::CommandExt;
     c.env(SESSION_VAR, session());
+    #[cfg(windows)]
+    {
+        chuck_win::running::session();
+        // (nothing can be asked between the look and the start there: a folder that isn't is where nothing starts)
+        if CLOSING.load(Ordering::SeqCst) {
+            c.current_dir("Z:\\closing\\closing");
+        }
+    }
+    #[cfg(unix)]
+    use std::os::unix::process::CommandExt;
     // SAFETY: only looks at a number, between fork and exec
+    #[cfg(unix)]
     unsafe {
         c.pre_exec(|| if CLOSING.load(Ordering::SeqCst) { Err(std::io::Error::from_raw_os_error(libc::ECANCELED)) } else { Ok(()) });
     }
 }
 
+#[cfg(windows)]
+pub fn session_pids() -> Vec<i32> {
+    chuck_win::running::session().map(|s| s.pids()).unwrap_or_default().into_iter().filter(|p| *p != std::process::id()).map(|p| p as i32).collect()
+}
+
 /// Processes carrying this run's tag (never Chuck itself).
+#[cfg(unix)]
 pub fn session_pids() -> Vec<i32> {
     pids_with_env(&format!("{SESSION_VAR}={}", session()))
+}
+
+#[cfg(windows)]
+pub fn pids_with_env(kv: &str) -> Vec<i32> {
+    chuck_win::running::all().into_iter().map(|p| p.pid).filter(|p| *p != std::process::id())
+        .filter(|p| chuck_win::running::environ(*p).is_some_and(|e| e.iter().any(|v| v == kv))).map(|p| p as i32).collect()
 }
 
 /// Processes whose environment holds exactly `kv` ("NAME=value"), never
 /// Chuck itself: what a program started, wherever it went (its own
 /// process group, a new session) still carries what it was given.
+#[cfg(unix)]
 pub fn pids_with_env(kv: &str) -> Vec<i32> {
     let me = std::process::id() as i32;
     let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
@@ -603,6 +729,19 @@ pub fn pids_with_env(kv: &str) -> Vec<i32> {
         .collect()
 }
 
+/// A signal to one process. On Windows: its end.
+fn send(pid: i32, sig: i32) {
+    #[cfg(windows)]
+    if sig != 0 {
+        chuck_win::running::end(pid as u32);
+    }
+    // SAFETY: a signal to a process this program or one before it has started
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid, sig);
+    }
+}
+
 /// KILL every process whose environment holds `kv` (see [`pids_with_env`]).
 pub fn kill_env(kv: &str) {
     for _ in 0..2 {
@@ -611,9 +750,7 @@ pub fn kill_env(kv: &str) {
             return;
         }
         for p in pids {
-            unsafe {
-                libc::kill(p, libc::SIGKILL);
-            }
+            send(p, KILL);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -628,22 +765,25 @@ pub fn kill_session() {
             return;
         }
         for p in &pids {
-            unsafe {
-                libc::kill(*p, libc::SIGTERM);
-            }
+            send(*p, TERM);
         }
         std::thread::sleep(Duration::from_millis(300));
         for p in session_pids() {
-            unsafe {
-                libc::kill(p, libc::SIGKILL);
-            }
+            send(p, KILL);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
+/// (On Windows what a Chuck started ends with it, however that ended: see `chuck_win::running::session`.)
+#[cfg(windows)]
+pub fn end_leftovers() -> usize {
+    0
+}
+
 /// End what a Chuck that couldn't end it left running: one that was killed, or
 /// whose screen went away under it. Looked at when Chuck starts; how many there were.
+#[cfg(unix)]
 pub fn end_leftovers() -> usize {
     let at = |pid: &str, what: &str| std::fs::read_link(format!("/proc/{pid}/{what}")).ok();
     let began = |pid: &str| began(pid.parse().ok()?);
@@ -704,13 +844,13 @@ pub fn kill_all() {
     let mut groups: Vec<Group> = live().lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect();
     groups.extend(services().lock().unwrap_or_else(|e| e.into_inner()).iter().copied());
     for g in &groups {
-        g.signal(libc::SIGTERM);
+        g.signal(TERM);
     }
     if !groups.is_empty() {
         std::thread::sleep(Duration::from_millis(200));
     }
     for g in &groups {
-        g.signal(libc::SIGKILL);
+        g.signal(KILL);
     }
     kill_session();
 }
@@ -719,7 +859,7 @@ pub fn kill_all() {
 /// database or a game server saves what it has first).
 fn end_group(group: Group, child: &mut std::process::Child, grace: Duration) {
     let send = |sig: i32| group.signal(sig);
-    send(libc::SIGTERM);
+    send(TERM);
     let t0 = Instant::now();
     while t0.elapsed() < grace {
         // (the shell counts as there until it is waited for)
@@ -729,7 +869,7 @@ fn end_group(group: Group, child: &mut std::process::Child, grace: Duration) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    send(libc::SIGKILL);
+    send(KILL);
 }
 
 #[cfg(test)]
@@ -737,6 +877,8 @@ mod tests {
     use super::*;
 
     /// What it started has ended, and the system gave its number to somebody else's program: that one lives on.
+    /// (On Windows what belongs to it isn't known by its number.)
+    #[cfg(unix)]
     #[test]
     fn a_number_that_is_somebody_elses_now_is_left_alone() {
         use std::os::unix::process::CommandExt;
