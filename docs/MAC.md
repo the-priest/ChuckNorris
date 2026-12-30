@@ -30,7 +30,6 @@ macOS may ask once more: take the old entry out with the minus and let it ask ag
 - **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask`, or *Settings*, makes him ask before anything is changed, and is the better choice on a Mac.
 - **A program he tries out runs on your own desktop**, and your mouse moves while he plays it. (On Linux it gets a screen of its own.)
 - **No mail and no calendar.** He can write the mail for you, and you put it into your program.
-- **`chuck watch` doesn't start by itself** when you log in: reminders and schedules work while Chuck is open.
 - **`rm` in a command can't be undone.** What he changes in a project can, as everywhere: *Rewind*.
 
 ## From the source

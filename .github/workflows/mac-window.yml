@@ -84,6 +84,12 @@ jobs:
           time "$c" voice install || true
           "$c" voice status
           time "$c" voice say "And this is the one that Chuck brings along."
+      - name: Its reminders, with no window open
+        if: ${{ !cancelled() }}
+        run: |
+          c="$PWD/dist/x86_64/Chuck.app/Contents/MacOS/chuck"
+          "$c" watch on; sleep 4; "$c" watch status | tee on; grep -q "running now" on; plutil -lint ~/Library/LaunchAgents/org.thepriest.*.plist
+          "$c" watch off; sleep 2; "$c" watch status
       - name: Its eyes and hands
         if: ${{ !cancelled() }}
         run: |

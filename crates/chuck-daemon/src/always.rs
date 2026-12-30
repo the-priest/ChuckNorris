@@ -62,8 +62,34 @@ fn autostart() -> PathBuf {
     config("autostart").join("chuck-watch.desktop")
 }
 
+/// A Mac's way of it: a page in the user's own LaunchAgents.
+const AGENT: &str = "org.thepriest.chucknorris.watch";
+
+fn agent() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Library/LaunchAgents").join(format!("{AGENT}.plist"))
+}
+
+fn agent_says(exe: &str) -> String {
+    let exe = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n\
+        <key>Label</key><string>{AGENT}</string>\n<key>ProgramArguments</key><array><string>{exe}</string><string>watch</string></array>\n<key>RunAtLoad</key><true/>\n\
+        <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n<key>ThrottleInterval</key><integer>30</integer>\n<key>ProcessType</key><string>Background</string>\n</dict></plist>\n")
+}
+
+fn launchctl(args: &[&str]) -> Result<(), String> {
+    let o = Command::new("/bin/launchctl").args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+
+/// (whose agents they are)
+fn at_my_screen() -> String {
+    // SAFETY: only asks
+    format!("gui/{}", unsafe { libc::getuid() })
+}
+
 /// Is it set to run from login on?
 pub fn is_on() -> bool {
+    if cfg!(target_os = "macos") { return agent().is_file() }
     unit().is_file() || autostart().is_file()
 }
 
@@ -79,15 +105,20 @@ fn for_systemd(exe: &str) -> String {
 
 /// Run from now on, and at every login. -> how, for the user.
 pub fn on() -> Result<&'static str, String> {
-    if cfg!(target_os = "macos") {
-        return Err("on a Mac that isn't there yet: leave `chuck watch` open in a Terminal window instead".into());
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // (an update replaced the running program: its path is the new one's)
     let exe = exe.display().to_string().trim_end_matches(" (deleted)").to_string();
     let put = |p: PathBuf, text: String| {
         p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&p, text)).map_err(|e| format!("{}: {e}", p.display()))
     };
+    if cfg!(target_os = "macos") {
+        put(agent(), agent_says(&exe))?;
+        let _ = launchctl(&["bootout", &format!("{}/{AGENT}", at_my_screen())]); // (one from before, with another path)
+        return launchctl(&["bootstrap", &at_my_screen(), &agent().display().to_string()]).map(|()| "a background service, started at every login").map_err(|e| {
+            let _ = std::fs::remove_file(agent());
+            format!("macOS didn't take it: {e}")
+        });
+    }
     let mut why = String::new();
     if systemctl(&["show-environment"]).is_ok() {
         put(unit(), format!("[Unit]\nDescription=Chuck: reminders, watchers and scheduled jobs\n\n[Service]\nExecStart={} watch\n\
@@ -118,6 +149,10 @@ pub fn on() -> Result<&'static str, String> {
 
 /// No longer: it stops, and doesn't start again.
 pub fn off() -> Result<(), String> {
+    if cfg!(target_os = "macos") && agent().is_file() {
+        let _ = launchctl(&["bootout", &format!("{}/{AGENT}", at_my_screen())]);
+        std::fs::remove_file(agent()).map_err(|e| format!("{}: {e}", agent().display()))?;
+    }
     if unit().is_file() {
         let _ = systemctl(&["disable", "--now", UNIT]);
         std::fs::remove_file(unit()).map_err(|e| format!("{}: {e}", unit().display()))?;
@@ -147,6 +182,12 @@ pub fn notify(title: &str, body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_written_as_a_mac_reads_it() {
+        let p = agent_says("/Applications/A & B <1>.app/Contents/MacOS/chuck");
+        assert!(p.contains("<string>/Applications/A &amp; B &lt;1&gt;.app/Contents/MacOS/chuck</string><string>watch</string>") && p.matches("<key>").count() == 7, "{p}");
+    }
 
     #[test]
     fn a_path_is_written_as_systemd_reads_it() {
