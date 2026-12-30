@@ -447,6 +447,11 @@ sheet { box-shadow: 0 14px 44px @shade, 0 0 0 1px @line2; }
 @keyframes arrives-b { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .arrives-a { animation: arrives-a 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .arrives-b { animation: arrives-b 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* (the same for what is very tall: that isn't to be see-through, see `glide::grows`) */
+@keyframes comes-a { from { transform: translateY(9px); } to { transform: none; } }
+@keyframes comes-b { from { transform: translateY(9px); } to { transform: none; } }
+.comes-a { animation: comes-a 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.comes-b { animation: comes-b 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 /* (a card is there, and then what kind it is) */
 .card.arrives-a > .card-head > .card-icon, .card.arrives-b > .card-head > .card-icon { animation: pops 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) 130ms both; }
 @keyframes pops { from { transform: scale(0.4); opacity: 0; } 55% { transform: scale(1.14); opacity: 1; } to { transform: none; opacity: 1; } }

@@ -132,18 +132,31 @@ pub const RISE: f64 = 10.0;
 
 /// On its way in: where it is says nothing about the rest.
 pub fn arriving(w: &gtk::Widget) -> bool {
-    w.has_css_class("arrives-a") || w.has_css_class("arrives-b")
+    WAYS.iter().any(|c| w.has_css_class(c))
+}
+
+/// Two names for each way in (a style that is there already begins nothing): it appears, or, very tall, it only comes up.
+const WAYS: [&str; 4] = ["arrives-a", "arrives-b", "comes-a", "comes-b"];
+
+/// It gets much taller now, and so does all it is in: whatever of that still comes in is there at once. (What is
+/// see-through is painted into a picture of its own first, all of it: see `motion::seen`.)
+pub fn grows(w: &impl IsA<gtk::Widget>) {
+    for w in std::iter::successors(Some(w.as_ref().clone()), |w| w.parent()) {
+        WAYS.iter().for_each(|c| w.remove_css_class(c));
+    }
 }
 
 thread_local!(static TURN: Cell<bool> = const { Cell::new(false) });
 
 /// This was just put there: it appears, where it would be there all at once.
 pub fn arrives(w: &impl IsA<gtk::Widget>) {
-    // (two names for the same: a style that is there already begins nothing)
-    let name = if TURN.replace(!TURN.get()) { "arrives-a" } else { "arrives-b" };
     let w = w.as_ref();
-    w.remove_css_class("arrives-a");
-    w.remove_css_class("arrives-b");
+    let wide = [w.width(), w.parent().map_or(0, |p| p.width())].into_iter().find(|n| *n > 0).unwrap_or(700);
+    let least = w.measure(gtk::Orientation::Horizontal, -1).0;
+    let room = w.root().map(|r| r.upcast_ref::<gtk::Widget>().height()).filter(|h| *h > 0).unwrap_or(700);
+    let tall = w.measure(gtk::Orientation::Vertical, wide.max(least)).1 > 2 * room;
+    let name = WAYS[if tall { 2 } else { 0 } + usize::from(TURN.replace(!TURN.get()))];
+    WAYS.iter().for_each(|c| w.remove_css_class(c));
     w.add_css_class(name);
     // (and not once more when it was hidden and is shown again)
     let w = w.downgrade();

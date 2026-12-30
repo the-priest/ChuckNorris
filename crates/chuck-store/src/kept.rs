@@ -341,6 +341,7 @@ fn settled(dir: &Path, since: SystemTime, over: bool) -> Option<Kept> {
     for (slot, was, is) in slots(dir) {
         let same = |a: &Path, b: &Path| match (a.symlink_metadata(), b.symlink_metadata()) {
             (Ok(a), Ok(b)) if a.is_dir() && b.is_dir() => true,
+            (Ok(l), Ok(m)) if l.is_symlink() && m.is_symlink() => a.read_link().ok() == b.read_link().ok(),
             (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev() || a.is_file() && b.is_file() && a.len() == b.len() && a.modified().ok() == b.modified().ok(),
             _ => false,
         };

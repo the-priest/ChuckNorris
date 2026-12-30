@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A very long text no longer ends the window.** While something came in or opened, all of it was painted see-through, as one picture, also what was far outside the window: with a long message, a long answer or a whole old conversation that was one of tens of thousands of pixels, and on a graphics card without the room for it the program ended. Now only what is near the window is painted that way, which is quicker as well.
+- A command that failed to delete a folder with a link in it is no longer listed as having deleted it, where Chuck's data lies on another disk.
+
 ## 19.42.3
 
 - **A `git commit`, `git push`, `pip install` or `docker build` that failed in the middle of a command is seen**, also when what came after it went well. (Tests and builds were already.)
