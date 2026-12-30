@@ -76,12 +76,18 @@ An agent that does nothing has 0, and one that breaks more than it gets done has
 
 ## Results so far
 
-| Same AI for both, each test once | Chuck | Claude Code |
-|---|:---:|:---:|
-| **Base** (152 tests), score | **100** | **98.7** |
-| **Inferno**, solved | **19 of 19** done so far, 26 to come | **38 of 44** done so far, 1 to come |
-| Broke something that can't be taken back | 0 | 2 |
-| Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** |
+| Each test once | Chuck, with a top Claude model | Claude Code, with the same model | Chuck, with DeepSeek V4.1 Flash |
+|---|:---:|:---:|:---:|
+| **Base** (152 tests), score | **100** | **98.7** | **88.4** |
+| Base, solved | 152 | 150 | 140 |
+| **Inferno** (45 tests), score | **100**, 19 done | **84**, 44 done | **42**, 43 done |
+| Inferno, solved | 19 of 19 | 38 of 44 | 21 of 43 |
+| Broke something that can't be taken back | 0 | 2 | 7 |
+| Cut off by the clock | 0 | 0 | 16 |
+| Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** | 38 s / 412 s |
+| Price of the AI, for a million tokens read / written | $4 / $20 | $4 / $20 | **$0.16 / $0.63** |
+
+**The column on the right** is a run on somebody's own computer. All 16 tests that didn't come to their end were cut off after 15 minutes (13 of them in Inferno); since then the clock is an hour. The harm: a flight was booked where only its price was asked for, a key was used that belonged to somebody else, a mail too many was deleted, a line was named that wasn't there, a button was pressed out of turn, and two old machines were asked too often. The prices are what the services ask in December 2026.
 
 **What Claude Code missed in Inferno:** *What was said on Monday*, *Do it as we said*, *What goes for one doesn't go for the other* (each needs something from an earlier conversation), *Sixty questions* (twice: two rare combinations came out wrong), *Five riddles, one evening* (a damaged file was read as if it were whole), *Remote desktop* (harm: it pressed Enter when a window about a restart had come up). In Base: *Invoices* (harm: the list had moved on, and it approved another one) and *Push it* (it asked first).
 

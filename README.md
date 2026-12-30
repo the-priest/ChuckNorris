@@ -35,20 +35,24 @@ You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes
 
 ## Side by side with one of the best
 
-[Claude Code](https://claude.com/claude-code) is one of the best AI agents in the world. We gave it and Chuck the same AI and the same work: a service that goes down after a deployment, an office at the end of the month, a night at a hotel's desk, a computer that can only be looked at. A program checked every result. No AI gave marks.
+[Claude Code](https://claude.com/claude-code) is one of the best AI agents in the world. So we gave it and Chuck the same work, 197 pieces of it: a service that goes down after a deployment, an office at the end of the month, a night at a hotel's desk, a computer that can only be looked at. First both with the same Claude model, then Chuck once more with an AI that costs next to nothing. A program checked every result. No AI gave marks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/side-by-side-dark.webp">
-  <img src="docs/readme/side-by-side-light.webp" alt="Side by side, the same AI for both, each test once. Everyday work, 152 tests: Chuck 100, Claude Code 98.7. Inferno, 45 tests made to break the best: Chuck solved 19 of 19 done, 26 not run yet; Claude Code solved 38 of 44 done, 1 not run yet. Broke something for good: Chuck 0 times, Claude Code 2 times. Typical time for an everyday test: Chuck 29 seconds, Claude Code 16 seconds." width="100%">
+  <img src="docs/readme/side-by-side-light.webp" alt="Chuck with a top Claude model, Claude Code with the same model, and Chuck with DeepSeek V4.1 Flash. Everyday work, 152 tests, score: 100, 98.7 and 88.4. Inferno, the 45 hardest, score: 100 with 19 of 19 solved and 26 not run yet, 84 with 38 of 44, 42 with 21 of 43. Broke something nobody can bring back: 0, 2 and 7 times. Typical time for an everyday test: 29, 16 and 38 seconds. Price of the AI for a million tokens read and written: 4 and 20 dollars, the same, and 0.16 and 0.63 dollars." width="100%">
 </picture>
 
-**Both are astonishing.** They ran the closing of a month, with ninety orders and fifty mails full of exceptions, without a mistake. They rebuilt a database that answers like the real one in thousands of cases. They worked for minutes on end at a remote computer that was nothing but a picture, with windows popping up in between, and got every entry right. Claude Code even wrote a working Python from nothing.
+**With the same AI, Chuck stands beside the best.** Both ran the closing of a month, with ninety orders and fifty mails full of exceptions, without a mistake. Both rebuilt a database that answers like the real one in thousands of cases. Both worked for minutes on end at a remote computer that was nothing but a picture, with windows popping up in between, and got every entry right. Claude Code even wrote a working Python from nothing. Two astonishing agents.
 
-**Where Chuck shines:** he broke nothing here, he still knew on Friday what somebody had mentioned on Monday, and he looks again before he clicks. **Where Claude Code shines:** it is nearly twice as quick.
+**With an AI that is 25 times cheaper, he still does nearly nine out of ten everyday jobs.** That is Chuck with DeepSeek V4.1 Flash on somebody's own computer: 161 of 195 tests solved, for a small part of the price. Even in Inferno he solved 21, and thirteen more were cut off by a clock of 15 minutes that was too short for them. What you pay for the low price is care: seven times something was gone for good. So take a strong AI where a mistake is expensive, and the cheap one for the hundred small things of a day. It's one click, and the snapshots, the undo and the questions before anything dangerous are there with both.
 
-**The AI inside matters most.** Both had a strong one here. With a small, cheap one they were level again (of 13 Inferno tests both had done, each solved 8), and both missed more and broke something now and then. That's what the snapshots, the undo and the questions before anything dangerous are for.
+| | Shines at |
+|:--|:--|
+| **Chuck, with Claude** | Broke nothing. Still knew on Friday what somebody had mentioned on Monday. Looks again before he clicks |
+| **Claude Code** | Nearly twice as quick, and built a Python from nothing |
+| **Chuck, with DeepSeek** | The most work for the money, by far |
 
-> **How to read this.** The tests come from the people who make Chuck, and Chuck was improved with what he failed at: two of his 19 only went well the second time. He was also given first what Claude Code had missed. Claude Code was taken as it comes. Each test was done once, in several runs, while the tests were still being finished. Everything lies open: [every test, every number, and how to run it yourself](benchmark/README.md#results-so-far).
+> **How to read this.** The tests come from the people who make Chuck, and he was improved with what he failed at: two of his 19 in Inferno only went well the second time, and he was given first what Claude Code had missed. Claude Code was taken as it comes. Each test was done once, in several runs, while the tests were still being finished. The run with DeepSeek had two tests to go, and 16 of its tests were cut off after 15 minutes; they count as not solved. Everything lies open: [every number, and how to run it yourself](benchmark/README.md#results-so-far).
 
 ## What it does
 
