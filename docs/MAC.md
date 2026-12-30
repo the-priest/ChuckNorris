@@ -1,27 +1,46 @@
 # Chuck on Mac
 
-Chuck for a Mac's Terminal, to try out. Chuck is made for Linux; this is an extra on a branch of its own, `chuck-on-mac`,
-and nobody uses it every day. There is no window, only `chuck` in the Terminal.
+`Chuck.app`, with his window, and the command `chuck` for the Terminal. It is a version of its own, on a branch of its own,
+`chuck-on-mac`, and it is young: made for Linux first, and tested on GitHub's Macs, not by people who use one every day.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-mac/install-mac.sh | sh
 ```
 
-`chuck update` brings a newer one, and `chuck` says in its chat when there is one. Each is tested on a real Mac before it is
-put out, and its checksum is looked at before it takes the old one's place.
+It puts Chuck into *Applications*, for Macs with an Apple or an Intel processor. A macOS that is too old for the window gets the
+Chuck for the Terminal; `CHUCK_WINDOW=0` before `sh` asks for that one. New versions come with the button in the window, or
+`chuck update`: each is tested on a real Mac before it is put out, and its checksum is looked at before it takes the old one's place.
 
-Or built from the source, with [Rust](https://rustup.rs) and Apple's command-line tools (then `chuck update` puts the ready-made one in its place):
+## What macOS asks you
+
+macOS lets no program do these things until you say yes, once, in *System Settings › Privacy & Security*:
+
+| For | Switch on Chuck under |
+|:--|:--|
+| seeing your screen | **Screen & System Audio Recording** |
+| using mouse and keyboard | **Accessibility** |
+| hearing you | **Microphone** (it asks by itself) |
+| files in Desktop, Documents and Downloads | it asks by itself |
+
+In the Terminal it is the Terminal that needs them. Chuck is signed by nobody (that costs money every year), so after an update
+macOS may ask once more: take the old entry out with the minus and let it ask again.
+
+## What is different here
+
+- **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask`, or *Settings*, makes him ask before anything is changed, and is the better choice on a Mac.
+- **A program he tries out runs on your own desktop**, and your mouse moves while he plays it. (On Linux it gets a screen of its own.)
+- **No mail and no calendar.** He can write the mail for you, and you put it into your program.
+- **`chuck watch` doesn't start by itself** when you log in: reminders and schedules work while Chuck is open.
+- **`rm` in a command can't be undone.** What he changes in a project can, as everywhere: *Rewind*.
+
+## From the source
+
+With [Homebrew](https://brew.sh) and [Rust](https://rustup.rs):
 
 ```bash
-cargo install --git https://github.com/the-priest/ChuckNorris --branch chuck-on-mac chuck --no-default-features --locked
+brew install gtk4 libadwaita pkgconf
 ```
 
-Then `chuck setup`, and `chuck chat`. It wants git, which comes with Apple's command-line tools.
-
-What is missing here:
-
-- **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask` makes him ask before anything is changed, and is the better choice on a Mac.
-- **Nothing as root.** Where `sudo` is needed, he gives you the command.
-- **No mail and no calendar.** He can write the mail for you, and you put it into your program.
-- **No hands on the desktop**, no computer of his own to try programs on, and no `chuck watch` that starts by itself.
-- **`rm` in a command can't be undone.** What he changes in a project can, as everywhere: `chuck rewind`.
+```bash
+git clone -b chuck-on-mac https://github.com/the-priest/ChuckNorris && cd ChuckNorris && cargo build --release -p chuck && tools/mac/app.sh target/release/chuck .
+```

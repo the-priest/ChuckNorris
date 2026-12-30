@@ -1,7 +1,8 @@
-**Chuck for a Mac's Terminal, to try out.** Chuck is made for Linux; this is an extra on a branch of its own, and no Linux gets it.
+**Chuck for Macs**, on a branch of its own: nobody on Linux or Windows gets it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-mac/install-mac.sh | sh
 ```
 
-`chuck update` brings the newer ones. There is no window, no sandbox and no `sudo`: [what there is and what isn't](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md).
+`Chuck.app` with his window comes into your Applications, and the command `chuck` into the Terminal. macOS asks you before he may see the screen, use mouse and
+keyboard, or hear you: [what it asks, and what is different on a Mac](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md).
