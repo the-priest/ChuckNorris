@@ -119,7 +119,7 @@ EXIT STATUS
 /// Which of the builds this is, for the installer and whoever asks for the version.
 fn kind() -> &'static str {
     #[cfg(feature = "window")]
-    return if chuck_ui::own_gtk().is_some() { " (portable)" } else { "" };
+    return if chuck_ui::own_gtk().is_some() && !cfg!(target_os = "macos") { " (portable)" } else { "" };
     #[cfg(not(feature = "window"))]
     " (terminal)"
 }
