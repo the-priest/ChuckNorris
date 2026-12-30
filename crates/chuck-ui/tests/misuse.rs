@@ -194,8 +194,8 @@ fn killed(h: &Home) {
 /// One conversation in two windows, and something said in both: all of it is there, and each has it when it is looked at.
 fn twice(h: &Home) {
     h.window("300 say job quick: one; 500 idle", 900);
-    let mut a = h.start("400 open job quick; 1500 say job quick: from the first; 1600 till from the second; 2300 say job quick: from the first again; 2500 till from the second again; 2600 idle", 3000);
-    let mut b = h.start("400 open job quick; 1500 till from the first; 2200 say job quick: from the second; 2300 till from the first again; 3000 say job quick: from the second again; 3200 idle", 4000);
+    let mut a = h.start("400 open job quick; 1500 say job quick: from the first; 1600 till from the second; 1700 idle; 2300 say job quick: from the first again; 2500 till from the second again; 2600 idle", 3000);
+    let mut b = h.start("400 open job quick; 1500 till from the first; 2200 say job quick: from the second; 2300 till from the first again; 2400 idle; 3000 say job quick: from the second again; 3200 idle", 4000);
     assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
     let v = h.chat("job quick: one");
     let said: Vec<&str> = v["entries"].as_array().unwrap().iter().filter(|e| e["k"] == "user").filter_map(|e| e["text"].as_str()).collect();
