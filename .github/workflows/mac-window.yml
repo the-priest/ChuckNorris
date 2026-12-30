@@ -52,6 +52,9 @@ jobs:
         run: |
           tar -C dist/x86_64 -czf app.tar.gz Chuck.app
           mv ~/chuck-libs ~/chuck-libs.away; bash tools/mac/opens.sh app.tar.gz; c=$?; mv ~/chuck-libs.away ~/chuck-libs; exit $c
+      - name: How it is drawn
+        if: ${{ !cancelled() }}
+        run: bash tools/mac/draws.sh dist/x86_64/Chuck.app
       - name: Its sound
         if: ${{ !cancelled() }}
         run: |

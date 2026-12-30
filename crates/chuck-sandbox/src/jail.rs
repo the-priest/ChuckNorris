@@ -589,7 +589,11 @@ impl Jail {
         if !self.net {
             // (this computer itself can be reached: a server that is tried out runs in here, too)
             a.push("(deny network*)".into());
-            a.push("(allow network* (local ip \"localhost:*\") (remote ip \"localhost:*\") (local unix-socket) (remote unix-socket))".into());
+            // (each way by itself: what goes out has no address of its own yet, and would fit "from this computer")
+            a.push("(allow network-bind (local ip \"localhost:*\"))".into());
+            a.push("(allow network-inbound (local ip \"localhost:*\"))".into());
+            a.push("(allow network-outbound (remote ip \"localhost:*\"))".into());
+            a.push("(allow network* (local unix-socket) (remote unix-socket))".into());
         }
         a.join("\n")
     }
