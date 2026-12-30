@@ -29,6 +29,7 @@ struct Seen {
     all: Vec<Moment>,
     pids: Vec<u32>,
     ticks: HashMap<u32, u64>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     card_ns: HashMap<u32, u64>,
 }
 
@@ -40,6 +41,11 @@ pub struct Probe {
 /// A process and all it started.
 pub fn family(root: u32) -> Vec<u32> {
     let mut of: HashMap<u32, Vec<u32>> = HashMap::new();
+    #[cfg(target_os = "macos")]
+    for pid in chuck_mac::pids() {
+        if let Some(p) = chuck_mac::proc(pid) { of.entry(p.parent as u32).or_default().push(pid as u32) }
+    }
+    #[cfg(not(target_os = "macos"))]
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
         if let Some(p) = stat(pid).and_then(|s| s.get(1)?.parse::<u32>().ok()) {
@@ -51,16 +57,26 @@ pub fn family(root: u32) -> Vec<u32> {
         out.extend(of.get(&out[i]).into_iter().flatten().copied().collect::<Vec<_>>());
         i += 1;
     }
+    #[cfg(target_os = "macos")]
+    out.retain(|p| chuck_mac::alive(*p as i32));
+    #[cfg(not(target_os = "macos"))]
     out.retain(|p| std::path::Path::new(&format!("/proc/{p}")).exists());
     out
 }
 
 /// The fields of /proc/pid/stat after the name: state, parent, …
+#[cfg(not(target_os = "macos"))]
 fn stat(pid: u32) -> Option<Vec<String>> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     Some(s.rsplit_once(") ")?.1.split(' ').map(String::from).collect())
 }
 
+#[cfg(target_os = "macos")]
+pub fn name(pid: u32) -> String {
+    chuck_mac::proc(pid as i32).map(|p| p.name).unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn name(pid: u32) -> String {
     std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string()
 }
@@ -81,6 +97,14 @@ fn on_its_way_out(status: &str) -> bool {
 }
 
 /// Every process whose surroundings hold this mark, whoever started it by now.
+#[cfg(target_os = "macos")]
+pub fn marked(mark: &str) -> Vec<u32> {
+    let want = format!("CHUCK_TRY={mark}").into_bytes();
+    chuck_mac::pids().into_iter().filter(|p| chuck_mac::environ(*p).is_some_and(|b| b.split(|c| *c == 0).any(|v| v == want))).map(|p| p as u32).collect()
+}
+
+/// Every process whose surroundings hold this mark, whoever started it by now.
+#[cfg(not(target_os = "macos"))]
 pub fn marked(mark: &str) -> Vec<u32> {
     let want = format!("CHUCK_TRY={mark}").into_bytes();
     std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
@@ -141,6 +165,13 @@ impl Probe {
     }
 
     /// The one of them that does the work.
+    #[cfg(target_os = "macos")]
+    pub fn main(&self) -> Option<u32> {
+        self.pids().into_iter().filter(|p| chuck_mac::proc(*p as i32).is_some_and(|p| !p.over)).max_by_key(|p| chuck_mac::taken(*p as i32).map_or(0, |t| t.1))
+    }
+
+    /// The one of them that does the work.
+    #[cfg(not(target_os = "macos"))]
     pub fn main(&self) -> Option<u32> {
         self.pids().into_iter().filter(|p| stat(*p).is_some_and(|s| s.first().is_none_or(|s| s != "Z"))).max_by_key(|p| stat(*p).and_then(|s| s.get(21)?.parse::<u64>().ok()).unwrap_or(0))
     }
@@ -152,6 +183,22 @@ impl Drop for Probe {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn look(pids: &[u32], s: &mut Seen, secs: f64, began: Instant) -> Moment {
+    let mut m = Moment { t: began.elapsed().as_secs_f64(), ..Default::default() };
+    let first = s.ticks.is_empty();
+    for p in pids {
+        let Some((ns, memory, threads, files)) = chuck_mac::taken(*p as i32) else { continue };
+        let had = s.ticks.insert(*p, ns);
+        if !first { m.cpu += ns.saturating_sub(had.unwrap_or(0)) as f64 / 1e9 / secs * 100.0 }
+        m.memory += memory as f64 / 1_048_576.0;
+        m.threads += threads;
+        m.files += files;
+    }
+    m
+}
+
+#[cfg(not(target_os = "macos"))]
 fn look(pids: &[u32], s: &mut Seen, secs: f64, began: Instant) -> Moment {
     // SAFETY: asks for two constants.
     let (tick, page) = unsafe { (libc::sysconf(libc::_SC_CLK_TCK).max(1) as f64, libc::sysconf(libc::_SC_PAGESIZE).max(1) as f64) };
@@ -246,6 +293,10 @@ fn busy_first(gdb: &str) -> String {
 /// Where every thread of it is now. For a program that hangs: why.
 pub fn stacks(pid: u32) -> String {
     let p = pid.to_string();
+    #[cfg(target_os = "macos")]
+    if let Some(t) = Command::new("/usr/bin/sample").args([p.as_str(), "1", "-mayDie"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).filter(|t| t.contains("Call graph")) {
+        return t.split("Call graph:").nth(1).unwrap_or(&t).lines().take(70).collect::<Vec<_>>().join("\n");
+    }
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default().display().to_string();
     let mut out = Vec::new();
     if exe.contains("python") {

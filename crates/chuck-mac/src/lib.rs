@@ -37,6 +37,21 @@ pub fn began(pid: i32) -> Option<u64> {
     about(pid).map(|i| i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec)
 }
 
+/// What a program has taken: of the processors (nanoseconds), of the memory (bytes), and how many threads and open files it has.
+#[allow(deprecated)]
+pub fn taken(pid: i32) -> Option<(u64, u64, u32, u32)> {
+    // SAFETY: as in `about`; the clock's fraction is asked for once more each time, which costs nothing
+    unsafe {
+        let mut i: libc::proc_taskinfo = std::mem::zeroed();
+        let size = size_of::<libc::proc_taskinfo>() as i32;
+        if libc::proc_pidinfo(pid, libc::PROC_PIDTASKINFO, 0, (&raw mut i).cast(), size) != size { return None }
+        let mut t = libc::mach_timebase_info { numer: 1, denom: 1 };
+        libc::mach_timebase_info(&mut t);
+        let files = about(pid).map_or(0, |b| b.pbi_nfiles);
+        Some(((i.pti_total_user + i.pti_total_system) * u64::from(t.numer) / u64::from(t.denom.max(1)), i.pti_resident_size, i.pti_threadnum.max(0) as u32, files))
+    }
+}
+
 /// Is there such a program, whoever's it is?
 pub fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks

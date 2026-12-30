@@ -13,6 +13,7 @@ pub struct Signs {
     pub battery: Option<(f64, bool)>,
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn memory(meminfo: &str) -> Option<(f64, u64)> {
     let kb = |name: &str| meminfo.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')?.split_whitespace().next()?.parse::<u64>().ok());
     let (all, free) = (kb("MemTotal")?, kb("MemAvailable")?);
@@ -36,6 +37,7 @@ fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
     (used + mine > 0.0).then(|| (used / (used + mine), (mine * s.f_frsize as f64) as u64))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn battery(dir: &std::path::Path) -> Option<(f64, bool)> {
     chuck_daemon::battery(dir).map(|(full, charging)| (full / 100.0, charging))
 }

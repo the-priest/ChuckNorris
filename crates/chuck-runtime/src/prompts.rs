@@ -217,8 +217,8 @@ pub fn machine() -> String {
     let here: Vec<&str> = ["brew", "python3", "node", "npm", "git", "gh", "docker", "podman", "clang", "cargo", "go", "java", "php", "sqlite3", "ffmpeg", "magick", "yt-dlp",
         "pandoc", "jq", "rg", "nmap", "adb", "code"].into_iter().filter(|b| has(b)).collect();
     format!("THIS COMPUTER: a MAC, macOS {}, {}. It is NOT Linux: its commands are BSD's (`sed -i ''`, `stat -f`, `date -v`, no `ls --color`, `grep -P`, `timeout` or `/proc`), \
-             bash is 3.2 (no `declare -A`, `mapfile` or `${{x,,}}`), services are `launchctl`'s, files and pages open with `open`, the clipboard is `pbcopy`/`pbpaste`. Commands run with no sandbox. \
-             Nothing can be run as root from here: when `sudo` is needed, give the user the command for their Terminal. Installed: {}; user {}, home {}.",
+             bash is 3.2 (no `declare -A`, `mapfile` or `${{x,,}}`), services are `launchctl`'s, files and pages open with `open`, the clipboard is `pbcopy`/`pbpaste`. Shortcuts are with cmd, not ctrl (`press cmd+c`, `cmd+v`, `cmd+q`, `cmd+space` for Spotlight). Commands run with no sandbox. \
+             For administrator rights write `sudo <command>`: the user is asked for their password. Programs are installed with Homebrew (`brew install`, never with sudo). Installed: {}; user {}, home {}.",
             chuck_mac::version(), std::env::consts::ARCH, if here.is_empty() { "none of the usual tools".into() } else { here.join(", ") },
             std::env::var("USER").unwrap_or_else(|_| "(unknown)".into()), chuck_sandbox::jail::home().display())
 }
