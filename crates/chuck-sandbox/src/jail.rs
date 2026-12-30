@@ -934,7 +934,8 @@ mod macs {
             assert!(!ok && !said.contains("PRIVATE"), "{bad} went through: {said}");
         }
         assert!(!run(j().offline(), "curl -sI -m 10 https://github.com").0, "offline is offline");
-        assert!(run(j().offline(), "python3 -m http.server 38471 --bind 127.0.0.1 >/dev/null 2>&1 & s=$!; sleep 3; curl -s -m 5 http://127.0.0.1:38471/ >/dev/null; c=$?; kill $s; exit $c").0, "itself it reaches");
+        let (ok, said) = run(j().offline(), "python3 -m http.server 38471 --bind 127.0.0.1 > said 2>&1 & s=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1; curl --noproxy '*' -sS -m 5 http://127.0.0.1:38471/ >/dev/null && c=0 && break; c=1; done; kill $s; cat said; exit $c");
+        assert!(ok, "itself it reaches: {said}");
         assert!(!run(Jail::look(&d), "echo x > a").0 && run(Jail::look(&d), "ls ~/Library > /dev/null").0, "looking only looks");
         assert!(!h.join("chuck-jail-out").exists() && !d.join(".gone").exists());
         for p in [&d, &cache] { let _ = std::fs::remove_dir_all(p); }

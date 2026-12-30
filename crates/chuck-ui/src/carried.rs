@@ -25,6 +25,10 @@ pub fn lib() -> Option<PathBuf> {
 
 /// Before anything of GTK is used.
 pub fn begin() -> Before {
+    // (through the graphics card, which is what GTK takes by itself on a Mac, the window opened and stayed black where that was
+    // tried: `GSK_RENDERER=gl` has it that way all the same)
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("GSK_RENDERER").is_none() { std::env::set_var("GSK_RENDERER", "cairo") }
     let Some(lib) = lib() else { return Before(Vec::new()) };
     let none = lib.join("none");
     #[cfg(target_os = "macos")]
@@ -56,7 +60,7 @@ pub fn begin() -> Before {
     Before(set.into_iter().map(|(k, v)| (k, put(k, v))).collect())
 }
 
-/// In Chuck.app: the same, without what is only so on Linux. A Mac draws with its graphics card and has its own way with fonts.
+/// In Chuck.app: the same, without what is only so on Linux.
 #[cfg(target_os = "macos")]
 fn in_an_app(lib: &std::path::Path) -> Option<Vec<(&'static str, Option<OsString>)>> {
     let none = lib.join("none");

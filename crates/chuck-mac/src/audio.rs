@@ -201,7 +201,7 @@ pub fn called(args: &[String]) -> Option<i32> {
     let rate = || args.get(1).and_then(|r| r.parse().ok()).unwrap_or(16_000);
     let r = match args.first()?.as_str() { "mac-play" => play(rate()), "mac-record" => record(rate()), "mac-played" => played(),
         // (for whoever wants to know whether a window came)
-        "mac-windows" => { for w in crate::desk::windows() { println!("{} {}: {} {}x{}", w.pid, w.program, w.title, w.at.w, w.at.h) } Ok(()) }
+        "mac-windows" => { for w in crate::desk::windows() { println!("{} {} {} {} {} {}: {}", w.pid, w.at.x, w.at.y, w.at.w, w.at.h, w.program, w.title) } Ok(()) }
         _ => return None };
     Some(r.map_or_else(|e| { eprintln!("{e}"); 1 }, |()| 0))
 }

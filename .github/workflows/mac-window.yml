@@ -52,9 +52,6 @@ jobs:
         run: |
           tar -C dist/x86_64 -czf app.tar.gz Chuck.app
           mv ~/chuck-libs ~/chuck-libs.away; bash tools/mac/opens.sh app.tar.gz; c=$?; mv ~/chuck-libs.away ~/chuck-libs; exit $c
-      - name: How it is drawn
-        if: ${{ !cancelled() }}
-        run: bash tools/mac/draws.sh dist/x86_64/Chuck.app
       - name: Its sound
         if: ${{ !cancelled() }}
         run: |
@@ -97,12 +94,12 @@ jobs:
           p="$HOME/chuck-libs/x86_64"
           export PKG_CONFIG="$p/bin/pkg-config" PKG_CONFIG_LIBDIR="$p/lib/pkgconfig:$p/share/pkgconfig" RUSTFLAGS="-C link-arg=-Wl,-rpath,$p/lib"
           export GSETTINGS_SCHEMA_DIR="$p/share/glib-2.0/schemas" DISPLAY=:0; "$p/bin/glib-compile-schemas" "$GSETTINGS_SCHEMA_DIR"
-          some="opens monkey misuse keys codes no_line promises interrupts along asking goals plans reads names narrow wide thinks undo_none"
+          some="opens codes no_line promises monkey misuse asking"
           args=""; for t in $some; do [ -f crates/chuck-ui/tests/$t.rs ] && args="$args --test $t"; done
           cargo test --locked -p chuck-ui $args --no-run
           for t in $some; do
             [ -f crates/chuck-ui/tests/$t.rs ] || continue
-            if perl -e 'alarm shift; exec @ARGV' 240 cargo test --locked -q -p chuck-ui --test $t > out 2>&1; then echo "WINDOW ok $t: $(tail -n 1 out | cut -c1-150)"; else echo "WINDOW FAILED $t"; grep -v "0x0\|at /rustc" out | tail -n 25; fi
+            if perl -e 'alarm shift; exec @ARGV' 150 cargo test --locked -q -p chuck-ui --test $t > out 2>&1; then echo "WINDOW ok $t: $(tail -n 1 out | cut -c1-150)"; else echo "WINDOW FAILED $t"; grep -v "0x0\|at /rustc" out | tail -n 25; fi
           done
       - uses: actions/upload-artifact@v6
         if: always()

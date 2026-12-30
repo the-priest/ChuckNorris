@@ -22,5 +22,23 @@ kill $p; wait $p 2>/dev/null || true
 sips -Z "${WIDE:-1100}" -s format jpeg -s formatOptions 55 seen/desktop.png --out seen/desktop.jpg >/dev/null 2>&1 && { echo "PICTURE desktop"; base64 -b 180 -i seen/desktop.jpg; echo "PICTURE END"; } || true
 cat seen/said.txt
 [ "$n" -gt 0 ] || { echo "no window of Chuck's came"; exit 1; }
+# (one that opened and stayed black was open, too: there has to be something in it)
+sips -s format bmp seen/desktop.png --out seen/desktop.bmp >/dev/null
+python3 - "$(grep Chuck seen/windows.txt | head -n 1)" <<'P'
+import struct, sys
+x, y, w, h = (int(float(n)) for n in sys.argv[1].split()[1:5])
+b = open("seen/desktop.bmp", "rb").read()
+at, = struct.unpack_from("<I", b, 10); W, H = struct.unpack_from("<ii", b, 18); bits, = struct.unpack_from("<H", b, 28)
+n = bits // 8; row = (W * n + 3) // 4 * 4; up = H > 0; H = abs(H)
+seen = {}
+for yy in range(max(y, 0) + 60, min(y + h, H) - 10, 2):
+    r = at + (H - 1 - yy if up else yy) * row
+    for xx in range(max(x, 0) + 10, min(x + w, W) - 10, 2):
+        c = b[r + xx * n:r + xx * n + 3]; seen[c] = seen.get(c, 0) + 1
+most = max(seen.values()) / sum(seen.values())
+print(f"in the window {w}x{h}: {len(seen)} colours, the most frequent on {most:.0%} of it")
+sys.exit(len(seen) < 150)
+P
+rm -f seen/desktop.bmp
 if grep -E "CRITICAL|Library not loaded|couldn't|panicked" seen/said.txt; then echo "it complains"; exit 1; fi
 echo "Chuck's window is open on $(sw_vers -productName) $(sw_vers -productVersion), $(uname -m)"
