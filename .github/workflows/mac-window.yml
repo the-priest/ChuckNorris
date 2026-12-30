@@ -22,6 +22,7 @@ env:
 
 jobs:
   window:
+    if: ${{ contains(github.event.head_commit.message, '[window]') || github.event_name == 'workflow_dispatch' }}
     # (an Intel Mac builds for both kinds: those with Apple's processor are few at GitHub)
     runs-on: macos-15-intel
     timeout-minutes: 90
