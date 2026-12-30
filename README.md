@@ -300,7 +300,7 @@ It is a version of its own, with its own updates, and lives on **[a branch of it
 All about it is there. No Mac gets the one for Linux, and no Linux or Windows the one for Macs.
 
 > [!NOTE]
-> The app with the window is in its last tests on real Macs right now, and comes out by itself when it has passed them. Until then this line gets you the Chuck for the Terminal.
+> **It is an early one:** you can install and use it, and not everything is as good as on Linux yet. [What works, and what doesn't](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md#how-far-it-is).
 
 <details>
 <summary><b>All 238 skills</b>, each a short how-to by somebody who knows. Chuck reads the right one before it starts.</summary>
