@@ -11,6 +11,24 @@ It puts Chuck into *Applications*, for Macs with an Apple or an Intel processor.
 Chuck for the Terminal; `CHUCK_WINDOW=0` before `sh` asks for that one. New versions come with the button in the window, or
 `chuck update`: each is tested on a real Mac before it is put out, and its checksum is looked at before it takes the old one's place.
 
+## How far it is
+
+As of the end of December 2026, tried on real Macs (macOS 15 and 26, Apple's processors and Intel's):
+
+| | |
+|:--|:--|
+| It installs with one line, opens, and updates itself | works |
+| Conversations, files, documents, code, the web, undo in projects | works |
+| Seeing the screen, mouse and keyboard, working in other programs | works, after your yes in System Settings |
+| Its voice, and reading aloud | works |
+| A call, with you talking over it | works in tests; nobody has tried it with a microphone in a room yet |
+| Reminders and schedules with the window closed | works |
+| The sandbox | works |
+| Trying out games and programs | early: on your own desktop, hardly tested |
+| Some corners of the window | of its 51 tests on a Mac 33 pass; the others are being gone through, and several are only about how a test presses keys |
+| Taking back an `rm` outside a project | not yet |
+| Mail and calendar | not yet |
+
 ## What macOS asks you
 
 macOS lets no program do these things until you say yes, once, in *System Settings › Privacy & Security*:

@@ -44,8 +44,7 @@ It picks the one for your Mac's processor, checks that it is what was published,
 **3. Tell it what you need.** That's it. Or press <kbd>⌘</kbd> <kbd>T</kbd> and talk with it.
 
 > [!NOTE]
-> The app with the window is in its last tests on real Macs right now, and comes out by itself when it has passed them. Until then the line above gets you the Chuck for the Terminal,
-> and `chuck update` doesn't bring the window: paste the line once more when it is out.
+> **It is an early one:** you can install and use it, and not everything is as good as on Linux yet. [What works, and what doesn't](docs/MAC.md#how-far-it-is).
 
 ## What it does
 
