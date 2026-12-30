@@ -1618,7 +1618,9 @@ pub(crate) fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
 fn moved_open(from: &Path, to: &Path) -> std::io::Result<()> {
     match std::fs::rename(from, to) {
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
-            let o = Command::new("cp").args(["-a", "--reflink=auto", "--"]).arg(from).arg(to).env("LC_ALL", "C").output()?;
+            // (a Mac's `cp` has no such word, and between two disks nothing can be shared)
+            let how: &[&str] = if cfg!(target_os = "macos") { &["-a", "--"] } else { &["-a", "--reflink=auto", "--"] };
+            let o = Command::new(if cfg!(target_os = "macos") { "/bin/cp" } else { "cp" }).args(how).arg(from).arg(to).env("LC_ALL", "C").output()?;
             if !o.status.success() {
                 let _ = std::fs::remove_dir_all(to).or_else(|_| std::fs::remove_file(to));
                 return Err(if String::from_utf8_lossy(&o.stderr).contains("No space left") { std::io::Error::from_raw_os_error(libc::ENOSPC) } else { e });

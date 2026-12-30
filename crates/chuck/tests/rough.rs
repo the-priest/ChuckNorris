@@ -240,7 +240,7 @@ fn nobody_reads_it() {
             // what couldn't be said isn't a success, and a full disk is named where there is somewhere to say it
             let plain = p.goes(&what, p.chuck(&args));
             if how == "full" && !plain.out.is_empty() {
-                assert!(w.code != 0 && w.err.contains("the disk is full"), "{what}: {} {}", w.code, w.err);
+                assert!(w.code != 0 && w.err.contains(if cfg!(target_os = "macos") { "not all of it could be written" } else { "the disk is full" }), "{what}: {} {}", w.code, w.err);
             }
         }
     }
