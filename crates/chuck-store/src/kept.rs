@@ -150,7 +150,7 @@ fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
     if how == ["-al"] || how != ["-a"] && !near() {
         return false;
     }
-    let ok = Command::new("/bin/cp").args(["-ac", "--"]).arg(from).arg(to.join(from.file_name().unwrap_or_default())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+    let ok = Command::new("/bin/cp").args([if near() { "-ac" } else { "-a" }, "--"]).arg(from).arg(to.join(from.file_name().unwrap_or_default())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .status().is_ok_and(|s| s.success());
     if !ok {
         gone(&to.join(from.file_name().unwrap_or_default()));

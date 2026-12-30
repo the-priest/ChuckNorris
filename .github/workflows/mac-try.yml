@@ -37,7 +37,7 @@ jobs:
           for n in $(printf '%s' "$SAID" | sed -n 's/.*\[try \([a-z_ -]*\)\].*/\1/p' | head -n 1); do
             if [ -e "crates/chuck/tests/$n.rs" ]; then own="$own --test $n"; elif [ -d "crates/$n" ]; then lib="$lib -p $n"; else args="$args --test $n"; fi
           done
-          run() { cargo test --locked --no-fail-fast "$@" 2>&1 | grep -v '^warning\|\.\.\. ok$' | cut -c1-1500 | tail -n 400; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; }
+          run() { cargo test --locked --no-fail-fast "$@" 2>&1 | grep -v '^warning\|\.\.\. ok$' | cut -c1-1500 | tail -n 900; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; }
           [ -z "$lib" ] || run $lib --lib
           [ -z "$args" ] || run --workspace --exclude chuck-ui --exclude chuck $args
           [ -z "$own" ] || run -p chuck --no-default-features $own

@@ -177,6 +177,10 @@ fn deaf() -> Stdio {
 }
 
 fn full() -> Stdio {
+    // (a Mac has no such thing: there one that takes nothing at all)
+    if cfg!(target_os = "macos") {
+        return std::fs::File::open("/dev/null").unwrap().into();
+    }
     std::fs::File::options().write(true).open("/dev/full").unwrap().into()
 }
 

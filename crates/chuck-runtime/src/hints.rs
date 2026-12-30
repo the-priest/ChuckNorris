@@ -209,6 +209,14 @@ fn disk(said: &str, dir: &Path) -> Option<String> {
         return None;
     }
     let t = std::env::temp_dir();
+    // (a Mac's `df` has columns of its own: disk, size, used, free, %, files, free files, %, place)
+    #[cfg(target_os = "macos")]
+    let df = out("/bin/df", &["-h", "-i", &dir.display().to_string(), &t.display().to_string()], dir)?.lines().map(|l| {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let at = |i: usize| w.get(i).copied().unwrap_or("");
+        format!("{} {} {} {}", w.get(8..).unwrap_or_default().join(" "), at(3), at(4), at(6))
+    }).collect::<Vec<_>>().join("\n");
+    #[cfg(not(target_os = "macos"))]
     let df = out("df", &["-h", "--output=target,avail,pcent,iavail", &dir.display().to_string(), &t.display().to_string()], dir)?;
     let mut l: Vec<&str> = df.lines().skip(1).map(str::trim).collect();
     l.dedup();

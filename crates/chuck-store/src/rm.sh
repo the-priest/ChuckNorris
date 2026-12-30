@@ -15,11 +15,13 @@ twice() {
     : > "$slot/copied"
     # (when the copies were made says nothing, so it is asked now: is there a file in it that is older than the job?)
     [ -n "$(xargs -0 sh -c 'find "$@" -type f -exec /usr/bin/stat -f %FB {} +' sh < "$slot/all" 2> /dev/null | LC_ALL=C awk -v t="${CHUCK_SINCE:-0}" '$1 + 0 < t + 0 { print; exit }')" ] || : > "$slot/own"
+    how=-ac
     if [ "$(/usr/bin/stat -f %d "${was:-/}")" != "$(/usr/bin/stat -f %d "$slot")" ]; then
+        how=-a
         kb=$(xargs -0 du -sk < "$slot/all" 2> /dev/null | awk '{ s += $1 } END { printf "%d", s }')
         [ "${kb:-0}" -le "${CHUCK_COPY:-204800}" ] || { echo "too big" >&2; return 1; }
     fi
-    xargs -0 sh -c 'to=$1; shift; exec /bin/cp -ac -- "$@" "$to/"' sh "$slot/is" < "$slot/all"
+    xargs -0 sh -c 'how=$1 to=$2; shift 2; exec /bin/cp "$how" -- "$@" "$to/"' sh "$how" "$slot/is" < "$slot/all"
 }
 
 # what is on the list, into its place: linked, or cloned, or (a little of it) copied
