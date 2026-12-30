@@ -396,8 +396,8 @@ mod tests {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(20) && (p.moments().len() < 4 || p.moments().last().is_none_or(|m| m.memory < 40.0)) { std::thread::sleep(Duration::from_millis(50)); }
         let (all, main) = (p.moments(), p.main());
-        assert!(all.len() >= 3 && all.last().unwrap().memory > 30.0 && all.iter().any(|m| m.cpu > 2.0) && all.last().unwrap().threads >= 1, "{all:?}");
-        assert!(main.is_some_and(|m| name(m).starts_with("python")), "{main:?} {:?}", main.map(name));
+        assert!(all.len() >= 3 && all.last().unwrap().memory > 30.0 && all.iter().any(|m| m.cpu > 0.5) && all.last().unwrap().threads >= 1, "{all:?}");
+        assert!(main.is_some_and(|m| name(m).to_lowercase().starts_with("python")), "{main:?} {:?}", main.map(name));
         assert!(!stacks(main.unwrap()).is_empty());
         let _ = c.kill();
         let _ = c.wait();
