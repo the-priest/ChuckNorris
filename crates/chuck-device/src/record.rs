@@ -59,8 +59,9 @@ pub fn command(to: &Path, sound: Sound) -> Result<String, String> {
     }
     // (a Mac films by itself, with its microphone if that is wanted; what the computer plays it gives to nobody)
     if cfg!(target_os = "macos") {
-        // (it saves its film when it is interrupted, and loses it when it is told to end: which is what Chuck tells all of them)
-        const KEEPS: &str = r#"my $p = fork; if (!$p) { $SIG{TERM} = "IGNORE"; $SIG{INT} = "DEFAULT"; exec @ARGV } $SIG{TERM} = $SIG{INT} = sub { kill "INT", $p }; 1 while waitpid($p, 0) == -1 && $!{EINTR}; exit($? >> 8)"#;
+        // (it films until a key is pressed, or until nobody could press one any more; told to end like the others, it would lose
+        // its film. So there is somebody who holds its keys, and presses one when they are told to end)
+        const KEEPS: &str = r#"pipe(my $r, my $w); my $p = fork; if (!$p) { close $w; open STDIN, "<&", $r; $SIG{TERM} = "IGNORE"; exec @ARGV } close $r; $SIG{TERM} = $SIG{INT} = sub { syswrite $w, "\n" }; 1 while waitpid($p, 0) == -1 && $!{EINTR}; exit($? >> 8)"#;
         return Ok(format!("exec perl -e {} /usr/sbin/screencapture -v{} {}", quote(KEEPS), if sound.voice { " -g" } else { "" }, quote(&to.with_extension("mov").display().to_string())));
     }
     let on = |k: &str| std::env::var(k).unwrap_or_default();
