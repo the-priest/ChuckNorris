@@ -7,15 +7,15 @@
 
 <br>
 
-**An assistant that really uses your computer. A desktop app for Linux, free and open source.**<br>
+**An assistant that really uses your computer. For Linux, Windows and Mac, free and open source.**<br>
 Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
 [![tests](https://img.shields.io/github/actions/workflow/status/the-priest/ChuckNorris/ci.yml?branch=main&label=tests&style=for-the-badge&labelColor=161513&color=B47B0F)](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml)
-[![runs on](https://img.shields.io/badge/runs_on-Linux_%26_Windows-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
+[![runs on](https://img.shields.io/badge/runs_on-Linux_%7C_Windows_%7C_Mac-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[What it does](#what-it-does)** &nbsp;·&nbsp; **[Can I trust it?](#can-i-trust-it)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[How good is it?](#how-good-is-it)** &nbsp;·&nbsp; **[What it costs](#what-it-costs)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
+**[What it does](#what-it-does)** &nbsp;·&nbsp; **[Can I trust it?](#can-i-trust-it)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Mac](#mac)** &nbsp;·&nbsp; **[How good is it?](#how-good-is-it)** &nbsp;·&nbsp; **[What it costs](#what-it-costs)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
 
@@ -31,7 +31,7 @@ You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes
 
 | At a glance | |
 |:--|:--|
-| **What it is** | A desktop app, and the command `chuck` for the terminal. Written in Rust, 25 MB, open in half a second |
+| **What it is** | A desktop app for Linux and Windows, and the command `chuck` for the terminal, there and on a Mac. Written in Rust, 25 MB, open in half a second |
 | **Who makes it** | An independent project by [the-priest](https://github.com/the-priest). No company behind it, nothing to sell, and no connection to Anthropic, DeepSeek or the man with the name |
 | **What thinks in it** | The AI you choose: a dozen services with your own key, or a model on your own machine |
 | **What leaves your computer** | What a job needs goes to that AI, and to the pages and services the job uses. No account, no ads, no telemetry. Your voice is heard and made at home |
@@ -234,10 +234,24 @@ Or do without it: take the file for your computer from the [latest release](http
 
 ## Get Chuck
 
-**1. Paste one line** into a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T). It's the last command you'll need: from then on there is a window, and Chuck in your menu.
+**1. Paste one line.** Each system gets the Chuck that is made for it.
+
+**Linux**, in a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T). From then on there is a window, and Chuck in your menu:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
+```
+
+**Windows** 10 or 11, in *Terminal* or *PowerShell* from the Start menu. [What it does there](#windows):
+
+```powershell
+irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex
+```
+
+**Mac**, in *Terminal*. [What there is and what isn't](#mac):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh
 ```
 
 **2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take
@@ -250,25 +264,25 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 
 ### Windows
 
-Chuck runs on Windows 10 and 11 through **WSL**, the Linux that Microsoft puts inside Windows. It's free.
+Chuck lives in **WSL** there, the Linux that Microsoft puts inside Windows. It's free, and the line above sets it up: Windows asks for your
+yes, and if it wants a restart, paste the line once more afterwards. Then there is *Chuck* in your Start menu, with its window on your desktop, and
+`chuck` in every terminal.
 
-**1.** Right-click the Start button, open **Terminal (Admin)**, and type this. Restart when it's done, and make up a name and a password when
-*Ubuntu* asks for them.
+Your Windows files are waiting under `/mnt/c`: *"Turn /mnt/c/Users/Sam/Documents/notes.docx into slides."* He works on your files from there;
+Windows itself he can't repair.
 
-```powershell
-wsl --install
-```
+<sub>To be rid of it: delete <i>Chuck</i> from the Start menu and the folder <code>%LOCALAPPDATA%\Chuck</code>, and what is in that Linux <a href="docs/GUIDE.md#uninstalling">as on any other</a>.
+More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
 
-**2.** Open **Ubuntu** from the Start menu, and paste the same line as above:
+### Mac
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
-```
+A Mac gets **Chuck on Mac**: `chuck` in the Terminal, for Apple's processors and Intel's. It is a version of its own, on
+[a branch of its own](https://github.com/the-priest/ChuckNorris/tree/chuck-on-mac), with its own updates (`chuck update`), and it is young. It works on
+your files and your code, looks things up, and uses the browser. There is no window, no sandbox, and no hands on the desktop:
+[what is missing](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md). Begin with `chuck setup` in a new Terminal window.
 
-**3.** Your Windows files are waiting under `/mnt/c`: *"Turn /mnt/c/Users/Sam/Documents/notes.docx into slides."*
-
-<sub>The window opens on your Windows desktop, and <code>chuck</code> does the same work right in the Ubuntu window. Chuck lives in that Linux and
-works on your files from there. More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
+> [!NOTE]
+> The first version for Macs is being tested on a real Mac right now. Until that has passed, the line for the Mac says that there is nothing to download yet.
 
 <details>
 <summary><b>All 238 skills</b>, each a short how-to by somebody who knows. Chuck reads the right one before it starts.</summary>
@@ -405,6 +419,7 @@ million written, where a page of text is around 700. Chuck shows what each job c
 |:--|:--|
 | **A desktop**: Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void … | the window, and `chuck` in a terminal |
 | **Windows 10 or 11** | the same, [through WSL](#windows) |
+| **A Mac** | `chuck` in the Terminal: [Chuck on Mac](#mac) |
 | **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
 
 It's 25 MB, takes about 35 MB of memory, and is open in half a second. Updates show up on the left of the window, and one click puts them in.
