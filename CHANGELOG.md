@@ -8,7 +8,7 @@
 - **A sandbox**, Apple's own: a command writes only into its folder, can't read your keys, and starts nothing outside.
 - **Games and programs are tried out** on your desktop, reminders and schedules work with the window closed, `sudo` asks you for your password, and the shortcuts are with ⌘.
 - **A program started to stay open does.** `python3 game.py &` never began on a Mac, and Chuck said that it was open: a Mac has no `setsid`.
-- **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `/Volumes`.
+- **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
 
 ## 19.42.3
 
