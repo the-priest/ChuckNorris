@@ -43,12 +43,9 @@ jobs:
           "$HOME/.local/bin/chuck" doctor || true
 
   windows:
-    runs-on: ${{ matrix.os }}
+    # (what Windows 11 is made of. GitHub's older one can't run WSL 2)
+    runs-on: windows-2025
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-2022]
     env:
       CHUCK_VOICE: '0'
       CHUCK_CAMOUFOX: '0'
@@ -71,6 +68,22 @@ jobs:
           if (-not (Test-Path $l.TargetPath)) { exit 1 }
           Set-Content -Path "$env:TEMP\from windows.txt" -Value 'hello'
           chuck doctor
+          exit 0
+      - name: Its window, from the Start menu
+        shell: powershell
+        run: |
+          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk')
+          $env:WSL_UTF8 = '1'
+          foreach ($i in 1..20) {
+            Start-Sleep 2
+            $runs = "$(wsl.exe -d Ubuntu -e sh -c 'pgrep -a chuck')"
+            $seen = @(Get-Process msrdc -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle })
+            if ($runs -and "$seen" -match 'Chuck') { break }
+          }
+          Write-Host "in Linux: $runs"
+          Write-Host "on Windows' desktop: $($seen -join ' | ')"
+          if (-not $runs) { exit 1 }
+          wsl.exe -d Ubuntu -e sh -c 'pkill chuck; true'
           exit 0
       - name: Once more over the one that is there, from Git Bash
         shell: bash
