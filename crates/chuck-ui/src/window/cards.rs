@@ -1087,6 +1087,9 @@ pub(super) fn paused_text(gaps: &[String]) -> String {
         "Chuck was going round in circles. Say what to try differently, or press **Keep going**.".to_string()
     } else if why.contains("stopped by you") || why == "stopped" {
         "You stopped it.".to_string()
+    } else if let Some(said) = why.split_once("stopped without finishing: ").map(|w| w.1.trim()) {
+        // (what it said is worth reading where it says why)
+        if said.split_whitespace().count() < 8 { "The AI said that it was done, but it isn't there yet. **Keep going** sends it back to work.".to_string() } else { format!("The AI stopped before it was done. It said: {said}") }
     } else {
         format!("It had to stop: {why}.")
     };
@@ -1990,5 +1993,16 @@ mod tests {
         gate.record(chuck_core::AgentId(1), vec![], chuck_core::EvidenceKind::Diff { files, added: 1, removed: 0, patch: String::new() }, true);
         assert_eq!(made(&d, &gate, "`a.html` is ready", since), [p("a.html"), d.display().to_string()]);
         std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod why {
+    #[test]
+    fn why_it_paused_is_said_plainly() {
+        let t = |w: &str| super::paused_text(&[w.to_string(), "no evidence".to_string()][..1]);
+        assert!(t("Chuck stopped without finishing: Done.").starts_with("The AI said that it was done, but it isn't there yet."));
+        assert!(t("Chuck stopped without finishing: I need the password of the database, and nobody has given it to me").contains("I need the password of the database"));
+        assert_eq!(t("stopped by you"), "You stopped it.");
     }
 }

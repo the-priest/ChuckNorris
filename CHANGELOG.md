@@ -9,6 +9,7 @@
 - **Somebody else's key stays somebody else's.** A key in a file that says "do not use" isn't used, also when your own was refused.
 - **A service goes on.** What your own script starts (`deploy.sh`, `restart.sh`) no longer ends when Chuck does.
 - **Answers without small print.** No "summary:" in front of them, and nothing about rules you once told him that have nothing to do with the job. He no longer takes an extra round for those, either: that is quicker.
+- When the AI says "Done" and it isn't, the card says so in plain words.
 - **"What changed" and "Undo" are buttons** under a job that is done. Until now it only said which commands to type.
 - A command that an AI sends with its wrapping (`{"command": …}`) runs at the first try, and a word that was meant to be typed no longer takes the open page away.
 
