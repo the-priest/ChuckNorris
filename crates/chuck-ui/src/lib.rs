@@ -39,15 +39,30 @@ use gtk::pango;
 /// Text a GTK widget can take, whatever a model, a command or a file put in
 /// it: GTK refuses a NUL (a panic, and the window gone), what steers a
 /// terminal would be little boxes, and marks that turn the writing round
-/// could pass one command off as another.
+/// could pass one command off as another. And a joiner with nothing before it to join to (half of an emoji that was cut)
+/// goes: after Arabic, Hebrew or Thai Pango 1.52 ends the whole program of it.
 pub(crate) fn shown(s: &str) -> std::borrow::Cow<'_, str> {
     let steers = |c: char| matches!(c, '\0'..='\x08' | '\x0b' | '\x0c' | '\x0e'..='\x1f' | '\x7f'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let s = joined(s);
     if !s.contains(steers) {
-        return s.into();
+        return s;
     }
     static COLOURS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
         regex::Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_])").expect("a fixed pattern"));
-    COLOURS.replace_all(s, "").replace(steers, "").into()
+    COLOURS.replace_all(&s, "").replace(steers, "").into()
+}
+
+fn joined(s: &str) -> std::borrow::Cow<'_, str> {
+    const JOINER: char = '\u{200d}';
+    if !s.contains(JOINER) {
+        return s.into();
+    }
+    let mut before = ' ';
+    s.chars().filter(|c| {
+        let stays = *c != JOINER || !(before.is_whitespace() || before == JOINER);
+        if stays { before = *c }
+        stays
+    }).collect::<String>().into()
 }
 
 /// Is it written from right to left? Its first letter says.

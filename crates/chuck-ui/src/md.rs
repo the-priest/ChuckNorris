@@ -222,7 +222,10 @@ fn links(s: &str, held: &mut Vec<String>) -> String {
         };
         // (an escaped character at a bare address's end isn't its own: https://a.org&gt;)
         let cut = if words.is_empty() { ["&gt;", "&lt;", "&quot;"].iter().filter_map(|e| url.find(e)).min().unwrap_or(url.len()) } else { url.len() };
+        // (nor is half of one: at `https://a.org?x=1&` the pattern ends within `&amp;`)
+        let cut = url[..cut].rfind('&').filter(|i| !url[*i..cut].contains(';')).unwrap_or(cut);
         let (url, after) = url.split_at(cut);
+        if url.ends_with("://") { return c[0].to_string() }
         // (one that is nothing but an address in brackets shows the address)
         held.push(format!("<a href=\"{url}\">{}</a>", if words.trim().is_empty() { url.to_string() } else { marked(&words) }));
         format!("\u{E002}{}\u{E003}{after}", held.len() - 1)

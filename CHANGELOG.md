@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.41.4
+
+- **No paragraph goes missing for a link in it.** After an address with `&` or `<` right behind it (`https://a.org/?x=1&`), all of that paragraph stayed empty.
+- **Half an emoji after Arabic, Hebrew or Thai no longer closes Chuck.** Answers thrown together out of everything there is are drawn in the tests now, thousands of them.
+
 ## 19.41.3
 
 - **An answer with `yes|no` in it no longer closes Chuck.** Code in a sentence with a `|` between two letters ended the whole window at once, since 19.25.1: in an answer, and when the how-tos about the battery or about sound were opened. It was a fault in Pango, which draws the words, and Chuck met it by the way he asked for code to stay on one line. He asks in another way now, and it looks the same.
