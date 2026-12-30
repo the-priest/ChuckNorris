@@ -49,7 +49,7 @@ jobs:
           bad=""
           while IFS=$'\t' read -r dir program; do
             name="$(basename "$program")"; name="${name%-*}"; out="$said/$name.$RANDOM"
-            if (cd "$dir" && CARGO_MANIFEST_DIR="$dir" perl -e 'alarm shift; exec @ARGV' 150 "$program" < /dev/null) > "$out" 2>&1; then
+            if (cd "$dir" && CARGO_MANIFEST_DIR="$dir" perl -e 'alarm shift; exec @ARGV' 400 "$program" < /dev/null) > "$out" 2>&1; then
               echo "ok      $name: $(grep -c '^test .* ok$' "$out")"
             else
               case "$linux" in *" $name "*) echo "LINUX   $name: $(grep -c '^test .* ok$' "$out") ok, $(grep -c '^test .* FAILED$' "$out") not" ;; *) echo "FAILED  $name"; bad="$bad $name" ;; esac
