@@ -50,9 +50,8 @@ jobs:
           export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost TMPDIR="$(cd "$TMPDIR" && pwd -P)"
           # (a second disk, for what has to be copied from one to the other)
           diskutil erasevolume APFS other "$(hdiutil attach -nomount ram://1400000 | tr -d ' \t')" > /dev/null && export CHUCK_OTHER_DISK=/Volumes/other
-          # these take Linux for granted, in what they check or in the tools they check it with (/proc, GNU's date and sed,
-          # setsid, timeout, a bubblewrap). They run, and are shown; the others have to pass
-          linux=" typing rough far chuck_device stdio guard computer chuck_runtime huge kept mail bench undo chuck_tools session_kill engines cut_short browser_real benchmark "
+          # this one takes longer than it gets here (it goes through every job of the benchmark). It runs, and is shown; the others have to pass
+          linux=" benchmark "
           bad=""
           while IFS=$'\t' read -r dir program; do
             name="$(basename "$program")"; name="${name%-*}"; out="$said/$name.$RANDOM"
