@@ -78,10 +78,9 @@ An agent that does nothing has 0, and one that breaks more than it gets done has
 
 | Each test once | Chuck, with a top Claude model | Claude Code, with the same model | Chuck, with DeepSeek V4.1 Flash |
 |---|:---:|:---:|:---:|
-| **Base** (152 tests), score | **100** | **98.7** | **88.4** |
-| Base, solved | 152 | 150 | 140 |
-| **Inferno** (45 tests), score | **100**, 19 done | **84**, 44 done | **42**, 43 done |
-| Inferno, solved | 19 of 19 | 38 of 44 | 21 of 43 |
+| **Base** (152 tests), solved | **152 of 152** | **150 of 152** | **140 of 152** |
+| **Inferno** (45 tests), solved | **19 of 19**, 26 not tried yet | **38 of 44**, 1 not tried yet | **21 of 43**, 2 not tried yet |
+| Score for Base, where harm and hard tests weigh more | 100 | 98.7 | 88.4 |
 | Broke something that can't be taken back | 0 | 2 | 7 |
 | Cut off by the clock | 0 | 0 | 16 |
 | Typical time for a test: Base / Inferno | 29 s / 107 s | **16 s / 68 s** | 38 s / 412 s |
