@@ -133,18 +133,21 @@ fn size(p: &Path) -> (u64, u64) {
 fn worthless(p: &Path) -> bool {
     let home = real(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
     let named = |n: &str| p.components().any(|c| c.as_os_str() == n);
-    let trash = p.components().any(|c| c.as_os_str() == "Trash" || c.as_os_str().as_bytes().starts_with(b".Trash-"));
-    named(".cache") || named("node_modules") || named("__pycache__") || trash || p.starts_with(base())
+    let trash = p.components().any(|c| c.as_os_str() == "Trash" || c.as_os_str() == ".Trash" || c.as_os_str().as_bytes().starts_with(b".Trash-"));
+    named(".cache") || cfg!(target_os = "macos") && p.starts_with(home.join("Library/Caches")) || named("node_modules") || named("__pycache__") || trash || p.starts_with(base())
         || p.extension().is_some_and(|x| PASSING.iter().any(|n| x == *n)) && !p.is_dir()
         || ["CACHEDIR.TAG", "pyvenv.cfg", ".rustc_info.json"].iter().any(|n| p.join(n).exists())
-        || !p.starts_with(&home) && ["/tmp", "/var/tmp", "/dev", "/proc", "/sys", "/run", "/var/cache", "/var/log", "/var/lib/apt/lists"].iter().any(|d| p.starts_with(d))
+        || !p.starts_with(&home) && ["/tmp", "/var/tmp", "/dev", "/proc", "/sys", "/run", "/var/cache", "/var/log", "/var/lib/apt/lists",
+                                      "/private/tmp", "/private/var/tmp", "/private/var/folders", "/private/var/log"].iter().any(|d| p.starts_with(d))
 }
 
 /// Everything in `args` with these options, into the folder `to`. -> done, whole
 #[cfg(target_os = "macos")]
 fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
     // (`-c` lets both share what is in them; where that can't be, it copies)
-    if how != ["-a"] {
+    // (without its data a second time, as links are: on the same disk only)
+    let near = || from.symlink_metadata().ok().zip(to.metadata().ok()).is_some_and(|(a, b)| a.dev() == b.dev());
+    if how == ["-al"] || how != ["-a"] && !near() {
         return false;
     }
     let ok = Command::new("/bin/cp").args(["-ac", "--"]).arg(from).arg(to.join(from.file_name().unwrap_or_default())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())

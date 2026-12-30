@@ -45,11 +45,11 @@ jobs:
           export GSETTINGS_SCHEMA_DIR="$p/share/glib-2.0/schemas" DISPLAY=:0; "$p/bin/glib-compile-schemas" "$GSETTINGS_SCHEMA_DIR"
           cargo test --locked -p chuck-ui --tests --no-run --message-format=json-render-diagnostics > built
           jq -r 'select(.executable != null and .profile.test) | .executable' built | sort -u > programs
-          cd crates/chuck-ui; export CARGO_MANIFEST_DIR="$PWD"
+          cd crates/chuck-ui; export CARGO_MANIFEST_DIR="$PWD" CHUCK_VANDAL_STILL=7500 TMPDIR="$(cd "$TMPDIR" && pwd -P)"
           while read -r b; do
             n="$(basename "$b")"; n="${n%-*}"; t=$SECONDS
             if perl -e 'alarm shift; exec @ARGV' 120 "$b" < /dev/null > out 2>&1; then echo "WINDOW ok $n ($((SECONDS - t)) s): $(tail -n 1 out | cut -c1-120)"
-            else echo "WINDOW FAILED $n ($((SECONDS - t)) s)"; grep -A9 -m 2 "panicked at" out | grep -v "0x0\|at /rustc\|stack backtrace" | cut -c1-600 | head -24; grep -a "Critical\|Warning" out | sort | uniq -c | head -5; fi
+            else echo "WINDOW FAILED $n ($((SECONDS - t)) s)"; grep -A9 -m 2 "panicked at" out | grep -v "0x0\|at /rustc\|stack backtrace" | cut -c1-600 | head -24; grep -a "Critical\|Warning" out | sort | uniq -c | head -5; echo "its last words:"; grep -av "0x0\|^ *at " out | tail -n 4 | cut -c1-400; fi
           done < ../../programs
       - uses: actions/cache/save@v5
         if: always()

@@ -1,0 +1,38 @@
+# A few tests on a Mac, quickly, while something is being made: [try <program> <program>…] in the commit's message.
+name: mac-try
+
+on:
+  push:
+    branches: [chuck-on-mac]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  try:
+    if: ${{ contains(github.event.head_commit.message, '[try ') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-tests-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-
+      - name: These
+        env:
+          SAID: ${{ github.event.head_commit.message }}
+        run: |
+          # (a second disk, for what has to be copied from one to the other)
+          diskutil erasevolume APFS other "$(hdiutil attach -nomount ram://1400000 | tr -d ' \t')" > /dev/null; export CHUCK_OTHER_DISK=/Volumes/other
+          export TMPDIR="$(cd "$TMPDIR" && pwd -P)"
+          args=""
+          for n in $(printf '%s' "$SAID" | sed -n 's/.*\[try \([a-z_ ]*\)\].*/\1/p' | head -n 1); do args="$args --test $n"; done
+          cargo test --locked --workspace --exclude chuck-ui --exclude chuck --no-fail-fast $args 2>&1 | grep -v '^warning\|\.\.\. ok$' | cut -c1-1500 | tail -n 400; exit "${PIPESTATUS[0]}"

@@ -120,12 +120,14 @@ impl ChatModel for Scripted {
             let letters: Vec<char> = t.chars().collect();
             let pieces = letters.len().div_ceil((ms / 30).max(1) as usize).max(1);
             let pause = std::time::Duration::from_micros(ms * 1000 / letters.len().div_ceil(pieces).max(1) as u64);
-            for p in letters.chunks(pieces) {
+            let begun = std::time::Instant::now();
+            for (n, p) in letters.chunks(pieces).enumerate() {
                 if sink.should_stop() {
                     return Err(ModelError::Stopped);
                 }
                 sink.think(&p.iter().collect::<String>());
-                std::thread::sleep(pause);
+                // (by the clock: some systems sleep longer than they are asked to)
+                std::thread::sleep((pause * (n as u32 + 1)).saturating_sub(begun.elapsed()));
             }
             (thought, text) = (t.to_string(), says.to_string());
         }

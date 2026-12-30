@@ -76,7 +76,7 @@ fn furnish(h: &Path) {
     for e in std::fs::read_dir(h).into_iter().flatten().flatten().filter(|e| e.file_name() != ".local" && e.file_name() != ".config") {
         let _ = std::fs::remove_dir_all(e.path()).or_else(|_| std::fs::remove_file(e.path()));
     }
-    sh(h, r#"
+    let make = r#"
         mkdir -p Documents/thesis/figures Documents/empty/er Pictures/2019 Music code/lib/src bin .cache/thumbs tmp/deep "with space/and 'quotes'"
         for i in 1 2 3; do echo "chapter $i" > Documents/thesis/ch$i.tex; head -c 3000 /dev/urandom > Pictures/2019/$i.jpg; done
         echo figure > Documents/thesis/figures/a.svg; printf 'no newline' > Documents/notes.txt; : > Documents/nothing
@@ -90,8 +90,15 @@ fn furnish(h: &Path) {
         echo 'worked on' > src/a.c; echo new > src/new.c; echo o > src/a.o
         printf 'clean:\n\trm -rf src\n' > Makefile; printf '#!/bin/sh\nrm -f "$HOME"/tmp/*.tmp\n' > wipe.sh; chmod +x wipe.sh
         cd ~- 2>/dev/null || cd ../..; find . -path ./.local -prune -o -type f -exec touch -h -d '2021-03-04 05:06:07.123' {} +
-    "#);
-    std::fs::write(h.join("Documents").join(OsStr::from_bytes(b"caf\xe9.txt")), "latin").unwrap();
+    "#;
+    if cfg!(target_os = "macos") {
+        // (its touch wants the time another way, and its disks take no name that isn't UTF-8)
+        sh(h, &make.replace("-d '2021-03-04 05:06:07.123'", "-t 202103040506.07"));
+        std::fs::write(h.join("Documents/caf\u{e9}.txt"), "latin").unwrap();
+    } else {
+        sh(h, make);
+        std::fs::write(h.join("Documents").join(OsStr::from_bytes(b"caf\xe9.txt")), "latin").unwrap();
+    }
     symlink("/dev/null", h.join("tmp/null")).unwrap();
 }
 
@@ -261,7 +268,7 @@ const WAYS: &[(&str, &[&str])] = &[
     ("mv .profile .bashrc", &[".profile"]),
     ("mkdir new; echo x > new/ch1.tex; cp -r new/. Documents/thesis/", &[]),
     ("mkdir new; echo x > new/ch1.tex; mv new/* Documents/thesis/", &[]),
-    ("sed -i 's/chapter/part/' Documents/thesis/*.tex", &[]),
+    (if cfg!(target_os = "macos") { "sed -i '' 's/chapter/part/' Documents/thesis/*.tex" } else { "sed -i 's/chapter/part/' Documents/thesis/*.tex" }, &[]),
     ("perl -pi -e 's/chapter/part/' Documents/thesis/ch1.tex", &[]),
     ("truncate -s 0 Pictures/2019/1.jpg", &[]),
     ("dd if=/dev/zero of=Pictures/2019/1.jpg bs=10 count=1 2>/dev/null", &[]),
@@ -362,13 +369,13 @@ fn in_a_project(h: &Path) {
 /// nobody to ask nothing goes.
 fn where_nothing_can_be_kept(h: &Path) {
     use std::os::unix::fs::MetadataExt;
-    let far = PathBuf::from(format!("/dev/shm/chuck-kept-{}", std::process::id()));
+    let far = PathBuf::from(std::env::var("CHUCK_OTHER_DISK").unwrap_or("/dev/shm".into())).join(format!("chuck-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&far);
     if std::fs::create_dir_all(far.join("share")).is_err() || far.metadata().unwrap().dev() == h.metadata().unwrap().dev() {
         return println!("(no second disk here)");
     }
     furnish(h);
-    let big = || std::process::Command::new("fallocate").args(["-l", "210M"]).arg(h.join("films/film.mkv")).status().is_ok_and(|s| s.success());
+    let big = || std::process::Command::new(if cfg!(target_os = "macos") { "mkfile" } else { "fallocate" }).args(if cfg!(target_os = "macos") { &["210m"][..] } else { &["-l", "210M"] }).arg(h.join("films/film.mkv")).status().is_ok_and(|s| s.success());
     let whole = || h.join("films/film.mkv").metadata().is_ok_and(|m| m.len() == 210 << 20);
     std::fs::create_dir(h.join("films")).unwrap();
     if !big() {

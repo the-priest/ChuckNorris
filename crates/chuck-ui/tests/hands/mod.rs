@@ -192,7 +192,11 @@ pub fn stop_and_close() {
     });
 }
 
-pub fn press(w: &gtk::Widget, key: gdk::Key, mods: gdk::ModifierType) {
+pub fn press(w: &gtk::Widget, key: gdk::Key, mut mods: gdk::ModifierType) {
+    // (what is Ctrl elsewhere is ⌘ on a Mac)
+    if cfg!(target_os = "macos") && mods.contains(gdk::ModifierType::CONTROL_MASK) {
+        mods = (mods - gdk::ModifierType::CONTROL_MASK) | gdk::ModifierType::META_MASK;
+    }
     let all = w.observe_controllers();
     for i in 0..all.n_items() {
         if let Some(k) = all.item(i).and_downcast::<gtk::EventControllerKey>() {
