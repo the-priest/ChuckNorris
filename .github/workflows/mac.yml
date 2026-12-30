@@ -20,7 +20,8 @@ jobs:
   mac:
     # (while the window is being made, only the window is built: see mac-window.yml)
     if: ${{ !contains(github.event.head_commit.message, '[window]') }}
-    runs-on: macos-15
+    # (GitHub has few with Apple's processor: this one builds for both)
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
@@ -76,17 +77,51 @@ jobs:
         env:
           CHUCK_COMMIT: '0000000000000000000000000000000000000000'
         run: |
-          cargo build --release --locked -p chuck --no-default-features --target aarch64-apple-darwin
-          mkdir old && cp target/aarch64-apple-darwin/release/chuck old/chuck
+          for t in aarch64:arm64 x86_64:x86_64; do
+            cargo build --release --locked -p chuck --no-default-features --target "${t%:*}-apple-darwin"
+            mkdir -p old/${t#*:} && cp "target/${t%:*}-apple-darwin/release/chuck" old/${t#*:}/chuck
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: terminal
           path: |
             dist
             old
-  # Chuck.app: the window, once for each kind of processor, on a Mac that has it
+  # Chuck.app: the window, for both kinds of Mac
   app:
     if: ${{ !contains(github.event.head_commit.message, '[window]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/chuck-libs
+            target
+          key: mac-app-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            mac-app-
+            mac-window-intel-
+      - name: Both apps
+        env:
+          CHUCK_COMMIT: ${{ github.sha }}
+        run: |
+          tools/mac/libs.sh
+          for a in x86_64 arm64; do
+            tools/mac/build.sh $a dist/$a
+            tar -C dist/$a -czf "chuck-app-on-mac-$a.tar.gz" Chuck.app
+          done
+      - name: His hands, on a real desktop
+        run: cargo test --locked -p chuck-device --lib a_text_is_written -- --ignored --nocapture
+      - uses: actions/upload-artifact@v6
+        with:
+          name: apps
+          path: chuck-app-on-mac-*.tar.gz
+  # each opened on a Mac of its kind, before anybody gets it
+  opens:
+    needs: app
     strategy:
       fail-fast: false
       matrix:
@@ -94,45 +129,22 @@ jobs:
           - { os: macos-15, arch: arm64 }
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/download-artifact@v7
         with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: mac-app-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: mac-app-${{ matrix.arch }}-
-      - run: brew install gtk4 libadwaita pkgconf
-      - name: The app
-        env:
-          CHUCK_COMMIT: ${{ github.sha }}
-        run: |
-          cargo build --release --locked -p chuck
-          mkdir dist; tools/mac/app.sh target/release/chuck dist
-          tar -C dist -czf "chuck-app-on-mac-${{ matrix.arch }}.tar.gz" Chuck.app
-      - name: It opens, on a Mac without Homebrew
-        run: |
-          sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar.away"
-          c="$PWD/dist/Chuck.app/Contents/MacOS/chuck"; "$c" version
-          ("$c" > out.txt 2>&1 & echo $! > pid); sleep 15
-          kill -0 "$(cat pid)" || { cat out.txt; exit 1; }
-          screencapture -x opened.png || true
-          kill "$(cat pid)"; cat out.txt
+          name: apps
+      - run: bash tools/mac/opens.sh "chuck-app-on-mac-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: app-${{ matrix.arch }}
-          path: |
-            chuck-app-on-mac-${{ matrix.arch }}.tar.gz
-            opened.png
+          name: seen-${{ matrix.arch }}
+          path: seen
   out:
-    needs: [mac, app]
+    needs: [mac, app, opens]
     if: github.ref == 'refs/heads/chuck-on-mac'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -144,7 +156,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mkdir dist; mv got/terminal/dist/*.tar.gz got/app-*/chuck-app-on-mac-*.tar.gz dist/
+          mkdir dist; mv got/terminal/dist/*.tar.gz got/apps/chuck-app-on-mac-*.tar.gz dist/
           # (a Mac gets programs for Macs and nothing else, each for the processor in its name)
           for a in arm64 x86_64; do for f in chuck-on-mac:chuck chuck-app-on-mac:Chuck.app/Contents/MacOS/chuck; do
             tar -xzOf "dist/${f%:*}-$a.tar.gz" "${f#*:}" > one; file one
@@ -167,9 +179,9 @@ jobs:
           "$HOME/.local/bin/chuck" version; ls -d /Applications/Chuck.app
           sleep 8; pgrep -fl Chuck.app
           "$HOME/.local/bin/chuck" update | tee up1; grep -q "the newest Chuck" up1
-          chmod +x got/terminal/old/chuck; got/terminal/old/chuck update | tee up2; grep -q "Updated" up2
+          old="got/terminal/old/$(uname -m)/chuck"; chmod +x "$old"; "$old" update | tee up2; grep -q "Updated" up2
           # (an app that is older exchanges itself whole)
-          mkdir away; cp -R /Applications/Chuck.app away/; cp got/terminal/old/chuck away/Chuck.app/Contents/MacOS/chuck
+          mkdir away; cp -R /Applications/Chuck.app away/; cp "got/terminal/old/$(uname -m)/chuck" away/Chuck.app/Contents/MacOS/chuck
           away/Chuck.app/Contents/MacOS/chuck update | tee up3; grep -q "Updated" up3
           away/Chuck.app/Contents/MacOS/chuck version; codesign --verify away/Chuck.app; ls -A away
           # and the Chuck for the Terminal, where that is wanted
