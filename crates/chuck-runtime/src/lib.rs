@@ -159,6 +159,8 @@ pub struct RuntimeConfig {
     /// Changes that didn't help make the next one wait for its cause (see
     /// [`guess`]).
     pub find_cause: bool,
+    /// Chuck talks, and thinks about politics, as a conservative does (see [`prompts::CONSERVATIVE`]).
+    pub conservative: bool,
     /// The how-to a job is plainly about is put before it without its asking (see [`skills`]).
     pub skills_auto: bool,
     /// What the user says is read piece by piece before anything is done, where it calls for that (see [`order`]).
@@ -238,6 +240,7 @@ impl Default for RuntimeConfig {
             check_facts: false,
             prove: false,
             find_cause: false,
+            conservative: false,
             skills_auto: false,
             read_orders: false,
             look_after: None,

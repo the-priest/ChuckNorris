@@ -86,6 +86,12 @@ fn serve() -> u16 {
                     // a list that moves on by a line when it is told to, and beside it something that never stands still
                     "/moves" => "<title>-</title><style>body{margin:0}canvas{display:block}</style><canvas id=c width=800 height=300></canvas><script>const x = document.getElementById('c').getContext('2d'); let l = ['Marta Weiss: the photos', 'Ana Kos: about Friday', 'Otto: see you there', 'Bank: your statement'], t = 0; const draw = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 300); x.fillStyle = '#111'; x.font = '18px sans-serif'; l.forEach((n, i) => x.fillText(n, 20, 41 + i * 40)); t++; for (let i = 0; i < 40; i++) x.fillRect(310 + (i * 37 + t * 23) % 190, 60 + (i * 11 + t * 7) % 30, 9, 9); requestAnimationFrame(draw); }; draw(); window.later = () => setTimeout(() => { l.unshift('Zora Lind: a new mail for you'); l = [l[1], l[0], ...l.slice(2)]; }, 400); document.getElementById('c').onclick = e => { document.title = 'got ' + (e.offsetX > 300 ? 'game' : l[Math.floor((e.offsetY - 15) / 40)].split(':')[0]); };</script>".into(),
                     "/anew" => "<title>0</title><div id=l></div><div id=o><button>Open</button></div><p id=s></p><script>let n = 0, m = 0; const draw = () => { document.getElementById('l').innerHTML = '<button onclick=\"document.title = ++n\">Count</button>'; }; draw(); setInterval(draw, 9); const o = document.getElementById('o'); o.onmousedown = () => { m++; o.innerHTML = '<button>Open</button>'; document.getElementById('s').textContent = 'opened ' + m; };</script>".into(),
+                    // it grows between the press and the letting go (three times); one whose press does something, and moves it
+                    "/slides" => "<title>0 0</title><div id=l></div><button id=a>Imprint</button><br><button id=b>Order</button><script>let n = 0, m = 0, k = 0; const l = document.getElementById('l'), t = () => { document.title = n + ' ' + m }, grow = () => { l.append(Object.assign(document.createElement('p'), { textContent: 'More' })) }; \
+                        a.addEventListener('mousedown', () => { if (k++ < 3) { setTimeout(grow); for (const t = performance.now(); performance.now() - t < 20;); } }); a.onclick = () => { n++; t() }; b.onmousedown = () => { m++; t(); grow() };</script>".into(),
+                    // a box for each digit: the cursor goes on only after a while; and one that is refused, and cleared
+                    "/code" => "<title>-</title><div id=slow></div><div id=no></div><script>let tries = 0; for (const [at, late] of [['slow', 90], ['no', 0]]) { const all = [1, 2, 3, 4, 5, 6].map(n => { const i = document.createElement('input'); i.maxLength = 1; i.setAttribute('aria-label', at + ' ' + n); document.getElementById(at).append(i); return i }); \
+                        all.forEach((i, n) => { i.oninput = () => { if (i.value && all[n + 1]) late ? setTimeout(() => all[n + 1].focus(), late) : all[n + 1].focus(); const c = all.map(x => x.value).join(''); if (at === 'no' && c.length === 6) { document.title = 'tries ' + ++tries; all.forEach(x => { x.value = '' }) } } }) }</script>".into(),
                     "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
                     "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
                     "/help" => "<title>Help</title><p>Call us.</p>".into(),
@@ -122,6 +128,29 @@ fn go(s: &mut Session, o: &Options, url: Option<&str>, acts: &[&str]) -> (Report
     })).unwrap();
     let all = browser::report(&r, 3000);
     (r, all)
+}
+
+/// The page pushes a button away under the mouse: it is clicked all the same, once. What does its work at the press isn't
+/// pressed twice for that.
+#[test]
+fn what_slides_away_under_the_mouse_is_clicked_once() {
+    let d = folder("slides");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    let (r, all) = go(&mut s, &o, Some(&format!("{url}slides")), &["click Imprint", "eval document.title", "click Order", "eval document.title"]);
+    assert!(r.steps[1].contains("1 0"), "{all}");
+    assert!(r.steps[3].contains("1 1"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A code with a box for each digit is in there whole, also when the cursor goes on slowly; one that was refused isn't tried again.
+#[test]
+fn a_code_is_in_its_boxes_whole_and_is_tried_once() {
+    let d = folder("code");
+    let Some((mut s, o, url)) = open(&d) else { return };
+    let (r, all) = go(&mut s, &o, Some(&format!("{url}code")), &["fill slow 1 = 482913", "eval [...document.querySelectorAll('#slow input')].map(i => i.value).join('')", "fill no 1 = 482913", "eval document.title"]);
+    assert!(r.steps[0].contains(": ok") && r.steps[1].contains("482913"), "{all}");
+    assert!(r.steps[3].contains("tries 1"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// What each thing did is told, and what sites do today stands in nobody's way.

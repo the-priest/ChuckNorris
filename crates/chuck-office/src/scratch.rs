@@ -2,7 +2,8 @@
 //! else on the computer can read or guess, gone when Chuck ends. What a Chuck
 //! that was killed left behind goes the next time.
 
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -15,6 +16,17 @@ static HERE: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
 /// The folder itself (made again, should a cleaner have taken it).
 pub fn place() -> Result<PathBuf, String> {
     place_in(&std::env::temp_dir())
+}
+
+/// What is to take the place of `of`, written beside it first: from its first letter on nobody may read it who couldn't read that.
+pub fn write_as(tmp: &Path, of: &Path, data: &[u8]) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(tmp);
+    let like = std::fs::metadata(of).ok().map(|m| m.permissions());
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true).mode(like.as_ref().map_or(0o666, |p| p.mode() & 0o777));
+    o.open(tmp)?.write_all(data)?;
+    // (all of it: what this user's umask took away, and the bits beyond reading and writing)
+    like.map_or(Ok(()), |p| std::fs::set_permissions(tmp, p))
 }
 
 /// One whose name leaves so many letters free, for a program that puts a socket into it: the whole name of a socket may
@@ -88,6 +100,24 @@ fn sweep(all: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_takes_a_files_place_is_as_private() {
+        let d = folder("as").unwrap();
+        let (old, tmp) = (d.join("diary"), d.join(".diary"));
+        for mode in [0o600, 0o640, 0o755] {
+            std::fs::write(&old, "a").unwrap();
+            std::fs::set_permissions(&old, std::fs::Permissions::from_mode(mode)).unwrap();
+            // (what a Chuck that was killed left there, open to all, is not written into)
+            std::fs::write(&tmp, "left").unwrap();
+            let held = std::fs::File::open(&tmp).unwrap();
+            write_as(&tmp, &old, b"b").unwrap();
+            assert_eq!((std::fs::metadata(&tmp).unwrap().mode() & 0o777, std::fs::read(&tmp).unwrap()), (mode, b"b".to_vec()));
+            assert_eq!(std::io::read_to_string(held).unwrap(), "left");
+        }
+        write_as(&tmp, &d.join("new"), b"c").unwrap();
+        assert_eq!(std::fs::read(&tmp).unwrap(), b"c");
+    }
 
     #[test]
     fn its_own_and_nobody_elses() {

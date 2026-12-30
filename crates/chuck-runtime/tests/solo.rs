@@ -133,6 +133,24 @@ fn a_file_too_big_for_one_reply_is_written_whole() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A character is put on only when the user wants one, behind everything about the work, and changes nothing else he is told.
+#[test]
+fn he_is_a_conservative_only_when_switched_on() {
+    let told = |on: bool| {
+        let dir = tmp(if on { "right" } else { "plain" }); // (as long as each other: the folder is in what he is told)
+        let model = Arc::new(Scripted::new().respond(|_| "Good morning.".into()));
+        let cfg = RuntimeConfig { store: dir.join("store"), conservative: on, ..RuntimeConfig::default() };
+        let _ = run_within(30, Runtime::new(model.clone(), cfg, Events::none()), Job::new("good morning", &dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        let seen = model.seen.lock().unwrap();
+        text(&seen[0].messages[0]).to_string()
+    };
+    let (plain, right) = (told(false), told(true));
+    assert!(!plain.contains("YOUR CHARACTER") && right.contains("YOUR CHARACTER") && right.contains("Facts stay facts"));
+    assert!(right.find("YOUR CHARACTER") > right.find("SAFETY\n"), "the work comes first");
+    assert_eq!(right.replacen(&format!("\n\n{}", chuck_runtime::prompts::CONSERVATIVE), "", 1).len(), plain.len(), "nothing else changes");
+}
+
 #[test]
 fn what_gets_in_an_agents_way_is_written_down() {
     let dir = tmp("snags");

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const KEYS: &[&str] = &["accent", "access", "browser", "budget_day_usd", "budget_month_usd", "chats_sidebar", "check_facts", "check_updates", "checkpoints", "command_timeout",
+const KEYS: &[&str] = &["accent", "access", "browser", "budget_day_usd", "budget_month_usd", "chats_sidebar", "check_facts", "check_updates", "checkpoints", "command_timeout", "conservative",
     "daemon_minutes", "daemon_steps", "debug", "effort", "fetch_timeout", "find_cause", "fleet_auto_continue", "fleet_job_usd", "fleet_last_folder", "fleet_panel_open", "folder_access",
     "image_model", "keep_going", "local_context", "look", "lsp_servers", "mic_command", "mic_max", "mic_wait", "models", "native_tools", "provider", "providers", "proxy", "reasoning_budget",
     "research_sources", "searx_url", "side_panel", "skills_auto", "skills_off", "stall_seconds", "stealth_fetch", "text_size", "think_when_stuck", "tts", "voice", "voice_autosend",

@@ -211,6 +211,12 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         .active(s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false)).build();
     model_group.add(&cause);
     page.add(&model_group);
+    let who = adw::PreferencesGroup::builder().title("Personality").build();
+    let right = adw::SwitchRow::builder().title("Conservative")
+        .subtitle("Right-wing values, plain words and dry humour when you ask what he thinks. Facts and the work stay as they are. Counts from the next message on")
+        .active(chuck_runtime::setup::conservative(s)).build();
+    who.add(&right);
+    page.add(&who);
     let (second, keep_second, look_again) = two::second_group(s, &edited, &which);
     page.add(&second);
     which.connect_selected_notify(move |_| look_again());
@@ -277,6 +283,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
         s.set("think_when_stuck", stuck.is_active().into());
         s.set("check_facts", facts.is_active().into());
         s.set("find_cause", cause.is_active().into());
+        s.set("conservative", right.is_active().into());
         s.map.remove("max_think_seconds"); // (an older Chuck stopped a thought by the clock)
         if stall.value() > 0.0 {
             s.set("stall_seconds", (stall.value().max(20.0) as i64).into());

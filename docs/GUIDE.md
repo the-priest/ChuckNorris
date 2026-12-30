@@ -58,6 +58,9 @@ again loses its tick. A question gets an answer and nothing else: nothing is bui
 leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked up, or "done" when the
 last thing it tried failed: each goes back to be put right first. (Settings › AI turns it off.)
 
+**He can have views.** Settings › AI › Personality › **Conservative** gives Chuck right-wing values, plain words and a dry sense of humour.
+It is off until you switch it on. You hear it when you ask what he thinks. Facts, research, code and documents stay as they are, and he doesn't start on politics by himself.
+
 **It keeps going.** There is no limit on steps or time. When it's stuck, it starts over from what it knows and tries
 another way. When the model writes the same thing over and over, it is stopped and asked again. When the AI service is
 down, Chuck waits, for up to six hours. A job stops early only when its budget is used up ($2 a job, yours to change),

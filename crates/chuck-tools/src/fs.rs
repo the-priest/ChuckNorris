@@ -113,13 +113,7 @@ pub fn writable(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
 fn write_atomic(p: &Path, data: &[u8]) -> std::io::Result<()> {
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = p.with_file_name(format!(".{name}.chuck-{}", std::process::id()));
-    let perm = fs::metadata(p).ok().map(|m| m.permissions());
-    let r = fs::write(&tmp, data).and_then(|_| {
-        if let Some(perm) = perm {
-            fs::set_permissions(&tmp, perm)?;
-        }
-        fs::rename(&tmp, p)
-    });
+    let r = chuck_office::scratch::write_as(&tmp, p, data).and_then(|()| fs::rename(&tmp, p));
     if r.is_err() {
         let _ = fs::remove_file(&tmp);
     }

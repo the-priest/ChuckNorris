@@ -209,6 +209,11 @@ pub fn think_as(s: &Settings, cfg: &mut RuntimeConfig) {
     cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
 }
 
+/// Is his conservative character switched on? (Off unless the user wants it.)
+pub fn conservative(s: &Settings) -> bool {
+    s.map.get("conservative").and_then(|v| v.as_bool()) == Some(true)
+}
+
 pub fn set_thinking(s: &mut Settings, t: Thinking) {
     match t {
         Thinking::Smart => { s.map.remove("reasoning_budget"); }
@@ -441,6 +446,7 @@ pub fn from_settings(s: &Settings, folder: &Path, max_usd: Option<f64>) -> Resul
     cfg.check_facts = s.map.get("check_facts").and_then(|v| v.as_bool()) != Some(false);
     cfg.prove = true;
     cfg.find_cause = s.map.get("find_cause").and_then(|v| v.as_bool()) != Some(false);
+    cfg.conservative = conservative(s);
     cfg.read_orders = true;
     cfg.look_after = Some(std::time::Duration::from_secs(120));
     cfg.skills_auto = s.map.get("skills_auto").and_then(|v| v.as_bool()) != Some(false);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 19.40.0
+
+- **A personality, if you want one.** Settings › AI › Personality › Conservative: right-wing values, plain words and dry humour when you ask Chuck what he thinks. It is off until you switch it on. Facts, research, code and documents stay as they are.
+- **A click isn't lost when the page grows under the mouse.** On a page that loads more as you get to its end, the link slid away between the press and the letting go, and he said "ok" though nothing had happened. It is clicked again now, and only where the first press did nothing.
+- **A code with a box for each digit is in there whole.** Where the cursor goes on slowly, or the boxes are in another site's frame, only the first digit arrived, and he said "ok". He looks now, and puts what is missing in its own box. A code that was refused isn't tried again by itself.
+- **Reading a page can't be led into your own network** by a name that answers with a public address first and with one of yours a moment later. (That is for pages he reads directly. A page opened in the browser is checked before it loads, as until now.)
+- A private file that Chuck changes is private from the first letter on. For a moment, others with an account on the computer could have read the copy it is written to.
+- **What Chuck writes down has no keys in it, newer ones included**: those of GitHub, GitLab, Stripe, npm, PyPI and Hugging Face, and a password in an address (`https://anna:…@`), are blanked in his log as well.
+- Three known faults in a library that reads JSON are gone with its new version. Chuck didn't use the parts they were in.
+- Two of the tests no longer depend on how fast the computer is. 19.39.1 didn't come out because of them and the two faults above.
+
 ## 19.39.1
 
 - When the AI says "Done" and it isn't, the card says so in plain words.

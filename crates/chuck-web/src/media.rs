@@ -190,7 +190,7 @@ impl Web {
         }
         for _ in 0..=6 {
             self.address_ok(&url).map_err(|w| w.to_string())?;
-            let mut resp = self.agent.get(&url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+            let mut resp = self.reader.get(&url).header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
                 .header("Referer", &format!("https://{}/", crate::domain(&url))).call().map_err(|e| e.to_string())?;
             let st = resp.status().as_u16();
             if (300..400).contains(&st) {

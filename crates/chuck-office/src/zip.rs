@@ -129,12 +129,7 @@ pub fn pack(entries: &[Entry]) -> Vec<u8> {
 pub fn replace(path: &std::path::Path, b: &[u8]) -> Result<(), String> {
     let path = std::fs::canonicalize(path).unwrap_or(path.to_path_buf());
     let tmp = path.with_file_name(format!(".{}.chuck", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
-    let done = std::fs::write(&tmp, b).and_then(|_| {
-        if let Ok(m) = std::fs::metadata(&path) {
-            std::fs::set_permissions(&tmp, m.permissions())?;
-        }
-        std::fs::rename(&tmp, &path)
-    });
+    let done = crate::scratch::write_as(&tmp, &path, b).and_then(|()| std::fs::rename(&tmp, &path));
     done.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("couldn't write {}: {e}", path.display())

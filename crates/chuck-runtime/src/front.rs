@@ -280,7 +280,8 @@ impl Front {
                 told = end;
             }
         };
-        let r = aside(&self.ctx, AgentId(0), TALKER, &user, 600, Duration::from_secs(20), &mut words)?;
+        let talker = if self.ctx.cfg.conservative { format!("{TALKER}\n\n{}", crate::prompts::CONSERVATIVE) } else { TALKER.to_string() };
+        let r = aside(&self.ctx, AgentId(0), &talker, &user, 600, Duration::from_secs(20), &mut words)?;
         let t = turn(&r, said);
         let left = t.say.get(told..).unwrap_or("").trim().to_string();
         if !left.is_empty() {

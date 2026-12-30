@@ -105,6 +105,11 @@ pub fn redact(text: &str) -> String {
              "${1}${2}[removed]${2}"),
             (r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})\b",
              "[removed]"),
+            // GitHub's newer ones, GitLab, Stripe, npm, PyPI, Hugging Face, Slack's for apps
+            (r"\b(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{40,}|hf_[A-Za-z0-9]{30,}|xapp-[A-Za-z0-9-]{20,})",
+             "[removed]"),
+            // the password in an address: https://anna:hunter2@…
+            (r"(?i)\b([a-z][a-z0-9+.-]{1,20}://[^\s/:@'\x22]{0,100}:)[^\s/@'\x22]{1,300}(?=@)", "${1}[removed]"),
         ].into_iter().map(|(p, r)| (fancy_regex::Regex::new(p).expect("redaction pattern"), r)).collect()
     });
     let mut t = text.to_string();
@@ -348,5 +353,16 @@ mod tests {
             -----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----");
         assert!(!r.contains("abcd1234") && !r.contains("xyz.123") && !r.contains("sk-abc") && !r.contains("MIIE"), "{r}");
         assert!(r.contains("API_KEY=[removed]"));
+        // (put together here, so that no scanner takes this file for a leak)
+        let x = "a1B2c3D4e5".repeat(5);
+        for begins in ["github_pat_", "glpat-", "sk_live_", "rk_test_", "npm_", "pypi-", "hf_", "xapp-1-", "ghp_"] {
+            assert_eq!(redact(&format!("it said {begins}{x} and went on")), "it said [removed] and went on");
+        }
+        assert_eq!(redact("git clone https://anna:hunter2@git.example.org/a.git"), "git clone https://anna:[removed]@git.example.org/a.git");
+        assert_eq!(redact("psql postgres://:pw@db/x"), "psql postgres://:[removed]@db/x");
+        // what only looks a little like one stays
+        for t in ["http://localhost:8080/a@b", "https://example.org/a:b", "npm_config_cache", "mail anna@example.org: 10:30", "see hf_transfer", "ssh://git@github.com:22/x"] {
+            assert_eq!(redact(t), t);
+        }
     }
 }

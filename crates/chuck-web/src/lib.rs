@@ -27,6 +27,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 pub const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
@@ -242,7 +244,10 @@ type Cached = (Instant, Result<Page, Why>);
 
 pub struct Web {
     cfg: Config,
+    /// For the search engines (the user's own may be on this very computer).
     agent: ureq::Agent,
+    /// For pages and pictures: never to an address in the user's own network.
+    reader: ureq::Agent,
     cache: Mutex<HashMap<String, Cached>>,
     /// Browsers open at once for reads (each is a few hundred MB).
     slots: Arc<(Mutex<usize>, std::sync::Condvar)>,
@@ -250,13 +255,35 @@ pub struct Web {
 
 const BROWSER_SLOTS: usize = 2;
 
-fn agent(cfg: &Config, timeout: Duration) -> ureq::Agent {
+/// Looks names up for whoever reads pages, and gives out no address of the user's own network. `public_address` has asked
+/// before, but a name may answer differently the second time, and it is this answer that is connected to.
+#[derive(Debug)]
+struct Outside {
+    names: DefaultResolver,
+    /// The proxy may well be on this computer.
+    proxy: Option<String>,
+}
+
+impl Resolver for Outside {
+    fn resolve(&self, uri: &ureq::http::Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let found = self.names.resolve(uri, config, timeout)?;
+        let host = uri.host().unwrap_or("");
+        if found.iter().any(|a| private(a.ip())) && self.proxy.as_deref() != Some(host) {
+            return Err(ureq::Error::Io(std::io::Error::other(format!("{host} leads to a local or private address; web reads stay on the public internet"))));
+        }
+        Ok(found)
+    }
+}
+
+/// One that reads pages (`outside`), or asks search engines.
+fn agent(cfg: &Config, timeout: Duration, outside: bool) -> ureq::Agent {
     let proxy = match &cfg.proxy {
         Proxy::Env => ureq::Proxy::try_from_env(),
         Proxy::None => None,
         Proxy::Url(u) => ureq::Proxy::new(u).ok(),
     };
-    ureq::Agent::config_builder()
+    let own = proxy.as_ref().map(|p| p.host().to_string());
+    let c = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .user_agent(UA)
@@ -266,14 +293,18 @@ fn agent(cfg: &Config, timeout: Duration) -> ureq::Agent {
         // the system's trust store, as every other program here uses (and a
         // company's inspecting proxy needs), not a bundled copy of Mozilla's
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(chuck_model::roots()).build())
-        .build()
-        .new_agent()
+        .build();
+    if outside && !cfg.allow_private {
+        ureq::Agent::with_parts(c, DefaultConnector::default(), Outside { names: DefaultResolver::default(), proxy: own })
+    } else {
+        c.new_agent()
+    }
 }
 
 impl Web {
     pub fn new(cfg: Config) -> Web {
-        let agent = agent(&cfg, cfg.timeout);
-        Web { cfg, agent, cache: Mutex::new(HashMap::new()), slots: Arc::default() }
+        let (reader, agent) = (agent(&cfg, cfg.timeout, true), agent(&cfg, cfg.timeout, false));
+        Web { cfg, agent, reader, cache: Mutex::new(HashMap::new()), slots: Arc::default() }
     }
 
     pub fn config(&self) -> &Config {
@@ -485,7 +516,7 @@ impl Web {
         let mut url = start.to_string();
         for _ in 0..=MAX_REDIRECTS {
             self.address_ok(&url)?;
-            let mut resp = self.agent.get(&url)
+            let mut resp = self.reader.get(&url)
                 .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
                 .header("Accept-Language", "en-US,en;q=0.8")
                 .call().map_err(|e| Why::Unreachable(short_err(&e)))?;
@@ -526,7 +557,7 @@ impl Web {
         if to.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < CACHE_TTL) {
             return Ok(to);
         }
-        let slow = agent(&self.cfg, Duration::from_secs(60).max(self.cfg.timeout));
+        let slow = agent(&self.cfg, Duration::from_secs(60).max(self.cfg.timeout), true);
         for _ in 0..=MAX_REDIRECTS {
             self.address_ok(&url)?;
             let mut resp = slow.get(&url).header("Accept", "*/*").call().map_err(|e| Why::Unreachable(short_err(&e)))?;
@@ -566,9 +597,9 @@ impl Web {
                 Err(ureq::Error::HostNotFound) => Some(true),
                 Err(_) => None,
             };
-            match ask(self.agent.head(&url).header("Accept", "*/*").call()) {
+            match ask(self.reader.head(&url).header("Accept", "*/*").call()) {
                 // (some servers know no HEAD: the page itself decides)
-                Some(true) => ask(self.agent.get(&url).header("Accept", "text/html,*/*;q=0.5").call()),
+                Some(true) => ask(self.reader.get(&url).header("Accept", "text/html,*/*;q=0.5").call()),
                 r => r,
             }
         };
@@ -1012,6 +1043,24 @@ mod tests {
             assert!(private(hidden.parse().unwrap()), "{hidden}");
         }
         assert!(!private("64:ff9b::93.184.216.34".parse().unwrap()));
+    }
+
+    /// Also when the name was a public one a moment ago: what is connected to is looked at itself.
+    #[test]
+    fn a_name_that_leads_home_is_not_connected_to() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let url = format!("http://localhost:{}/", l.local_addr().unwrap().port());
+        let cfg = Config { proxy: Proxy::None, ..Config::default() };
+        let no = agent(&cfg, Duration::from_secs(2), true).get(&url).call().unwrap_err();
+        assert!(short_err(&no).contains("private address"), "{no}");
+        assert!(l.accept().is_err(), "nobody knocked");
+        // (a search engine of the user's own may be here)
+        let _ = agent(&cfg, Duration::from_millis(300), false).get(&url).call();
+        assert!(l.accept().is_ok());
+        // and so may the proxy that everything goes through
+        let _ = agent(&Config { proxy: Proxy::Url(url.trim_end_matches('/').into()), ..cfg }, Duration::from_millis(300), true).get("http://example.org/").call();
+        assert!(l.accept().is_ok());
     }
 
     #[test]

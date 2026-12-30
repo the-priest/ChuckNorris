@@ -1265,6 +1265,10 @@ impl<'a> LeadRun<'a> {
         let root = self.root.display().to_string();
         let mut system = prompts::with_context(prompts::lead(&model, &root, self.whole, ctx.cfg.access),
                                                &prompts::instructions(Some(&self.root)), &memory);
+        if ctx.cfg.conservative {
+            system.push_str("\n\n");
+            system.push_str(prompts::CONSERVATIVE);
+        }
         if ctx.cfg.debug {
             system.push_str("\n\n");
             system.push_str(prompts::DEBUG);

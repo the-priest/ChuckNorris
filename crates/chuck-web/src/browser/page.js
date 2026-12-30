@@ -268,15 +268,34 @@
     Object.getOwnPropertyDescriptor(p.prototype, 'value').set.call(e, v);
     for (const n of ['input', 'change']) e.dispatchEvent(new Event(n, { bubbles: true }));
   };
+  // the boxes for `n` letters that begin with the one that was filled
+  const boxes = n => {
+    const e = window.__chuck_last, most = e && e.maxLength;
+    if (!e || !e.isConnected || !(most > 0)) return null;
+    for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
+      const all = [...p.querySelectorAll('input')].filter(x => x.maxLength === most && drawn(x)), own = all.slice(all.indexOf(e), all.indexOf(e) + Math.ceil(n / most));
+      if (all.includes(e) && own.length * most >= n) return own;
+    }
+    return null;
+  };
   const usable = (t, e) => { if (off(e)) throw `\`${t}\` is greyed out now: something has to be filled in, ticked or loaded first`; return e; };
   // Is this still what was meant? A list may have used its button for another row since.
   const meant = (t, e) => { try { return e.isConnected && (/^\s*\[?\d+\]?\s*$/.test(t) || !/\s(?:in|near|of|for|next to|under|beside)\s/i.test(t) ? find(t) === e || !/\d/.test(t) && at1(e) === window.__chuck_name : find(t) === e); } catch (_) { return false; } };
   const at1 = e => sign(e) + '|' + whose(e);
+  // From the press on: has it moved since, by itself? Not where the press did something: that is never done twice.
+  const pressed = e => {
+    const place = () => { const r = body(e).getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }, was = place();
+    let did = false, over = false;
+    const o = new MutationObserver(() => { did = true; });
+    for (const r of new Set([document, e.getRootNode()])) o.observe(r, { subtree: true, childList: true, characterData: true, attributes: true });
+    const end = taken => { if (over) return; over = true; if (taken || o.takeRecords().length) did = true; o.disconnect(); };
+    return { over: end, slid() { end(false); return !did && e.isConnected && place() !== was; } };
+  };
   // The click itself is looked at in the page, in the moment it arrives: if it would hit something else by now, it hits nothing.
   const guard = (t, e) => {
     const w = e.ownerDocument.defaultView, kinds = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu'];
-    let bad = null;
-    window.__chuck_clicked = false;
+    let bad = null, down = null;
+    window.__chuck_clicked = window.__chuck_slid = false;
     window.__chuck_words = document.body ? document.body.innerText : '';
     const look = ev => {
       if (!ev.isTrusted) return;
@@ -290,7 +309,11 @@
         const path = ev.composedPath(), b = body(e), on = path.includes(b) || path.includes(e) || e.labels && [...e.labels].some(l => path.includes(l)) || path[0] && path[0].contains && path[0].contains(b);
         bad = !on ? 'missed' : !meant(t, e) ? 'other' : '';
         window.__chuck_hit = !bad || bad;
+        if (!bad) down = pressed(e);
       }
+      if (down && ev.type === 'mousedown') setTimeout(() => down.over(ev.defaultPrevented));
+      // (the page grew between the press and the letting go, and pushed it away from under the mouse: no click comes of that)
+      if (down && ev.type === 'mouseup') window.__chuck_slid = !ev.composedPath().includes(body(e)) && down.slid();
       // (beside it: nothing was meant to be there. On another row's button: that is the harm)
       if (bad) { ev.preventDefault(); ev.stopImmediatePropagation(); }
     };
@@ -514,12 +537,13 @@
       if (e && e.isConnected) e.click(); else throw 'nothing here: the page changed in that moment';
     },
     // how the click went: '' it is done, 'again' it hit nothing and is to be aimed anew
-    // `left`: a click is to come of it. It was lost where the button was drawn anew under the finger, and nothing at all came of the press
+    // `left`: a click is to come of it. It was lost where the button was drawn anew under the finger, and nothing at all came of the press, or where it slid away from under it
     hit(left) {
       const h = window.__chuck_hit, e = window.__chuck_last;
       if (window.__chuck_unguard) window.__chuck_unguard();
       const lost = left && h === true && window.__chuck_clicked === false && e && !e.isConnected && document.body && document.body.innerText === window.__chuck_words;
-      return h === 'other' || h === 'missed' || lost ? 'again' : '';
+      const slid = left && h === true && window.__chuck_clicked === false && window.__chuck_slid;
+      return h === 'other' || h === 'missed' || lost || slid ? 'again' : '';
     },
     // after a click: pressed again if it never got there; and why a form didn't go off
     missed(t) {
@@ -594,6 +618,17 @@
     // what the field holds now, when that isn't what was typed
     slid() { return +window.__chuck_slider.getAttribute('aria-valuenow'); },
     parts() { return (window.__chuck_parts || []).map(x => tidy(x.innerText || x.getAttribute('aria-valuetext'))).join(' '); },
+    // a code with a box for each letter: what they hold together, from the one that was filled on. null: there are no such boxes (any more)
+    boxes(n) {
+      const all = boxes(n);
+      return all && all.map(x => x.value).join('');
+    },
+    // the box this letter belongs in gets the cursor
+    box(n, i) {
+      const all = boxes(n), e = all && all[Math.floor(i / all[0].maxLength)];
+      if (!e) throw 'nothing here: the boxes are gone';
+      e.focus(); if (i % e.maxLength === 0) e.select();
+    },
     // is the field that was filled still without a letter?
     empty() { const e = window.__chuck_last; return !!e && e.isConnected && 'value' in e && !e.value; },
     holds(v) {

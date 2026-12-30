@@ -1,6 +1,6 @@
 //! How hard it thinks, chosen in every way there is: at the button, with the keys, with the mouse, with a command and in
-//! Settings. Whatever was used, all of them say the same afterwards, and it is what the next job goes by. Needs a
-//! display (`xvfb-run`).
+//! Settings. Whatever was used, all of them say the same afterwards, and it is what the next job goes by. So is his
+//! character, which is switched on beside it. Needs a display (`xvfb-run`).
 
 mod hands;
 
@@ -36,6 +36,11 @@ fn on() -> String {
     on.concat()
 }
 
+/// Has the keyboard arrived in the open menu? (With no window manager it is away for a moment now and then.)
+fn at_keys() -> bool {
+    picks().iter().any(|p| p.has_focus())
+}
+
 /// A key where the keyboard is, in the open menu.
 fn key(k: gdk::Key) {
     let p = picks().into_iter().find(|p| p.has_focus()).expect("the keyboard is at one of them");
@@ -56,6 +61,11 @@ fn say(what: &str) {
     let input = with("input").into_iter().chain(on_screen().unwrap().1).find_map(|w| w.downcast::<gtk::TextView>().ok()).unwrap();
     input.buffer().set_text(what);
     press(input.upcast_ref(), gdk::Key::Return, NONE);
+}
+
+/// The switch for his conservative character.
+fn right() -> Option<adw::SwitchRow> {
+    on_screen()?.1.into_iter().filter_map(|w| w.downcast::<adw::SwitchRow>().ok()).find(|r| r.title() == "Conservative")
 }
 
 fn dialog() -> Option<adw::Dialog> {
@@ -89,10 +99,10 @@ fn main() {
         let go = match step {
             0 => all_say("Auto") && { chip().popup(); true },
             // with the keys, and no further than it goes
-            1 => picks().iter().any(|p| p.has_focus()) && all_say("Auto") && { assert_eq!(picks().len(), 6); key(gdk::Key::Left); key(gdk::Key::Right); true },
-            2 => all_say("Off") && { key(gdk::Key::End); key(gdk::Key::Right); true },
-            3 => all_say("Max") && { key(gdk::Key::Left); true },
-            4 => all_say("High") && { key(gdk::Key::Home); true },
+            1 => at_keys() && all_say("Auto") && { assert_eq!(picks().len(), 6); key(gdk::Key::Left); key(gdk::Key::Right); true },
+            2 => at_keys() && all_say("Off") && { key(gdk::Key::End); key(gdk::Key::Right); true },
+            3 => at_keys() && all_say("Max") && { key(gdk::Key::Left); true },
+            4 => at_keys() && all_say("High") && { key(gdk::Key::Home); true },
             // with the mouse, each of them, much faster than it moves
             5 => all_say("Auto") && {
                 for p in picks() {
@@ -116,13 +126,14 @@ fn main() {
             10 => !picks().is_empty() && all_say("Medium") && { chip().popdown(); true },
             // in Settings, and the button says so
             11 => picks().is_empty() && { press(root().unwrap().upcast_ref(), gdk::Key::comma, gdk::ModifierType::CONTROL_MASK); true },
-            12 => dialog().is_some() && picks().len() == 6 && all_say("Medium") && { picks()[4].emit_clicked(); true },
+            12 => dialog().is_some() && picks().len() == 6 && all_say("Medium") && right().is_some_and(|r| { assert!(!r.is_active(), "it is off until somebody wants it"); r.set_active(true); true }) && { picks()[4].emit_clicked(); true },
             // (Settings keeps what was chosen in it when it is closed)
             13 => on().contains("High") && { dialog().unwrap().close(); true },
             // and it is what the next job goes by
             14 => dialog().is_none() && all_say("High") && {
                 let s = chuck_store::Settings::load();
                 assert_eq!(s.map.get("reasoning_budget").and_then(|v| v.as_u64()), Some(16384));
+                assert!(setup::conservative(&s), "it is kept");
                 say("what is 2 + 2?");
                 true
             },
@@ -139,6 +150,7 @@ fn main() {
     assert!(done.get(), "it closed by itself at {}", now.lock().unwrap());
     // (the job itself asked for no less)
     assert!(model.seen.lock().unwrap().iter().any(|r| r.reasoning.budget == 16_384), "it thought as hard as it was told to");
+    assert!(model.seen.lock().unwrap().iter().any(|r| r.messages[0]["content"].as_str().is_some_and(|t| t.contains("You are a conservative"))), "it is told who it is");
     let wrong = wrong.lock().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let _ = std::fs::remove_dir_all(&home);

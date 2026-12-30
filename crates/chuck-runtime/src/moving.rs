@@ -22,7 +22,7 @@ const MOST: u64 = if cfg!(test) { 3 << 20 } else { 300 << 20 };
 const PICTURE: u64 = 20 << 20;
 
 /// How things are done, look and sound: these come along.
-const LIKES: &[&str] = &["accent", "look", "text_size", "side_panel", "chats_sidebar", "fleet_panel_open", "keep_going", "effort", "think_when_stuck", "reasoning_budget", "find_cause",
+const LIKES: &[&str] = &["accent", "look", "text_size", "side_panel", "chats_sidebar", "fleet_panel_open", "keep_going", "effort", "think_when_stuck", "reasoning_budget", "find_cause", "conservative",
     "check_facts", "fleet_auto_continue", "fleet_job_usd", "budget_day_usd", "budget_month_usd", "command_timeout", "research_sources", "stealth_fetch", "browser", "skills_auto", "skills_off",
     "tts", "voice_engine", "kokoro_voice", "voice_speed", "voice_pitch", "voice_autosend", "voice_language", "voice_max_chars", "mic_wait", "mic_max", "check_updates", "debug", "fast_v2", "smart_v3"];
 /// Which AI answers, and what it is asked with.
