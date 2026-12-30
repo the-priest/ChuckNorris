@@ -174,7 +174,7 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
         }
         _ if command(st, shared, cmd, arg) => Slash::Done,
         _ if mistyped(text) => {
-            st.add(card("There is no such command", "gap-card", format!("`{cmd}` isn't one. `/help` shows them all, and Ctrl+K finds one by what it does.")));
+            st.add(card("There is no such command", "gap-card", format!("`{cmd}` isn't one. `/help` shows them all, and {} finds one by what it does.", crate::keys("Ctrl+K"))));
             Slash::Done
         }
         _ => Slash::No,

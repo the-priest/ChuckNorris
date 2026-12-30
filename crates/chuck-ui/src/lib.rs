@@ -36,6 +36,19 @@ pub use window::Options;
 use adw::prelude::*;
 use gtk::pango;
 
+/// The key that shortcuts go with: Ctrl, and on a Mac the one with the ⌘.
+pub(crate) const CMD: gtk::gdk::ModifierType = if cfg!(target_os = "macos") { gtk::gdk::ModifierType::META_MASK } else { gtk::gdk::ModifierType::CONTROL_MASK };
+
+/// "Ctrl+N", as this computer's keyboard has it: "⌘N" on a Mac.
+pub(crate) fn keys(said: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(target_os = "macos") { on_a_mac(said).into() } else { said.into() }
+}
+
+fn on_a_mac(said: &str) -> String {
+    said.replace("Ctrl+Plus", "⌘+").replace("Ctrl+Minus", "⌘−").replace("Ctrl and + or −", "⌘ and + or −").replace("Ctrl +", "⌘+").replace("Ctrl −", "⌘−").replace("Ctrl 0", "⌘0")
+        .replace("Ctrl+", "⌘").replace("Alt+", "⌥").replace("Shift+", "⇧")
+}
+
 /// Text a GTK widget can take, whatever a model, a command or a file put in
 /// it: GTK refuses a NUL (a panic, and the window gone), what steers a
 /// terminal would be little boxes, and marks that turn the writing round
@@ -398,6 +411,12 @@ pub fn run(mut opts: Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keys_are_called_what_stands_on_them() {
+        for (said, mac) in [("Ctrl+N", "⌘N"), ("Ctrl+Plus", "⌘+"), ("Ctrl 0", "⌘0"), ("Copy it (Ctrl+C)", "Copy it (⌘C)"), ("F1", "F1"), ("Alt+Up", "⌥Up")] { assert_eq!(crate::on_a_mac(said), mac); }
+        if !cfg!(target_os = "macos") { assert_eq!(crate::keys("Ctrl+N"), "Ctrl+N"); }
+    }
+
     #[test]
     fn a_long_text_is_laid_out_in_stretches_that_keep_together_what_belongs_together() {
         let key = "aB3/".repeat(2000);

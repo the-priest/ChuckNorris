@@ -145,7 +145,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, items: Vec<Item>, query: &str, ask: 
                 t.set_hexpand(true);
                 row.append(&t);
                 if !key.is_empty() {
-                    row.append(&words(key, "key"));
+                    row.append(&words(&crate::keys(key), "key"));
                 } else if !when.is_empty() {
                     row.append(&words(when, "palette-group"));
                 } else if !q.trim().is_empty() {

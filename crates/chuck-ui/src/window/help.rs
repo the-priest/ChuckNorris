@@ -99,7 +99,7 @@ pub(super) fn help(shared: &Shared) {
     for (name, keys) in KEYS {
         let row = adw::ActionRow::builder().title(*name).build();
         for k in *keys {
-            row.add_suffix(&cap(k, "key"));
+            row.add_suffix(&cap(&crate::keys(k), "key"));
         }
         group.add(&row);
     }

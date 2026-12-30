@@ -22,6 +22,7 @@ const BUILDS: &str = "builds";
 const BUILDS: &str = "mac";
 const CHECK_EVERY: f64 = 4.0 * 3600.0;
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn data_dir() -> PathBuf {
     chuck_store::ledger::data_dir()
 }
@@ -361,6 +362,7 @@ pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn strip_ansi(s: &str) -> String {
     let mut out = String::new();
     let mut it = s.chars().peekable();

@@ -652,7 +652,7 @@ fn look_page(s: &Settings) -> adw::PreferencesPage {
     let text = adw::PreferencesGroup::builder().title("Text").build();
     let size = adw::SpinRow::with_range(crate::style::SIZES.0 as f64, crate::style::SIZES.1 as f64, 5.0);
     size.set_title("Size (%)");
-    size.set_subtitle("Anywhere: Ctrl and + or −, and Ctrl+0 for the usual size");
+    size.set_subtitle(&crate::keys("Anywhere: Ctrl and + or −, and Ctrl+0 for the usual size"));
     size.set_value(crate::style::text_size(s) as f64);
     size.connect_value_notify(|r| {
         let by = r.value() as i64 - crate::style::text_size(&Settings::load());
@@ -901,7 +901,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     let voice_group = adw::PreferencesGroup::builder().title("Speaking")
         .description("Spoken and heard on this computer: nothing is uploaded.").build();
     let ear_group = adw::PreferencesGroup::builder().title("Listening")
-        .description("Ctrl+M writes down what you say. Ctrl+T calls Chuck: talk whenever you like, also while he speaks or works.").build();
+        .description(&*crate::keys("Ctrl+M writes down what you say. Ctrl+T calls Chuck: talk whenever you like, also while he speaks or works.")).build();
     let get_group = adw::PreferencesGroup::new();
     let tts = adw::SwitchRow::builder().title("Read replies aloud")
         .active(s.map.get("tts").and_then(|v| v.as_bool()).unwrap_or(true)).build();

@@ -380,8 +380,8 @@ pub fn show(b: &gtk::Button) {
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     tools.add_css_class("viewer-bar");
     let page = button("globe", "Open the page it is from");
-    let copy = button("copy", "Copy it (Ctrl+C)");
-    let save = button("save", "Save it… (Ctrl+S)");
+    let copy = button("copy", &crate::keys("Copy it (Ctrl+C)"));
+    let save = button("save", &crate::keys("Save it… (Ctrl+S)"));
     let other = button("image", "Open in another program");
     let full = button("expand", "");
     let close = button("close", "Close (Esc)");
@@ -593,7 +593,7 @@ impl Viewer {
             let Some(v) = v.upgrade() else { return glib::Propagation::Proceed };
             let (c, (x, y)) = (&v.canvas, p.get());
             let g = c.imp().goal.get();
-            let near = s.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
+            let near = s.current_event_state().intersects(gdk::ModifierType::CONTROL_MASK | crate::CMD);
             if s.unit() == gdk::ScrollUnit::Surface && !near {
                 // two fingers: they move it about
                 c.go(Place { x: g.x - dx, y: g.y - dy, ..g }, true);
@@ -654,7 +654,7 @@ impl Viewer {
             let c = &v.canvas;
             let (x, y) = (c.width() as f64 / 2.0, c.height() as f64 / 2.0);
             let g = c.imp().goal.get();
-            let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            let ctrl = state.contains(crate::CMD);
             use gdk::Key as K;
             match key {
                 K::c if ctrl => v.copy(),

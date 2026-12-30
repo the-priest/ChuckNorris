@@ -1899,7 +1899,7 @@ fn head_button(icon: &str, tip: &str) -> gtk::Button {
     let b = crate::icons::tile_button(icon, 16.0 / 34.0);
     b.add_css_class("headerbtn");
     b.set_valign(gtk::Align::Center);
-    b.set_tooltip_text(Some(tip));
+    b.set_tooltip_text(Some(&crate::keys(tip)));
     b
 }
 
@@ -1912,7 +1912,7 @@ fn talk_button() -> gtk::Button {
     line.append(&l);
     let b = gtk::Button::builder().child(&line).valign(gtk::Align::Center).build();
     b.add_css_class("talkbtn");
-    b.set_tooltip_text(Some("Talk with Chuck, hands free, like a call: it answers aloud, then listens again (Ctrl+T)"));
+    b.set_tooltip_text(Some(&crate::keys("Talk with Chuck, hands free, like a call: it answers aloud, then listens again (Ctrl+T)")));
     b
 }
 
@@ -1922,7 +1922,7 @@ fn head_toggle(icon: &str, tip: &str) -> gtk::ToggleButton {
     b.add_css_class("tile");
     b.add_css_class("headerbtn");
     b.set_valign(gtk::Align::Center);
-    b.set_tooltip_text(Some(tip));
+    b.set_tooltip_text(Some(&crate::keys(tip)));
     b
 }
 
@@ -1935,14 +1935,14 @@ fn side_row(icon: &str, text: &str, key: &str, tip: &str) -> gtk::Button {
     l.set_hexpand(true);
     row.append(&l);
     if !key.is_empty() {
-        let k = label(key, &["side-key"]);
+        let k = label(&crate::keys(key), &["side-key"]);
         k.set_wrap(false);
         row.append(&k);
     }
     let b = gtk::Button::builder().child(&row).build();
     b.add_css_class("side-row");
     if !tip.is_empty() {
-        b.set_tooltip_text(Some(tip));
+        b.set_tooltip_text(Some(&crate::keys(tip)));
     }
     b
 }
@@ -2572,7 +2572,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let sh = shared.clone();
     let suggest = skills::Suggest::on(&input, &comp);
     keys.connect_key_pressed(move |_, key, _, mods| {
-        if !mods.intersects(gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) && suggest.key(key) {
+        if !mods.intersects(gdk::ModifierType::SHIFT_MASK | crate::CMD | gdk::ModifierType::ALT_MASK) && suggest.key(key) {
             return glib::Propagation::Stop;
         }
         if (key == gdk::Key::Return || key == gdk::Key::KP_Enter) && !mods.contains(gdk::ModifierType::SHIFT_MASK) {
@@ -2655,7 +2655,7 @@ pub fn build(app: &adw::Application, opts: Options) {
     let win_keys = gtk::EventControllerKey::new();
     side::search_keys(&shared);
     win_keys.connect_key_pressed(move |_, key, _, mods| {
-        if !mods.contains(gdk::ModifierType::CONTROL_MASK) {
+        if !mods.contains(crate::CMD) {
             match key {
                 gdk::Key::F1 => help::help(&sh),
                 gdk::Key::F9 => {
@@ -2671,7 +2671,7 @@ pub fn build(app: &adw::Application, opts: Options) {
                 gdk::Key::Insert if mods.contains(gdk::ModifierType::SHIFT_MASK) => paste_here(&sh),
                 _ if plain_key(&sh, key) == glib::Propagation::Stop => {}
                 // (whoever begins to type means the message, wherever the keyboard was)
-                _ => match key.to_unicode().filter(|c| !c.is_control() && *c != ' ' && !mods.contains(gdk::ModifierType::ALT_MASK) && !mods.contains(gdk::ModifierType::SUPER_MASK)) {
+                _ => match key.to_unicode().filter(|c| !c.is_control() && *c != ' ' && !mods.intersects(gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK | gdk::ModifierType::META_MASK | gdk::ModifierType::CONTROL_MASK)) {
                     Some(c) => {
                         let input = sh.borrow().ui.input.clone();
                         input.grab_focus();

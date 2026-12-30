@@ -179,7 +179,7 @@ fn set_up(shared: &Shared, ear: chuck_voice::Ear, talk: bool) {
                             });
                         });
                         if !st.ui.window.is_active() {
-                            notify(&st, "chuck-voice", "Chuck: the voice is ready", "You can talk with Chuck now: press Talk, or Ctrl+T");
+                            notify(&st, "chuck-voice", "Chuck: the voice is ready", &crate::keys("You can talk with Chuck now: press Talk, or Ctrl+T"));
                         }
                     } else {
                         st.ui.status.set_label("");
@@ -265,7 +265,7 @@ pub(super) fn mic_state(st: &State, state: &str, level: f32) {
         b.add_css_class("mic-speech");
     }
     b.set_opacity(if state == "speech" { 0.75 + (level * 4.0).min(0.25) as f64 } else { 1.0 });
-    b.set_tooltip_text(Some(tip));
+    b.set_tooltip_text(Some(&crate::keys(tip)));
 }
 
 /// What the microphone heard: into the box as you say it (and sent, if you said so).
@@ -303,7 +303,7 @@ pub(super) fn hear(shared: &Shared) {
             }
             Heard::Clear(_) => continue,
             Heard::Loading => ("Writing down what you said".into(), false),
-            Heard::Final(text) if text.is_empty() => ("Didn't catch that. Try again (Ctrl+M)".into(), true),
+            Heard::Final(text) if text.is_empty() => (crate::keys("Didn't catch that. Try again (Ctrl+M)").into(), true),
             Heard::Final(text) => {
                 put(&st, &text);
                 if st.dictated.send || Settings::load().map.get("voice_autosend").and_then(|v| v.as_bool()) == Some(true) {
