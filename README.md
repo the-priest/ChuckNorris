@@ -27,6 +27,13 @@ Say it in your own words. Chuck looks, does the work, tries it out, and tells yo
 
 </div>
 
+<div align="center">
+
+### Chuck is ready to take over the world.
+It starts with your to-do list.
+
+</div>
+
 You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a message to a friend, you can use it.
 
 | At a glance | |
@@ -35,7 +42,7 @@ You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes
 | **Who makes it** | An independent project by [the-priest](https://github.com/the-priest). No company behind it, nothing to sell, and no connection to Anthropic, DeepSeek or the man with the name |
 | **What thinks in it** | The AI you choose: a dozen services with your own key, or a model on your own machine |
 | **What leaves your computer** | What a job needs goes to that AI, and to the pages and services the job uses. No account, no ads, no telemetry. Your voice is heard and made at home |
-| **How finished it is** | You can work with it every day. It is young, gets a new version often, and an AI can be wrong: that's what the snapshots, Undo and the questions are for |
+| **How finished it is** | **Ready to take over the world.** Made to be worked with every day: more than 1,000 tests have to pass before a version goes out, and it keeps getting better. An AI can still be wrong, and that's what the snapshots, Undo and the questions are for |
 
 ## What it does
 
