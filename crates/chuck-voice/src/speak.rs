@@ -560,7 +560,8 @@ fn tune(all: &[(f64, f64)]) -> Vec<u8> {
     all.iter().flat_map(|&(high, long)| (0..(long * rate) as usize).flat_map(move |i| {
         let t = i as f64 / rate;
         let loud = (t / 0.006).min(1.0) * (-t * 4.5 / long).exp() * ((long - t) / 0.01).clamp(0.0, 1.0);
-        let wave = (t * high * std::f64::consts::TAU).sin() + 0.25 * (t * 2.0 * high * std::f64::consts::TAU).sin();
+        // (struck like a small bell: with all its pitches the room is known by it, and how long the sound is on its way)
+        let wave = [(1.0, 1.0), (2.0, 0.3), (2.76, 0.22), (5.4, 0.16), (8.93, 0.1)].iter().map(|(n, k)| k * (-t * 9.0 * (n - 1.0)).exp() * (t * n * high * std::f64::consts::TAU).sin()).sum::<f64>();
         ((wave * loud * 0.11 * 32767.0) as i16).to_le_bytes()
     })).collect()
 }

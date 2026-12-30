@@ -756,6 +756,10 @@ fn hear(shared: &Shared) -> Option<String> {
                     let likely = who == Who::You || who == Who::Unsure && left.split_whitespace().count() >= 2;
                     let you = echo::calls(&t, &saying) || who == Who::You && (clear || st.aloud.as_ref()?.maybe) || clear && who == Who::Unsure && !a_stray_sound(&t);
                     st.aloud.as_mut()?.maybe = likely;
+                    // (it sounds like you: he waits with the rest until that is certain)
+                    if !you && likely && speaks && st.voice.hold() {
+                        st.aloud.as_mut()?.held.get_or_insert_with(Instant::now);
+                    }
                     if !you {
                         if who == Who::Himself {
                             st.ears.forget();

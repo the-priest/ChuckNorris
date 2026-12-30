@@ -1,5 +1,18 @@
 # Changelog
 
+## 19.42.1
+
+**What he says on the phone, he does.**
+
+- **"I'll look into it" begins the work, always.** The one who talks is an AI, and it can say that and forget the line that tells the one who works: nothing began, and asked about it he said that it was being looked into. Now it has to say each time whether there is something to do; where it says nothing, or promises something and says that there is nothing, it is asked, and the work begins. With nothing at work he is told that nothing is.
+- **He stops for you from his first sentence on.** He needed two to five seconds of his own voice to know your room, and until then it was hard to talk over him. The sound the line opens with tells him most of it now, and he learns from what he has heard more than once: about a second and a half.
+- **An internet that is away for a moment** is a note beside the clock, gone when it is back. Three orange lines stood in the conversation each time. Only when it takes longer than a minute there is one.
+- **A game that froze is told as that.** On a page whose script never ends (`while (jumping)`) Chuck spent a minute and a half, and then he read "JS errors: none". Now that script is stopped after seconds, and he reads which line of which file it was in.
+- **"It works", and then you double-click it and it is empty:** Chuck's own browser lets a page from the disk load its modules and its data, and yours doesn't. He is told now which page works only from a server, and what to do about it.
+- **Of several commands in one, each has to end well.** `npm test; npm run build` was a success with every test failed, because the build was. Now he reads which one failed, and it doesn't count as a test that passed.
+- **Tabs and spaces.** An edit that differed from the file only in that (Godot's scripts have tabs, and AIs write spaces) was refused; it goes in now, set in as the file is. So does a patch, which left spaces among the tabs before.
+- **Enter, and nothing comes of it:** he is told to read what really stands there before he presses it again. (Four letters, in a game of five.)
+
 ## 19.42.0
 
 **The call (Ctrl+T) is one now.**

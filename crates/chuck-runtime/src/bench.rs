@@ -327,7 +327,7 @@ fn same(dir: &Path, all: &[(&str, String)]) -> Result<(), String> {
     for (name, should) in all {
         let is = text(dir, name)?;
         if is != *should {
-            let line = is.lines().zip(should.lines()).position(|(a, b)| a != b).map_or(is.lines().count().min(should.lines().count()), |n| n) + 1;
+            let line = is.lines().zip(should.lines()).position(|(a, b)| a != b).unwrap_or(is.lines().count().min(should.lines().count())) + 1;
             return Err(format!("{name} isn't as it should be from line {line} on: “{}” instead of “{}”", is.lines().nth(line - 1).unwrap_or(""), should.lines().nth(line - 1).unwrap_or("")));
         }
     }

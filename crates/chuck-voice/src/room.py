@@ -11,12 +11,15 @@ because a little is always left of him, what comes out is silence, unless it is 
 somebody. The clocks of two devices are never the same: how far they run apart is seen, and made up for. With headphones nothing
 of him comes in at all, and that is seen, too.
 """
+import collections
+
 BLOCK = 256                      # 16 ms at 16 kHz
 KINDS = (16, 5, 5)               # so many blocks the room is remembered (0.26 s), and what the loudspeaker adds: two kinds of rattle
 A, KEEP = 0.998, 0.6             # how steady a room is; how long what is unexplained counts
 LOST = 160                       # so many blocks in which he is heard as if nothing were known of the room: 2.6 s
 SURE = 12                        # so far the best place has to stand out for it to be the right one
-START = 0.3                      # how much there is to learn at the beginning
+SURELY = 0.2                    # with so little left of him the room is known
+START = 1.0                      # how much there is to learn at the beginning
 LOW, HIGH = 8, 130               # where a voice is: 250 to 4000 Hz
 HELD = 9                         # so many blocks are looked at before it is decided whose they are: 0.14 s
 MORE = 1.5                       # so much louder (as a power of e: 6.5 dB) than what is usually left is somebody
@@ -38,6 +41,7 @@ class Room:
         self.usual, self.him, self.seen, self.open = 0.0, 0.0, [], 0
         self.quiet, self.lows = 1e-3, []
         self.did, self.best, self.lost = [1e-6, 1e-6], 1.0, 0
+        self.past, self.new, self.again = collections.deque(maxlen=100), 0, 60    # the last second and a half, to learn from more than once
         self.wait = []
 
     def __call__(self, mic, ref):
@@ -67,16 +71,30 @@ class Room:
             self.P, self.lost, self.best = np.maximum(self.P, START), 0, 1.0
             if got > 1.3:
                 self.W = self.W * 0
-        # a Kalman filter for each pitch: it learns as much from a block as is new in it, and next to nothing while somebody speaks
+        self.learn(self.X, e)
+        # (at the beginning there is little to learn from and all to learn: it goes through what it has heard again and again; a room
+        # that isn't known after ten seconds of that won't be by it)
+        if self.again and self.best > SURELY and float((ref * ref).mean()) > 1e-6:
+            self.past.append((self.X.copy(), mic))
+            self.new += 1
+            if self.new >= 12:
+                self.new, self.again = 0, self.again - 1
+                for X, m in self.past:
+                    self.learn(X, m - np.fft.irfft((self.W * X).sum(0))[BLOCK:].astype("float32"))
+        elif self.past:
+            self.past.clear()
+        return self.whose(*self.rest(e, y))
+
+    def learn(self, X, e):
+        """A Kalman filter for each pitch: it learns as much from a block as is new in it, and next to nothing while somebody speaks."""
+        np = self.np
         E = np.fft.rfft(np.concatenate([np.zeros(BLOCK, "float32"), e])).astype("complex64")
-        XX = np.abs(self.X) ** 2
         self.noise = KEEP * self.noise + (1 - KEEP) * np.abs(E) ** 2
-        K = self.P * np.conj(self.X) / ((self.P * XX).sum(0) + 2 * self.noise + 1e-6)
+        K = self.P * np.conj(X) / ((self.P * np.abs(X) ** 2).sum(0) + 2 * self.noise + 1e-6)
         g = np.fft.irfft(K * E, axis=1)
         g[:, BLOCK:] = 0
         self.W = self.W + np.fft.rfft(g, axis=1).astype("complex64")
-        self.P = A * A * np.maximum(1 - 0.5 * (K * self.X).real, 0.0) * self.P + (1 - A * A) * np.abs(self.W) ** 2 + 1e-9
-        return self.whose(*self.rest(e, y))
+        self.P = A * A * np.maximum(1 - 0.5 * (K * X).real, 0.0) * self.P + (1 - A * A) * np.abs(self.W) ** 2 + 1e-9
 
     def whose(self, a, left, took):
         """`a`, a moment later, if it is somebody; else silence. (`left`, `took`: how loud what is left of it is, and what was taken away.)"""
@@ -160,7 +178,7 @@ class Without:
     @property
     def knows(self):
         """Can it be relied on that what comes out isn't him?"""
-        return not self.gone and (self.alone or self.room is not None and self.room.best < 0.12)
+        return not self.gone and (self.alone or self.room is not None and self.room.best < SURELY)
 
     def __call__(self, pcm):
         np = self.np
@@ -224,18 +242,19 @@ class Without:
     def look(self, end):
         """How far are the two apart?"""
         np, n = self.np, 48000
-        if end - self.looked < 4000 or len(self.mic) < 32000 or len(self.ref) < 32000:
+        if end - self.looked < 2000 or len(self.mic) < 9000 or len(self.ref) < 9000:
             return
         self.looked = end
         first = max(self.mic0, self.ref0, end - n)
         m = self.mic[first - self.mic0:]
         r = self.ref[first - self.ref0:][:len(m)]
         m = m[:len(r)]
-        if len(r) < 24000 or float((np.abs(r) > 0.004).mean()) < 0.25:
-            return                                               # (he hasn't said enough)
+        heard = int((np.abs(r) > 0.004).sum())
+        if heard < 3200:
+            return                                               # (a fifth of a second of sound: what is played as the line opens is enough)
         by, sure = later(np, m, r)
         if sure < SURE:
-            self.alone = self.by is None and len(r) >= 40000
+            self.alone = self.by is None and heard > 14000 and len(r) >= 32000
             return
         self.alone = False
         if self.by is None or abs(by - AHEAD - self.by) > 24:

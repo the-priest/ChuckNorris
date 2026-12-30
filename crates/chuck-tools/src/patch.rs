@@ -106,6 +106,22 @@ pub fn apply_hunks(content: &str, hunks: &[(usize, Vec<String>)], label: &str) -
                 be the file's current lines — read it again)", k + 1)),
             Err(false) => return Err(format!("{label}: hunk {} matches more than one place — add context", k + 1)),
         };
+        // (forgiven that it is set in with other steps than the file, what comes in new is set in as the file is: spaces among
+        // the tabs of a script, and it doesn't run any more)
+        let lead = |l: &str| l[..l.len() - l.trim_start().len()].to_string();
+        let steps = if lines[at..at + old.len()] == old[..] { None } else {
+            crate::fs::step_of(body.iter().map(|x| &x[1..])).zip(crate::fs::step_of(lines.iter().map(String::as_str))).filter(|(a, b)| a != b)
+        };
+        let known: Vec<(String, String)> = old.iter().zip(&lines[at..at + old.len()]).filter(|(o, _)| !o.trim().is_empty()).map(|(o, f)| (lead(o), lead(f))).collect();
+        let set_in = |l: &str| {
+            let (was, rest) = (lead(l), l.trim_start());
+            if rest.is_empty() { return l.to_string() }
+            if let Some((_, f)) = known.iter().find(|(o, _)| *o == was) { return format!("{f}{rest}") }
+            let Some((theirs, own)) = &steps else { return l.to_string() };
+            let (mut n, mut left) = (0, was.as_str());
+            while let Some(r) = left.strip_prefix(theirs.as_str()) { (n, left) = (n + 1, r) }
+            format!("{}{left}{rest}", own.repeat(n))
+        };
         // context lines stay as the file has them (a loose match forgave their whitespace)
         let mut repl = Vec::with_capacity(new.len());
         let mut j = at;
@@ -116,7 +132,7 @@ pub fn apply_hunks(content: &str, hunks: &[(usize, Vec<String>)], label: &str) -
                     j += 1;
                 }
                 b'-' => j += 1,
-                _ => repl.push(x[1..].to_string()),
+                _ => repl.push(set_in(&x[1..])),
             }
         }
         offset += new.len() as isize - old.len() as isize;
@@ -214,6 +230,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn what_comes_in_is_set_in_as_the_file_is() {
+        let was = "func _process(delta):\n\tif go:\n\t\tx += 1\n\tdraw()\n";
+        let hunk = |l: &[&str]| vec![(1, l.iter().map(|s| s.to_string()).collect::<Vec<_>>())];
+        let now = apply_hunks(was, &hunk(&[" func _process(delta):", "     if go:", "-        x += 1", "+        x += 2", "+        if x > 9:", "+            x = 0", "     draw()"]), "a.gd").unwrap();
+        assert_eq!(now, "func _process(delta):\n\tif go:\n\t\tx += 2\n\t\tif x > 9:\n\t\t\tx = 0\n\tdraw()\n");
+        // what fits as it is goes in as it is
+        let now = apply_hunks(was, &hunk(&[" \tif go:", "-\t\tx += 1", "+\t\tx += 1  # one"]), "a.gd").unwrap();
+        assert!(now.contains("\t\tx += 1  # one\n"));
+        let now = apply_hunks("a:\n  b\n  c\n", &hunk(&[" a:", "     b", "+    new", "     c"]), "a.yml").unwrap();
+        assert_eq!(now, "a:\n  b\n  new\n  c\n");
     }
 
     #[test]

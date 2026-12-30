@@ -3,7 +3,7 @@
 Chuck may do anything you may do on your computer. So the tests don't ask whether it works when everything goes right.
 They break things on purpose and look at what is left.
 
-There are more than 1,080 tests in 142 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
+There are more than 1,090 tests in 144 programs. Every push to `main` runs all of them on GitHub, and a version that fails one is
 never offered to anybody: 19.3.0 failed, so it never came out. You can run the same:
 
 ```bash
@@ -68,6 +68,7 @@ in the last column makes them go on for hours.
 | [`orders`](../crates/chuck-runtime/tests/orders.rs) | "Remember … and play it when I ask", to an AI that answers "I'll play it", and to one that begins again and again. | It is kept, nothing runs, and nobody tells the AI to go on | |
 | [`keeps_up`](../crates/chuck-ui/tests/keeps_up.rs) | A puzzle is solved in two seconds, with a sentence at each step and a loudspeaker that takes as long as a real one. | On a call he says one sentence when he begins, is silent while he works, and tells the result when it is there |
 | [`interrupts`](../crates/chuck-ui/tests/interrupts.rs) | A call: a cough in the middle of his sentence, and then somebody who speaks. What the loudspeaker plays is written down ten times a second. | He falls silent at both within a third of a second; after the cough he goes on from there, for somebody he stays silent |
+| [`promises`](../crates/chuck-ui/tests/promises.rs) | A call in which the AI says "I'll see what's been reported on him" and passes it on to nobody, twice; and "very good", which is no job. | What he promised begins, and he tells what came of it; for praise nothing begins |
 | [`stage`](../crates/chuck-device/tests/stage.rs), [`trial`](../crates/chuck-runtime/tests/trial.rs) | A real little game is played with real keys: it crashes on one, hangs on another, leaks on a third, and a rock comes that has to be jumped over. | Every key arrives once and in order; the crash comes with its line and is gone after the fix; the reflex jumps in time; in a sandbox, too | |
 | [`asks.txt`](../crates/chuck-runtime/src/skills/asks.txt) | More than 1,700 things people ask, as they type them, a good part written after the rules were. | Each gets the one skill it is about, and "is the exam table empty?" none | |
 | [`kde`](../crates/chuck-device/tests/kde.rs) | A real KWin on Wayland, with a window behind another one, and a game whose window is covered and put away (by hand: `CHUCK_KDE=1`). | It is seen, brought to the front and typed into, every letter as on a Croatian keyboard, with no question asked. The game goes on drawing 60 pictures a second, and every key reaches it. | |

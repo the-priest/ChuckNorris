@@ -244,6 +244,28 @@ fn hidden_by_a_pipe(cmd: &str, out: &str) -> Option<String> {
     Some(clip(said.trim(), 160))
 }
 
+/// Programs that say by how they end whether something is right.
+const TELLS: &str = r"^\s*(?:\w+=\S*\s+)*(?:sudo\s+|time\s+|timeout\s+\S+\s+|npx\s+|xvfb-run\s+(?:-a\s+)?|poetry run\s+|uv run\s+)*(?:(?:npm|pnpm|yarn|bun)\s|(?:\S*/)?(?:python\S*|node|pytest|cargo|go|make|cmake|ninja|meson|tsc|jest|vitest|mocha|playwright|gradlew?|mvn|ctest|eslint|ruff|mypy|gcc|g\+\+|clang\S*|cc|javac|java|dotnet|deno|php|ruby|rspec|godot\S*|love|swift|zig|\S+test\S*|test\S+)(?:\s|$)|\./)";
+
+/// Of several commands one after the other only the last one's end is known: `npm test; npm run build` ends well with every test
+/// failed. Bash can say which didn't, as it goes. (Not where they see to that themselves.)
+fn says_which(cmd: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(TELLS).expect("valid regex"));
+    let parts: Vec<&str> = cmd.trim().split(['\n', ';']).map(str::trim).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
+    chuck_tools::run::shell() == "bash" && parts.len() > 1 && !cmd.contains("trap ") && !cmd.contains("set -e") && parts[..parts.len() - 1].iter().any(|p| p.split("&&").any(|p| r.is_match(p)))
+}
+
+const SAYS_WHICH: &str = r#"trap 'c=$?; echo "[exit $c: $BASH_COMMAND]" >&2; (exit $c)' ERR; "#;
+
+/// One of them that tells, and that didn't end well. -> what it was
+fn failed_before(out: &str) -> Option<String> {
+    static R: std::sync::OnceLock<(regex::Regex, regex::Regex)> = std::sync::OnceLock::new();
+    let (said, tells) = R.get_or_init(|| (regex::Regex::new(r"(?m)^\[exit (\d+): (.+)\]\r?$").expect("valid regex"), regex::Regex::new(TELLS).expect("valid regex")));
+    // (a `timeout 5 ./game` that ran until its time was over did what it was meant to)
+    said.captures_iter(out).find(|c| tells.is_match(&c[2]) && !(c[2].contains("timeout ") && matches!(&c[1], "124" | "137" | "143"))).map(|c| format!("`{}` ended with {}", clip(&c[2], 100), &c[1]))
+}
+
 /// Can it run once more with nothing changed by it? (What is inside `$(…)`
 /// counts as well. Not a wall: it ran already.)
 fn only_asks(cmd: &str) -> bool {
@@ -690,18 +712,19 @@ impl Exec<'_> {
         let own = Arc::new(std::sync::atomic::AtomicBool::new(false));
         o.stop = Some(if self.watch.is_some() { own.clone() } else { self.stop.clone() });
         o.on_chunk = Some(&mut on);
+        let text = if says_which(cmd) && script.stdin.is_none() { format!("{SAYS_WHICH}{}", script.text) } else { script.text };
         (o.stdin, o.root, o.password) = (script.stdin, script.root, script.password);
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
         o.env.extend(keeper.map(|k| k.env(self.sandbox.access.no_limits())).unwrap_or_default());
         let r = match self.watch {
-            None => bash(&script.text, o),
+            None => bash(&text, o),
             Some((after, watch)) => {
                 let (over, why) = (std::sync::atomic::AtomicBool::new(false), std::sync::Mutex::new(None));
                 let ask = self.gate.lock().unwrap().ask.clone();
                 let mut r = std::thread::scope(|s| {
                     s.spawn(|| self.stay_or_go(cmd, &ask, after, watch, &runs, (&over, &own), &why));
-                    let r = bash(&script.text, o);
+                    let r = bash(&text, o);
                     over.store(true, std::sync::atomic::Ordering::SeqCst);
                     r
                 });
@@ -897,11 +920,12 @@ impl Exec<'_> {
         res.mutated |= changed;
         res.changes += u32::from(changed);
         res.verified |= verified;
-        let hidden = if r.ok() { hidden_by_a_pipe(cmd, &r.output) } else { None };
+        let before = if r.ok() { failed_before(&r.output) } else { None };
+        let hidden = before.clone().or_else(|| if r.ok() { hidden_by_a_pipe(cmd, &r.output) } else { None });
         if hidden.is_some() {
             res.last_exit = Some(1);
         }
-        let head = format!("exit {}{}{}{}", r.exit, if hidden.is_some() { " (only of what came last in the pipe: what came before it failed)" } else { "" }, if r.timed_out { " (timed out)" } else { "" },
+        let head = format!("exit {}{}{}{}", r.exit, if let Some(b) = &before { format!(" (only of the last command: {b})") } else if hidden.is_some() { " (only of what came last in the pipe: what came before it failed)".into() } else { String::new() }, if r.timed_out { " (timed out)" } else { "" },
                            if files_changed { " · files changed" } else { "" });
         self.act(tag, cmd, r.ok() && hidden.is_none(), &hidden.or(goal).unwrap_or_else(|| head.clone()));
         // (a log too long to be shown: what it is made of says more than a hundred of its lines)
@@ -989,6 +1013,23 @@ mod tests {
         for c in ["mv a b", "mv a b && echo done", "ls && mv a b", "ls; rm x", "curl -X POST localhost/x -d a=b", "curl -so f https://x.org/f", "wget http://x.org/a.zip", "sqlite3 a.db 'delete from t'", "unzip a.zip",
                   "tar xzf a.tgz", "ruff check . --fix", "make", "docker compose up -d", "echo hi", "rm a; echo gone"] {
             assert!(!ends_looking(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn the_last_command_does_not_speak_for_the_others() {
+        for c in ["npm test; npm run build", "python3 test.py\necho done", "cd game && cargo test\nls", "./check.sh; echo ok", "timeout 9 pytest -q; ls"] { assert!(says_which(c), "{c}"); }
+        for c in ["npm test", "npm test && npm run build", "grep x f; ls", "set -e\nnpm test\nnpm run build", "ls\nnpm test", "# npm test\nls", "test -s x; ls"] { assert!(!says_which(c), "{c}"); }
+        assert!(failed_before("[exit 124: timeout 5 ./game]\n").is_none() && failed_before("[exit 1: timeout 5 ./game]\n").is_some());
+        let d = std::env::temp_dir();
+        let run = |c: &str| bash(&format!("{SAYS_WHICH}{c}"), RunOpts::new(&d));
+        let r = run("node -e 'process.exit(3)' || sh -c 'exit 3'\npython3 -c 'import sys; sys.exit(4)'; echo built");
+        if chuck_tools::run::shell() == "bash" && chuck_tools::run::bash("command -v python3", RunOpts::new(&d)).ok() {
+            assert!(r.exit == 0 && r.output.contains("built") && failed_before(&r.output).is_some_and(|w| w.starts_with("`python3 -c") && w.ends_with("ended with 4")), "{r:?}");
+            // what is seen to by itself, and what only looks, isn't told as a failure
+            let r = run("python3 -c 'raise SystemExit(1)' || true; grep nothing /dev/null; if false; then :; fi; echo ok");
+            assert!(r.exit == 0 && failed_before(&r.output).is_none(), "{r:?}");
+            assert_eq!(run("true; (exit 5)").exit, 5, "the end is the end");
         }
     }
 

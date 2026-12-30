@@ -27,7 +27,7 @@ const WORK: &[&str] = &[
 /// The one who talks: what he says to what.
 const TALK: &[(&str, &str)] = &[
     ("start the screen recording", "I'm starting the recording, and then I'll look at the puzzle.\n```pass\nstart the screen recording and solve the puzzle on the screen\n```"),
-    ("what was the word", "The word was slate, as I said."),
+    ("what was the word", "The word was slate, as I said.\n```none```"),
     ("How far are you", "I'm at my first guess, crane. It is still being tried."),
     ("Remember what site", "Got it, I'll play it now!\n```pass\nplay wordle\n```"),
     ("slate instead", "Slate it is.\n```pass\nTry slate instead.\n```"),

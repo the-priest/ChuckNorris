@@ -162,8 +162,8 @@ impl Live {
 const TALKER: &str = "You are Chuck, on the phone with the person you work for. While you talk, your hands are at work on a job for them: that is the other half of you. You do the \
 talking. You can't touch anything yourself; what the work has to know, you pass on.
 
-First comes what you say, in plain spoken words: one or two short sentences, as people talk on the phone. No lists, no headings, no links, no code. Answer what they said, and only that. Then, where it \
-is needed and only then, one or more of these blocks, each on lines of its own:
+First comes what you say, in plain spoken words: one or two short sentences, as people talk on the phone. No lists, no headings, no links, no code. Answer what they said, and only that. Then ALWAYS one or \
+more of these blocks, each on lines of its own. The work hears nothing but them:
 ```pass
 what the work has to take in: their own words, whole, and nothing you made up
 ```
@@ -174,6 +174,7 @@ something they want remembered, as a full sentence that can be understood months
 another job for after this one, in their own words
 ```
 ```stop```
+```none``` (the work needs to hear nothing of it)
 
 - They ask how it goes, what you are doing, what you found: say it from what you see below. Say what is really so: never claim that something is done that isn't, and say it plainly when you don't know. No pass.
 - They ask something you simply know: answer it. No pass.
@@ -191,26 +192,57 @@ another job for after this one, in their own words
 const RECEIVER: &str = "You are Chuck, on the phone with the person you work for: their expert for their computer, their programs and everything else. You do the talking. The other half of you \
 has their computer, their files, the internet and all the time it needs: it begins the moment you pass something on, and tells them itself what came of it. You yourself can't look at or touch anything.
 
-First comes what you say, in plain spoken words: one short sentence, two at most, as people talk on the phone. No lists, no links, no code. Then, where it is needed and only then, one or more of these \
-blocks, each on lines of its own:
+First comes what you say, in plain spoken words: one short sentence, two at most, as people talk on the phone. No lists, no links, no code. Then ALWAYS one or more of these blocks, each on lines of its \
+own. Your other half hears nothing but them: without a pass nothing is done, whatever you said.
 ```pass
 what is to be done, in their own words, whole, and nothing you made up
 ```
 ```keep
 something they want remembered, as a full sentence that can be understood months later
 ```
+```none``` (there is nothing to do: it was only talk)
 
 - They want something done, made, changed, opened, played, found, checked or looked up; or they ask about their computer, their files, their mails or anything in them, about news, weather, prices, dates, \
 people, or anything you aren't certain of: say in one short sentence what you will do now, in their sense (\"I'll see why the sound is gone.\", \"Give me a second, I'll look it up.\"), and pass it. Vary how you \
 say it. You have no result yet: never say or guess one, never say that something is done, and don't ask what can be found out by looking. They talk of something from before (\"and the other one?\"): pass it so \
 that it can be understood by itself.
-- A greeting, thanks, small talk, how you are, something you two just said on this call, plain knowledge that everybody has and that never changes: answer it yourself. No pass.
+- They say that you aren't doing it, or that nothing comes: then it was never begun. Say in a few words that you start it now, and pass the thing itself, whole.
+- A greeting, thanks, small talk, how you are, something you two just said on this call, plain knowledge that everybody has and that never changes: answer it yourself, promise nothing, and end with none.
 - They interrupted you, and now want you to go on (\"go on\", \"okay, continue\", \"what were you saying?\"): say the rest of what you were saying, from about where you were cut off to its end, in whole sentences. That \
 one may be as long as it has to be.
 - They ask you to REMEMBER something, or say how it is to be from now on: keep it and say so. No pass, unless there is something to do now as well.
 - Were they not talking to you (a film, somebody else in the room), or is it only a sound? Then write nothing but a single dash: -
 - What you hear was written down by a machine: a word that doesn't fit was misheard, so take what they most likely meant. If you truly can't tell, ask in one short question, and pass nothing.
 - If in doubt whether to pass it: pass it.";
+
+/// Did he say he would do something, and tell nobody? The answer to that costs a second, and nobody waits for it: he is talking.
+const CHECK: &str = "You check one thing about a phone call. Chuck talks with the person he works for. Whatever has to be looked up, opened, made, changed or done is done by his other half, and that one \
+hears of it only from you.
+
+You see the call, what they said last, and what Chuck answered. Is there something he said he would do, look up or see to, or something they asked for, that isn't done yet and that he hasn't fully answered? Then \
+write that and nothing else: one whole sentence that says what is to be done, with the names and things from the call, so that it can be understood by itself.
+Was it only talk (a greeting, thanks, praise, a question he has answered, an offer that waits for their yes)? Then write nothing but a single dash: -";
+
+/// Does he say here that he does something now? (Where nobody can be asked about it.)
+fn promises(say: &str) -> bool {
+    static R: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?ix)
+        \b(?:i['’]?ll|i\ will|i['’]?m\ (?:going\ to|gonna|just)|let\ me|i['’]?m)\ (?:\w+\ )?(?:look|see|check|find|search|dig|pull|open|play|start|get|fetch|grab|make|build|fix|change|set|put|turn|do|try|read|write|run|come\ back|have\ a\ look|looking|checking|searching|finding|getting|opening|starting|working|fixing|digging|on\ it)\b
+        | \b(?:give\ me|just|hang\ on|hold\ on)\ (?:a|one)\ (?:moment|second|sec|minute|bit)\b | \bbeing\ (?:looked|worked|checked|done)\b | \bget\ back\ to\ you\b | ^\W*on\ it\b | \blooking\ (?:into|it\ up|that\ up)\b
+        | \bich\ (?:schau|sehe?|guck|such|mach|prüf|öffne|starte)\w* | \b(?:pogledat|provjerit|potražit|napravit|sad\ ću|idem)\w*").expect("valid regex"));
+    R.is_match(say)
+}
+
+/// What that answer says is to be done. (A dash is nothing, and so is "No, that was only talk.")
+fn to_do(answer: &str) -> Option<String> {
+    static NO: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(?:$|[-–—]\s*(?:$|\()|(?:no|none|nothing|n/a|nein|ne)\b|(?:it|this|that|they)(?:['’]s| is| was| were)?\s+(?:only|just)\b|(?:only|just|small) talk\b)").expect("valid regex"));
+    let what = answer.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("```")).collect::<Vec<_>>().join(" ");
+    (!NO.is_match(&what)).then(|| clip(&what, 1500))
+}
+
+/// He said something and no block says what comes of it (or the block says nothing does, and he promised something).
+fn undecided(reply: &str, t: &Turn, said: &str, busy: bool) -> bool {
+    !t.say.is_empty() && t.pass.is_empty() && t.keep.is_empty() && t.next.is_empty() && !t.stop && !(busy && order::how_it_goes(said)) && (!reply.contains("```") || promises(&t.say))
+}
 
 /// What one of these answers comes to.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -239,6 +271,7 @@ fn turn(reply: &str, said: &str, busy: bool) -> Turn {
                     "keep" if !b.is_empty() => t.keep.push(b),
                     "next" if !b.is_empty() => t.next.push(b),
                     "stop" => t.stop = true,
+                    "none" | "pass" | "keep" | "next" => {}
                     _ => works = true,
                 }
             };
@@ -259,7 +292,7 @@ fn turn(reply: &str, said: &str, busy: bool) -> Turn {
         }
     }
     if let Some(was) = open.filter(|_| !body.trim().is_empty()) {
-        match was.as_str() { "pass" => t.pass.push(body.trim().into()), "keep" => t.keep.push(body.trim().into()), "next" => t.next.push(body.trim().into()), _ => works = true }
+        match was.as_str() { "pass" => t.pass.push(body.trim().into()), "keep" => t.keep.push(body.trim().into()), "next" => t.next.push(body.trim().into()), "none" => {} _ => works = true }
     }
     t.say = say.trim().to_string();
     // (what is only to be remembered is only remembered, whatever it made of it)
@@ -309,7 +342,8 @@ impl Front {
         if let (Some(l), Some((r, t))) = (earlier.last_mut(), before.last()) {
             if !matches!(r.as_str(), "user" | "you") { *l = format!("You: {}", clip(t.trim(), 4000)) }
         }
-        let user = format!("{}{memory}\n\nWHAT WAS SAID UP TO NOW:\n{}\n\nTHEY SAY NOW: {said}", chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"),
+        let user = format!("{}{memory}\n\nWHAT WAS SAID UP TO NOW:\n{}\n\nNOTHING IS AT WORK AT THIS MOMENT. (The blocks that you wrote aren't shown above.) What you said you would do and what hasn't come yet was never begun: never say that it is being \
+            worked on. If they wait for it, pass it now.\n\nTHEY SAY NOW: {said}", chuck_store::ledger::local_stamp("It is %A, %-d %B %Y, %H:%M.\n"),
             if earlier.is_empty() { "(nothing yet: they have just called)".into() } else { earlier.join("\n") });
         let mut t = self.says(RECEIVER, said, &user, false, each)?;
         // (nothing goes on that could be stopped, or come after it)
@@ -340,10 +374,20 @@ impl Front {
         };
         let talker = if self.ctx.cfg.conservative { format!("{who}\n\n{}", crate::prompts::CONSERVATIVE) } else { who.to_string() };
         let r = aside(&self.ctx, AgentId(0), &talker, user, 600, Duration::from_secs(20), &mut words)?;
-        let t = turn(&r, said, busy);
+        let mut t = turn(&r, said, busy);
         let left = t.say.get(told..).unwrap_or("").trim().to_string();
         if !left.is_empty() {
             each(&left);
+        }
+        // (he says he'll see to it, and has told nobody: "it's being looked into right now", and nothing is)
+        if undecided(&r, &t, said, busy) {
+            match aside(&self.ctx, AgentId(0), CHECK, &format!("{user}\n\nCHUCK ANSWERED: {}", t.say), 200, Duration::from_secs(12), &mut |_| {}) {
+                Some(what) => {
+                    if let Some(what) = to_do(&what) { t.pass.push(what) }
+                }
+                None if promises(&t.say) => t.pass.push(said.trim().to_string()),
+                None => {}
+            }
         }
         let mut all = self.talk.lock().unwrap_or_else(|e| e.into_inner());
         all.push((false, said.to_string()));
@@ -395,6 +439,30 @@ mod tests {
         let t = turn("I'm still working on the build.\n\n```pass\nhow far are you\n```", "how far are you", true);
         assert!(t.pass.is_empty() && t.say.starts_with("I'm still"), "{t:?}");
         assert_eq!(turn("Blue it is.\n```pass\nmake it blue\n```", "how is it going, and make it blue please", true).pass.len(), 1);
+    }
+
+    #[test]
+    fn what_he_promises_is_begun() {
+        // (what an AI really said on the phone, with no word to the one who works)
+        for say in ["About the Castro grandson, Raúl Castro's grandson — I'll see what's been reported on him and what his role in the talks is.", "Glad that's useful — give me a moment on the grandson, and I'll come back with what's been reported.",
+                    "It's being looked into right now — I'll get back to you with what's been reported on him.", "On it.", "Let me check that.", "I'm looking into it.", "Ich schaue mal nach."] {
+            assert!(promises(say), "{say}");
+            for reply in [say.to_string(), format!("{say}\n```none```")] {
+                let t = turn(&reply, "tell me more about that", false);
+                assert!(t.say == say && t.pass.is_empty() && undecided(&reply, &t, "tell me more about that", false), "{t:?}");
+            }
+        }
+        for say in ["I'm fine, thanks. And you?", "You're welcome.", "I'll be here if you need me.", "Seven times eight is fifty-six."] {
+            assert!(!promises(say), "{say}");
+            let r = format!("{say}\n```none```");
+            let t = turn(&r, "how are you", false);
+            assert!(t.pass.is_empty() && t.say == say && !undecided(&r, &t, "how are you", false), "{t:?}");
+        }
+        for no in ["-", "—", "", "- (only talk)", "No, that was only talk.", "None", "Nothing to do.", "It was only talk.", "Just talk: -"] { assert_eq!(to_do(no), None, "{no}"); }
+        for yes in ["Find out what Raúl Castro's grandson does.", "- Open the browser", "```pass\nOpen the notes\n```", "Note down the number."] { assert!(to_do(yes).is_some(), "{yes}"); }
+        let r = "I'll look it up.\n```pass\nfind it\n```";
+        assert!(!undecided(r, &turn(r, "find it", false), "find it", false));
+        assert!(!undecided("Nearly there.", &turn("Nearly there.", "how far are you?", true), "how far are you?", true));
     }
 
     #[test]

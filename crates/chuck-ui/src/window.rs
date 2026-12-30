@@ -449,6 +449,8 @@ struct State {
     read_ahead: usize,
     /// What he said last and nobody has heard yet: it may be the answer itself, which is read at the end.
     unread: Option<String>,
+    /// The AI can't be reached: since when, why, and whether the conversation has a line about it.
+    no_line: Option<(Instant, String, bool)>,
     /// What he found out on the way, longer than a word, and how much was done since: nobody has heard it.
     found: Option<(String, u32)>,
     /// He has said his first word to this job, on a call.
@@ -769,7 +771,12 @@ fn clear_live(st: &mut State) {
     st.writing = None;
 }
 
+/// So long it is down before that is worth a line.
+const LONG_DOWN: Duration = Duration::from_secs(60);
+
 fn on_event(st: &mut State, e: Event, shared: &Shared) {
+    // (something came: the line is there again)
+    if !matches!(e, Event::Notice { .. } | Event::Usage { .. } | Event::Health { .. }) { st.no_line = None }
     match e {
         Event::AgentStarted { id, role, name, model, task } => {
             st.names.insert(id, (name.clone(), role));
@@ -881,6 +888,19 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
             st.add(Entry::Did { tool, arg, ok, summary, out });
             st.unhold();
+        }
+        // (the line is down for a moment, and he sees to that himself: it stands beside the clock for as long, and nothing of
+        // it stays. Only when it takes long there is a line that says so, one)
+        Event::Notice { text, .. } if text.starts_with("Trying again (") || text.starts_with("The AI's service isn't answering") => {
+            let why = text.split_once(": ").map_or("", |x| x.1).split([',', ';']).next().unwrap_or("").split(". Trying").next().unwrap_or("").to_string();
+            let since = st.no_line.as_ref().map_or_else(Instant::now, |l| l.0);
+            if since.elapsed() > LONG_DOWN && !st.no_line.as_ref().is_some_and(|l| l.2) {
+                st.say("warn", format!("No connection to the AI for {} now: {why}. Chuck keeps trying, and goes on by himself", chuck_runtime::words::span(since.elapsed().as_secs())));
+                st.no_line = Some((since, why, true));
+            } else {
+                let told = st.no_line.as_ref().is_some_and(|l| l.2);
+                st.no_line = Some((since, why, told));
+            }
         }
         Event::Notice { id, text } => {
             let _ = id;
@@ -1554,6 +1574,11 @@ fn tick(shared: &Shared) {
             _ if doing == "acting" => "Working".into(),
             _ if doing == "thinking" && st.running.as_ref().is_some_and(|r| r.plans) => "Planning".into(),
             _ => capital(&doing),
+        };
+        let doing = match &st.no_line {
+            Some((_, why, _)) if ["address", "connect", "network", "unreachable"].iter().any(|w| why.contains(w)) => "No internet just now, trying again".into(),
+            Some(_) => "The AI isn't answering just now, trying again".into(),
+            None => doing,
         };
         let mut s = format!("{}:{:02}  {doing}", elapsed / 60, elapsed % 60);
         if cmds > 1 {
@@ -2433,7 +2458,7 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        trying: None, later: Vec::new(), putting_back: false, unread: None, found: None, begun_aloud: false, told: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
+        trying: None, later: Vec::new(), putting_back: false, unread: None, no_line: None, found: None, begun_aloud: false, told: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
     }));
     *slot.borrow_mut() = Some(shared.clone());
     // what a button in the conversation says for you ("/diff")

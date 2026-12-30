@@ -308,6 +308,48 @@ fn shifted_find(hay: &str, needle: &str, repl: &str) -> Option<(usize, usize, St
     Some((start, end, moved.join("\n")))
 }
 
+/// What each step to the right is made of: a tab, or so many spaces. (None: nothing in it stands to the right.)
+pub(crate) fn step_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<String> {
+    let (mut tabs, mut spaced, mut by) = (0, 0, 0usize);
+    for l in lines.filter(|l| !l.trim().is_empty()) {
+        let lead = &l[..l.len() - l.trim_start().len()];
+        if lead.starts_with('\t') {
+            tabs += 1;
+        } else if lead.len() > 1 {
+            spaced += 1;
+            let (mut a, mut b) = (by, lead.len());
+            while b > 0 { (a, b) = (b, a % b) }
+            by = a;
+        }
+    }
+    if tabs > spaced { Some("\t".into()) } else if by > 1 { Some(" ".repeat(by)) } else { None }
+}
+
+/// The same words, set in with other steps than the file has: with spaces where it has tabs (as every script of Godot does), or
+/// four where it has two. An AI can't see the difference. What takes its place is set in as the file is. Only where it fits in
+/// one place.
+fn stepped_find(text: &str, search: &str, repl: &str) -> Option<(usize, usize, String)> {
+    // (these very lines, however far they are set in, stand there once)
+    let (all, want): (Vec<&str>, Vec<&str>) = (text.lines().map(str::trim).collect(), search.trim_end().lines().map(str::trim).collect());
+    if want.is_empty() || all.windows(want.len()).filter(|w| **w == want[..]).count() != 1 { return None }
+    let theirs = step_of(search.lines().chain(repl.lines()))?;
+    let own = step_of(text.lines())?;
+    let fours = if theirs == "\t" { vec!["\t".to_string()] } else { [theirs.len(), 4, 2, 8].iter().filter(|n| theirs.len() % **n == 0).map(|n| " ".repeat(*n)).collect() };
+    let turned = |t: &str, from: &str| t.split('\n').map(|l| {
+        let (mut n, mut rest) = (0, l);
+        while let Some(r) = rest.strip_prefix(from) { (n, rest) = (n + 1, r) }
+        own.repeat(n) + rest
+    }).collect::<Vec<_>>().join("\n");
+    fours.iter().filter(|f| **f != own).find_map(|f| {
+        let (s, r) = (turned(search, f), turned(repl, f));
+        match text.matches(s.as_str()).count() {
+            1 => text.find(s.as_str()).map(|a| (a, a + s.len(), r)),
+            0 => loose_find(text, &s).map(|(a, b)| (a, b, r.clone())).or_else(|| shifted_find(text, &s, &r)),
+            _ => None,
+        }
+    })
+}
+
 /// Changing a Word, Excel or PowerPoint file in place; (the change, what
 /// came of it).
 pub fn edit_office(root: &Path, rel: &str, body: &str) -> Result<(Change, String), FsError> {
@@ -421,12 +463,12 @@ pub fn edit_file(root: &Path, rel: &str, body: &str) -> Result<Change, FsError> 
         match text.matches(search.as_str()).count() {
             1 => text = text.replacen(search.as_str(), repl, 1),
             0 => match loose_find(&text, search).map(|(a, b)| (a, b, repl.clone()))
-                .or_else(|| shifted_find(&text, search, repl))
+                .or_else(|| shifted_find(&text, search, repl)).or_else(|| stepped_find(&text, search, repl))
             {
                 Some((a, b, new)) => text = format!("{}{}{}", &text[..a], new, &text[b..]),
                 None => return Err(FsError::Refused(match nearest(&text, search) {
                     Some(near) => format!("block {n}: SEARCH text not found in {rel}. The file has, {near}\n\
-                        (quote those lines exactly, without line numbers)"),
+                        (quote those lines exactly, without line numbers{})", if text.lines().filter(|l| l.starts_with('\t')).count() > text.lines().filter(|l| l.starts_with("  ")).count() { "; it is set in with tabs" } else { "" }),
                     None => format!("block {n}: SEARCH text not found in {rel} — read the file and quote the current \
                         lines exactly"),
                 })),
@@ -768,6 +810,30 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn tabs_and_spaces_are_told_apart_for_the_ai() {
+        let d = std::env::temp_dir().join(format!("chuck-steps-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let try_it = |was: &str, old: &str, new: &str| {
+            std::fs::write(d.join("a.gd"), was).unwrap();
+            edit_file(&d, "a.gd", &format!("<<<<<<< SEARCH\n{old}\n=======\n{new}\n>>>>>>> REPLACE")).map(|_| std::fs::read_to_string(d.join("a.gd")).unwrap()).map_err(|e| e.to_string())
+        };
+        // a script of Godot's has tabs, and nothing else goes
+        let was = "extends Node2D\n\nfunc _process(delta):\n\tif Input.is_action_pressed(\"right\"):\n\t\tposition.x += 200 * delta\n\tqueue_redraw()\n\nfunc _ready():\n\tposition.x = 5\n";
+        assert_eq!(try_it(was, "    if Input.is_action_pressed(\"right\"):\n        position.x += 200 * delta", "    if Input.is_action_pressed(\"right\"):\n        position.x += 300 * delta\n        if position.x > 640:\n            position.x = 0").unwrap(),
+                   was.replace("200 * delta", "300 * delta\n\t\tif position.x > 640:\n\t\t\tposition.x = 0"));
+        // two for a step where there are four, and the other way round; and tabs where there are none
+        assert_eq!(try_it("a {\n    b {\n        c\n    }\n}\n", "  b {\n    c\n  }", "  b {\n    c\n    d\n  }").unwrap(), "a {\n    b {\n        c\n        d\n    }\n}\n");
+        assert_eq!(try_it("a {\n  b {\n    c\n  }\n}\n", "    b {\n        c\n    }", "    b {\n        d\n    }").unwrap(), "a {\n  b {\n    d\n  }\n}\n");
+        assert_eq!(try_it("def f():\n    if x:\n        return 1\n", "\tif x:\n\t\treturn 1", "\tif x:\n\t\treturn 2").unwrap(), "def f():\n    if x:\n        return 2\n");
+        // where it fits twice nobody guesses, and what isn't there isn't there
+        let twice = "def f():\n\tif a:\n\t\treturn 1\n\ndef g():\n\tif a:\n\t\treturn 1\n";
+        assert!(try_it(twice, "    if a:\n        return 1", "    if a:\n        return 2").is_err() && std::fs::read_to_string(d.join("a.gd")).unwrap() == twice);
+        let e = try_it(was, "func _process(delta):\n    if Input.is_action_pressed(\"left\"):", "x").unwrap_err();
+        assert!(e.contains("it is set in with tabs"), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

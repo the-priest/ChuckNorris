@@ -132,7 +132,7 @@ fn main() {
     let model = Arc::new(Scripted::new().respond(|r| {
         let last = r.messages.last().unwrap()["content"].as_str().unwrap_or("").to_string();
         assert!(r.messages[0]["content"].as_str().is_some_and(|s| s.contains("The other half of you has their computer")), "it became a job: {last}");
-        if last.ends_with("And the garden?") { "The garden is full of roses.".into() } else { LONG.to_string() }
+        if last.ends_with("And the garden?") { "The garden is full of roses.\n```none```".into() } else { format!("{LONG}\n```none```") }
     }));
     chuck_ui::run(chuck_ui::Options { model: Some(model), folder: Some(home.clone()), shot: Some((home.join("end.png"), 200_000)), width: 1200, height: 800, ..Default::default() });
     assert!(done.get(), "it closed by itself");

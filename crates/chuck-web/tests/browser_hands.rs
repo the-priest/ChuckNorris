@@ -175,6 +175,9 @@ fn a_page_of_today_is_worked_like_a_person_would() {
     assert!(r.steps[0].contains("\"Reject all\" to the question about cookies first"), "{all}");
     assert!(r.steps[1].contains("Coffee") && !r.steps[1].contains("c=all"), "{all}");
     // a game with no field: `type` and `press` reach it, and what came of it is said
+    // (four letters where five belong: Enter does nothing there, and pressing it again won't either)
+    let (r, all) = go(&mut s, &o, None, &["type cran", "press Enter", "press Backspace", "press Backspace", "press Backspace", "press Backspace"]);
+    assert!(r.steps[1].contains("it wasn't taken") && r.steps[1].contains("letter by letter") && !r.steps[2].contains("letter by letter"), "{all}");
     let (r, all) = go(&mut s, &o, None, &["type crane", "press Enter", "press slate Enter", "click Broken", "click Buy it"]);
     assert!(r.steps[0].contains("pressed key by key") && r.steps[1].contains("now there: \"Row 1: CRANE\"") && r.steps[2].contains("Row 2: SLATE"), "{all}");
     assert!(r.steps[3].contains("NOTHING on the page changed") || r.steps[3].contains("no words on the page changed"), "{all}");
@@ -317,4 +320,51 @@ fn a_click_that_got_lost_is_made_up_for_and_none_is_made_twice() {
         assert!(all.contains(&format!("opened {i}")) && !all.contains(&format!("opened {}", i + 1)), "{all}");
     }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The classic of games in the browser: a loop that waits for what only the next picture would bring. Seen as what it is, with
+/// the line, in seconds; and the page can be opened again when it is put right.
+#[test]
+fn a_page_that_froze_is_told_as_that() {
+    let dir = folder("froze");
+    let game = |body: &str| {
+        std::fs::write(dir.join("index.html"), "<!doctype html><title>Jumper</title><canvas id=c width=300 height=200></canvas><script src=game.js></script>").unwrap();
+        std::fs::write(dir.join("game.js"), format!("let y = 0, n = 0;\nfunction fall() {{\n  {body}\n}}\nfunction step() {{\n  n++;\n  if (n > 20) fall();\n  requestAnimationFrame(step);\n}}\nstep();\n")).unwrap();
+    };
+    game("while (y >= 0) { y = 1; }");
+    let Some((mut s, o, _)) = open(&dir) else { return };
+    let url = format!("file://{}", dir.join("index.html").display());
+    let t = std::time::Instant::now();
+    let (r, all) = go(&mut s, &o, Some(&url), &["wait 800", "press Right"]);
+    assert!(t.elapsed() < std::time::Duration::from_secs(40), "{:?}", t.elapsed());
+    assert!(r.errors.iter().any(|e| e.contains("frozen") && e.contains("fall (game.js:3), called by step (game.js:7)")), "{all}");
+    assert!(r.errors.len() == 1, "told once: {all}");
+    // again and again: given up, and not waited for each time anew
+    std::fs::write(dir.join("game.js"), "debugger;\nsetInterval(() => { for (;;) {} }, 200);\n").unwrap();
+    let t = std::time::Instant::now();
+    let (r, all) = go(&mut s, &o, Some(&url), &["wait 500", "press Right", "press Left", "look"]);
+    assert!(r.errors.iter().any(|e| e.contains("still frozen") && e.contains("game.js:2")) && t.elapsed() < std::time::Duration::from_secs(60), "{:?} {all}", t.elapsed());
+    // put right, it is opened like any other; and one that only takes a while isn't frozen
+    game("y = 1; const t = performance.now(); if (n == 25) while (performance.now() - t < 3000);");
+    let (r, all) = go(&mut s, &o, Some(&url), &["wait 700", "press Right"]);
+    assert!(r.errors.is_empty() && r.title == "Jumper" && all.contains("press Right: ok"), "{all}");
+}
+
+/// Chuck's browser lets a file load files, and the user's doesn't: a game that is made of modules works here and is an empty
+/// page after a double click. That is told; what works in both isn't.
+#[test]
+fn what_works_only_here_is_told() {
+    let dir = folder("double");
+    std::fs::write(dir.join("ball.js"), "export const x = 5;").unwrap();
+    std::fs::write(dir.join("main.js"), "import { x } from './ball.js'; document.title = 'up ' + x;").unwrap();
+    std::fs::write(dir.join("levels.json"), "[1, 2]").unwrap();
+    std::fs::write(dir.join("game.html"), "<!doctype html><canvas></canvas><script type=module src=main.js></script>").unwrap();
+    std::fs::write(dir.join("data.html"), "<!doctype html><script>fetch('levels.json').then(r => r.json()).then(l => { document.title = 'levels ' + l.length })</script>").unwrap();
+    std::fs::write(dir.join("plain.html"), "<!doctype html><title>plain</title><script>let a = 1;</script><script type=module>document.title = 'inline';</script>").unwrap();
+    let Some((mut s, o, _)) = open(&dir) else { return };
+    for (page, title, says) in [("game.html", "up 5", "main.js"), ("data.html", "levels 2", "levels.json"), ("plain.html", "inline", "")] {
+        let (r, all) = go(&mut s, &o, Some(&format!("file://{}", dir.join(page).display())), &["wait 300"]);
+        assert_eq!(r.title, title, "{all}");
+        assert!(r.errors.is_empty() && if says.is_empty() { r.warnings.is_empty() } else { all.contains("NOT when the user double-clicks") && r.warnings[0].contains(says) }, "{all}");
+    }
 }

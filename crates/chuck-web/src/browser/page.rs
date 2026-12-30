@@ -37,6 +37,8 @@ pub(crate) struct Frame {
     pub url: String,
 }
 
+const DEAD: &str = "The page is still frozen: put that loop right, then open the page again";
+
 /// A frame in a process of its own.
 struct Far {
     session: String,
@@ -67,6 +69,14 @@ pub(crate) struct Page {
     pub size: (u32, u32),
     /// A page crashed since the last look.
     crashed: bool,
+    /// Scripts that ran without an end and were stopped (told with the errors), and a tab where that didn't help.
+    pub stuck: Vec<String>,
+    dead: String,
+    /// The files of a page that is being worked on, by the numbers the browser has for them.
+    scripts: std::collections::HashMap<(String, String), String>,
+    /// Such a page is open; and it is held by us, to see where it is.
+    worked_on: bool,
+    held_still: bool,
     /// The numbers of the last list: up to which number, in which frame.
     numbers: Vec<(usize, Option<Frame>)>,
 }
@@ -101,7 +111,7 @@ impl Page {
         let judged = judge.net != Net::Any || judge.files.root.is_some();
         let mut p = Page { ws: Ws::connect(address, Duration::from_secs(10))?, next: 0, events: Vec::new(), judge, stop,
                            deadline: Instant::now() + Duration::from_secs(60), answer: (true, String::new()), held: 0, asked: Vec::new(), tabs: Vec::new(),
-                           at: 0, far: Vec::new(), judged, shown, agent: None, size, crashed: false, numbers: Vec::new() };
+                           at: 0, far: Vec::new(), judged, shown, agent: None, size, crashed: false, stuck: Vec::new(), dead: String::new(), scripts: Default::default(), worked_on: false, held_still: false, numbers: Vec::new() };
         // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright
         if let Ok(v) = p.call("Browser.getVersion", json!({}), SHORT) {
             if let Some(ua) = v.get("userAgent").and_then(Value::as_str).filter(|u| u.contains("Headless")) {
@@ -181,6 +191,13 @@ impl Page {
                 self.leave(&gone);
             }
             "Inspector.targetCrashed" => self.crashed = true,
+            // (a `debugger;` left in a script stops nobody here)
+            "Debugger.paused" if !self.held_still => self.tell(&from, "Debugger.resume", json!({}))?,
+            "Debugger.scriptParsed" => {
+                if !text(p, "/url").is_empty() {
+                    self.scripts.insert((from, text(p, "/scriptId").to_string()), text(p, "/url").to_string());
+                }
+            }
             m => {
                 if m == "Page.frameNavigated" && p.pointer("/frame/parentId").is_none() {
                     let id = text(p, "/frame/id").to_string();
@@ -270,6 +287,9 @@ impl Page {
     }
 
     fn call_at(&mut self, session: &str, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        if !session.is_empty() && session == self.dead {
+            return Err(DEAD.into());
+        }
         self.tell(session, method, params)?;
         let id = self.next;
         self.crashed = false;
@@ -293,10 +313,67 @@ impl Page {
                     }
                 }
                 Err(WsErr::Timeout) if Instant::now() < end => {}
-                Err(WsErr::Timeout) => return Err(format!("{method} timed out")),
+                Err(WsErr::Timeout) => return Err(self.unstick(session).unwrap_or_else(|| format!("{method} timed out"))),
                 Err(WsErr::Closed(e)) => return Err(e),
             }
         }
+    }
+
+    /// Nothing comes back from this tab. Is it a script that never ends (the classic: a `while` that waits for what only the
+    /// next picture would bring)? Then it is stopped, and told where it was. None: the page is there, only that took long.
+    fn unstick(&mut self, session: &str) -> Option<String> {
+        if session.is_empty() || !self.tabs.iter().any(|t| t.session == session) || stopped(&self.stop) {
+            return None;
+        }
+        self.tell(session, "Runtime.evaluate", json!({"expression": "1"})).ok()?;
+        let ping = self.next;
+        if self.answered(ping, Duration::from_millis(1500)) {
+            return None;
+        }
+        let from = self.events.len();
+        self.held_still = true;
+        self.tell(session, "Debugger.pause", json!({})).ok()?;
+        let end = Instant::now() + Duration::from_millis(1500);
+        let paused = |p: &Page| p.events[from.min(p.events.len())..].iter().find(|e| text(e, "/method") == "Debugger.paused" && text(e, "/sessionId") == session).cloned();
+        let mut at = None;
+        while at.is_none() && Instant::now() < end {
+            self.answered(0, Duration::from_millis(50));
+            at = paused(self);
+        }
+        self.tell(session, "Runtime.terminateExecution", json!({})).ok()?;
+        let over = self.next;
+        self.tell(session, "Debugger.resume", json!({})).ok()?;
+        let free = self.answered(over, Duration::from_secs(3));
+        self.held_still = false;
+        let place = at.as_ref().and_then(|e| e.pointer("/params/callFrames")).and_then(Value::as_array).map(|fs| fs.iter().filter_map(|f| self.scripts.get(&(session.to_string(), text(f, "/location/scriptId").to_string())).map(|u| (f, u))).take(3).map(|(f, url)| {
+            let file = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+            let line = f.pointer("/location/lineNumber").and_then(Value::as_u64).unwrap_or(0) + 1;
+            match text(f, "/functionName") { "" => format!("{file}:{line}"), n => format!("{n} ({file}:{line})") }
+        }).collect::<Vec<_>>().join(", called by ")).filter(|p| !p.is_empty()).map(|p| format!(" It was in {p}.")).unwrap_or_default();
+        // (stopped, it can begin again at the next tick: twice is enough)
+        if !free || !self.stuck.is_empty() {
+            self.dead = session.to_string();
+        }
+        let why = format!("the page was frozen: a script of its never came to an end (an endless loop), so nothing was drawn and no key or click arrived.{place} {}",
+                          if self.dead.is_empty() { "That script was stopped" } else { DEAD });
+        self.stuck.push(why.clone());
+        Some(why)
+    }
+
+    /// Was the call with this number answered within `d`? (Whatever it said.)
+    fn answered(&mut self, id: u64, d: Duration) -> bool {
+        let end = Instant::now() + d;
+        while Instant::now() < end {
+            match self.ws.recv(end) {
+                Ok(t) => {
+                    let Ok(msg) = serde_json::from_str::<Value>(&t) else { continue };
+                    if !matches!(self.handle(msg, Some(id)), Ok(None)) { return true }
+                }
+                Err(WsErr::Timeout) => {}
+                Err(WsErr::Closed(_)) => return false,
+            }
+        }
+        false
     }
 
     /// Collect events for a while (the page settling, timers firing).
@@ -387,8 +464,30 @@ impl Page {
         Ok(r)
     }
 
+    /// For as long as somebody looks (between two turns a page on the user's screen is left alone): should it freeze, the browser can say where.
+    pub fn watched(&mut self, on: bool) -> Result<(), String> {
+        let here = self.here();
+        if here.is_empty() || on && !self.worked_on || here == self.dead {
+            return Ok(());
+        }
+        self.scripts.clear();
+        if !on {
+            return self.tell(&here, "Debugger.disable", json!({}));
+        }
+        self.tell(&here, "Debugger.enable", json!({}))?;
+        self.tell(&here, "Debugger.setBreakpointsActive", json!({"active": false}))
+    }
+
     pub fn navigate(&mut self, url: &str) -> Result<(), String> {
         self.numbers.clear();
+        // (from a page that is frozen for good nothing leads on: a new tab in its place)
+        if !self.dead.is_empty() && self.dead == self.here() {
+            let old = self.tab_id();
+            self.new_tab("about:blank")?;
+            self.call("Target.closeTarget", json!({"targetId": old}), SHORT)?;
+        }
+        self.worked_on = super::local(url);
+        self.watched(self.worked_on)?;
         let r = self.call("Page.navigate", json!({"url": url}), Duration::from_secs(30))?;
         if let (Some(f), Some(t)) = (r.get("frameId").and_then(Value::as_str), self.tabs.get_mut(self.at)) {
             t.frame = f.to_string();
