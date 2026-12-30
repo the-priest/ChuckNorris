@@ -7,7 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// Of a version manager: before the system's own, as in a terminal.
-const FIRST: &[&str] = &[".volta/bin", ".local/share/fnm/aliases/default/bin", ".local/share/mise/shims", ".asdf/shims", ".pyenv/shims", ".rbenv/shims",
+const FIRST: &[&str] = &[#[cfg(target_os = "macos")] "/opt/homebrew/bin", #[cfg(target_os = "macos")] "/opt/homebrew/sbin", ".volta/bin", ".local/share/fnm/aliases/default/bin", ".local/share/mise/shims", ".asdf/shims", ".pyenv/shims", ".rbenv/shims",
     ".sdkman/candidates/java/current/bin"];
 /// The rest: behind the system's own.
 const LAST: &[&str] = &[".local/bin", "bin", ".cargo/bin", "go/bin", ".bun/bin", ".deno/bin", ".npm-global/bin", ".local/share/pnpm", ".yarn/bin",

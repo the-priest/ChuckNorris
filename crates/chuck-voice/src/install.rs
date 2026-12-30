@@ -84,7 +84,7 @@ fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -
     // (one that was cut short as it was made may be there without a pip, or with half of one)
     if !py.exists() || !pip() {
         say("creating the voice's own Python environment");
-        let base = which("python3").ok_or_else(|| format!("python3 is missing: {}", chuck_tools::packages::how("python3")))?;
+        let base = python(say)?;
         let o = helper(base).args(["-m", "venv", "--clear"]).arg(venv).output()
             .map_err(|e| e.to_string())?;
         if !o.status.success() {
@@ -107,6 +107,42 @@ fn make_venv(venv: &Path, packages: &[&str], module: &str, say: &dyn Fn(&str)) -
         }
     }
     if imports() { Ok(()) } else { Err(format!("{module} was installed but doesn't load")) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn python(_: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    which("python3").ok_or_else(|| format!("python3 is missing: {}", chuck_tools::packages::how("python3")))
+}
+
+/// A Python that the voice's packages are made for. A Mac has none of its own (`/usr/bin/python3` only opens a window that
+/// offers Apple's tools for programmers, and those have an old one): then Chuck gets himself one, which nobody else sees.
+#[cfg(target_os = "macos")]
+fn python(say: &dyn Fn(&str)) -> Result<PathBuf, String> {
+    let own = data_dir().join("python");
+    let fits = |p: &Path| helper(p).args(["-c", "import sys, venv, ensurepip; sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 13))"]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let there = |n: &str| std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| d != Path::new("/usr/bin")).map(|d| d.join(n)).find(|p| p.is_file());
+    for p in ["python3.13", "python3.12", "python3.11", "python3"].iter().filter_map(|n| there(n)).chain([own.join("bin/python3")]).filter(|p| p.is_file()) {
+        if fits(&p) { return Ok(p) }
+    }
+    say("getting a Python for the voice (about 20 MB)");
+    let _ = std::fs::create_dir_all(data_dir());
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+    let tar = data_dir().join("uv.tar.gz");
+    download(&format!("https://github.com/astral-sh/uv/releases/latest/download/uv-{arch}-apple-darwin.tar.gz"), &tar, "uv, which gets the Python", say, &|| false)?;
+    let dir = data_dir().join("uv");
+    let _ = std::fs::create_dir_all(&dir);
+    let ok = helper("/usr/bin/tar").args(["-xzf"]).arg(&tar).args(["--strip-components", "1", "-C"]).arg(&dir).status().is_ok_and(|s| s.success());
+    let _ = std::fs::remove_file(&tar);
+    if !ok { return Err("what gets the Python couldn't be unpacked".into()) }
+    let _ = std::fs::remove_dir_all(&own);
+    let all = data_dir().join("pythons");
+    let o = helper(dir.join("uv")).args(["python", "install", "3.12", "--no-bin", "--install-dir"]).arg(&all).env("UV_PYTHON_PREFERENCE", "only-managed").output().map_err(|e| e.to_string())?;
+    let new = std::fs::read_dir(&all).into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.join("bin/python3").is_file() && !p.is_symlink());
+    let Some(new) = new else { return Err(format!("no Python came for the voice: {}", tail(&o.stderr, &o.stdout, 200))) };
+    std::fs::rename(&new, &own).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&all);
+    let _ = std::fs::remove_dir_all(&dir);
+    if fits(&own.join("bin/python3")) { Ok(own.join("bin/python3")) } else { Err("the Python that came doesn't start on this Mac".into()) }
 }
 
 fn tail(err: &[u8], out: &[u8], n: usize) -> String {

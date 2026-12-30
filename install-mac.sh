@@ -49,7 +49,11 @@ case ":$PATH:" in
     grep -qxF "$line" "$HOME/.zprofile" 2>/dev/null || printf '\n%s\n' "$line" >> "$HOME/.zprofile"
     echo "  (for the command chuck, open a new Terminal window)" ;;
 esac
-git --version >/dev/null 2>&1 || echo "  He wants git: xcode-select --install"
+# (git and the like come with Apple's tools for programmers. Without them each of those words opens a window of Apple's)
+if ! xcode-select -p >/dev/null 2>&1 && ! [ -x /opt/homebrew/bin/git ] && ! [ -x /usr/local/bin/git ]; then
+  echo "  He wants git, to be able to take things back. Apple brings it: press Install in the window that opens now."
+  xcode-select --install >/dev/null 2>&1 || true
+fi
 if [ -n "$app" ]; then
   echo "  He is in your Applications. The first time he looks at your screen or uses the mouse, macOS asks you to allow it."
   [ "${CHUCK_START:-1}" = 0 ] || open "$app"
