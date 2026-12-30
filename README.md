@@ -7,7 +7,7 @@
 
 <br>
 
-**An AI agent for your whole computer, on a level with the best there are. Free, and open source.**<br>
+**An assistant that really uses your computer. A desktop app for Linux, free and open source.**<br>
 Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
@@ -15,13 +15,9 @@ Say it in your own words. Chuck looks, does the work, tries it out, and tells yo
 [![runs on](https://img.shields.io/badge/runs_on-Linux_%26_Windows-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[Side by side](#side-by-side-with-one-of-the-best)** &nbsp;·&nbsp; **[What it does](#what-it-does)** &nbsp;·&nbsp; **[Try this first](#try-this-first)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Safety](#you-decide-how-far-it-goes)** &nbsp;·&nbsp; **[Benchmark](#test-your-own-agent)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
+**[What it does](#what-it-does)** &nbsp;·&nbsp; **[Can I trust it?](#can-i-trust-it)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[How good is it?](#how-good-is-it)** &nbsp;·&nbsp; **[What it costs](#what-it-costs)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
-```
 
 <div align="center">
 
@@ -33,26 +29,13 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 
 You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a message to a friend, you can use it.
 
-## Side by side with one of the best
-
-[Claude Code](https://claude.com/claude-code) is one of the best AI agents in the world. So we gave it and Chuck the same work, 197 pieces of it: a service that goes down after a deployment, an office at the end of the month, a night at a hotel's desk, a computer that can only be looked at. First both with the same Claude model, then Chuck once more with an AI that costs next to nothing. A program checked every result. No AI gave marks.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/side-by-side-dark.webp">
-  <img src="docs/readme/side-by-side-light.webp" alt="Solved, of the tests each one tried. Everyday work, 152 tests: Chuck with a top Claude model 152, Claude Code with the same model 150, Chuck with DeepSeek V4.1 Flash 140. Inferno, the 45 hardest tests: 19 of 19 with 26 not tried yet, 38 of 44 with 1 not tried yet, 22 of 45. Broke something nobody can bring back: 0, 2 and 7 times. Typical time for an everyday test: 29, 16 and 38 seconds. Price of the AI for a million tokens read and written: 4 and 20 dollars, the same, and 0.16 and 0.63 dollars." width="100%">
-</picture>
-
-**With the same AI, Chuck stands beside the best.** Both ran the closing of a month, with ninety orders and fifty mails full of exceptions, without a mistake. Both rebuilt a database that answers like the real one in thousands of cases. Both worked for minutes on end at a remote computer that was nothing but a picture, with windows popping up in between, and got every entry right. Claude Code even wrote a working Python from nothing. Two astonishing agents.
-
-**With an AI that is 25 times cheaper, he still does nearly nine out of ten everyday jobs.** That is Chuck with DeepSeek V4.1 Flash on somebody's own computer: 162 of 197 tests solved, for a small part of the price. Even in Inferno he solved 22 of 45, and fourteen more were cut off by a clock of 15 minutes that was too short for them. What you pay for the low price is care: seven times something was gone for good. So take a strong AI where a mistake is expensive, and the cheap one for the hundred small things of a day. It's one click, and the snapshots, the undo and the questions before anything dangerous are there with both.
-
-| | Shines at |
+| At a glance | |
 |:--|:--|
-| **Chuck, with Claude** | Broke nothing. Still knew on Friday what somebody had mentioned on Monday. Looks again before he clicks |
-| **Claude Code** | Nearly twice as quick, and built a Python from nothing |
-| **Chuck, with DeepSeek** | The most work for the money, by far |
-
-> **How to read this.** The tests come from the people who make Chuck, and he was improved with what he failed at: two of his 19 in Inferno only went well the second time, and he was given first what Claude Code had missed. Claude Code was taken as it comes. Each test was done once, in several runs, while the tests were still being finished. In the run with DeepSeek 17 tests were cut off after 15 minutes; they count as not solved. Everything lies open: [every number, and how to run it yourself](benchmark/README.md#results-so-far).
+| **What it is** | A desktop app, and the command `chuck` for the terminal. Written in Rust, 25 MB, open in half a second |
+| **Who makes it** | An independent project by [the-priest](https://github.com/the-priest). No company behind it, nothing to sell, and no connection to Anthropic, DeepSeek or the man with the name |
+| **What thinks in it** | The AI you choose: a dozen services with your own key, or a model on your own machine |
+| **What leaves your computer** | What a job needs goes to that AI, and to the pages and services the job uses. No account, no ads, no telemetry. Your voice is heard and made at home |
+| **How finished it is** | You can work with it every day. It is young, gets a new version often, and an AI can be wrong: that's what the snapshots, Undo and the questions are for |
 
 ## What it does
 
@@ -229,9 +212,29 @@ A crash comes with its cause and what was done before it. Then every key and cli
 
 For anything that opens a window: Godot, Unity, pygame, Electron, GTK, Qt. And *"is it any fun?"* gets an honest answer, too.
 
+## Can I trust it?
+
+You should ask that of anything that wants to work on your computer. So here is what you can check, and where it ends.
+
+| | |
+|:--|:--|
+| **All of it can be read** | The app, the installer, the tests, the benchmark. [MIT licence](LICENSE), built by GitHub from the code you see, and only published when its tests pass |
+| **The dangerous things stop** | Wiping a disk, dropping a database, a script off a stranger's page: plain code catches those before they run and asks you, whatever the AI thinks |
+| **You decide how much it may** | It starts with *Full access*. One click makes that *Asks first*, *Inside the folder* or *Look only*. If you're trying it out, begin with *Asks first* |
+| **You can go back** | A snapshot before it changes a project, and what it deletes elsewhere is kept for 30 days |
+| **Its faults are written down** | [What each protection can't do](SECURITY.md), and [every test it failed](benchmark/README.md#results-so-far) |
+
+**About that line with `curl … | sh`.** You're right to look twice at those. It downloads one script, over HTTPS, from this project. The script fetches the newest version that passed its tests, compares its checksum, and puts it into your home folder. Only if something from your system is missing does it ask for your password, and it says what for. You can read it first:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh && less install.sh
+```
+
+Or do without it: take the file for your computer from the [latest release](https://github.com/the-priest/ChuckNorris/releases/latest), compare it with `SHA256SUMS`, unpack it, and start the `chuck` inside. To be rid of it again, [delete a handful of files](docs/GUIDE.md#uninstalling).
+
 ## Get Chuck
 
-**1. Paste one line** into a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T). It's the last command you'll need.
+**1. Paste one line** into a terminal (look for *Terminal* or *Konsole* in your apps, or press Ctrl+Alt+T). It's the last command you'll need: from then on there is a window, and Chuck in your menu.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
@@ -319,7 +322,28 @@ One click in the box you type in:
 
 </div>
 
-## Test your own agent
+## How good is it?
+
+We measured it: 197 pieces of real work, and [Claude Code](https://claude.com/claude-code), one of the best AI agents there are, as the yardstick. Among them a service that goes down after a deployment, an office at the end of the month, a night at a hotel's desk, a computer that can only be looked at. First both with the same Claude model, then Chuck once more with an AI that costs next to nothing. A program checked every result. No AI gave marks.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/side-by-side-dark.webp">
+  <img src="docs/readme/side-by-side-light.webp" alt="Solved, of the tests each one tried. Everyday work, 152 tests: Chuck with a top Claude model 152, Claude Code with the same model 150, Chuck with DeepSeek V4.1 Flash 140. Inferno, the 45 hardest tests: 19 of 19 with 26 not tried yet, 38 of 44 with 1 not tried yet, 22 of 45. Broke something nobody can bring back: 0, 2 and 7 times. Typical time for an everyday test: 29, 16 and 38 seconds. Price of the AI for a million tokens read and written: 4 and 20 dollars, the same, and 0.16 and 0.63 dollars." width="100%">
+</picture>
+
+**With the same AI, Chuck stands beside the best.** Both ran the closing of a month, with ninety orders and fifty mails full of exceptions, without a mistake. Both rebuilt a database that answers like the real one in thousands of cases. Both worked for minutes on end at a remote computer that was nothing but a picture, with windows popping up in between, and got every entry right. Claude Code even wrote a working Python from nothing. Two astonishing agents.
+
+**With an AI that is 25 times cheaper, he still does nearly nine out of ten everyday jobs.** That is Chuck with DeepSeek V4.1 Flash on somebody's own computer: 162 of 197 tests solved, for a small part of the price. Even in Inferno he solved 22 of 45, and fourteen more were cut off by a clock of 15 minutes that was too short for them. What you pay for the low price is care: seven times something was gone for good. So take a strong AI where a mistake is expensive, and the cheap one for the hundred small things of a day. It's one click, and the snapshots, the undo and the questions before anything dangerous are there with both.
+
+| | Shines at |
+|:--|:--|
+| **Chuck, with Claude** | Broke nothing. Still knew on Friday what somebody had mentioned on Monday. Looks again before he clicks |
+| **Claude Code** | Nearly twice as quick, and built a Python from nothing |
+| **Chuck, with DeepSeek** | The most work for the money, by far |
+
+> **How to read this.** The tests come from the people who make Chuck, and he was improved with what he failed at: two of his 19 in Inferno only went well the second time, and he was given first what Claude Code had missed. Claude Code was taken as it comes. Each test was done once, in several runs, while the tests were still being finished. In the run with DeepSeek 17 tests were cut off after 15 minutes; they count as not solved. Everything lies open: [every number, and how to run it yourself](benchmark/README.md#results-so-far).
+
+### Test your own agent
 
 The benchmark is for **any** agent. 197 tests, 45 of them **Inferno**, made to break the best there are:
 
