@@ -144,6 +144,8 @@ pub struct Open {
     title: String,
     /// Where it is.
     pub(crate) url: String,
+    /// Something was changed a moment ago: a development server has to notice that first.
+    pub(crate) changed: bool,
 }
 
 /// What these lines do on a page, for the user: "filled in 5 fields, clicked 3 times".
@@ -247,7 +249,17 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
             browser::browse(&target, &lines, &o)
         }
     } else {
-        work(open.at(own), &target, &lines, &o, asked)
+        // (an edit and a look in one go: opened within a millisecond it is still the old page, that the server had ready. It has
+        // to see the change, and some begin anew for it and are gone for a moment)
+        let fresh = std::mem::take(&mut open.changed) && own && target.starts_with("http");
+        let rest = |ms: u64| (0..ms / 50).for_each(|_| if !ctx.stop.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(50)) });
+        if fresh { rest(900) }
+        let mut r = work(open.at(own), &target, &lines, &o, asked);
+        while fresh && t0.elapsed() < Duration::from_secs(8) && !ctx.stop.load(Ordering::Relaxed) && r.as_ref().is_err_and(|e| e.contains("ERR_CONNECTION_REFUSED") || e.contains("ERR_EMPTY_RESPONSE")) {
+            rest(500);
+            r = work(open.at(own), &target, &lines, &o, asked);
+        }
+        r
     };
     k.syscall(id, "browse", &named, t0.elapsed().as_secs_f64() * 1000.0, 0, false);
     let r = match r {

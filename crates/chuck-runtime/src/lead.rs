@@ -1540,7 +1540,10 @@ impl<'a> LeadRun<'a> {
                 let mut now = |call: &LeadCall, so_far: &mut StepResult| {
                     if call.tag == "browse" {
                         return match exec.page_leaving(call.arg.trim(), &call.body, &self.held.web.url.clone(), so_far) {
-                            Ok(()) => self.browse(call),
+                            Ok(()) => {
+                                self.held.web.changed = so_far.mutated;
+                                self.browse(call)
+                            }
                             Err(e) => e,
                         };
                     }
