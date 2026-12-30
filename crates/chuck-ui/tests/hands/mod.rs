@@ -239,6 +239,10 @@ pub fn complaints(now: &Arc<Mutex<String>>) -> Arc<Mutex<Vec<String>>> {
     glib::log_set_writer_func(move |level, fields| {
         if matches!(level, glib::LogLevel::Critical | glib::LogLevel::Warning | glib::LogLevel::Error) {
             let said = fields.iter().find(|f| f.key() == "MESSAGE").and_then(|f| f.value_str()).unwrap_or("").to_string();
+            // (GTK's own, about how it gets its pictures onto a Mac's screen: nothing of it is the window's doing)
+            if cfg!(target_os = "macos") && ["gdk_frame_timings_presented", "gdk_macos_monitor", "GDK_IS_MACOS_"].iter().any(|t| said.contains(t)) {
+                return glib::LogWriterOutput::Handled;
+            }
             // (about the machine the test runs on, not about the window)
             if std::env::var_os("CHUCK_MONKEY_TRAP").is_some_and(|t| said.contains(&*t.to_string_lossy())) {
                 std::process::abort(); // (for a debugger to look from here)
