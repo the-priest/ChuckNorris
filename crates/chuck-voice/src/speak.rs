@@ -98,6 +98,7 @@ fn spawn(argv: &[String], stdin: Stdio, stdout: Stdio) -> std::io::Result<(Child
     unsafe {
         c.pre_exec(|| {
             libc::setsid();
+            #[cfg(target_os = "linux")]
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });
@@ -132,6 +133,7 @@ impl Lasting {
             unsafe {
                 c.pre_exec(|| {
                     libc::setsid();
+                    #[cfg(target_os = "linux")]
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                     Ok(())
                 });

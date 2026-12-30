@@ -135,7 +135,7 @@ impl Way {
             (msg.msg_iov, msg.msg_iovlen) = (&mut iov, 1);
             msg.msg_control = room.as_mut_ptr().cast();
             msg.msg_controllen = std::mem::size_of_val(&room) as _;
-            let n = libc::recvmsg(self.s.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC);
+            let n = libc::recvmsg(self.s.as_raw_fd(), &mut msg, super::lane::CLOEXEC);
             if n >= 0 {
                 let mut c = libc::CMSG_FIRSTHDR(&msg);
                 while !c.is_null() {

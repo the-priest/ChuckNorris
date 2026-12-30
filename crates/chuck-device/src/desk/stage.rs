@@ -168,7 +168,7 @@ fn start(program: &str, args: &[String], ticket: &Path) -> Result<(Child, String
     let fd = line.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
     if let Some(fd) = fd { c.env("WAYLAND_SOCKET", fd.to_string()); }
     // SAFETY: calls that are safe after a fork: it ends when we do, however that comes, and its line stays open.
-    unsafe { c.pre_exec(move || { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM); if let Some(fd) = fd { libc::fcntl(fd, libc::F_SETFD, 0); } Ok(()) }) };
+    unsafe { c.pre_exec(move || { #[cfg(target_os = "linux")] libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM); if let Some(fd) = fd { libc::fcntl(fd, libc::F_SETFD, 0); } Ok(()) }) };
     let mut child = Kill(Some(spawn(c).map_err(|e| format!("{program}: {e}"))?));
     drop(line);
     let mut out = child.0.as_mut().and_then(|c| c.stdout.take()).ok_or("no output")?;

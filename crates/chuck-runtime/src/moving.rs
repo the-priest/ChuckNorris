@@ -207,6 +207,12 @@ fn secs(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
 }
 
+#[cfg(target_os = "macos")]
+fn machine() -> String {
+    Some(chuck_mac::hostname()).filter(|h| !h.is_empty()).unwrap_or_else(|| "a computer".into())
+}
+
+#[cfg(not(target_os = "macos"))]
 fn machine() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "a computer".into())
 }

@@ -284,6 +284,7 @@ impl Client {
             unsafe {
                 c.pre_exec(|| {
                     libc::setsid();
+                    #[cfg(target_os = "linux")]
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                     Ok(())
                 });

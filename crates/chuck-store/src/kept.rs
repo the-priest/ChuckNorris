@@ -141,6 +141,22 @@ fn worthless(p: &Path) -> bool {
 }
 
 /// Everything in `args` with these options, into the folder `to`. -> done, whole
+#[cfg(target_os = "macos")]
+fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
+    // (`-c` lets both share what is in them; where that can't be, it copies)
+    if how != ["-a"] {
+        return false;
+    }
+    let ok = Command::new("/bin/cp").args(["-ac", "--"]).arg(from).arg(to.join(from.file_name().unwrap_or_default())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .status().is_ok_and(|s| s.success());
+    if !ok {
+        gone(&to.join(from.file_name().unwrap_or_default()));
+    }
+    ok
+}
+
+/// Everything in `args` with these options, into the folder `to`. -> done, whole
+#[cfg(not(target_os = "macos"))]
 fn cp(how: &[&str], from: &Path, to: &Path) -> bool {
     let ok = Command::new("cp").args(how).arg("-t").arg(to).arg("--").arg(from).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .status().is_ok_and(|s| s.success());
@@ -165,7 +181,11 @@ fn gone(p: &Path) {
 /// A small file copied without another program, if there is nothing about it that needs one.
 fn small(p: &Path, m: &std::fs::Metadata, to: &Path) -> std::io::Result<()> {
     let name = std::ffi::CString::new(p.as_os_str().as_bytes())?;
-    if unsafe { libc::llistxattr(name.as_ptr(), std::ptr::null_mut(), 0) } > 0 {
+    #[cfg(target_os = "macos")]
+    let more = unsafe { libc::listxattr(name.as_ptr(), std::ptr::null_mut(), 0, libc::XATTR_NOFOLLOW) };
+    #[cfg(not(target_os = "macos"))]
+    let more = unsafe { libc::llistxattr(name.as_ptr(), std::ptr::null_mut(), 0) };
+    if more > 0 {
         return Err(std::io::ErrorKind::Unsupported.into());
     }
     std::fs::copy(p, to)?;
@@ -393,6 +413,16 @@ fn read(dir: &Path) -> Option<Kept> {
 }
 
 /// The folders of what was done, newest first; what a Chuck that was killed left is settled first.
+#[cfg(not(target_os = "macos"))]
+fn running(p: u32) -> bool {
+    Path::new(&format!("/proc/{p}")).exists()
+}
+
+#[cfg(target_os = "macos")]
+fn running(p: u32) -> bool {
+    chuck_mac::alive(p as i32)
+}
+
 fn entries() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(base()).into_iter().flatten().flatten().map(|e| e.path())
         .filter(|p| p.file_name().and_then(OsStr::to_str).is_some_and(|n| n.as_bytes().first().is_some_and(u8::is_ascii_digit))).collect();
@@ -404,7 +434,7 @@ fn entries() -> Vec<PathBuf> {
     });
     v.retain(|d| {
         let by = d.file_name().and_then(OsStr::to_str).and_then(|n| n.split('-').nth(1)?.parse::<u32>().ok());
-        d.join("by").exists() || by.is_some_and(|p| p != std::process::id() && !Path::new(&format!("/proc/{p}")).exists()) && settled(d, never(), true).is_some()
+        d.join("by").exists() || by.is_some_and(|p| p != std::process::id() && !running(p)) && settled(d, never(), true).is_some()
     });
     v
 }

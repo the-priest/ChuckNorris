@@ -202,6 +202,7 @@ pub fn home_view(root: &std::path::Path) -> String {
 }
 
 /// The user's name by their number (started by a service, `USER` isn't set).
+#[cfg(not(target_os = "macos"))]
 fn who() -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let uid = std::fs::metadata("/proc/self").ok()?.uid().to_string();
@@ -209,7 +210,21 @@ fn who() -> Option<String> {
         .find(|f| f.get(2) == Some(&uid.as_str())).map(|f| f[0].to_string())
 }
 
+/// The same of a Mac.
+#[cfg(target_os = "macos")]
+pub fn machine() -> String {
+    let has = |b: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(b).is_file()));
+    let here: Vec<&str> = ["brew", "python3", "node", "npm", "git", "gh", "docker", "podman", "clang", "cargo", "go", "java", "php", "sqlite3", "ffmpeg", "magick", "yt-dlp",
+        "pandoc", "jq", "rg", "nmap", "adb", "code"].into_iter().filter(|b| has(b)).collect();
+    format!("THIS COMPUTER: a MAC, macOS {}, {}. It is NOT Linux: its commands are BSD's (`sed -i ''`, `stat -f`, `date -v`, no `ls --color`, `grep -P`, `timeout` or `/proc`), \
+             bash is 3.2 (no `declare -A`, `mapfile` or `${{x,,}}`), services are `launchctl`'s, files and pages open with `open`, the clipboard is `pbcopy`/`pbpaste`. Commands run with no sandbox. \
+             Nothing can be run as root from here: when `sudo` is needed, give the user the command for their Terminal. Installed: {}; user {}, home {}.",
+            chuck_mac::version(), std::env::consts::ARCH, if here.is_empty() { "none of the usual tools".into() } else { here.join(", ") },
+            std::env::var("USER").unwrap_or_else(|_| "(unknown)".into()), chuck_sandbox::jail::home().display())
+}
+
 /// The computer in a line or two, so commands fit it the first time.
+#[cfg(not(target_os = "macos"))]
 pub fn machine() -> String {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let os = read("/etc/os-release");

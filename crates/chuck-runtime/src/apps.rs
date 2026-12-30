@@ -231,6 +231,14 @@ const OPEN: &str = r#"__open() {
 "#;
 
 /// Open an address in the user's browser. -> whether there is a screen and a browser to do it
+#[cfg(target_os = "macos")]
+pub fn browse(url: &str) -> bool {
+    // (over SSH nobody sits in front of that screen)
+    std::env::var_os("SSH_CONNECTION").is_none() && std::process::Command::new("/usr/bin/open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// Open an address in the user's browser. -> whether there is a screen and a browser to do it
+#[cfg(not(target_os = "macos"))]
 pub fn browse(url: &str) -> bool {
     if ["DISPLAY", "WAYLAND_DISPLAY"].iter().all(|v| std::env::var_os(v).is_none_or(|v| v.is_empty())) {
         return false;

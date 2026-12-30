@@ -49,6 +49,7 @@ fn helper(program: impl AsRef<std::ffi::OsStr>) -> Command {
     c.stdin(Stdio::null());
     unsafe {
         c.pre_exec(|| {
+            #[cfg(target_os = "linux")]
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });

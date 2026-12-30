@@ -83,15 +83,29 @@ pub fn folder(kind: &str) -> Result<PathBuf, String> {
     Ok(d)
 }
 
+#[cfg(not(target_os = "macos"))]
+fn running(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(target_os = "macos")]
+fn running(pid: u32) -> bool {
+    chuck_mac::alive(pid as i32)
+}
+
 /// Folders of Chucks that are gone. (Only this user's, and only after a day:
 /// a Chuck in a container has a number that says nothing out here.)
 fn sweep(all: &Path) {
+    #[cfg(not(target_os = "macos"))]
     let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return };
+    // SAFETY: asks who this program runs as
+    #[cfg(target_os = "macos")]
+    let me = unsafe { libc::geteuid() };
     for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(pid) = name.strip_prefix(BEFORE).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok()) else { continue };
         let old = e.path().symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == me && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(86_400)));
-        if old && !Path::new(&format!("/proc/{pid}")).exists() {
+        if old && !running(pid) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }

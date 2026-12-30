@@ -9,6 +9,12 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// What comes along in a message isn't handed on to programs we start.
+#[cfg(target_os = "linux")]
+pub(super) const CLOEXEC: i32 = libc::MSG_CMSG_CLOEXEC;
+#[cfg(not(target_os = "linux"))]
+pub(super) const CLOEXEC: i32 = 0;
+
 const DISPLAY: u32 = 1;
 /// So long without a word, and the desktop isn't showing the window.
 const QUIET: Duration = Duration::from_millis(60);
@@ -83,7 +89,7 @@ impl Way {
             (msg.msg_iov, msg.msg_iovlen) = (&mut iov, 1);
             msg.msg_control = room.as_mut_ptr().cast();
             msg.msg_controllen = std::mem::size_of_val(&room) as _;
-            let n = libc::recvmsg(from, &mut msg, libc::MSG_CMSG_CLOEXEC);
+            let n = libc::recvmsg(from, &mut msg, CLOEXEC);
             if n < 0 {
                 return std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted;
             }

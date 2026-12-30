@@ -250,8 +250,13 @@ impl Bus {
             let s = if let Some(p) = part("path=") {
                 UnixStream::connect(p)
             } else if let Some(p) = part("abstract=") {
+                #[cfg(target_os = "linux")]
                 use std::os::linux::net::SocketAddrExt;
-                std::os::unix::net::SocketAddr::from_abstract_name(p).and_then(|a| UnixStream::connect_addr(&a))
+                #[cfg(target_os = "linux")]
+                let s = std::os::unix::net::SocketAddr::from_abstract_name(p).and_then(|a| UnixStream::connect_addr(&a));
+                #[cfg(not(target_os = "linux"))]
+                let s = { let _ = p; Err(std::io::ErrorKind::Unsupported.into()) };
+                s
             } else {
                 continue;
             };

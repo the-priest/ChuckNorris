@@ -69,9 +69,9 @@ impl<'a> RunOpts<'a> {
 fn terminal(c: &mut Command) -> Option<std::fs::File> {
     use std::os::fd::{FromRawFd, OwnedFd};
     let (mut ours, mut theirs) = (0, 0);
-    let size = libc::winsize { ws_row: crate::vt::ROWS as u16, ws_col: crate::vt::COLS as u16, ws_xpixel: 0, ws_ypixel: 0 };
+    let mut size = libc::winsize { ws_row: crate::vt::ROWS as u16, ws_col: crate::vt::COLS as u16, ws_xpixel: 0, ws_ypixel: 0 };
     let (ours, theirs) = unsafe {
-        if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size) != 0 {
+        if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) != 0 {
             return None;
         }
         libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
@@ -207,10 +207,11 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
             // a password prompt (sudo's, ssh's) fails at once instead of waiting on the user's terminal
             libc::setsid();
             if own_tty {
-                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
             } else if let Some(fd) = beside_fd {
-                libc::ioctl(fd, libc::TIOCSCTTY, 0);
+                libc::ioctl(fd, libc::TIOCSCTTY as _, 0);
             }
+            #[cfg(target_os = "linux")]
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });
@@ -475,9 +476,13 @@ impl Capped {
 }
 
 /// When a process began, in ticks since the computer did. (None: there is none with that number.)
+#[cfg(not(target_os = "macos"))]
 fn began(pid: i32) -> Option<u64> {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(19)?.parse().ok()
 }
+
+#[cfg(target_os = "macos")]
+use chuck_mac::began;
 
 /// A process group this program made. Its number is only its own as long as it is there: once all of it has ended, the
 /// system hands the number to some other program, and a signal meant for this one would end that.
@@ -593,6 +598,7 @@ pub fn session_pids() -> Vec<i32> {
 /// Processes whose environment holds exactly `kv` ("NAME=value"), never
 /// Chuck itself: what a program started, wherever it went (its own
 /// process group, a new session) still carries what it was given.
+#[cfg(not(target_os = "macos"))]
 pub fn pids_with_env(kv: &str) -> Vec<i32> {
     let me = std::process::id() as i32;
     let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
@@ -601,6 +607,13 @@ pub fn pids_with_env(kv: &str) -> Vec<i32> {
         .filter(|pid| std::fs::read(format!("/proc/{pid}/environ"))
             .is_ok_and(|env| env.split(|b| *b == 0).any(|x| x == kv.as_bytes())))
         .collect()
+}
+
+#[cfg(target_os = "macos")]
+pub fn pids_with_env(kv: &str) -> Vec<i32> {
+    let me = std::process::id() as i32;
+    chuck_mac::pids().into_iter().filter(|&pid| pid != me)
+        .filter(|&pid| chuck_mac::environ(pid).is_some_and(|env| env.split(|b| *b == 0).any(|x| x == kv.as_bytes()))).collect()
 }
 
 /// KILL every process whose environment holds `kv` (see [`pids_with_env`]).
@@ -644,6 +657,7 @@ pub fn kill_session() {
 
 /// End what a Chuck that couldn't end it left running: one that was killed, or
 /// whose screen went away under it. Looked at when Chuck starts; how many there were.
+#[cfg(not(target_os = "macos"))]
 pub fn end_leftovers() -> usize {
     let at = |pid: &str, what: &str| std::fs::read_link(format!("/proc/{pid}/{what}")).ok();
     let began = |pid: &str| began(pid.parse().ok()?);
@@ -673,6 +687,21 @@ pub fn end_leftovers() -> usize {
         std::thread::sleep(Duration::from_millis(if sig == libc::SIGTERM { 1500 } else { 0 }));
     }
     first.len()
+}
+
+#[cfg(target_os = "macos")]
+pub fn end_leftovers() -> usize {
+    let prefix = format!("{SESSION_VAR}=");
+    let left: Vec<i32> = chuck_mac::pids().into_iter().filter(|pid| *pid != std::process::id() as i32).filter(|&pid| {
+        let Some(env) = chuck_mac::environ(pid) else { return false };
+        let Some(owner) = env.split(|b| *b == 0).filter_map(|v| std::str::from_utf8(v).ok()).find_map(|v| v.strip_prefix(&prefix)?.split_once('-')?.0.parse::<i32>().ok()) else { return false };
+        !match (began(owner), began(pid)) { (Some(o), Some(p)) => o <= p, _ => chuck_mac::alive(owner) }
+    }).collect();
+    for p in &left {
+        // SAFETY: signals to processes this program's tag names as its own
+        unsafe { libc::kill(*p, libc::SIGKILL) };
+    }
+    left.len()
 }
 
 /// Chuck is on its way out: what a thread of its would begin now, nobody would end.

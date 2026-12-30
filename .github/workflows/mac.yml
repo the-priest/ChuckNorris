@@ -1,0 +1,42 @@
+# The terminal Chuck on a Mac: an extra. It has a workflow of its own, so that nothing about a Mac ever holds up a version
+# for Linux (ci.yml doesn't know of it), and it publishes nothing.
+name: mac
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['crates/**', 'Cargo.*', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: 5
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-
+      - name: It is built, and starts
+        run: |
+          cargo build --locked -p chuck --no-default-features
+          target/debug/chuck version
+          target/debug/chuck help | head -20
+      - name: What it asks of macOS
+        run: cargo test --locked -p chuck-mac
+      - name: The tests
+        run: |
+          cargo test --locked --workspace --exclude chuck-ui --exclude chuck --no-fail-fast --keep-going 2>&1 | tail -n 3000 || true
+          cargo test --locked -p chuck --no-default-features --no-fail-fast 2>&1 | tail -n 600 || true

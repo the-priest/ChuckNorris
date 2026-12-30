@@ -38,12 +38,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+const BRAVE: &[&str] = &["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "~/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"];
+#[cfg(target_os = "macos")]
+const CHROMIUM: &[&str] = &["/Applications/Chromium.app/Contents/MacOS/Chromium", "~/Applications/Chromium.app/Contents/MacOS/Chromium"];
+#[cfg(target_os = "macos")]
+const CHROME: &[&str] = &["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"];
+#[cfg(not(target_os = "macos"))]
 const BRAVE: &[&str] = &["brave", "brave-browser", "brave-browser-stable", "brave-browser-beta", "/opt/brave-bin/brave",
     "/opt/brave.com/brave/brave", "/usr/lib/brave-bin/brave", "/snap/bin/brave",
     "/var/lib/flatpak/exports/bin/com.brave.Browser", "~/.local/share/flatpak/exports/bin/com.brave.Browser"];
+#[cfg(not(target_os = "macos"))]
 const CHROMIUM: &[&str] = &["chromium", "chromium-browser", "/usr/lib/chromium/chromium", "/snap/bin/chromium",
     "/var/lib/flatpak/exports/bin/org.chromium.Chromium", "~/.local/share/flatpak/exports/bin/org.chromium.Chromium",
     "/opt/pw-browsers/chromium"];
+#[cfg(not(target_os = "macos"))]
 const CHROME: &[&str] = &["google-chrome", "google-chrome-stable", "/opt/google/chrome/chrome", "chrome",
     "microsoft-edge", "microsoft-edge-stable", "vivaldi", "vivaldi-stable"];
 /// What Settings offers.
@@ -615,6 +625,7 @@ fn launch(exe: &Path, o: &Options, startup: Duration) -> Result<(Browser, String
     unsafe {
         c.pre_exec(|| {
             libc::setsid();
+            #[cfg(target_os = "linux")]
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });

@@ -10,6 +10,29 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+/// Neither end is handed on to programs we start, and none waits.
+#[cfg(target_os = "linux")]
+unsafe fn new_pipe(ends: &mut [i32; 2]) -> i32 {
+    libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK)
+}
+#[cfg(not(target_os = "linux"))]
+unsafe fn new_pipe(ends: &mut [i32; 2]) -> i32 {
+    let r = libc::pipe(ends.as_mut_ptr());
+    if r == 0 {
+        for fd in *ends {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
+        }
+    }
+    r
+}
+
+/// Where the last call's error stands.
+#[cfg(not(target_os = "macos"))]
+use libc::__errno_location as errno;
+#[cfg(target_os = "macos")]
+use libc::__error as errno;
+
 pub fn fail(msg: &str) -> ! {
     echo(true);
     give_back();
@@ -130,9 +153,9 @@ fn look_up(why: &[u8; 1]) {
     if let Some(p) = RESIZED.get() {
         // SAFETY: one byte into a pipe of our own, which never waits
         unsafe {
-            let was = *libc::__errno_location();
+            let was = *errno();
             libc::write(p[1], why.as_ptr().cast(), 1);
-            *libc::__errno_location() = was;
+            *errno() = was;
         }
     }
 }
@@ -158,7 +181,7 @@ fn take_terminal() -> bool {
             libc::atexit(give_back);
             libc::signal(libc::SIGCONT, on_continue as *const () as libc::sighandler_t);
             let mut p = [0; 2];
-            if libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) == 0 && RESIZED.set(p).is_ok() {
+            if new_pipe(&mut p) == 0 && RESIZED.set(p).is_ok() {
                 libc::signal(libc::SIGWINCH, on_resize as *const () as libc::sighandler_t);
             }
         }

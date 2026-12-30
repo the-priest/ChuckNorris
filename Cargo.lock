@@ -219,6 +219,7 @@ dependencies = [
 name = "chuck-daemon"
 version = "19.41.4"
 dependencies = [
+ "chuck-mac",
  "chuck-sandbox",
  "chuck-store",
  "chuck-tools",
@@ -243,6 +244,13 @@ dependencies = [
  "serde",
  "serde_json",
  "x11rb",
+]
+
+[[package]]
+name = "chuck-mac"
+version = "19.41.4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -291,6 +299,7 @@ dependencies = [
  "aes",
  "argon2",
  "base64",
+ "chuck-mac",
  "flate2",
  "libc",
  "md-5",
@@ -310,6 +319,7 @@ dependencies = [
  "chuck-core",
  "chuck-daemon",
  "chuck-device",
+ "chuck-mac",
  "chuck-mail",
  "chuck-mcp",
  "chuck-model",
@@ -344,6 +354,7 @@ dependencies = [
 name = "chuck-store"
 version = "19.41.4"
 dependencies = [
+ "chuck-mac",
  "fancy-regex",
  "hex",
  "libc",
@@ -360,6 +371,7 @@ name = "chuck-tools"
 version = "19.41.4"
 dependencies = [
  "chardetng",
+ "chuck-mac",
  "chuck-office",
  "encoding_rs",
  "globset",

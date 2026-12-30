@@ -361,6 +361,16 @@ pub(crate) fn turns(history: &[(String, String)]) -> Vec<(bool, String)> {
     out
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn running(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn running(pid: u32) -> bool {
+    chuck_mac::alive(pid as i32)
+}
+
 /// Scratch left behind by a job whose process is gone (a crash, a power
 /// cut): nothing will ever use it, so it only takes space.
 fn sweep_stale(store: &Path) {
@@ -370,7 +380,7 @@ fn sweep_stale(store: &Path) {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(pid) = name.strip_prefix("job-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
         else { continue };
-        if pid != me && !Path::new(&format!("/proc/{pid}")).exists() {
+        if pid != me && !running(pid) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }

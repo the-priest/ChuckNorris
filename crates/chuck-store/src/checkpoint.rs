@@ -315,9 +315,13 @@ fn real(p: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Which start of the computer this is.
+#[cfg(not(target_os = "macos"))]
 fn boot() -> String {
     std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default()
 }
+
+#[cfg(target_os = "macos")]
+use chuck_mac::boot;
 
 impl Shadow {
     pub fn new(work: &Path, store: &Path) -> Result<Shadow, CheckpointError> {
@@ -389,6 +393,7 @@ impl Shadow {
         let me = std::process::id() as i32;
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
+                #[cfg(target_os = "linux")]
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 if libc::getppid() != me {
                     libc::_exit(1);
@@ -865,7 +870,12 @@ impl Shadow {
         self.git(&["update-ref", "-m", &format!("commit: {label}"), "HEAD", &sha])?;
         if !self.git_dir.join("chuck-folder").exists() {
             if let Ok(d) = std::fs::File::open(&self.git_dir) {
-                std::thread::spawn(move || unsafe { libc::syncfs(std::os::fd::AsRawFd::as_raw_fd(&d)) });
+                std::thread::spawn(move || unsafe {
+                    #[cfg(target_os = "linux")]
+                    libc::syncfs(std::os::fd::AsRawFd::as_raw_fd(&d));
+                    #[cfg(not(target_os = "linux"))]
+                    { let _ = d; libc::sync() }
+                });
             }
         }
         let _ = std::fs::write(self.git_dir.join("chuck-folder"), format!("{}\n", self.work.display())); // last used
@@ -1096,6 +1106,19 @@ impl Shadow {
     }
 
     /// Whatever git is at work in this store for this Chuck is stopped.
+    #[cfg(target_os = "macos")]
+    fn stop_git(&self) {
+        let here = format!("GIT_DIR={}", self.git_dir.display());
+        for p in chuck_mac::pids() {
+            if chuck_mac::proc(p).is_some_and(|c| c.name.starts_with("git")) && chuck_mac::environ(p).is_some_and(|e| e.split(|b| *b == 0).any(|v| v == here.as_bytes())) {
+                unsafe { libc::kill(p, libc::SIGKILL) };
+            }
+        }
+        self.sweep(false);
+    }
+
+    /// Whatever git is at work in this store for this Chuck is stopped.
+    #[cfg(not(target_os = "macos"))]
     fn stop_git(&self) {
         let here = format!("GIT_DIR={}", self.git_dir.display());
         for p in std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok()) {

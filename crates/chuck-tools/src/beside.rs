@@ -49,10 +49,12 @@ fn programs() -> Vec<Proc> {
 
 impl Beside {
     pub(crate) fn new() -> Option<Beside> {
+        // (who else reads along there can't be told on a Mac, so no password is typed there: `sudo` says it has no terminal)
+        if cfg!(target_os = "macos") { return None }
         let (mut ours, mut theirs) = (0, 0);
         // SAFETY: both are new, and each gets one owner
         let (ours, theirs) = unsafe {
-            if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) != 0 {
+            if libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
                 return None;
             }
             for fd in [ours, theirs] {

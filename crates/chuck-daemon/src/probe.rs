@@ -73,6 +73,7 @@ impl Probe for SystemProbe {
         out
     }
 
+    #[allow(clippy::unnecessary_cast)]
     fn disk_percent(&self, path: &str) -> Option<f64> {
         let p = std::ffi::CString::new(crate::when_expand(path)).ok()?;
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -90,6 +91,9 @@ impl Probe for SystemProbe {
     }
 
     fn boot(&self) -> String {
+        #[cfg(target_os = "macos")]
+        return chuck_mac::boot();
+        #[cfg(not(target_os = "macos"))]
         std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string()
     }
 

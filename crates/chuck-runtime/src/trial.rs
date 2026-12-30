@@ -415,7 +415,7 @@ impl LeadRun<'_> {
         let p = Program { cmd: format!("the window “{}”", w.title), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: false, since: Default::default(), trial: Some(t.clone()) };
         let (ended, stop, pid) = (p.ended.clone(), p.stop.clone(), w.pid);
         let _ = std::thread::Builder::new().name("chuck-try".into()).spawn(move || {
-            while !stop.load(Ordering::Relaxed) && (pid == 0 || std::path::Path::new(&format!("/proc/{pid}")).exists()) { std::thread::sleep(Duration::from_millis(100)); }
+            while !stop.load(Ordering::Relaxed) && (pid == 0 || crate::running(pid)) { std::thread::sleep(Duration::from_millis(100)); }
             // (how it ended, only who started it knows; that it ended, everybody)
             *ended.lock().unwrap_or_else(|e| e.into_inner()) = Some(0);
         });

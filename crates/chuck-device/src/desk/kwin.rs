@@ -87,7 +87,11 @@ impl Kwin {
         let mut ends = [0i32; 2];
         // SAFETY: two fresh files, owned right after.
         let (from, to) = unsafe {
-            if libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+            #[cfg(target_os = "linux")]
+            let r = libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC);
+            #[cfg(not(target_os = "linux"))]
+            let r = libc::pipe(ends.as_mut_ptr());
+            if r != 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }
             (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
