@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.41.2
+
+- **A button that never stands still is caught.** When it had moved on between the press and the letting go, he took its moving for what came of the press, and said "ok"; and also when it was gone before the press came. 19.41.1 didn't come out: GitHub's tests had found it.
+
 ## 19.41.1
 
 - **Nothing outlives Chuck when he is closed.** A command that began in the very moment he was closed could leave a program running, on a computer that was busy.

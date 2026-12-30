@@ -87,8 +87,11 @@ fn serve() -> u16 {
                     "/moves" => "<title>-</title><style>body{margin:0}canvas{display:block}</style><canvas id=c width=800 height=300></canvas><script>const x = document.getElementById('c').getContext('2d'); let l = ['Marta Weiss: the photos', 'Ana Kos: about Friday', 'Otto: see you there', 'Bank: your statement'], t = 0; const draw = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 300); x.fillStyle = '#111'; x.font = '18px sans-serif'; l.forEach((n, i) => x.fillText(n, 20, 41 + i * 40)); t++; for (let i = 0; i < 40; i++) x.fillRect(310 + (i * 37 + t * 23) % 190, 60 + (i * 11 + t * 7) % 30, 9, 9); requestAnimationFrame(draw); }; draw(); window.later = () => setTimeout(() => { l.unshift('Zora Lind: a new mail for you'); l = [l[1], l[0], ...l.slice(2)]; }, 400); document.getElementById('c').onclick = e => { document.title = 'got ' + (e.offsetX > 300 ? 'game' : l[Math.floor((e.offsetY - 15) / 40)].split(':')[0]); };</script>".into(),
                     "/anew" => "<title>0</title><div id=l></div><div id=o><button>Open</button></div><p id=s></p><script>let n = 0, m = 0; const draw = () => { document.getElementById('l').innerHTML = '<button onclick=\"document.title = ++n\">Count</button>'; }; draw(); setInterval(draw, 9); const o = document.getElementById('o'); o.onmousedown = () => { m++; o.innerHTML = '<button>Open</button>'; document.getElementById('s').textContent = 'opened ' + m; };</script>".into(),
                     // it grows between the press and the letting go (three times); one whose press does something, and moves it
-                    "/slides" => "<title>0 0</title><div id=l></div><button id=a>Imprint</button><br><button id=b>Order</button><script>let n = 0, m = 0, k = 0; const l = document.getElementById('l'), t = () => { document.title = n + ' ' + m }, grow = () => { l.append(Object.assign(document.createElement('p'), { textContent: 'More' })) }; \
-                        a.addEventListener('mousedown', () => { if (k++ < 3) { setTimeout(grow); for (const t = performance.now(); performance.now() - t < 20;); } }); a.onclick = () => { n++; t() }; b.onmousedown = () => { m++; t(); grow() };</script>".into(),
+                    "/slides" => "<title>0 0</title><div id=l></div><button id=a>Imprint</button><br><button id=b>Order</button><div style=\"position:relative;height:90px\"><button id=c style=\"position:absolute\">Catch me</button></div><div style=\"position:relative;height:90px\"><button id=e style=\"position:absolute\">Shy</button></div><script>let n = 0, m = 0, k = 0; const l = document.getElementById('l'), t = () => { document.title = n + ' ' + m }, grow = () => { l.append(Object.assign(document.createElement('p'), { textContent: 'More' })) }; \
+                        a.addEventListener('mousedown', () => { if (k++ < 3) { setTimeout(grow); for (const t = performance.now(); performance.now() - t < 20;); } }); a.onclick = () => { n++; t() }; b.onmousedown = () => { m++; t(); grow() }; \
+                        let x = 0, far = 0, q = 0; const run = () => { x = (x + 1) % 4; c.style.left = far + x + 'px'; requestAnimationFrame(run) }; run(); const wait = () => { for (const t = performance.now(); performance.now() - t < 20;); }; \
+                        c.addEventListener('mousedown', () => { if (q++ < 3) { setTimeout(() => { far += 150; c.style.left = far + 'px' }); wait() } }); let shy = 0; e.addEventListener('mousemove', () => { if (shy++ < 3) e.style.left = shy * 150 + 'px' }); e.onclick = () => { document.title = 'met ' + (window.met = (window.met || 0) + 1) }; \
+                        c.onclick = () => { document.title = 'caught ' + (window.got = (window.got || 0) + 1) };</script>".into(),
                     // a box for each digit: the cursor goes on only after a while; and one that is refused, and cleared
                     "/code" => "<title>-</title><div id=slow></div><div id=no></div><div id=own></div><script>let tries = 0; let sent = ''; for (const [at, late] of [['slow', 90], ['no', 0], ['own', +location.search.slice(1) || 1]]) { const all = [1, 2, 3, 4, 5, 6].map(n => { const i = document.createElement('input'); i.maxLength = 1; i.setAttribute('aria-label', at + ' ' + n); document.getElementById(at).append(i); return i }); \
                         all.forEach((i, n) => { i.oninput = () => { if (i.value && all[n + 1]) late ? setTimeout(() => all[n + 1].focus(), late) : all[n + 1].focus(); const c = all.map(x => x.value).join(''); if (at === 'own' && c.length === 6) document.title = sent += 'sent ' + c + ';'; if (at === 'no' && c.length === 6) { document.title = 'tries ' + ++tries; all.forEach(x => { x.value = '' }) } } }) }</script>".into(),
@@ -136,9 +139,13 @@ fn go(s: &mut Session, o: &Options, url: Option<&str>, acts: &[&str]) -> (Report
 fn what_slides_away_under_the_mouse_is_clicked_once() {
     let d = folder("slides");
     let Some((mut s, o, url)) = open(&d) else { return };
-    let (r, all) = go(&mut s, &o, Some(&format!("{url}slides")), &["click Imprint", "eval document.title", "click Order", "eval document.title"]);
+    let (r, all) = go(&mut s, &o, Some(&format!("{url}slides")), &["click Imprint", "eval document.title", "click Order", "eval document.title", "click Catch me", "eval document.title", "click Shy", "eval document.title"]);
     assert!(r.steps[1].contains("1 0"), "{all}");
     assert!(r.steps[3].contains("1 1"), "{all}");
+    // (one that never stands still: that it moves is no answer to the press)
+    assert!(r.steps[5].contains("caught 1"), "{all}");
+    // (and one that is gone when the mouse comes, so that the press goes to what it stands in)
+    assert!(r.steps[7].contains("met 1"), "{all}");
     let _ = std::fs::remove_dir_all(&d);
 }
 

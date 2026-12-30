@@ -283,16 +283,23 @@
   const meant = (t, e) => { try { return e.isConnected && (/^\s*\[?\d+\]?\s*$/.test(t) || !/\s(?:in|near|of|for|next to|under|beside)\s/i.test(t) ? find(t) === e || !/\d/.test(t) && at1(e) === window.__chuck_name : find(t) === e); } catch (_) { return false; } };
   const at1 = e => sign(e) + '|' + whose(e);
   // From the press on: has it moved since, by itself? Not where the press did something: that is never done twice.
-  const pressed = e => {
+  // `astir`: what moved about on the page before the mouse came near. That goes on, and says nothing about the press.
+  const pressed = (e, astir) => {
     const place = () => { const r = body(e).getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}`; }, was = place();
     let did = false, over = false;
-    const o = new MutationObserver(() => { did = true; });
+    const does = l => { if (l.some(m => !(m.type === 'attributes' && m.attributeName === 'style' && astir.has(m.target)))) did = true; };
+    const o = new MutationObserver(does);
     for (const r of new Set([document, e.getRootNode()])) o.observe(r, { subtree: true, childList: true, characterData: true, attributes: true });
-    const end = taken => { if (over) return; over = true; if (taken || o.takeRecords().length) did = true; o.disconnect(); };
-    return { over: end, slid() { end(false); return !did && e.isConnected && place() !== was; } };
+    const end = taken => { if (over) return; over = true; if (taken) did = true; does(o.takeRecords()); o.disconnect(); };
+    return { over: end, slid(x, y) {
+      end(false);
+      // (or it was gone already when the press came, and that went to what it stands in)
+      const r = body(e).getBoundingClientRect(), beside = x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1;
+      return !did && e.isConnected && (place() !== was || beside);
+    } };
   };
   // The click itself is looked at in the page, in the moment it arrives: if it would hit something else by now, it hits nothing.
-  const guard = (t, e) => {
+  const guard = (t, e, astir) => {
     const w = e.ownerDocument.defaultView, kinds = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu'];
     let bad = null, down = null;
     window.__chuck_clicked = window.__chuck_slid = false;
@@ -309,11 +316,11 @@
         const path = ev.composedPath(), b = body(e), on = path.includes(b) || path.includes(e) || e.labels && [...e.labels].some(l => path.includes(l)) || path[0] && path[0].contains && path[0].contains(b);
         bad = !on ? 'missed' : !meant(t, e) ? 'other' : '';
         window.__chuck_hit = !bad || bad;
-        if (!bad) down = pressed(e);
+        if (!bad) down = pressed(e, astir);
       }
       if (down && ev.type === 'mousedown') setTimeout(() => down.over(ev.defaultPrevented));
       // (the page grew between the press and the letting go, and pushed it away from under the mouse: no click comes of that)
-      if (down && ev.type === 'mouseup') window.__chuck_slid = !ev.composedPath().includes(body(e)) && down.slid();
+      if (down && ev.type === 'mouseup') window.__chuck_slid = !ev.composedPath().includes(body(e)) && down.slid(ev.clientX, ev.clientY);
       // (beside it: nothing was meant to be there. On another row's button: that is the harm)
       if (bad) { ev.preventDefault(); ev.stopImmediatePropagation(); }
     };
@@ -322,12 +329,14 @@
     window.__chuck_unguard = () => { kinds.forEach(k => w.removeEventListener(k, look, true)); window.__chuck_unguard = null; };
   };
   const aim = async (t, e, lock) => {
+    const astir = new Set(), o = new MutationObserver(l => { for (const m of l) astir.add(m.target); });
+    if (lock) for (const r of new Set([document, e.getRootNode()])) o.observe(r, { subtree: true, attributes: true, attributeFilter: ['style'] });
     for (let i = 0; i < 6; i++) {
       view(e);
       await settled();
       // (scrolling to it may have made it another one)
       let now = e;
-      try { now = find(t); } catch (x) { if (i > 4) throw x; }
+      try { now = find(t); } catch (x) { if (i > 4) { o.disconnect(); throw x; } }
       if (now === e) break;
       e = now;
     }
@@ -335,7 +344,9 @@
     window.__chuck_last = e;
     window.__chuck_name = at1(e);
     if (window.__chuck_unguard) window.__chuck_unguard();
-    if (lock) guard(t, e); else body(e).addEventListener('pointerdown', () => { window.__chuck_hit = true; }, { once: true, capture: true });
+    for (const m of o.takeRecords()) astir.add(m.target);
+    o.disconnect();
+    if (lock) guard(t, e, astir); else body(e).addEventListener('pointerdown', () => { window.__chuck_hit = true; }, { once: true, capture: true });
     return spot(e);
   };
   return {
