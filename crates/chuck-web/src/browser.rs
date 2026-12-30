@@ -980,7 +980,9 @@ impl Session {
     /// The browser, started, on an empty page.
     pub fn start(o: &Options) -> Result<Session, String> {
         let Engine::Chromium(exe) = &o.engine else { return Err("only Chrome, Chromium or Brave can stay open".into()) };
-        if o.show && std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        // (a Mac has one, unless one came over SSH)
+        let none = if cfg!(target_os = "macos") { std::env::var_os("SSH_CONNECTION").is_some() } else { std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() };
+        if o.show && none {
             return Err("there is no desktop here to show it on".into());
         }
         let (browser, bws) = launch(exe, o, Duration::from_secs(20))?;

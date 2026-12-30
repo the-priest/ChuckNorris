@@ -41,4 +41,6 @@ jobs:
           [ -z "$lib" ] || run $lib --lib
           [ -z "$args" ] || run --workspace --exclude chuck-ui --exclude chuck $args
           [ -z "$own" ] || run -p chuck --no-default-features $own
+          # (with a real screen: what it sees, writes and films)
+          case "$SAID" in *'[eyes]'*) run -p chuck-device --lib -- --ignored --test-threads=1 ;; esac
           exit $bad

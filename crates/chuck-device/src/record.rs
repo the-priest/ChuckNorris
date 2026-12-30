@@ -57,6 +57,12 @@ pub fn command(to: &Path, sound: Sound) -> Result<String, String> {
     if !crate::screen::has_display() {
         return Err("there is no desktop here (no graphical session)".into());
     }
+    // (a Mac films by itself, with its microphone if that is wanted; what the computer plays it gives to nobody)
+    if cfg!(target_os = "macos") {
+        // (it saves its film when it is interrupted, and loses it when it is told to end: which is what Chuck tells all of them)
+        const KEEPS: &str = r#"my $p = fork; if (!$p) { $SIG{TERM} = "IGNORE"; $SIG{INT} = "DEFAULT"; exec @ARGV } $SIG{TERM} = $SIG{INT} = sub { kill "INT", $p }; 1 while waitpid($p, 0) == -1 && $!{EINTR}; exit($? >> 8)"#;
+        return Ok(format!("exec perl -e {} /usr/sbin/screencapture -v{} {}", quote(KEEPS), if sound.voice { " -g" } else { "" }, quote(&to.with_extension("mov").display().to_string())));
+    }
     let on = |k: &str| std::env::var(k).unwrap_or_default();
     let way = way(!on("WAYLAND_DISPLAY").is_empty(), &on("XDG_CURRENT_DESKTOP"), crate::screen::here)?;
     let speaker = sound.computer.then(|| asked("pactl", &["get-default-sink"]).map(|s| format!("{s}.monitor"))).flatten();
@@ -101,6 +107,16 @@ pub fn length(film: &Path) -> Option<f64> {
 
 /// It is over: an `.mp4` that plays everywhere takes the place of the `.mkv` (which stays, if that can't be made).
 pub fn finish(film: &Path) -> Result<PathBuf, String> {
+    if cfg!(target_os = "macos") {
+        let film = film.with_extension("mov");
+        // (it puts the film together once it is told to end)
+        let there = || std::fs::metadata(&film).is_ok_and(|m| m.len() > 1000);
+        for _ in 0..100 {
+            if there() { return Ok(film) }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        return Err("nothing was filmed. macOS lets Chuck see the screen once he is switched on under System Settings › Privacy & Security › Screen & System Audio Recording".into());
+    }
     if !std::fs::metadata(film).is_ok_and(|m| m.len() > 1000) {
         let _ = std::fs::remove_file(film);
         return Err("nothing was filmed".into());
@@ -119,6 +135,23 @@ pub fn finish(film: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a real one, with a screen: `--ignored`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn a_mac_is_filmed() {
+        let at = std::env::temp_dir().join(format!("chuck-film-{}.mkv", std::process::id()));
+        let cmd = command(&at, Sound { computer: false, voice: false }).unwrap();
+        let mut c = std::os::unix::process::CommandExt::process_group(Command::new("sh").args(["-c", &cmd]).stdin(Stdio::null()), 0).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        assert!(c.try_wait().unwrap().is_none(), "it ended by itself");
+        let _ = Command::new("kill").args(["-TERM", &format!("-{}", c.id())]).status();
+        let film = finish(&at).unwrap();
+        let b = std::fs::read(&film).unwrap();
+        assert!(b.len() > 10_000 && b[4..8] == *b"ftyp", "{} bytes", b.len());
+        let _ = (c.kill(), c.wait(), std::fs::remove_file(film));
+    }
 
     #[test]
     fn each_desktop_is_filmed_its_own_way() {
