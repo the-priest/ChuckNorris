@@ -897,7 +897,6 @@ pub fn think_as(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str
 
 /// [`think_as`], and what the AI (and nobody else) is to hear about its reply when it had to be stopped. `heard`: whether
 /// somebody spoke to it, which ends a thought ([`Halt::Spoken`]); a reply that has begun is heard out.
-#[allow(clippy::too_many_arguments)]
 /// `sent`: set once the conversation has gone out to the AI.
 #[allow(clippy::too_many_arguments)]
 pub fn think_told(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&str], reasoning: Option<chuck_model::Reasoning>,
