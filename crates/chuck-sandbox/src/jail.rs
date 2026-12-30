@@ -101,6 +101,26 @@ pub const HIDE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", "
     ".local/share/kwalletd", ".config/Bitwarden", ".config/keepassxc", ".config/op", ".config/sops", ".config/age", ".bitcoin", ".electrum", ".config/solana", ".ethereum/keystore",
     // the logins of command-line tools
     ".config/doctl", ".config/hcloud", ".config/heroku", ".config/flyctl", ".fly", ".oci", ".config/github-copilot",
+    // the same on a Mac
+    #[cfg(target_os = "macos")] "Library/Keychains",
+    #[cfg(target_os = "macos")] "Library/Cookies",
+    #[cfg(target_os = "macos")] "Library/Safari",
+    #[cfg(target_os = "macos")] "Library/Containers/com.apple.Safari",
+    #[cfg(target_os = "macos")] "Library/Messages",
+    #[cfg(target_os = "macos")] "Library/Application Support/Google/Chrome",
+    #[cfg(target_os = "macos")] "Library/Application Support/Chromium",
+    #[cfg(target_os = "macos")] "Library/Application Support/BraveSoftware",
+    #[cfg(target_os = "macos")] "Library/Application Support/Microsoft Edge",
+    #[cfg(target_os = "macos")] "Library/Application Support/Vivaldi",
+    #[cfg(target_os = "macos")] "Library/Application Support/com.operasoftware.Opera",
+    #[cfg(target_os = "macos")] "Library/Application Support/Arc",
+    #[cfg(target_os = "macos")] "Library/Application Support/Firefox",
+    #[cfg(target_os = "macos")] "Library/Thunderbird",
+    #[cfg(target_os = "macos")] "Library/Application Support/Bitwarden",
+    #[cfg(target_os = "macos")] "Library/Application Support/1Password",
+    #[cfg(target_os = "macos")] "Library/Application Support/Bitcoin",
+    #[cfg(target_os = "macos")] "Library/Application Support/Electrum",
+    #[cfg(target_os = "macos")] "Library/Ethereum",
     // Chuck's own browser, signed in where the user signed it in
     ".local/share/chucknorris/browser"];
 /// Single files that hold tokens: shown as empty.
@@ -211,6 +231,7 @@ impl NoJail {
     /// "bubblewrap is missing"
     pub fn why(&self) -> &'static str {
         match self {
+            NoJail::Missing if cfg!(target_os = "macos") => "on a Mac Chuck has no sandbox",
             NoJail::Missing => "bubblewrap is missing",
             NoJail::AppArmor | NoJail::Kernel(..) => "this system forbids bubblewrap to make sandboxes",
             NoJail::Unable => "bubblewrap can't make a sandbox here (in a container it often can't)",
@@ -220,6 +241,7 @@ impl NoJail {
     /// What puts it right, as a sentence without its full stop. (Only for bubblewrap: every other program stays forbidden it.)
     pub fn fix(&self) -> String {
         match self {
+            NoJail::Missing if cfg!(target_os = "macos") => "There is nothing to install for it: with `chuck access ask` he asks before anything is changed".into(),
             NoJail::Missing => packages::how("bubblewrap").replacen("install", "Install", 1),
             NoJail::AppArmor => format!("Allow it, for bubblewrap only, with Ubuntu's own rule: `{ALLOW}`"),
             NoJail::Kernel(name, value) => format!("Allow it: `echo {name}={value} | sudo tee /etc/sysctl.d/60-bubblewrap.conf && sudo sysctl --system`"),

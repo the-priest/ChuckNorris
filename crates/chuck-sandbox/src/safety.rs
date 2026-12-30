@@ -29,15 +29,17 @@ impl Level {
 }
 
 // block devices, incl. NVMe / virtio / SD / loop / device-mapper (not just sdX)
-const DEV: &str = r"/dev/(?:sd[a-z]|nvme\d+n\d+|vd[a-z]|hd[a-z]|mmcblk\d+|loop\d+|dm-\d+|disk\d+)";
+const DEV: &str = r"/dev/(?:sd[a-z]|nvme\d+n\d+|vd[a-z]|hd[a-z]|mmcblk\d+|loop\d+|dm-\d+|r?disk\d+)";
 // where a command starts: line start, after ; & | ( ` or $( , optionally under
 // sudo (with its flags), env VAR=..., command or exec
 const CMD: &str = concat!(r"(?:^|[\n;&|(`]|\$\()\s*(?:sudo(?:\s+-\S+)*\s+)?(?:env\s+(?:\S+=\S*\s+)*)?",
                           r"(?:command\s+|exec\s+|nohup\s+)?\\?(?:/usr)?(?:/s?bin/)?");
 const Q: &str = r#"["']?"#;
 // home, every way it's written; and the top-level system directories
-const HOME: &str = r#"(?:~|\$HOME\b|\$\{HOME\}|/home/[^/\s'";&|]+|/home|/root)"#;
-const SYS: &str = r"/(?:etc|usr|boot|var|bin|sbin|lib|lib32|lib64|opt|srv|dev|proc|sys|nix|snap)";
+const HOME: &str = r#"(?:~|\$HOME\b|\$\{HOME\}|/home/[^/\s'";&|]+|/home|/root|/Users/[^/\s'";&|]+|/Users)(?:/Library)?"#;
+const SYS: &str = r"/(?:etc|usr|boot|var|bin|sbin|lib|lib32|lib64|opt|srv|dev|proc|sys|nix|snap|System|Library|Applications|private/etc|private/var|private)";
+// what empties a disk on a Mac (this one, or one over SSH)
+const MAC_DISK: &str = r"(?i:diskutil\s+(?:quiet\s+)?(?:erase\w*|reformat|zeroDisk|randomDisk|secureErase|partitionDisk|(?:apfs|ap|coreStorage|cs|appleRAID|ar)\s+(?:delete|erase)\w*)\b|newfs_\w+\s|asr\s+[^\n;&|]*-erase\b)";
 // a target ends at whitespace, a separator, a comment, a redirect or the line end
 const TEND: &str = r"(?=\s|$|[;&|)#<>`])";
 // rm with recursive intent, short cluster (-rf/-fr/-Rf) or long flags
@@ -283,6 +285,8 @@ fn critical_pattern() -> String {
         // in a grep or an echo; a version or help query is harmless)
         format!(r"{CMD}(?:mkfs(?:\.\w+)?|mke2fs|mkfs\w*|wipefs|blkdiscard|shred|userdel)\b(?![^\n;&|]*\s(?:-V|--version|--help|-h)\b)"),
         r"\bcryptsetup\s+(?:luksFormat|erase)\b".into(),
+        format!("{CMD}{MAC_DISK}"),
+        format!(r"{CMD}(?:tmutil\s+delete\b|security\s+delete-keychain\b)"),
         format!(r"{CMD}(?:parted|fdisk|sgdisk|cfdisk|gdisk)\b(?![^\n;&|]*\s(?:-l|--list|print|-p|--print)\b)[^\n;&|]*{DEV}"),
         r"\bsgdisk\b[^\n;&|]*--zap-all".into(),
         // raw writes to a block device
@@ -429,7 +433,9 @@ pub fn critical_why(cmd: &str) -> String {
         [
             (piped(&interp) + "|" + &fetched(), "it runs a program straight from the internet, which nobody here has looked at"),
             (format!(r"\bbase64\b[^\n;&]*\|\s*{interp}"), "it runs a program that is written so nobody can read it"),
-            (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}"), "it writes over a whole disk or partition: everything on it is gone"),
+            (format!(r"{CMD}(?:mkfs|mke2fs|wipefs|blkdiscard|parted|fdisk|sgdisk|cfdisk|gdisk|cryptsetup)|{DEV}|{MAC_DISK}"), "it writes over a whole disk or partition: everything on it is gone"),
+            (r"\btmutil\b".into(), "it takes away a backup: nothing brings that back"),
+            (r"\bdelete-keychain\b".into(), "it takes away every password kept on this Mac"),
             (r"\bshred\b".into(), "it writes over a file so that nothing can bring it back"),
             (r"\buserdel\b".into(), "it takes a user off this computer, and what is theirs with it"),
             (r"\b(?:pacman|paru|yay)\b".into(), "it takes away a part this computer can't start or be repaired without"),
@@ -723,7 +729,9 @@ mod tests {
                   "emerge -C glibc", "sudo eopkg remove glibc", "sudo apt remove vlc sudo", "sudo dnf remove grub2-common", "sudo apt remove network-manager", "echo a && sudo apt-get -y purge bash",
                   "git push --force", "git push -f origin main", "git push origin main --force; ls", "git push origin --delete work", "git -C a stash clear", "gpg --delete-secret-keys me@x.org", "terraform destroy -auto-approve",
                   "chuck skills add someone/skills", "chuck skills install https://x.example/SKILL.md --yes", "npx skills add a/b -g -y", "npx -y skills@latest add a/b --skill c", "cd x && chuck skill add ./y", "chuck skills update ",
-                  "kubectl -n shop delete pvc data", "aws s3 rm s3://photos --recursive", "gh repo delete me/x --yes", "dconf reset -f /", "dconf reset -f /org/gnome/"] {
+                  "kubectl -n shop delete pvc data",
+                  "diskutil eraseDisk JHFS+ Untitled disk2", "sudo diskutil apfs deleteContainer disk1", "/usr/sbin/diskutil partitionDisk /dev/disk2 1 GPT APFS x 0b", "diskutil erasevolume free none disk2s1", "sudo newfs_apfs disk2s1", "dd if=a.img of=/dev/rdisk4 bs=1m",
+                  "rm -rf /Users/anna", "rm -rf ~/Library", "sudo rm -rf /System", "rm -rf /Applications/", "rm -rf /Library/*", "sudo tmutil delete /Volumes/Backup/x", "security delete-keychain login.keychain", "aws s3 rm s3://photos --recursive", "gh repo delete me/x --yes", "dconf reset -f /", "dconf reset -f /org/gnome/"] {
             assert_eq!(classify_command(c), Level::Critical, "{c}");
         }
         for c in ["rm -rf build", "git clean -xdf", "systemctl stop sshd", "reboot", "find . -delete", "sudo apt remove vlc", "sudo apt-get -y purge nano", "sudo dnf remove libreoffice-core", "sudo apk del curl", "sudo xbps-remove -R gimp",
@@ -733,6 +741,7 @@ mod tests {
         for c in ["ls -la", "grep mkfs notes.txt", "mkfs.ext4 --help", "fdisk -l /dev/sda", "cargo test", "rm a.txt",
                   "grep -rn 'docker volume rm' docs", "git commit -m 'never git push --force; DROP TABLE is gone'", "echo 'run: dropdb shop'", "dropdb --help", "psql -c 'select * from drops'", "docker volume ls", "docker compose down", "docker system prune",
                   "chuck skills", "chuck skills add a/b --look", "chuck skills find pdf", "chuck skills show debugging", "npx skills add a/b --list", "grep 'npx skills add' README.md", "echo 'npx skills add a/b'", "chuck skills off tdd", "chuck skills add --help",
+                  "diskutil list", "diskutil info disk0", "diskutil apfs list", "grep -rn 'diskutil eraseDisk' docs", "tmutil listbackups", "ls /Applications ~/Library", "man diskutil", "security find-certificate -a", "mkdir -p /Users/anna/code",
                   "crontab -l", "(crontab -l; echo '0 1 * * * x') | crontab -", "crontab jobs.txt", "zfs list", "git push", "git push --force-with-lease", "git push -u origin feature-f", "git stash", "git stash pop", "kubectl get pods", "terraform plan",
                   "sqlite3 a.db 'drop table x'", "dconf reset /org/gnome/desktop/interface/gtk-theme", "dconf reset -f /org/gnome/terminal/legacy/profiles:/", "man crontab -r", "cat crontab-readme", "python3 drop.py", "ls truncate", "pip install psql-cli",
                   "apt install psql mysql", "sudo apt install bash systemd", "sudo apk add busybox", "sudo dnf upgrade kernel", "rpm -qa | grep kernel", "echo 'sudo apt remove systemd'", "grep -rn 'apt purge bash' docs", "git commit -m 'apt remove sudo'",

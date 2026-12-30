@@ -4,7 +4,7 @@ name: mac
 
 on:
   push:
-    branches: ['claude/**']
+    branches: [main, 'claude/**']
     paths: ['crates/**', 'Cargo.*', '.github/workflows/mac.yml']
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
         run: |
           cargo build --locked -p chuck --no-default-features
           target/debug/chuck version
-          target/debug/chuck help | head -20
+          target/debug/chuck help > /dev/null
       - name: What it asks of macOS
         run: cargo test --locked -p chuck-mac
       - name: The tests
@@ -43,11 +43,17 @@ jobs:
           cargo test --locked -p chuck --no-default-features --no-run --message-format=json-render-diagnostics >> "$said/built"
           jq -r 'select(.executable != null and .profile.test) | "\(.manifest_path | rtrimstr("/Cargo.toml"))\t\(.executable)"' "$said/built" | sort -u > "$said/programs"
           export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost
+          # these take Linux for granted, in what they check or in the tools they check it with (/proc, GNU's date and sed,
+          # setsid, timeout, a bubblewrap). They run, and are shown; the others have to pass
+          linux=" typing rough far chuck_device stdio guard computer chuck_runtime huge kept mail bench undo chuck_tools session_kill engines cut_short browser_real benchmark browser_hands "
+          bad=""
           while IFS=$'\t' read -r dir program; do
-            name="$(basename "$program")"
-            if (cd "$dir" && CARGO_MANIFEST_DIR="$dir" perl -e 'alarm shift; exec @ARGV' 240 "$program" < /dev/null) > "$said/$name.out" 2>&1; then
-              echo "ok      ${name%-*}: $(grep -c '^test .* ok$' "$said/$name.out")"
+            name="$(basename "$program")"; name="${name%-*}"; out="$said/$name.$RANDOM"
+            if (cd "$dir" && CARGO_MANIFEST_DIR="$dir" perl -e 'alarm shift; exec @ARGV' 150 "$program" < /dev/null) > "$out" 2>&1; then
+              echo "ok      $name: $(grep -c '^test .* ok$' "$out")"
             else
-              echo "FAILED  ${name%-*} ($?)"; sed 's/^/    /' "$said/$name.out" | grep -v '\.\.\. ok$' | head -c 9000; echo
+              case "$linux" in *" $name "*) echo "LINUX   $name: $(grep -c '^test .* ok$' "$out") ok, $(grep -c '^test .* FAILED$' "$out") not" ;; *) echo "FAILED  $name"; bad="$bad $name" ;; esac
+              echo "::group::what $name says"; grep -v '\.\.\. ok$' "$out" | head -c 9000; echo; echo "::endgroup::"
             fi
           done < "$said/programs"
+          [ -z "$bad" ] || { echo "FAILED:$bad"; exit 1; }

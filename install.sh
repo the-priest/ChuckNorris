@@ -57,6 +57,7 @@ else
   c1=""; c2=""; cd=""; cr=""; c0=""
 fi
 
+[ "$(uname -s)" != "Darwin" ] || die "This is for Linux. For a Mac there is a Chuck for the Terminal, to try out: cargo install --git https://github.com/the-priest/ChuckNorris chuck --no-default-features --locked"
 [ "$(uname -s)" = "Linux" ] || die "Chuck runs on Linux. It can look after a Mac or a Windows PC from there: chuck connect"
 mkdir -p "$ASSET_DIR" "$BIN" "${HOME}/.local/share/applications" "${DATA_DIR}/voices" 2>/dev/null \
   || die "can't write to ${HOME}: Chuck lives in ${DATA_DIR} and ${BIN}"

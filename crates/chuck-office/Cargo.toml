@@ -18,4 +18,4 @@ sha2 = "0.10"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-chuck-mac = { version = "19.41.4", path = "../chuck-mac" }
+chuck-mac = { version = "19.41.5", path = "../chuck-mac" }

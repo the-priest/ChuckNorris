@@ -63,7 +63,7 @@ pub const WINDOWS_MAX: usize = 2900;
 /// doesn't connect at all, and a user's name of fifteen letters was enough for that.
 fn shared_at(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    dirs.filter(|d| d.is_absolute() && d.as_os_str().len() + 1 + 40 + 17 <= 107).find(|d| {
+    dirs.filter(|d| d.is_absolute() && d.as_os_str().len() + 1 + 40 + 17 <= if cfg!(target_os = "macos") { 103 } else { 107 }).find(|d| {
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d);
         std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).is_ok()
     })
@@ -85,6 +85,9 @@ impl<'a> Hands<'a> {
             v.extend(["-o".into(), o.into()]);
         }
         let runs = std::env::var_os("XDG_RUNTIME_DIR").map(|d| Path::new(&d).join("chuck-ssh"));
+        // SAFETY: asks who this program runs as (the name is short; the folder is only used when it is this user's own)
+        #[cfg(target_os = "macos")]
+        let runs = runs.or_else(|| Some(PathBuf::from(format!("/tmp/chuck-ssh-{}", unsafe { libc::geteuid() }))));
         match shared_at([Some(chuck_store::ledger::data_dir().join("ssh")), runs].into_iter().flatten()) {
             Some(d) => v.extend(["-o".into(), format!("ControlPath={}/%C", d.display())]),
             None => v.extend(["-o".into(), "ControlPath=none".into()]),

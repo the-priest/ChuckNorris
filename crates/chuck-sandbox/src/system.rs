@@ -133,6 +133,11 @@ pub fn keeps_settings(cmd: &str) -> String {
 pub fn whole_computer(root: &Path) -> bool {
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let (r, h) = (real(root), real(&crate::jail::home()));
+    // (what is `/etc` and `/var` elsewhere are links into /private there; temporary folders are under /private/var, too)
+    if cfg!(target_os = "macos") {
+        return h.starts_with(&r) || ["/System", "/Library", "/Applications", "/private/etc", "/private/var", "/usr", "/opt", "/bin", "/sbin", "/dev", "/cores"].iter().any(|s| r.starts_with(s))
+            && !r.starts_with(&h) && !r.starts_with("/private/var/folders") && !r.starts_with("/private/var/tmp") || r == Path::new("/private") || r == Path::new("/Volumes");
+    }
     h.starts_with(&r) || ["/etc", "/usr", "/var", "/boot", "/opt", "/srv", "/proc", "/sys", "/dev", "/run"].iter()
         .any(|s| r.starts_with(s)) && !r.starts_with(&h) && !r.starts_with("/var/tmp")
 }

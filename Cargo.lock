@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-mac"
-version = "19.41.4"
+version = "19.41.5"
 dependencies = [
  "libc",
 ]

@@ -10,12 +10,13 @@ use std::path::{Component, Path, PathBuf};
 
 /// Places any command may name without asking.
 const SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/proc", "/sys",
-    "/dev", "/snap", "/nix", "/var/lib/flatpak", "/var/cache", "/var/log", "/srv/http"];
+    "/dev", "/snap", "/nix", "/var/lib/flatpak", "/var/cache", "/var/log", "/srv/http",
+    #[cfg(target_os = "macos")] "/System", #[cfg(target_os = "macos")] "/Library", #[cfg(target_os = "macos")] "/Applications", #[cfg(target_os = "macos")] "/private/etc"];
 
 /// Each jailed command gets its own empty one of these: a path there is
 /// scratch (free to use) unless it names something that exists on this
 /// machine, which the command couldn't see without being given it.
-const PRIVATE: &[&str] = &["/tmp", "/var/tmp", "/run"];
+const PRIVATE: &[&str] = &["/tmp", "/var/tmp", "/run", #[cfg(target_os = "macos")] "/private/tmp", #[cfg(target_os = "macos")] "/private/var/tmp"];
 
 /// The private directory `p` is in, if any.
 fn private_root(p: &Path) -> Option<&'static Path> {
