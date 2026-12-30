@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: mac-window
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: never
@@ -26,12 +26,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
+        id: had
         with:
           path: |
             ~/.cargo/registry
             target
-          key: mac-window-${{ hashFiles('Cargo.lock') }}
+          key: mac-window-${{ github.sha }}
           restore-keys: mac-window-
       - run: brew install gtk4 libadwaita pkgconf
       - name: It is built
@@ -39,11 +40,18 @@ jobs:
       - name: A program that is to stay open does
         run: cargo test --locked -p chuck-runtime --lib what_is_opened_stays
       - name: Its eyes and hands
-        run: cargo test --locked -p chuck-mac -- --nocapture --test-threads 1; cargo test --locked -p chuck-device --lib mac
+        run: cargo test --locked -p chuck-mac -- --nocapture --test-threads 1; cargo test --locked -p chuck-device --lib desk::
       - name: An app, with all it needs
         run: |
           cargo build --release --locked -p chuck
           mkdir -p dist; tools/mac/app.sh target/release/chuck dist
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-window-${{ github.sha }}
       - name: It opens
         run: |
           mkdir -p shots

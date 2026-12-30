@@ -11,7 +11,8 @@ lib="$out/Contents/lib"
 cp "$bin" "$out/Contents/MacOS/chuck"; chmod 755 "$out/Contents/MacOS/chuck"
 
 # ── the libraries, and those that they need in turn ──
-needs() { otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -v '^/usr/lib/\|^/System/' || true; }
+named() { otool -D "$1" | tail -n +2; } # (what a library calls itself stands among what it needs)
+needs() { local me; me="$(named "$1")"; otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -v '^/usr/lib/\|^/System/' | grep -vxF "${me:-(nothing)}" || true; }
 real() { # a name as it stands in a library -> the file
   case "$1" in
     @rpath/* | @loader_path/*) local n; n="$(basename "$1")"; { ls "$brew/lib/$n" "$(dirname "$2")/$n" 2>/dev/null; ls "$brew"/opt/*/lib/"$n" 2>/dev/null; } | head -n 1 || true ;;
@@ -37,7 +38,7 @@ done
 for f in "$out/Contents/MacOS/chuck" "$lib"/*.dylib "$lib"/loaders/*; do
   [ -f "$f" ] || continue
   args=()
-  case "$f" in *.dylib) args+=(-id "@executable_path/../lib/$(basename "$f")") ;; esac
+  [ -z "$(named "$f")" ] || args+=(-id "@executable_path/../lib/$(basename "$f")")
   for n in $(needs "$f"); do args+=(-change "$n" "@executable_path/../lib/$(basename "$n")"); done
   [ ${#args[@]} = 0 ] || install_name_tool "${args[@]}" "$f" 2>/dev/null
 done
