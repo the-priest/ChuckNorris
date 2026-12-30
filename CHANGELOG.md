@@ -1,5 +1,11 @@
 # Changelog
 
+## 19.41.3
+
+- **An answer with `yes|no` in it no longer closes Chuck.** Code in a sentence with a `|` between two letters ended the whole window at once, since 19.25.1: in an answer, and when the how-tos about the battery or about sound were opened. It was a fault in Pango, which draws the words, and Chuck met it by the way he asked for code to stay on one line. He asks in another way now, and it looks the same.
+
+19.41.1 and 19.41.2 didn't come out; what is in them comes with this one.
+
 ## 19.41.2
 
 - **A button that never stands still is caught.** When it had moved on between the press and the letting go, he took its moving for what came of the press, and said "ok"; and also when it was gone before the press came. 19.41.1 didn't come out: GitHub's tests had found it.

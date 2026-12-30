@@ -253,7 +253,8 @@ pub fn spaced(m: &str) -> std::borrow::Cow<'_, str> {
             wide[n] = true;
         }
     }
-    // (a line never ends inside `-q` or `a/b`: only between the words of code, or in one too long for it)
+    // (a line never ends inside `-q` or `a/b`: only between the words of code, or in one too long for it. As one word, and not
+    // as "no breaks here": of that Pango 1.52 ends the whole program as soon as there is a `|` between two letters)
     let whole = |at: usize| {
         let word = bits[at..].iter().take_while(|b| !tag(b) && !matches!(**b, " " | "\n")).count();
         (word > 0 && word <= 28 && bits[at..at + word].iter().any(|b| !b.starts_with(char::is_alphanumeric))).then_some(at + word)
@@ -267,7 +268,7 @@ pub fn spaced(m: &str) -> std::borrow::Cow<'_, str> {
         }
         if code && (bits[at - 1] == "<tt>" || bits[at - 1] == " ") {
             until = whole(at);
-            if until.is_some() { out.push_str("<span allow_breaks=\"false\">") }
+            if until.is_some() { out.push_str("<span segment=\"word\">") }
         }
         code = *b == "<tt>" || code && *b != "</tt>";
         match *b {
@@ -289,7 +290,7 @@ mod tests {
         assert_eq!(spaced("no code &amp; none"), "no code &amp; none");
         let s = |t: &str| spaced(t).replace(&format!(" font_family=\"{MONO}\" size=\"88%\" font_features=\"calt=0,liga=0\""), "").replace(" letter_spacing=\"4500\"", "+").replace(" letter_spacing=\"5000\"", "+");
         assert_eq!(s("a <tt>b c</tt>, d"), "a<span+> </span><span>b c</span><span+>,</span> d");
-        let one = "<span allow_breaks=\"false\">";
+        let one = "<span segment=\"word\">";
         assert_eq!(s("<tt>grep -q b&lt;c x</tt>"), format!("<span>grep {one}-q</span> {one}b&lt;c</span> x</span>"));
         assert_eq!(s(&format!("<tt>{}/b</tt>", "a".repeat(40))), format!("<span>{}/b</span>", "a".repeat(40)));
         assert_eq!(s("<b><tt>b</tt></b>&amp;d"), "<b><span>b</span></b><span+>&amp;</span>d");
