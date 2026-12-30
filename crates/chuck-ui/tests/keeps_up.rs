@@ -123,10 +123,10 @@ fn main() {
     assert!(done.get(), "it closed by itself");
     let said = heard();
     assert!(said.contains("Solved: the word was slate.") || said.contains("Solved"), "{said}");
-    assert!(said.contains("I'll solve the puzzle") && !said.contains("since it has the letters"), "only what one would say with his hands full:\n{said}");
-    // (all of it said would be 20 s and more)
+    assert!(said.contains("I'll solve the puzzle") && said.contains("since it has the letters") && said.contains("and go on from there"), "what is said is said to its end:\n{said}");
+    // (the one it is saying is said to its end, and what is no longer true by then isn't begun)
     let late = late.get().unwrap();
-    assert!(late < Duration::from_secs(8), "the result was told {late:?} after it was there, its own two seconds in it:\n{said}");
+    assert!(late < Duration::from_secs(20), "the result was told {late:?} after it was there, its own two seconds in it:\n{said}");
     let wrong = wrong.lock().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let _ = std::fs::remove_dir_all(&home);

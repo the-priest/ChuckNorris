@@ -356,7 +356,11 @@ impl Exec<'_> {
         let raw = if body.is_empty() { arg.to_string() } else { body.to_string() };
         let (cmd, linked) = split_for(if body.is_empty() { &raw } else { arg });
         let cmd = if body.is_empty() { cmd } else { raw.clone() };
-        if cmd.is_empty() {
+        let (cmd, left) = chuck_tools::bare_command(&cmd);
+        if !left.is_empty() {
+            res.feedback.push(format!("[left out of that command, since it is a tool of its own: {}. Call it by itself]", clip(&left.join(" "), 200)));
+        }
+        if cmd.trim().is_empty() {
             res.feedback.push(format!("[{tag}: no command given]"));
             return;
         }
@@ -364,6 +368,10 @@ impl Exec<'_> {
         if let Err(e) = self.allowed("bash", &cmd) {
             res.feedback.push(e);
             return;
+        }
+        if let Some((file, note)) = crate::given::not_to_be_used(&cmd, self.root).filter(|(f, _)| !self.gate.lock().unwrap().ask.contains(f.as_str())) {
+            return self.refuse(tag, &cmd, "somebody else's key", format!("[not run: the key in it is from {file}, where it says \u{201c}{note}\u{201d}. A key that was refused isn't got round with \
+                somebody else's: tell the user what their own key may not do, and leave it to them]"), res);
         }
         if root_word(&cmd).is_some_and(|w| w != "sudo") {
             return self.refuse(tag, &cmd, "root only through sudo", SUDO_ONLY.into(), res);
@@ -410,8 +418,14 @@ impl Exec<'_> {
         };
         let real = matches!(place, Place::Computer(_));
         // (a window it opens is the user's: it stays)
+        let service = wrap.is_none() && !verifies && crate::apps::puts_a_service_up(&cmd, self.root);
         let runs = real.then(|| crate::apps::kept(&cmd, false)).flatten().unwrap_or_else(|| if real { chuck_sandbox::keeps_settings(&cmd) } else { cmd.clone() });
         let runs = if verifies { crate::proof::as_it_ended(&runs).unwrap_or(runs) } else { runs };
+        // (their own script starts it: it is theirs, and doesn't end with Chuck)
+        let runs = if service {
+            res.feedback.push("[what that script starts belongs to the user: it goes on when this job is over and Chuck is closed]".into());
+            format!("unset {}\n{runs}", chuck_tools::run::SESSION_VAR)
+        } else { runs };
         let script = if real && root_word(&cmd).is_some() {
             match self.as_root(&runs) {
                 Ok(s) => s,

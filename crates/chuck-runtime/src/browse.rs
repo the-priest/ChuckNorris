@@ -134,6 +134,8 @@ pub fn pasted(ctx: &Ctx, id: AgentId, images: &[PathBuf]) -> String {
 /// one for pages being worked on, which starts empty.
 #[derive(Default)]
 pub struct Open {
+    /// They said that nothing is to be booked or bought.
+    pub no_deal: Option<String>,
     web: Option<Session>,
     own: Option<Session>,
     /// Which of the two was used last.
@@ -190,6 +192,10 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
             goes on with the page that's open: click <number|words|css|x,y>, fill <number|css> <text>, check/uncheck <number>, select <number> <option>, type <text>, \
             press <keys>, drag <what> to <where>, wait <ms|words>, scroll <px|bottom>, back, hover, upload <number> <file>, pdf <file>, eval <js>, tab <n|url>, close, goto <url>]".into();
     }
+    // (a word that was meant to be typed would take the open page away)
+    if !open.url.is_empty() && !target.is_empty() && target != "localhost" && !target.contains(['.', '/', ':']) && !root.join(&target).exists() && !show {
+        return format!("[browse: `{target}` is no address, and the page that's open ({}) stays as it is. To type it there: `type {target}`, to press it: `click {target}`]", open.url);
+    }
     let more = lines.len().saturating_sub(MAX_ACTIONS);
     lines.truncate(MAX_ACTIONS);
     let Some(pref) = ctx.cfg.browser.as_deref() else {
@@ -218,6 +224,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
     o.net = if ctx.cfg.access == Access::Sandbox { Net::Offline } else { Net::Any };
     o.elements = ELEMENTS;
     o.show = show;
+    o.no_deal = open.no_deal.clone();
     o.timeout = Duration::from_secs(60 + 4 * lines.len() as u64);
     if full {
         o.downloads = Some(ctx.cfg.store.join("downloads"));

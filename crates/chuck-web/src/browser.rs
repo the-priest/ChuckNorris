@@ -827,6 +827,8 @@ pub struct Options {
     pub downloads: Option<PathBuf>,
     /// How much can be clicked, listed (0: not).
     pub elements: usize,
+    /// They said that nothing is to be bought or booked, in these words: what may do that isn't pressed.
+    pub no_deal: Option<String>,
 }
 
 /// What an action needs that isn't the browser's to decide.
@@ -846,7 +848,7 @@ impl Options {
     pub fn new(engine: Engine) -> Options {
         Options { engine, size: (1280, 800), base: None, files: Files::default(), net: Net::Any, proxy: None, screenshot: true,
                   settle: Duration::from_millis(600), timeout: Duration::from_secs(60), text_js: None, stop: None,
-                  keep: None, show: false, downloads: None, elements: 0 }
+                  keep: None, show: false, downloads: None, elements: 0, no_deal: None }
     }
 }
 

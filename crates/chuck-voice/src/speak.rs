@@ -541,6 +541,8 @@ pub struct Voice {
     heard: Arc<AtomicU64>,
     /// This one ends with the sentence it is at.
     enough: Arc<AtomicU64>,
+    /// What is said after that, in turn: nothing is cut off, and nothing left out.
+    next: Arc<Mutex<std::collections::VecDeque<(String, Prefs)>>>,
     /// (held for a moment only: the window asks here)
     inner: Arc<Mutex<Inner>>,
     /// Kokoro is used by one reply at a time; so is the Veteran, who is only there once he is chosen.
@@ -712,6 +714,8 @@ impl Voice {
 
     /// Silence, now.
     pub fn stop(&self) {
+        let mut next = self.next.lock().unwrap();
+        next.clear();
         let g = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         self.ended.fetch_max(g, Ordering::SeqCst);
         self.hush();
@@ -883,6 +887,42 @@ impl Voice {
     /// It is read in the language it is written in; a word or two that don't
     /// tell are taken for the one spoken last.
     pub fn speak(&self, text: &str, p: &Prefs) -> u64 {
+        let mut next = self.next.lock().unwrap();
+        next.clear();
+        self.begin(text, p, None)
+    }
+
+    /// The same, when all that is being said, and waits to be, has been said in full. -> the number of what is said now
+    pub fn then(&self, text: &str, p: &Prefs) -> u64 {
+        let mut next = self.next.lock().unwrap();
+        let now = self.gen.load(Ordering::SeqCst);
+        if next.is_empty() && !self.speaking(now) {
+            return self.begin(text, p, None);
+        }
+        next.push_back((text.to_string(), p.clone()));
+        now
+    }
+
+    /// How much waits to be said after this.
+    pub fn waiting(&self) -> usize {
+        self.next.lock().unwrap().len()
+    }
+
+    /// Speech `gen` is over: what waited comes now, unless something else was begun, or it was stopped.
+    fn goes_on(&self, gen: u64) {
+        let mut next = self.next.lock().unwrap();
+        self.ended.fetch_max(gen, Ordering::SeqCst);
+        while self.gen.load(Ordering::SeqCst) == gen {
+            let Some((text, p)) = next.pop_front() else { return };
+            // (0: there was nothing in it to be said)
+            if self.begin(&text, &p, Some(gen)) != 0 {
+                return;
+            }
+        }
+    }
+
+    /// `after`: only if nothing else was said since.
+    fn begin(&self, text: &str, p: &Prefs, after: Option<u64>) -> u64 {
         let lang = {
             let mut i = self.inner.lock().unwrap();
             let l = crate::tongue::of(text).map_or(i.lang.unwrap_or("en"), |l| l.0);
@@ -895,7 +935,11 @@ impl Voice {
             match at_most(clean::clean_in(text, lang), most) { c if c.is_empty() => return 0, c => Some(c) }
         };
         let text = if ready.is_none() { text.to_string() } else { String::new() };
-        let gen = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let gen = match after {
+            Some(g) if self.gen.compare_exchange(g, g + 1, Ordering::SeqCst, Ordering::SeqCst).is_err() => return 0,
+            Some(g) => g + 1,
+            None => self.gen.fetch_add(1, Ordering::SeqCst) + 1,
+        };
         self.hush();
         let me = self.clone();
         let p = p.clone();
@@ -912,7 +956,7 @@ impl Voice {
                 Ok(Way::Files(e)) => me.speak_files(&clean::pieces(&clean, 240), gen, &p, e, lang),
                 Err(e) => me.inner.lock().unwrap().trouble = Some((gen, e)),
             }
-            me.ended.fetch_max(gen, Ordering::SeqCst);
+            me.goes_on(gen);
         });
         if started.is_err() {
             self.ended.fetch_max(gen, Ordering::SeqCst);

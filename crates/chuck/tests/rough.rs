@@ -39,7 +39,7 @@ fn ai() -> String {
                     let list = r#"{"data":[{"id":"m"}]}"#;
                     format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len())
                 } else {
-                    let say = if t.contains("what was the word") { if t.contains("zebra-17") { "It was zebra-17." } else { "I don't know of any." } } else if !t.contains("echo made >") { "````bash\necho made > made.txt; seq 1 3000\n````" } else if !t.contains("cat made.txt") { "````bash\ncat made.txt\n````" } else { "```done\nThe file is made.\n```" };
+                    let say = if t.contains("bring the service up") { if t.contains("belongs to the user") { "```done\nThe service is up.\n```" } else { "```bash\nsh start.sh\n```" } } else if t.contains("what was the word") { if t.contains("zebra-17") { "It was zebra-17." } else { "I don't know of any." } } else if !t.contains("echo made >") { "````bash\necho made > made.txt; seq 1 3000\n````" } else if !t.contains("cat made.txt") { "````bash\ncat made.txt\n````" } else { "```done\nThe file is made.\n```" };
                     let bit = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": say}, "finish_reason": null}]});
                     let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 9, "completion_tokens": 9}});
                     format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {bit}\n\ndata: {end}\n\ndata: [DONE]\n\n")
@@ -275,6 +275,23 @@ fn what_a_job_changed() {
 }
 
 /// `chuck continue` belongs to the conversation before it, though that was another program and had come to its end.
+/// What their own script starts is theirs: it goes on when the job is over and Chuck has ended.
+#[test]
+fn a_service_goes_on_when_chuck_is_closed() {
+    let p = Place::new("service", &ai());
+    let work = p.top.join("shop");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("start.sh"), "nohup sleep 471.25 > /dev/null 2>&1 &\necho $! > pid\n").unwrap();
+    let mut c = p.chuck(&["run", "bring the service up"]);
+    c.current_dir(&work);
+    let out = c.output().unwrap();
+    let pid = std::fs::read_to_string(work.join("pid")).unwrap_or_else(|_| panic!("never started: {}", String::from_utf8_lossy(&out.stdout))).trim().to_string();
+    std::thread::sleep(Duration::from_millis(500));
+    let there = std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.starts_with(b"sleep"));
+    let _ = Command::new("kill").arg(&pid).status();
+    assert!(there, "it was ended with Chuck: {}", String::from_utf8_lossy(&out.stdout));
+}
+
 #[test]
 fn a_conversation_goes_on_from_the_command_line() {
     let p = Place::new("goes-on", &ai());

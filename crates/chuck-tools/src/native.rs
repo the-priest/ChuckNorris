@@ -320,6 +320,37 @@ fn partial_field(args: &str, keys: &[&str]) -> Option<(String, bool)> {
     })
 }
 
+/// The command itself, where it came with its wrapping: `{"command": "ls -la"}` as the text of a block, or with the fences of
+/// other blocks in the middle of it. -> (the command, what stood in it that is no part of it)
+pub fn bare_command(cmd: &str) -> (String, Vec<String>) {
+    let t = cmd.trim();
+    let mut out = cmd.to_string();
+    if t.starts_with('{') && re(r#"^\{\s*"(?:command|cmd|script)"\s*:\s*""#).is_match(t) {
+        let whole = serde_json::from_str::<serde_json::Value>(t).ok().and_then(|v| ["command", "cmd", "script"].iter().find_map(|k| v[*k].as_str().map(String::from)));
+        if let Some(c) = whole.or_else(|| partial_field(t, &["command", "cmd", "script"]).map(|p| p.0)).filter(|c| !c.trim().is_empty()) {
+            out = c;
+        }
+    }
+    if !out.contains("```") {
+        return (out, Vec::new());
+    }
+    // (in a file that is written there it is text)
+    let opens = re(r#"<<-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_]\w*))"#);
+    let (mut here, mut kept, mut left): (Option<String>, Vec<&str>, Vec<String>) = (None, Vec::new(), Vec::new());
+    for l in out.lines() {
+        match &here {
+            Some(end) => { if l.trim() == end { here = None } }
+            None if l.trim_start().starts_with("```") => { left.push(l.trim().to_string()); continue }
+            None => here = opens.captures(l).and_then(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string())),
+        }
+        kept.push(l);
+    }
+    if left.is_empty() { return (out, left) }
+    let kept = kept.join("\n");
+    left.retain(|l| l.trim_matches('`').split_whitespace().count() > 1);
+    (kept, left)
+}
+
 /// A call the length limit cut off (its arguments end mid-way), as the
 /// block it was becoming, left open so the model can continue it as text:
 /// a big file's write keeps every character that arrived. None: nothing
@@ -525,6 +556,17 @@ mod tests {
     const LEAD: &[&str] = &["read", "grep", "glob", "bash", "test", "search", "fetch", "criteria", "plan", "assign",
         "review", "done", "team", "cancel"];
     const WORKER: &[&str] = &["read", "grep", "glob", "bash", "test", "search", "fetch", "submit", "team"];
+
+    #[test]
+    fn a_command_is_taken_out_of_its_wrapping() {
+        assert_eq!(bare_command(r#"{"command": "cat > a.py <<'X'\nprint(\"hi\")\nX\npython3 a.py"}"#).0, "cat > a.py <<'X'\nprint(\"hi\")\nX\npython3 a.py");
+        assert_eq!(bare_command("{\"command\": \"echo one\necho two\"}").0, "echo one\necho two", "a real line break in it is no JSON, and meant all the same");
+        let (c, left) = bare_command("python3 a.py\n```\n```bash\npython3 b.py\n```look x.png```");
+        assert_eq!((c.as_str(), left), ("python3 a.py\npython3 b.py", vec!["```look x.png```".to_string()]));
+        for plain in ["ls -la", "cat > README.md <<'EOF'\n```bash\nls\n```\nEOF\nls", "echo '{\"command\": 1}'", "{ echo a; echo b; }"] {
+            assert_eq!(bare_command(plain), (plain.to_string(), vec![]), "{plain}");
+        }
+    }
 
     #[test]
     fn tags_named_for_tools_run_and_code_is_never_touched() {

@@ -1,9 +1,4 @@
-//! A small table, read out as somebody would: "Heat pump: cost 15,000 euros; saves per year, 600 euros." One that is too
-//! big for an ear stays on the screen.
-
-/// More than this many cells beside their row's name, or letters, and nobody can follow.
-const CELLS: usize = 14;
-const LETTERS: usize = 700;
+//! A table, read out as somebody would: "Heat pump: cost 15,000 euros; saves per year, 600 euros." All of it, however long.
 
 /// The cells of a line, or None if it is no line of a table.
 fn cells(l: &str) -> Option<Vec<String>> {
@@ -53,13 +48,8 @@ fn lower(h: &str) -> String {
     }
 }
 
-/// The table as sentences, a line for each row. None: it is too big.
-fn read(head: &[String], rows: &[Vec<String>], en: bool) -> Option<String> {
-    let beside: usize = rows.iter().map(|r| r.iter().skip(1).filter(|c| worth(c, en).is_some()).count()).sum();
-    let letters: usize = rows.iter().flatten().map(|c| c.chars().count()).sum();
-    if head.len() > 5 || head.len() < 2 || beside > CELLS || letters > LETTERS {
-        return None;
-    }
+/// The table as sentences, a line for each row.
+fn read(head: &[String], rows: &[Vec<String>], en: bool) -> String {
     let plain = |h: &str| h.trim_matches(|c: char| matches!(c, '*' | '_' | '`' | ':' | ' ')).to_string();
     let mut out = String::new();
     for (n, r) in rows.iter().enumerate() {
@@ -79,10 +69,10 @@ fn read(head: &[String], rows: &[Vec<String>], en: bool) -> Option<String> {
         out.push_str(&line);
         out.push_str(if line.ends_with(['.', '!', '?']) { "\n" } else { ".\n" });
     }
-    Some(out)
+    out
 }
 
-/// `text` with its small tables written as sentences. (Those in blocks of code are code.)
+/// `text` with its tables written as sentences. (Those in blocks of code are code.)
 pub(crate) fn read_out(text: &str, lang: &str) -> String {
     if !text.contains("|") || !text.contains("--") {
         return text.to_string();
@@ -104,21 +94,11 @@ pub(crate) fn read_out(text: &str, lang: &str) -> String {
         };
         let end = (i + 2..lines.len()).find(|n| cells(lines[*n]).is_none()).unwrap_or(lines.len());
         let rows: Vec<Vec<String>> = lines[i + 2..end].iter().filter_map(|l| cells(l)).collect();
-        match read(&head, &rows, lang == "en") {
-            Some(s) => {
-                // (it is a paragraph of its own)
-                if out.last().is_some_and(|l| !l.trim().is_empty() && !l.trim().ends_with(':')) {
-                    out.push(String::new());
-                }
-                out.push(s);
-            }
-            None => {
-                if lang == "en" && !out.iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.trim_end_matches(['*', '_', ' ']).ends_with(':')) {
-                    out.push("\nThe table is on the screen.\n".into());
-                }
-                out.extend(lines[i..end].iter().map(|l| l.to_string()));
-            }
+        // (it is a paragraph of its own)
+        if out.last().is_some_and(|l| !l.trim().is_empty() && !l.trim().ends_with(':')) {
+            out.push(String::new());
         }
+        out.push(read(&head, &rows, lang == "en"));
         i = end;
     }
     out.join("\n")

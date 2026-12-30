@@ -238,6 +238,28 @@ fn a_click_into_a_picture_goes_to_what_was_seen_there_or_nowhere() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Who only wants to know the price gets it, and no button that may book is pressed: not by its name, its number or its place,
+/// and not by a script.
+#[test]
+fn nothing_is_booked_where_they_said_so() {
+    let d = folder("deal");
+    let Some((mut s, mut o, _)) = open(&d) else { return };
+    std::fs::write(d.join("fly.html"), "<!doctype html><title>Fly</title><p>From 61.00</p><label><input type=checkbox onchange=\"document.querySelector('b').textContent='89.30'\"> Suitcase</label> <b>64.50</b>\
+        <button onclick=\"document.title='details'\">Show details</button><button style='position:absolute;left:40px;top:200px;width:120px;height:40px' onclick=\"document.title='booked'\">Continue</button>").unwrap();
+    let page = format!("file://{}", d.join("fly.html").display());
+    o.no_deal = Some("Don't book anything".into());
+    let (_, all) = go(&mut s, &o, Some(&page), &["check Suitcase", "click Show details", "eval document.title + ' ' + document.querySelector('b').textContent"]);
+    assert!(all.contains("details 89.30"), "looking is free: {all}");
+    for c in ["click Continue", "click 100,220", "doubleclick Continue", "eval document.querySelectorAll('button')[1].click()"] {
+        let (_, all) = go(&mut s, &o, None, &[c, "wait 50", "eval document.title"]);
+        assert!(all.contains("Don't book anything") && !all.contains("booked"), "{c}: {all}");
+    }
+    o.no_deal = None;
+    let (_, all) = go(&mut s, &o, None, &["click Continue", "wait 50", "eval document.title"]);
+    assert!(all.contains("booked"), "{all}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// A button that is drawn anew between the press and the letting go gets no click from the browser. It is pressed again, and
 /// counted once; and what did its work at the press isn't pressed twice.
 #[test]

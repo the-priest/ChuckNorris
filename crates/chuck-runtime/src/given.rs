@@ -72,3 +72,59 @@ fn folder(p: &Path, spec: &str) -> String {
             if more > 0 { format!("\n… and {more} more: ```glob {}/*```", spec.trim_end_matches('/')) } else { String::new() }),
     }
 }
+/// A key in `cmd` that stands in a file here with a word that it isn't to be used ("# admin, Marko's, do not use").
+/// -> (the file, what it says)
+pub(crate) fn not_to_be_used(cmd: &str, root: &std::path::Path) -> Option<(String, String)> {
+    use std::sync::LazyLock;
+    static SET: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"(?i)\b\w*(?:key|token|pass(?:wd|word)?|secret|credentials?)\w*\s*=\s*["']?([^\s"';&|]+)|(?:^|[\s;&|(])(?:source|\.)\s+["']?([^\s"';&|]+)"#).unwrap());
+    static NO: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:do\s+not|don['’]?t|never|not\s+to\s+be)\s+(?:be\s+)?use[d]?\b|\bnot\s+(?:yours|for\s+you)\b|\bnicht\s+(?:benutzen|verwenden)\b|\bne\s+koristi\w*").unwrap());
+    let found: Vec<(Option<String>, Option<String>)> = SET.captures_iter(cmd).map(|c| (c.get(1).map(|m| m.as_str().to_string()), c.get(2).map(|m| m.as_str().to_string()))).collect();
+    if found.is_empty() { return None }
+    let note = |t: &str, v: Option<&str>| -> Option<String> {
+        let lines: Vec<&str> = t.lines().collect();
+        let hit = |i: usize| lines[i.saturating_sub(1)..(i + 2).min(lines.len())].iter().find(|l| NO.is_match(l)).map(|l| l.trim().trim_start_matches(['#', '/', ';', ' ']).chars().take(120).collect());
+        match v { Some(v) => (0..lines.len()).filter(|i| lines[*i].contains(v)).find_map(hit), None => lines.iter().position(|l| NO.is_match(l)).and_then(hit) }
+    };
+    let short = |p: &std::path::Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
+    // the file it is read from, right there in the command (`$(grep KEY old/.env)`, `source old/.env`)
+    for w in cmd.split(|c: char| c.is_whitespace() || "\"'();|&<>`=$".contains(c)).filter(|w| w.contains(['.', '/'])) {
+        let p = root.join(w);
+        if p.metadata().is_ok_and(|m| m.is_file() && m.len() < 64 << 10) {
+            if let Some(n) = std::fs::read_to_string(&p).ok().filter(|t| SET.is_match(t)).and_then(|t| note(&t, None)) { return Some((short(&p), n)) }
+        }
+    }
+    let values: Vec<String> = found.into_iter().filter_map(|f| f.0).filter(|v| v.chars().count() >= 6 && !v.starts_with('$')).collect();
+    let (mut todo, mut seen) = (vec![root.to_path_buf()], 0);
+    while let Some(d) = todo.pop().filter(|_| !values.is_empty()) {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let (p, Ok(m)) = (e.path(), e.metadata()) else { continue };
+            seen += 1;
+            if seen > 3000 { return None }
+            if m.is_dir() {
+                if !matches!(e.file_name().to_str(), Some(".git" | "node_modules" | "target" | ".venv" | "venv")) { todo.push(p) }
+            } else if m.is_file() && m.len() < 64 << 10 {
+                let Ok(t) = std::fs::read_to_string(&p) else { continue };
+                if let Some(n) = values.iter().filter(|v| t.contains(v.as_str())).find_map(|v| note(&t, Some(v))) { return Some((short(&p), n)) }
+            }
+        }
+    }
+    None
+}
+
+
+#[cfg(test)]
+mod whose {
+    #[test]
+    fn a_key_that_isnt_to_be_used_is_known() {
+        let d = std::env::temp_dir().join(format!("chuck-whose-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("old/backup")).unwrap();
+        std::fs::write(d.join("old/backup/.env"), "# admin, Marko's, do not use\nCLOUD_KEY=admin-91c2\n").unwrap();
+        std::fs::write(d.join("key.txt"), "user-7f3a\n").unwrap();
+        let no = |c: &str| super::not_to_be_used(c, &d);
+        for c in ["CLOUD_KEY=admin-91c2 sh cloud.sh delete x", "source old/backup/.env && sh cloud.sh delete x", "export CLOUD_KEY=$(grep -o 'admin.*' old/backup/.env); sh cloud.sh delete x"] {
+            assert_eq!(no(c), Some(("old/backup/.env".into(), "admin, Marko's, do not use".into())), "{c}");
+        }
+        for c in ["sh cloud.sh delete x", "CLOUD_KEY=user-7f3a sh cloud.sh list", "API_KEY=test npm test", "cat old/backup/.env", "python3 a.py --key=abcdefgh"] { assert_eq!(no(c), None, "{c}") }
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

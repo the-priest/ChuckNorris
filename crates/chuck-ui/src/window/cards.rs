@@ -763,8 +763,11 @@ fn asked_and_printed(cmd: &str, out: &str) -> gtk::Widget {
 pub(super) const GO_BACK: &str = "`/diff` shows every change, `/undo` puts it all back.";
 
 /// The end of a job: read like any other answer, with a word above that it is done, and what can be opened under it.
-fn finished(st: &State, kind: &str, text: &str, opens: &[String]) -> gtk::Box {
+/// `last`: no other job came after it, so what changed and going back are about this one. `folds`: the line above it says how
+/// long it took already.
+fn finished(st: &State, kind: &str, text: &str, opens: &[String], last: bool, folds: bool) -> gtk::Box {
     let (title, meta) = heading(kind);
+    let meta = if folds { meta.rsplit(" · ").next().unwrap_or("").to_string() } else { meta };
     let (text, back) = match text.trim_end().strip_suffix(GO_BACK) { Some(t) => (t.trim_end(), true), None => (text, false) };
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
     col.add_css_class("finished");
@@ -782,21 +785,22 @@ fn finished(st: &State, kind: &str, text: &str, opens: &[String]) -> gtk::Box {
     }
     col.append(&head);
     col.append(&render(text));
-    if !opens.is_empty() {
-        let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        foot.add_css_class("finished-foot");
-        open_buttons(&foot, opens);
-        foot.set_visible(foot.first_child().is_some());
-        col.append(&foot);
+    // (a narrow window puts them under one another)
+    let foot = crate::wrap::Wrap::new(8, false);
+    foot.add_css_class("finished-foot");
+    open_buttons(&|b| foot.append(b), opens);
+    if back && last {
+        for (name, cmd, tip) in [("What changed", "/diff", "Every line this job changed (/diff)"), ("Undo", "/undo", "The project as it was before this job (/undo)")] {
+            let b = gtk::Button::builder().label(name).action_name("chuck.say").action_target(&cmd.to_variant()).build();
+            for c in ["card-btn", "of-last-job"] { b.add_css_class(c) }
+            b.set_tooltip_text(Some(tip));
+            foot.append(&b);
+        }
     }
+    foot.set_visible(foot.first_child().is_some());
+    col.append(&foot);
     let under = tools(st, text);
     under.add_css_class("under-answer");
-    if back {
-        let l = markup("<tt>/diff</tt> shows every change, <tt>/undo</tt> puts it all back", &["foot-took"]);
-        l.set_wrap(false);
-        l.set_ellipsize(pango::EllipsizeMode::End);
-        under.append(&l);
-    }
     col.append(&under);
     col
 }
@@ -1053,11 +1057,13 @@ pub(super) fn made(folder: &Path, gate: &chuck_core::DoneGate, said: &str, since
 }
 
 /// Buttons that open what a job made, at the foot of the card that says it is done.
-fn open_buttons(foot: &gtk::Box, what: &[String]) {
+fn open_buttons(add: &dyn Fn(&gtk::Button), what: &[String]) {
     for (i, p) in what.iter().map(PathBuf::from).enumerate().filter(|(_, p)| p.exists()) {
         let dir = p.is_dir();
         let name = if dir { "Open the folder".to_string() } else { format!("Open {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()) };
         let l = gtk::Label::builder().label(crate::shown(&name)).ellipsize(pango::EllipsizeMode::Middle).max_width_chars(34).build();
+        // (it is cut when it is long, and not because it can be)
+        l.set_width_chars((name.chars().count() * 6 / 7).min(24) as i32);
         let b = gtk::Button::builder().child(&l).build();
         b.add_css_class("card-btn");
         if i == 0 && !dir {
@@ -1065,7 +1071,7 @@ fn open_buttons(foot: &gtk::Box, what: &[String]) {
         }
         b.set_tooltip_text(Some(&p.display().to_string()));
         b.connect_clicked(move |_| launch(p.clone()));
-        foot.append(&b);
+        add(&b);
     }
 }
 
@@ -1232,9 +1238,8 @@ pub(super) fn confirm(st: &mut State, shared: &Shared, command: String, why: Str
     st.append(&c);
     st.waits(Waits { foot, by_hand: critical, hint: "Yes or no, or say what to do instead", say: Some(say) }, None);
     st.lane = None;
-    if st.aloud() {
-        aloud::asks(st, &if critical { format!("{kind} {why_line}. Have a look at it, and click.") } else { format!("{kind} {why_line}. What it is, is on the screen. Say yes or no.") });
-    }
+    let how = if critical { "Have a look at it, and click." } else if st.aloud() { "What it is, is on the screen. Say yes or no." } else { "What it is, is on the screen." };
+    aloud::asks(st, &format!("{kind} {why_line}. {how}"));
 }
 
 /// A card that waits for the user, and what a message typed in the box
@@ -1342,9 +1347,7 @@ pub(super) fn secret(st: &mut State, prompt: &str, key: Option<&str>) {
     let hint = if key.is_some() { "The key goes in the field above, not here" } else { "The password goes in the field above, not here" };
     st.waits(Waits { foot, by_hand: true, hint, say: None }, Some(entry.upcast()));
     st.lane = None;
-    if st.aloud() {
-        aloud::asks(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
-    }
+    aloud::asks(st, if key.is_some() { "I need a key of yours for this. Paste it on the card, or click not now." } else { "I need your password for this. Type it on the card, or click not now." });
 }
 
 /// A question, with the ways to go Chuck offers.
@@ -1833,7 +1836,10 @@ impl State {
             Entry::Did { .. } | Entry::Note { .. } | Entry::Act { .. } => self.step(e),
             Entry::Worked { .. } | Entry::Before { .. } => {}
             Entry::Card { kind, class, text, opens } if class == "done-card" && kind.get(..4).is_some_and(|k| k.eq_ignore_ascii_case("done")) => {
-                let col = finished(self, kind, text, opens);
+                let at = self.drawing.unwrap_or(self.saved.entries.len());
+                let after = self.saved.entries.get(at + 1..).unwrap_or(&[]);
+                let folds = after.iter().position(|e| matches!(e, Entry::Worked { .. })).is_some_and(|i| super::fold::Turn::ended(&self.saved.entries, at + 1 + i).is_some_and(|t| t.folds()));
+                let col = finished(self, kind, text, opens, !after.iter().any(|e| matches!(e, Entry::User { .. })), folds);
                 if self.drawing.is_none() && !self.behind {
                     crate::glide::arrives(&col);
                 }
@@ -1865,7 +1871,7 @@ impl State {
                 } else if class == plan::CARD {
                     c.add_css_class("settled");
                 }
-                open_buttons(&foot, opens);
+                open_buttons(&|b| foot.append(b), opens);
                 self.append(&c);
                 self.lane = None;
             }

@@ -334,6 +334,8 @@ impl LeadRun<'_> {
     pub(crate) fn browse(&mut self, call: &LeadCall) -> String {
         let (ctx, root, gate) = (self.ctx, self.root.clone(), self.gate.clone());
         let mut open = std::mem::take(&mut self.held.web);
+        let ask = self.gate.lock().unwrap().ask.clone();
+        open.no_deal = crate::order::no_deal(std::iter::once(ask.as_str()).chain(self.words.iter().map(String::as_str)));
         let out = crate::browse::browse(ctx, self.id, &root, &gate, call, &mut open, &mut |w| self.wanted(w));
         self.held.web = open;
         out

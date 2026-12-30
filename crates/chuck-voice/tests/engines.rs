@@ -95,6 +95,25 @@ fn speaking_listening_and_stopping() {
     assert_eq!(std::fs::read_to_string(h.join("kokoro.starts")).unwrap().lines().count(), 1, "Kokoro stays warm");
     std::thread::sleep(Duration::from_millis(500));
 
+    // what comes while something is said waits for its turn, and all of it is said; Stop ends that, too
+    let read = || std::fs::read_to_string(h.join("kokoro.log")).unwrap_or_default();
+    voice.then("The first thing takes a moment to say.", &p);
+    voice.then("```\n```", &p);
+    voice.then("The second thing comes after it.", &p);
+    voice.then("The third thing is the last.", &p);
+    assert!(wait_for(|| read().contains("The third thing is the last."), 20), "{}", read());
+    let at = |t: &str| read().find(t).unwrap_or_else(|| panic!("never said: {t}"));
+    assert!(at("The first thing") < at("The second thing") && at("The second thing") < at("The third thing") && voice.waiting() == 0);
+    std::thread::sleep(Duration::from_millis(500));
+    voice.then("The fourth thing takes a moment to say.", &p);
+    voice.then("Nobody hears the fifth thing.", &p);
+    voice.stop();
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(!read().contains("the fifth thing") && voice.waiting() == 0);
+    voice.speak("Something else is asked for now.", &p);
+    assert!(wait_for(|| read().contains("Something else is asked for now."), 20));
+    std::thread::sleep(Duration::from_millis(500));
+
     // Stop silences it before the end
     std::fs::remove_file(&raw).unwrap();
     std::env::set_var("FAKE_SLOW", "1");

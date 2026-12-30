@@ -809,6 +809,7 @@ impl<'a> LeadRun<'a> {
     /// a refusal the Lead hears.
     fn done(&mut self, call: &LeadCall, fb: &[String], exec: Option<&Exec>) -> Result<Outcome, String> {
         let summary = format!("{} {}", call.arg, call.body).trim().to_string();
+        let summary = Some(for_them(&summary, &self.gate.lock().unwrap().ask)).filter(|t| !t.is_empty()).unwrap_or(summary);
         if summary.is_empty() {
             return Err("[done needs a summary for the user: what changed and how it was verified]".into());
         }
@@ -1089,7 +1090,7 @@ impl<'a> LeadRun<'a> {
     /// What was remembered that says how something is to be done, and is about this.
     fn standing_rules(&self, words: &str) -> Vec<String> {
         static RULE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:always|never|exactly|only|must|when(?:ever)?|each|every|from now on|begin\w*|ends?|format|without|instead)\b").unwrap());
-        self.ctx.cfg.memory.as_ref().map(|m| m.recall(words, &self.started_in.display().to_string())).unwrap_or_default().into_iter().filter(|f| RULE.is_match(f)).take(5).collect()
+        self.ctx.cfg.memory.as_ref().map(|m| m.recall(words, &self.started_in.display().to_string())).unwrap_or_default().into_iter().filter(|f| RULE.is_match(f) && bears_on(f, words)).take(5).collect()
     }
 
     /// Before it is done: is it what they said, every piece of it? Asked once, and again when they said more.
@@ -1103,7 +1104,7 @@ impl<'a> LeadRun<'a> {
             (None, true) => return None,
             (q, true) => q?,
             (q, false) => format!("{}[Before this is done, hold it against what they told you once for all such cases, as far as it goes for this one, word for word:\n- {}\nIs it \
-                so, with nothing more in it and nothing less? Put right what isn't, then finish the same way. If all of it is so, reply with just OK, and what you wrote goes out to them as it is]", q.map(|q| q + "\n\n").unwrap_or_default(), rules.join("\n- ")),
+                so, with nothing more in it and nothing less? Put right what isn't, then finish the same way, and write nothing of this look. If all of it is so, reply with just OK, and what you wrote goes out to them as it is]", q.map(|q| q + "\n\n").unwrap_or_default(), rules.join("\n- ")),
         };
         self.held_to = true;
         // (its words wait: "checked, nothing needed changing" is no answer to what they asked for)
@@ -1908,6 +1909,12 @@ enum Weighed {
 
 impl Held {
     fn with(&self, word: &str) -> Weighed {
+        // ("Checked against the remembered rules: none of them bears on this": the same as OK, and nothing for the user)
+        let bare = for_them(word, "");
+        if self.good && bare.is_empty() && !word.trim().is_empty() {
+            return Weighed::Stands;
+        }
+        let word = if bare.is_empty() { word } else { bare.as_str() };
         let (new, old) = (word.split_whitespace().count(), self.text.split_whitespace().count());
         if self.good && it_holds(word) {
             Weighed::Stands
@@ -1922,6 +1929,51 @@ impl Held {
     fn nod(&self, word: &str) -> bool {
         it_holds(word) && (self.good || word.split_whitespace().count() <= 8 && !word.contains(|c: char| c.is_ascii_digit() || c == '`'))
     }
+}
+
+/// What is written for the user, without what isn't: the name of the field it was written into ("summary: …"), and that it was
+/// held against the rules it remembers. (`ask`: who asks about those hears of them.)
+fn for_them(said: &str, ask: &str) -> String {
+    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^[\s*_#]*(?:summary|final summary|done)[*_]*\s*[:：][*_]*\s*").unwrap());
+    static RULES: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:remembered|standing|hard)\s+(?:rules?|notes?|facts?|instructions?)\b|\bhard rule\b|\b(?:everything|what|things?|those|rules?|facts?|notes?)\s+you(?:['’]ve|\s+have)?\s+(?:told|asked)\s+me\s+to\s+(?:remember|keep)|\bremembered\s+(?:for|rule)|\bthose notes\b").unwrap());
+    static ONLY: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:none|nothing|no|not|don['’]?t|doesn['’]?t|unrelated)\b.*\b(?:bears?|appl\w+|concerns?|chang\w+|touch\w*|conflicts?|relevant|need\w*|matter\w*|to do with|covers?)\b|\b(?:checked|held|hold|holds|reviewed|compared|verified)\b|\b(?:is|are|was|were)\s+(?:met|kept|followed)\b").unwrap());
+    let t = NAME.replace(said.trim(), "").to_string();
+    static ASKED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:remember\w*|notes?|rules?|memory)\b").unwrap());
+    if !RULES.is_match(&t) || ASKED.is_match(ask) {
+        return t;
+    }
+    let lines: Vec<String> = t.split('\n').map(|l| {
+        // sentence by sentence
+        let (mut out, mut from) = (String::new(), 0);
+        let ends: Vec<usize> = l.char_indices().filter(|(i, c)| matches!(c, '.' | '!' | '?') && {
+            let rest = l[i + 1..].trim_start_matches([')', '"', '”', '*', '_']);
+            rest.is_empty() || rest.starts_with(char::is_whitespace) && rest.trim_start().starts_with(|c: char| c.is_uppercase() || !c.is_alphabetic())
+        }).map(|(i, _)| i + 1 + l[i + 1..].len() - l[i + 1..].trim_start_matches([')', '"', '”', '*', '_']).len()).chain([l.len()]).collect();
+        for e in ends {
+            let one = &l[from.min(e)..e];
+            if !(RULES.is_match(one) && ONLY.is_match(one)) { out.push_str(one) }
+            from = e;
+        }
+        out
+    }).collect();
+    let mut out = String::new();
+    for (l, was) in lines.iter().zip(t.split('\n')) {
+        if l.trim().is_empty() && !was.trim().is_empty() { continue }
+        out.push_str(l.trim_end());
+        out.push('\n');
+    }
+    while out.contains("\n\n\n") { out = out.replace("\n\n\n", "\n\n") }
+    out.trim().to_string()
+}
+
+/// Has this rule to do with what the job is about? A word they share says so, that isn't one of every job.
+fn bears_on(rule: &str, words: &str) -> bool {
+    const EVERY: &[&str] = &["file", "folder", "make", "write", "run", "check", "test", "use", "project", "change", "new", "name", "work", "job", "page", "say", "tell", "user", "line", "number", "give", "time", "real", "result",
+        "program", "command", "please", "chuck", "want", "need", "put", "take", "show", "find", "look", "add", "set", "get", "open", "start", "stop", "keep", "right", "thing", "way", "one", "two", "first", "last", "next",
+        "all", "every", "each", "always", "never", "only", "must", "when", "exactly", "without", "instead", "begin", "end", "format", "done", "python", "python3", "script", "fix", "see", "do", "not"];
+    let every: std::collections::HashSet<String> = EVERY.iter().flat_map(|w| chuck_store::memory::stems(w)).collect();
+    let of = |t: &str| chuck_store::memory::stems(t).into_iter().filter(|w| w.chars().count() > 2 && !every.contains(w) && !w.chars().all(|c| c.is_ascii_digit())).collect::<std::collections::HashSet<String>>();
+    !of(rule).is_disjoint(&of(words))
 }
 
 /// "All done!", "Everything is fixed and works now.": nothing but that it is ready. While something is still open, nobody has to read that.
@@ -1996,6 +2048,35 @@ mod tests {
         for a in ["browse index.html 1024x640", "browse http://localhost:8642", "browse http://127.0.0.1:5000/x", "browse ./site/a.html", "browse file:///tmp/a.html", "browse", "read a.b", "browse http://pi.local/"] {
             assert!(!on_the_web(a), "{a}");
         }
+    }
+
+    #[test]
+    fn nobody_reads_of_the_rules_that_dont_matter() {
+        let t = |s: &str| for_them(s, "close the invoice");
+        assert_eq!(t("summary: Raised all 60 prices by 10 %."), "Raised all 60 prices by 10 %.");
+        assert_eq!(t("**Summary:** All of it is in place."), "All of it is in place.");
+        assert_eq!(t("The sum is 412.50. The remembered rules don't bear on this job: it isn't a customer letter, and the real check ran."), "The sum is 412.50.");
+        assert_eq!(t("Moved 41 files.\n\nHARD RULE #1 holds: the real script was run on the real file.\n\n- `a.txt` is new"), "Moved 41 files.\n\n- `a.txt` is new");
+        assert_eq!(t("It works again. (The remembered notes about the PS5, Wordle and Wi-Fi don't bear on this job — nothing in this work touched them.)"), "It works again.");
+        for none in ["summary: Reviewed against the remembered rules — nothing in them changes this job.", "Checked my summary against what you've told me to remember for all such cases (Wi-Fi after the kernel update): none of them bear on this import, so nothing to put right.",
+                     "Held against the remembered rules: none applies here."] {
+            assert_eq!(t(none), "", "{none}");
+            let held = Held { text: "All 41 files were moved into their folders, and nothing else was touched.".into(), good: true, asked: false };
+            assert_eq!(held.with(none), Weighed::Stands, "{none}");
+        }
+        // who asks about them hears of them, and what is said of other rules stays
+        assert_eq!(for_them("None of the remembered rules applies here.", "which of my rules apply?"), "None of the remembered rules applies here.");
+        for s in ["The rule in the firewall was not needed: removed it.", "The notes in notes.txt are sorted.", "Done: 3 files."] { assert_eq!(t(s), s.trim_start_matches("Done: "), "{s}") }
+    }
+
+    #[test]
+    fn a_rule_is_held_against_what_it_is_about() {
+        let r = ["Letters to customers always end with `Yours, Lind Boats`", "The PS5 payload manager must only be reached at 192.168.1.40", "HARD RULE #1: never fake a test, always run the real thing", "Adler wants all prices with tax, in letters only"];
+        let b = |w: &str| r.iter().map(|x| bears_on(x, w)).collect::<Vec<_>>();
+        assert_eq!(b("Write a letter to Adler about the price of the K-88"), [true, false, false, true]);
+        assert_eq!(b("In prices.json raise all prices by 10 %"), [false, false, false, true]);
+        assert_eq!(b("Fix the crash in parser.py and run the tests"), [false, false, false, false]);
+        assert_eq!(b("Start the payload on my PS5"), [false, true, false, false]);
     }
 
     #[test]

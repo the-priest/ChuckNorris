@@ -77,6 +77,22 @@ pub fn ruled_out(said: &str) -> Vec<String> {
     }).take(6).collect()
 }
 
+/// Said that nothing is to be booked, bought or paid, or that they only want to know what it costs: in their words. What
+/// they said last counts ("all right, book it").
+pub fn no_deal<'a>(said: impl Iterator<Item = &'a str>) -> Option<String> {
+    const DEAL: &str = r"(?:book|buy|order|pay|purchase|reserve|rent|subscribe|sign\s+(?:me\s+)?up|check\s*out|spend|confirm|submit)";
+    static NO: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\b(?:do\s+not|don['’]?t|never|without|not)\s+(?:(?:actually|really|ever|yet|please|just|to|want\s+(?:you\s+)?to|go\s+and)\s+)*{DEAL}(?:ing)?\b[^.!?\n]{{0,40}}|\bnicht\s+(?:buchen|kaufen|bestellen|bezahlen)\b|\b(?:nemoj|ne)\s+(?:kup|plat|rezervir|naru)\w*")).expect("valid regex"));
+    static ASKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:only|just)\s+(?:want(?:ed)?|need|like)\s+to\s+(?:know|see|look)\b|\b(?:only|just)\s+(?:looking|curious|asking)\b|\bnur\s+wissen\b|\bsamo\s+(?:me\s+)?(?:zanima|gledam|pitam)\b").expect("valid regex"));
+    static PRICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:costs?|prices?|how\s+much|fares?|flights?|tickets?|hotels?|rooms?|trains?|kostet|preis|cijena|košta)\b").expect("valid regex"));
+    static YES: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)\b(?:{DEAL}|go\s+ahead|do\s+it|take\s+it)\b")).expect("valid regex"));
+    said.fold(None, |was, s| match NO.find(s) {
+        Some(m) => Some(m.as_str().trim().to_string()),
+        None if PRICE.is_match(s) => ASKS.find(s).map(|m| m.as_str().to_string()).or(was),
+        None if YES.is_match(s) => None,
+        None => was,
+    })
+}
+
 /// Read by plain code: nothing but something to keep. (None: that can't be said for sure.)
 pub fn guess(said: &str) -> Option<Order> {
     let t = said.trim();
@@ -236,6 +252,14 @@ mod tests {
     use super::*;
 
     /// Only what may be for later is read with an AI's help: it costs some seconds.
+    #[test]
+    fn who_only_wants_to_know_buys_nothing() {
+        let no = |s: &[&str]| no_deal(s.iter().copied()).is_some();
+        for s in ["What does the flight to Turku cost with one suitcase? I only want to know. Don't book anything.", "Find me a hotel, but do not book it yet", "how much is the ticket? just curious", "Look at the shop without buying anything"] { assert!(no(&[s]), "{s}") }
+        for s in ["Book the flight to Turku", "Don't change the order of the list, sort it", "I only want to know why the build fails", "Buy the blue one, not the red one", "fill in the form and submit it"] { assert!(!no(&[s]), "{s}") }
+        assert!(!no(&["What does it cost? Don't book it.", "ok, book it"]) && no(&["What does it cost? Don't book it.", "and with two suitcases?"]));
+    }
+
     #[test]
     fn what_is_plainly_to_be_done_is_begun_at_once() {
         for t in ["In intro.md, \"recieve\" is misspelled. Fix that word there. Don't touch anything else, I know about the rest.", "`python3 test_price.py` fails. Make it pass.", "Fish is 15.50 from now on.",

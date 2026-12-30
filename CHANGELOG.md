@@ -1,5 +1,17 @@
 # Changelog
 
+## 19.39.0
+
+- **All of it is read aloud.** With the speaker on, only the last answer was read, and one text cut off the other. Now you hear everything Chuck says: what he tells while he works, his questions, the answer, and why a job isn't finished. In its turn, to the last word.
+- **Nothing in an answer is passed over.** Every row of a table, however big, a letter or a mail that stands in a grey box, a line you are to type, and the number of each step. Pages of code aren't spelled out; he says that they are on the screen.
+- In a talk, what he says at work is read in full, and no longer only its first sentence.
+- **"Don't book anything" holds.** Where you only want to know a price, Chuck's browser presses no button that may buy, book or pay, also not one that only says "Continue".
+- **Somebody else's key stays somebody else's.** A key in a file that says "do not use" isn't used, also when your own was refused.
+- **A service goes on.** What your own script starts (`deploy.sh`, `restart.sh`) no longer ends when Chuck does.
+- **Answers without small print.** No "summary:" in front of them, and nothing about rules you once told him that have nothing to do with the job. He no longer takes an extra round for those, either: that is quicker.
+- **"What changed" and "Undo" are buttons** under a job that is done. Until now it only said which commands to type.
+- A command that an AI sends with its wrapping (`{"command": …}`) runs at the first try, and a word that was meant to be typed no longer takes the open page away.
+
 ## 19.38.0
 
 - **He counts what there is only so much of.** "It can be asked 60 times", "three tries, then the card is blocked": he hears at the beginning that each one counts, keeps every answer, and holds some back for the end.

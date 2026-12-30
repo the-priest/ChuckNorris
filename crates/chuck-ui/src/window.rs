@@ -447,6 +447,8 @@ struct State {
     unsent: chat::Unsent,
     /// So much of the answer that is being written was given to the voice.
     read_ahead: usize,
+    /// What he said last and nobody has heard yet: it may be the answer itself, which is read at the end.
+    unread: Option<String>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -743,6 +745,15 @@ fn off_screen(st: &mut State, w: &gtk::Widget) {
     }
 }
 
+/// Another job begins: what changed and going back are offered under that one, and no more under this.
+fn no_longer_the_last(w: &gtk::Widget) {
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        c = x.next_sibling();
+        if x.has_css_class("of-last-job") { x.set_visible(false) } else if w.has_css_class("finished") || w.has_css_class("finished-foot") { no_longer_the_last(&x) }
+    }
+}
+
 /// The cards of files written this reply, and the words as they came, leave
 /// the conversation: what was said and done takes their place.
 fn clear_live(st: &mut State) {
@@ -770,7 +781,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
                 if !matches!(st.saved.entries.last(), Some(Entry::Lead { text: t, .. }) if t.trim() == text.trim()) {
                     st.add(Entry::Lead { text: text.clone(), model });
                 }
-                aloud::on_the_way(st, Some(&text), false);
+                aloud::on_the_way(st, Some(&text), None);
                 // (what isn't the entry's now has no place here)
                 if let Some(r) = st.grown.take() {
                     off_screen(st, r.row.upcast_ref());
@@ -826,7 +837,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             refresh_devices(st, shared);
         }
         Event::Running { id, tool, cmd } => {
-            aloud::on_the_way(st, None, false);
+            aloud::on_the_way(st, None, None);
             st.panel.command_started(id, &tool, &cmd);
             st.printed.remove(&id);
             st.running(id, &tool, &cmd);
@@ -846,7 +857,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             st.changed.insert(id, diff);
         }
         Event::Action { id, tool, arg, ok, summary } => {
-            aloud::on_the_way(st, None, false);
+            aloud::on_the_way(st, None, None);
             let mut out = String::new();
             st.not_running(id);
             st.panel.command_finished(id, ok, &summary);
@@ -1070,7 +1081,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
         st.saved.progress.unmet = unmet;
         st.saved.progress.board = board;
     }
-    aloud::on_the_way(st, None, true);
+    aloud::on_the_way(st, None, Some(&reply));
     if matches!(report.outcome, Outcome::Done { .. }) {
         speak(st, &reply);
         attention(st, "Chuck is done", &reply);
@@ -1080,9 +1091,7 @@ fn finished(st: &mut State, mut report: JobReport, shared: &Shared) {
     } else if matches!(report.outcome, Outcome::Answered { .. }) {
         speak(st, &reply);
     } else {
-        if st.aloud() {
-            speak(st, &format!("{kind}. {reply}"));
-        }
+        speak(st, &format!("{kind}.\n\n{reply}"));
         if matches!(report.outcome, Outcome::Paused { .. }) {
             attention(st, "Chuck had to stop", &reply.replace("**", ""));
         }
@@ -1284,12 +1293,17 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
         }
     }
     let approved = st.said_to_plan(&text, !shown.is_empty());
+    // (from now on "Undo" is about the job that begins)
+    for (w, _) in &st.drawn {
+        no_longer_the_last(w);
+    }
     st.add(Entry::User { text: text.clone() });
     if !shown.is_empty() {
         st.add(Entry::Pasted { paths: shown });
     }
     if !st.behind {
         st.voice.stop();
+        st.unread = None;
     }
     // "/continue", or "keep going" after a job that paused: that job, not a new one
     let resume = match text.strip_prefix("/continue").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
@@ -2401,9 +2415,16 @@ pub fn build(app: &adw::Application, opts: Options) {
         health: HashMap::new(), checks: Vec::new(), ai: None, models_asked: None,
         voice: chuck_voice::Voice::new(), ears: chuck_voice::Ears::new(), heard: None, dictated: Dictated::default(), aloud: None, setting_up: Rc::new(Cell::new(false)), deleted: Vec::new(),
         memory: Arc::new(chuck_store::memory::Memory::at(&chuck_store::memory::Memory::default_path())),
-        trying: None, later: Vec::new(), putting_back: false, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
+        trying: None, later: Vec::new(), putting_back: false, unread: None, ticks: 0, tokens: 0, spent: 0.0, prompt: 0, cached: 0, unsaved: false, kept: chat::Kept::default(), unsent: chat::Unsent::default(), read_ahead: 0,
     }));
     *slot.borrow_mut() = Some(shared.clone());
+    // what a button in the conversation says for you ("/diff")
+    let say = gtk::gio::SimpleAction::new("say", Some(glib::VariantTy::STRING));
+    let sh = shared.clone();
+    say.connect_activate(move |_, what| if let Some(t) = what.and_then(|w| w.str()) { start(&sh, t.to_string()) });
+    let says = gtk::gio::SimpleActionGroup::new();
+    says.add_action(&say);
+    window.insert_action_group("chuck", Some(&says));
     // what the conversation's own buttons do (after the click is over: they may redraw what was clicked)
     let weak = Rc::downgrade(&shared);
     shared.borrow_mut().go = Some(Rc::new(move |what: Do| {

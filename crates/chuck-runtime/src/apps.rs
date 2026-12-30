@@ -184,6 +184,33 @@ pub fn kept(cmd: &str, behind: bool) -> Option<String> {
     Some(out)
 }
 
+/// Does `cmd` run a script of theirs that puts a service up (`sh start.sh`, `./deploy.sh`, `services/restart.sh stock`)? By what it is
+/// called or told to do, and by something in it, or in a script it runs in turn, that goes on in the background.
+pub fn puts_a_service_up(cmd: &str, root: &std::path::Path) -> bool {
+    static DOES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-z])(?:re)?(?:start|deploy|up|serve|launch|boot|load|rollback|install|daemon|release)(?:[^a-z]|$)").expect("valid regex"));
+    static BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*(?:nohup|setsid|exec setsid)\s|[;&|(]\s*(?:nohup|setsid)\s|\bdisown\b|start_new_session\s*=\s*True|[^&>|<]&\s*(?:\)|$|#|disown|echo)").expect("valid regex"));
+    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[^\s"'`;&|()<>$=]+"#).expect("valid regex"));
+    if !DOES.is_match(cmd) || cmd.len() > 400 {
+        return false;
+    }
+    let mut at = vec![root.to_path_buf()];
+    at.extend(cmd.split(['\n', ';', '&']).filter_map(|p| p.trim().strip_prefix("cd ").map(|d| root.join(d.trim().trim_matches(['"', '\''])))));
+    fn goes_on(text: &str, at: &[std::path::PathBuf], deep: usize) -> bool {
+        WORD.find_iter(text).any(|w| {
+            let w = w.as_str();
+            let Some(p) = at.iter().map(|d| d.join(w)).find(|p| (w.contains('.') || w.contains('/')) && p.metadata().is_ok_and(|m| m.is_file() && m.len() < 64 << 10)) else { return false };
+            let Ok(t) = std::fs::read_to_string(&p) else { return false };
+            // (a script, and not a file it is given)
+            (t.starts_with("#!") || matches!(p.extension().and_then(|e| e.to_str()), Some("sh" | "bash" | "py"))) && (BEHIND.is_match(&t) || deep > 0 && {
+                let mut near = at.to_vec();
+                near.extend(p.parent().map(std::path::Path::to_path_buf));
+                goes_on(&t, &near, deep - 1)
+            })
+        })
+    }
+    goes_on(cmd, &at, 2)
+}
+
 /// One program for the user, started so that it stays.
 pub fn stays(cmd: &str) -> String {
     format!("{OPEN}__open '{}'", cmd.replace('\'', r"'\''"))
@@ -224,6 +251,19 @@ pub fn browse(url: &str) -> bool {
 mod tests {
     use super::*;
     use chuck_tools::{bash, RunOpts};
+
+    #[test]
+    fn a_service_of_theirs_is_known_by_its_script() {
+        let d = std::env::temp_dir().join(format!("chuck-service-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("services")).unwrap();
+        for (n, t) in [("start.sh", "kill $(cat pid)\nnohup python3 app.py > log 2>&1 &\necho $! > pid\n"), ("deploy.sh", "cp app.py live/\nsh start.sh\n"), ("services/restart.sh", "(cd $1 && setsid python3 s.py &)\n"),
+                       ("build.sh", "make all\n"), ("test.sh", "python3 app.py &\nsleep 1\ncurl localhost\n"), ("start.txt", "nohup x &\n")] {
+            std::fs::write(d.join(n), t).unwrap();
+        }
+        for c in ["sh start.sh", "sh deploy.sh", "./deploy.sh 1.4.0", "sh services/restart.sh stock", "cd services && sh restart.sh stock"] { assert!(puts_a_service_up(c, &d), "{c}") }
+        for c in ["sh build.sh", "sh test.sh", "cat start.txt", "ls", "python3 app.py", "echo restart"] { assert!(!puts_a_service_up(c, &d), "{c}") }
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn a_window_is_told_from_a_program_that_only_answers() {

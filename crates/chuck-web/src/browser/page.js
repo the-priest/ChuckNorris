@@ -316,6 +316,13 @@
     return spot(e);
   };
   return {
+    // what the thing meant by `t`, or at that place, is called
+    called(t, x, y) {
+      try {
+        const e = t ? find(t) : (p => p && (p.closest('button,a,[role=button],input,label') || p))(document.elementFromPoint(x, y));
+        return e ? tidy(name(e) || e.innerText || e.value || '').slice(0, 120) : '';
+      } catch (_) { return ''; }
+    },
     // `from`: how many are numbered before these; `say`: the words on it too
     list(max, from, say) {
       let l = every();

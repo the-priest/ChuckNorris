@@ -149,6 +149,24 @@ pub(super) fn into_the_picture(line: &str) -> Option<(f64, f64)> {
     ["click", "doubleclick", "double-click", "dblclick", "rightclick", "right-click"].iter().any(|v| verb.eq_ignore_ascii_case(v)).then(|| point(at)).flatten()
 }
 
+/// Is this what a page says on the button that buys, books or pays, or that leads there without saying so ("Continue")?
+fn seals(label: &str) -> bool {
+    use std::sync::LazyLock;
+    static YES: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^\W*(?:yes,?\s+|i\s+)?(?:continue|proceed|go\s+on|buy|pay|book|order|purchase|check\s*out|to\s+(?:the\s+)?(?:checkout|payment)|confirm|submit|reserve|place|complete|finish|finali[sz]e|subscribe|agree|sign\s*up|rent|hire|donate|bid|weiter|(?:jetzt\s+|kostenpflichtig\s+)?(?:buchen|bestellen|kaufen|bezahlen|zahlen|reservieren)|bestätigen|kupi|plati|naruči|rezerviraj|potvrdi|nastavi|comprar|pagar|reservar|confirmar|continuar|acheter|payer|réserver|commander|confirmer|continuer)\b").unwrap());
+    static NO: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)cookie|reading|shopping|browsing|without|\border\s+(?:by|history|status|details)|\bplaces?\s+to|\bfinish(?:es)?\s*:").unwrap());
+    label.chars().count() < 80 && YES.is_match(label) && !NO.is_match(label)
+}
+
+/// Where nothing is to be bought, the button that may do it isn't pressed: a page that books with "Continue" can't be asked first.
+fn held_back(page: &mut Page, target: &str, o: &Options) -> Result<(), String> {
+    let Some(words) = &o.no_deal else { return Ok(()) };
+    let ask = match point(target) { Some((x, y)) => format!("called('', {x}, {y})"), None => format!("called({}, 0, 0)", lit(target)) };
+    let label = page.js(None, &ask).ok().and_then(|v| v.as_str().map(String::from)).filter(|l| !l.is_empty()).unwrap_or_else(|| target.to_string());
+    if !seals(&label) { return Ok(()) }
+    Err(format!("not pressed: the user said \u{201c}{words}\u{201d}, and \"{label}\" may be what books, buys or pays, also when it doesn't say so. What they want to know is to be had without it: \
+        read the page as it is. If it can't, tell them how far it goes, and leave that button to them"))
+}
+
 /// The mouse goes there and clicks. What there is to say about it comes back.
 fn click(page: &mut Page, target: &str, button: &str, clicks: u32) -> Result<String, String> {
     if let Some(at) = point(target) {
@@ -395,8 +413,8 @@ impl Session {
         };
         match verb.to_ascii_lowercase().as_str() {
             "look" => Ok("ok".into()),
-            "click" => click(page, arg, "left", 1).map(note),
-            "doubleclick" | "double-click" | "dblclick" => click(page, arg, "left", 2).map(note),
+            "click" => held_back(page, arg, o).and_then(|()| click(page, arg, "left", 1)).map(note),
+            "doubleclick" | "double-click" | "dblclick" => held_back(page, arg, o).and_then(|()| click(page, arg, "left", 2)).map(note),
             "rightclick" | "right-click" => click(page, arg, "right", 1).map(note),
             "check" | "tick" => tick(page, arg, true).map(note),
             "uncheck" | "untick" => tick(page, arg, false).map(note),
@@ -654,6 +672,8 @@ impl Session {
                 },
                 _ => page.evaluate(&format!("window.scrollBy(0, {})", num(600.0)? as i64)).map(ok),
             },
+            "eval" | "js" if o.no_deal.is_some() && (arg.contains(".click(") || arg.contains(".submit(") || arg.contains("dispatchEvent")) =>
+                Err(format!("not run: the user said \u{201c}{}\u{201d}, and a script that presses something can't be told from one that buys. Use `click`", o.no_deal.as_deref().unwrap_or(""))),
             "eval" | "js" => page.evaluate(arg).map(|v| match v {
                 Value::Null => "→ undefined".into(),
                 v => format!("→ {}", html::cut(&v.to_string(), if o.elements > 0 { 12_000 } else { 1500 })),

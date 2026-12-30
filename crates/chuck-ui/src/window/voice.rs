@@ -8,13 +8,20 @@ pub(super) fn speaker_look(b: &gtk::ToggleButton, on: bool) {
         "Read replies aloud" }));
 }
 
-/// Read a reply aloud, if that's on (in a talk it always is).
+/// Read a reply aloud, if that's on (in a talk it always is). What is being read is read to its end first.
 pub(super) fn speak(st: &mut State, text: &str) {
     let s = Settings::load();
     if !will_speak(st, &s) || st.says_it_later(text) {
         return;
     }
-    speak_now(st, text);
+    if st.aloud() {
+        return speak_now(st, text);
+    }
+    let before = st.voice.waiting();
+    let n = st.voice.then(text, &chuck_voice::Prefs::from(&s));
+    if st.voice.waiting() == before {
+        follow(&st.voice, &st.ui.status, n);
+    }
 }
 
 /// The same, with nothing before it that waits to be said.

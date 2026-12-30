@@ -32,7 +32,7 @@ impl Turn {
         Some(Turn { answer, way: (from..answer).filter(|i| on_the_way(&entries[*i])).collect(), secs: *secs, usd: *usd })
     }
 
-    fn folds(&self) -> bool {
+    pub fn folds(&self) -> bool {
         self.way.len() >= WORTH
     }
 }
@@ -118,6 +118,10 @@ impl State {
         }
         let of_it = |(w, at): &(gtk::Widget, usize)| t.way.contains(at) || (w.has_css_class("lane") && (t.way[0]..t.answer).contains(at));
         let Some(first) = self.drawn.iter().position(of_it) else { return };
+        // (how long it took stands in the line above it now)
+        if let Some(meta) = self.drawn.iter().find(|d| d.1 == t.answer && d.0.has_css_class("finished")).and_then(|d| d.0.first_child()?.last_child()).and_downcast::<gtk::Label>() {
+            meta.set_label(&fmt_usd(usd));
+        }
         let above = self.drawn[first].0.prev_sibling();
         for (w, _) in self.drawn.iter().filter(|d| of_it(d)) {
             if w.parent().as_ref() == Some(self.ui.transcript.upcast_ref()) {

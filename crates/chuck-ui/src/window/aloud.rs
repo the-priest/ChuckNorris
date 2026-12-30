@@ -13,8 +13,8 @@ use gtk::cairo;
 const ECHO: Duration = Duration::from_millis(650);
 /// With nothing said for so long, he stops listening.
 const QUIET: Duration = Duration::from_secs(300);
-/// So long a word on the way is still true: work goes faster than telling of it.
-const STALE: Duration = Duration::from_secs(4);
+/// So long a word on the way is still true: work goes faster than telling of it, and in a game it is about the move before.
+const STALE: Duration = Duration::from_secs(8);
 /// From the last word it says to its listening: the loudspeaker is quiet by then.
 const BREATH: Duration = Duration::from_millis(180);
 
@@ -50,8 +50,6 @@ enum Kind {
 /// The talk that is going on.
 pub(super) struct Aloud {
     turn: Turn,
-    /// What it said on the way, until it does something: then it is read out.
-    remark: Option<String>,
     /// What it has to say when you are done speaking, or when it has said what it is saying: nothing is cut off, and
     /// nothing left out.
     later: VecDeque<(String, Kind, Instant)>,
@@ -215,9 +213,9 @@ fn a_stray_sound(text: &str) -> bool {
         | "thank you" | "thanks" | "thanks for watching" | "thank you for watching" | "yeah" | "okay" | "ok" | "right" | "cool" | "nice" | "wow")
 }
 
-/// Something said on the way that is no more than that ("I'll look at the logs."), and not what it found, in paragraphs.
+/// Something said on the way that is no more than that ("I'll look at the logs."), and not what it found.
 pub(super) fn a_word_on_the_way(text: &str) -> bool {
-    !text.trim().contains("\n\n")
+    !text.trim().contains('\n') && text.trim().chars().count() <= 160
 }
 
 impl State {
@@ -270,7 +268,7 @@ impl State {
         // (what he said before may still be in the room)
         let before = if a.quiet.is_none_or(|t| t.elapsed() < 3 * ECHO) { std::mem::take(&mut a.saying) } else { String::new() };
         let from = before.char_indices().rev().nth(1500).map_or(0, |x| x.0);
-        a.saying = format!("{} {}", &before[from..], chuck_voice::clean::brief(text, true) + " " + text);
+        a.saying = format!("{} {}", &before[from..], chuck_voice::clean::clean(text) + " " + text);
         (a.quiet, a.maybe, a.since) = (None, false, Instant::now());
         a.asked_you = text.trim_end().ends_with('?');
         self.turn(Turn::Speaking(n));
@@ -366,7 +364,7 @@ pub(super) fn talk_clicked(shared: &Shared) {
         super::voice::mic_state(&st, "idle", 0.0);
     }
     let busy = st.running.is_some();
-    st.aloud = Some(Aloud { turn: Turn::Opening, remark: None, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false, saying: String::new(), quiet: None, mixed: false, maybe: false, cut: false, first: String::new(), since: Instant::now(), asked_you: false });
+    st.aloud = Some(Aloud { turn: Turn::Opening, later: VecDeque::new(), asked: 0, deaf: false, word: None, answers: false, saying: String::new(), quiet: None, mixed: false, maybe: false, cut: false, first: String::new(), since: Instant::now(), asked_you: false });
     st.ui.composer.set_visible(false);
     st.ui.talk.root.set_visible(true);
     st.ui.talk.say("", true);
@@ -769,43 +767,44 @@ pub(super) fn asks(st: &mut State, text: &str) {
     }
 }
 
-/// It said something on the way (`text`), or it does something now (None):
-/// then what it said was no answer, and is read out while it works. `over`:
-/// the answer itself is there, and nothing before it needs to be read.
-pub(super) fn on_the_way(st: &mut State, text: Option<&str>, over: bool) {
-    if !st.aloud() {
+/// It said something on the way (`text`), or it does something now (None): then what it said was no answer, and is read
+/// out while it works, in full. `end`: the job is over, with this answer, which is read next; what it said last is read
+/// before it, unless it is the same.
+pub(super) fn on_the_way(st: &mut State, text: Option<&str>, end: Option<&str>) {
+    if st.behind {
         return;
     }
-    let Some(a) = &mut st.aloud else { return };
-    let Some(t) = text else {
-        let remark = a.remark.take().filter(|_| !over);
-        if remark.is_none() && !over {
-            return;
-        }
-        // something newer is there: what it was saying before ends with its sentence, and what waited isn't true any more
-        a.later.retain(|l| l.1 != Kind::Word);
-        // (what you said to that job isn't answered by the next one)
-        a.answers &= !over;
-        if let (Turn::Speaking(n), Some(w)) = (&a.turn, a.word) {
-            if *n == w { st.voice.enough(w) }
-        }
-        let Some(t) = remark else { return };
-        // (an answer to what you said on the way is told in full; what it tells of its work, in a sentence)
-        let small = !std::mem::take(&mut a.answers) && a_word_on_the_way(&t);
-        let (t, k) = if small { (chuck_voice::clean::brief(&t, true), Kind::Word) } else { (t, Kind::Answer) };
-        if t.is_empty() {
-            return;
-        }
-        if matches!(a.turn, Turn::Speaking(_) | Turn::Heard | Turn::Between(_)) {
-            a.later.push_back((t, k, Instant::now()));
-        } else if k == Kind::Answer {
-            speak(st, &t);
-        } else if a.turn == Turn::Working {
-            says_a_word(st, &t);
-        }
-        return;
+    // (said twice with nothing done between: both are there to be heard)
+    let said = match text {
+        Some(t) => st.unread.replace(t.to_string()),
+        None => st.unread.take(),
     };
-    a.remark = Some(t.to_string());
+    let said = said.filter(|t| end.is_none_or(|e| !same_words(t, e)) && text.is_none_or(|n| !same_words(t, n)));
+    let talk = st.aloud();
+    if let Some(a) = st.aloud.as_mut().filter(|_| talk && end.is_some()) {
+        // (what you said to that job isn't answered by the next one)
+        a.answers = false;
+    }
+    let Some(t) = said else { return };
+    if !talk {
+        return speak(st, &t);
+    }
+    let Some(a) = &mut st.aloud else { return };
+    let answers = std::mem::take(&mut a.answers);
+    let k = if !answers && end.is_none() && a_word_on_the_way(&t) { Kind::Word } else { Kind::Answer };
+    if matches!(a.turn, Turn::Speaking(_) | Turn::Heard | Turn::Between(_)) || !a.later.is_empty() {
+        a.later.push_back((t, k, Instant::now()));
+    } else if k == Kind::Answer {
+        speak(st, &t);
+    } else if a.turn == Turn::Working {
+        says_a_word(st, &t);
+    }
+}
+
+/// Is what he said (`a`) all there in `b`, whatever the marks around it?
+fn same_words(a: &str, b: &str) -> bool {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    format!(" {} ", words(b)).contains(&format!(" {} ", words(a)))
 }
 
 #[cfg(test)]
@@ -822,6 +821,12 @@ mod tests {
     fn a_cough_is_no_order_and_a_word_is() {
         assert!(["Uh.", "Mm-hmm.", "", "...", "Thank you.", "Okay."].iter().all(|t| a_stray_sound(t)));
         assert!(!["Stop.", "Wait!", "Faster.", "No, the second one.", "Try crane.", "Thank you, and now stop the recording."].iter().any(|t| a_stray_sound(t)));
+    }
+
+    #[test]
+    fn the_same_words_are_read_once() {
+        assert!(same_words("**All of it** works now.", "All of it works now.\n\n- one\n- two") && !same_words("I looked at the logs.", "All of it works now."));
+        assert!(!same_words("It works", "It worksheets") && same_words("Done", "done"));
     }
 
     #[test]

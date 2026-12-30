@@ -31,6 +31,18 @@ pub(crate) fn sub_with(r: &Regex, s: &str, f: impl Fn(&Captures<'_, str>) -> Str
 /// Short inline code is part of the sentence ("run `make test` first"):
 /// keep its words, drop the symbols nobody says aloud.
 fn say_code(code: &str, w: &Says) -> String {
+    let said = spelled(code, w);
+    let cmd = rx!(r"^(?:\$ ?)?(?:\./)?[a-z][\w.-]*(?: |$)");
+    let long = said.trim().chars().count();
+    if long <= 32 || long <= COMMAND && !code.contains('\n') && cmd.is_match(code.trim()).unwrap_or(false) {
+        return said;
+    }
+    // (words with a space between them that start small: a command)
+    format!(" {} ", if cmd.is_match(code.trim()).unwrap_or(false) { w.command } else { w.code })
+}
+
+/// The words of a piece of code, whatever its length.
+fn spelled(code: &str, w: &Says) -> String {
     let code = code.trim();
     if code.is_empty() {
         return " ".into();
@@ -63,11 +75,6 @@ fn say_code(code: &str, w: &Says) -> String {
     }
     let code = if said.contains('/') && !said.contains(' ') && said.len() > 1 { sub(rx!(r"^.*/(?=.)"), said.trim_end_matches('/'), "") } else { said };
     let code = if en { sub(rx!(r"(?<=\.\w{1,5}):(\d+)(?::\d+)?$"), &code, ", line $1") } else { code };
-    if code.chars().count() > 32 || code.contains('\n') {
-        // (words with a space between them that start small: a command)
-        let cmd = rx!(r"^(?:\$ ?)?(?:\./)?[a-z][\w.-]*(?: |$)");
-        return format!(" {} ", if cmd.is_match(&code).unwrap_or(false) { w.command } else { w.code });
-    }
     format!(" {} ", sub(rx!(r"(?<! )=|=(?! )|[-_<>{}()\[\];$`\\|#]+"), &code, " ").trim())
 }
 
@@ -229,7 +236,9 @@ fn blocks(text: &str) -> String {
             continue;
         }
         let head = rx!(r"^#{1,6}\s+(.+?)[\s#]*$").captures(line).ok().flatten().map(|c| c[1].to_string());
-        let item = rx!(r"^(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s*)?(.+)$").captures(line).ok().flatten().map(|c| c[1].to_string());
+        let item = rx!(r"^(?:[-*+•]|(\d{1,3})[.)])\s+(?:\[[ xX]\]\s*)?(.+)$").captures(line).ok().flatten()
+            // (the number of a step is said: "do the third one" is what comes next)
+            .map(|c| c.get(1).map_or(String::new(), |n| format!("{}: ", n.as_str())) + &c[2]);
         if let Some(h) = head {
             out.push((h.trim_end_matches(['.', ':']).to_string(), true));
             (blank, open) = (true, false);
@@ -521,6 +530,45 @@ fn formulas(text: &str, lang: &str) -> String {
     })
 }
 
+/// A block between two fences: as long a fence closes it, and one left open runs to the end.
+const FENCE: &str = r"(?ms)^[ \t]*(`{3,}|~{3,})([^\n`]*)\n?(.*?)(?:^[ \t]*\1[ \t]*$|\z)";
+/// A command longer than this isn't spelled out.
+const COMMAND: usize = 90;
+
+/// What stands between fences and is no code is read like everything else: a letter, a mail, a poem, a line or two to type.
+fn fenced(text: &str, w: &Says) -> String {
+    if !text.contains("```") && !text.contains("~~~") {
+        return text.to_string();
+    }
+    sub_with(rx!(FENCE), text, |c| {
+        let (kind, body) = (c[2].trim().to_lowercase(), c[3].trim_matches('\n'));
+        let lines: Vec<&str> = body.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        if lines.is_empty() {
+            return "\n".into();
+        }
+        let plain = matches!(kind.as_str(), "" | "text" | "txt" | "plain" | "plaintext" | "md" | "markdown" | "mail" | "email" | "letter" | "message" | "note" | "poem");
+        if plain && is_prose(&lines) {
+            return format!("\n\n{}\n\n", body.lines().map(str::trim).collect::<Vec<_>>().join("\n"));
+        }
+        let typed = plain || matches!(kind.as_str(), "sh" | "bash" | "zsh" | "fish" | "shell" | "console" | "terminal" | "powershell" | "cmd");
+        if typed && lines.len() <= 3 && lines.iter().all(|l| l.chars().count() <= COMMAND && l.chars().any(char::is_alphanumeric)) {
+            let said: Vec<String> = lines.iter().map(|l| spelled(l.trim_start_matches(['$', '#', '>', ' ']), w).trim().to_string()).collect();
+            return format!("\n\n{}.\n\n", said.join(".\n"));
+        }
+        c[0].to_string()
+    })
+}
+
+/// Are these lines written for somebody to read, and not for a machine?
+fn is_prose(lines: &[&str]) -> bool {
+    let all = lines.join(" ");
+    let (words, letters) = (all.split_whitespace().count(), all.chars().count());
+    let plain = all.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace() || ".,;:!?'\"’‘“”„«»()-–—…€$%&#*/@".contains(*c)).count();
+    words >= 5 && words >= 3 * lines.len() && plain * 100 >= letters * 97 && all.chars().find(|c| c.is_alphanumeric()).is_some_and(|c| !c.is_lowercase())
+        && !lines.iter().any(|l| l.starts_with(['$', '>', '{', '}', '/', '<']) || l.ends_with(['{', ';', '\\', '=']))
+        && lines.iter().any(|l| l.contains(['.', ',', '!', '?', ':']))
+}
+
 /// The same in the language of that code.
 pub fn clean_in(text: &str, lang: &str) -> String {
     if lang == "sr" {
@@ -530,13 +578,19 @@ pub fn clean_in(text: &str, lang: &str) -> String {
     let text = text.replace('\r', "");
     // code blocks: a fence closes only with one as long (```` holds ```), and
     // one left open (a reply cut short) runs to the end
-    let mut s = formulas(&crate::tables::read_out(&text, lang), lang);
+    let mut s = formulas(&crate::tables::read_out(&fenced(&text, w), lang), lang);
     if lang == "en" {
         // "run:" and then a block nobody reads out: it says where to look
         s = sub(rx!(r"(?i)\b(run|type|enter|use|try|paste|execute|with|do|add|is)( (?:this|these|it|the following))?[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}))"), &s, "$1 what is on the screen.");
-        s = sub(rx!(r"[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}|\|[^\n]*\|[ \t]*\n[ \t]*\|?[ \t]*:?-{3,}))"), &s, ": it's on the screen.");
+        s = sub(rx!(r"[ \t]*[:：][*_]{0,2}[ \t]*(?=\n\s*(?:`{3,}|~{3,}))"), &s, ": it's on the screen.");
     }
-    s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &s, "\n");
+    // (nothing is passed over in silence: what isn't spelled out is named)
+    let told = s.clone();
+    s = sub_with(rx!(FENCE), &s, |c| if w.code.is_empty() || told[..c.get(0).map_or(0, |m| m.start())].trim_end().ends_with("on the screen.") { "\n".into() } else {
+        if lang == "en" { return "\n\nThe code is on the screen.\n\n".into() }
+        let mut l = w.code.chars();
+        format!("\n\n{}{}.\n\n", l.next().map(|f| f.to_uppercase().to_string()).unwrap_or_default(), l.as_str())
+    });
     s = sub(rx!(r"(?s)```.*?```"), &s, " ");
     s = sub_with(rx!(r"`([^`]*)`"), &s, |c| say_code(&c[1], w));
     s = unwrapped(crate::cited::uncited(&s));
@@ -669,10 +723,10 @@ fn sentences(block: &str) -> Vec<&str> {
 
 /// A text that is made into a recording: there is no screen beside it to look at.
 pub fn for_a_recording(text: &str, lang: &str) -> String {
-    let s = sub(rx!(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\z)"), &text.replace('\r', ""), "\n");
+    let s = sub(rx!(FENCE), &fenced(&text.replace('\r', ""), crate::other::says(lang)), "\n");
     let s = clean_in(&s, lang);
     if lang != "en" { return s }
-    let s = s.replace("The table is on the screen.", "There is a table here.").replace(": it's on the screen.", ".").replace(" the formula on the screen", " a formula");
+    let s = s.replace(": it's on the screen.", ".").replace(" the formula on the screen", " a formula");
     sub(rx!(r"\n{3,}"), s.trim(), "\n\n")
 }
 
@@ -812,9 +866,9 @@ mod tests {
             ("From Jan 15 to 3 Mar, or on the 22 December 2026.", "From January 15 to the 3rd of March, or on the 22nd of December 2026."),
             ("It took 3h 20m, 5 min ago; a 450W supply, 12 km away, 1 kg.", "It took 3 hours 20 minutes, 5 minutes ago; a 450 watt supply, 12 kilometers away, 1 kilogram."),
             ("I saved `~/.config/faugus-launcher/games.json` and `~/.steam/steam/compatibilitytools.d/`.", "I saved games dot json and compatibilitytools dot d."),
-            ("Then `rm -rf ~/.cache/pip ~/.cache/thumbnails` frees it, incl. the file(s) in ~/.cache.", "Then the command shown frees it, including the files in dot cache."),
+            ("Then `rm -rf ~/.cache/pip ~/.cache/thumbnails` frees it, incl. the file(s) in ~/.cache.", "Then rm rf pip thumbnails frees it, including the files in dot cache."),
             ("16:9 at 60+ fps; Q&A with AT&T, N/A.", "16 to 9 at 60 or more frames a second; Q and A with A T and T, not available."),
-            ("Run `pip install --upgrade some-long-package-name-here` then restart.", "Run the command shown then restart."),
+            ("Run `pip install --upgrade some-long-package-name-here` then restart.", "Run pip install upgrade some long package name here then restart."),
             ("Version 2 (new) — read/write, TCP/IP.", "Version 2 (new) — read write, TCP IP."),
             ("Done! 🎉 It works ✅.", "Done! It works."),
             // years are no seconds, and seconds no years
@@ -857,6 +911,26 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_is_read_to_its_end() {
+        // a letter between fences is there to be heard, and a line to type too; pages of code are named
+        assert_eq!(clean("Here is the mail:\n\n```\nDear Ana,\n\nthe roof is done. Can you come on Friday?\n\nBest,\nSam\n```\n\nShall I send it?"),
+            "Here is the mail:\n\nDear Ana,\n\nthe roof is done. Can you come on Friday?\n\nBest, Sam.\n\nShall I send it?");
+        assert_eq!(clean("Type this:\n\n```bash\nsudo pacman -S gimp\n```\n\nThen open it."), "Type this:\n\nsudo pacman S gimp.\n\nThen open it.");
+        assert_eq!(clean("I wrote it.\n\n```python\nimport os\nfor f in os.listdir():\n    print(f)\nprint(1)\n```\n\nIt works."), "I wrote it.\n\nThe code is on the screen.\n\nIt works.");
+        assert_eq!(clean("```\n{\"a\": [1, 2], \"b\": {\"c\": true}}\n{\"a\": [1, 2]}\nx=1;\ny=2;\n```"), "The code is on the screen.");
+        // every row of a table, however many there are and however wide it is
+        let rows: String = (1..=30).map(|n| format!("| Item {n} | {n} | red | big | {n}0 | here | new |\n")).collect();
+        let t = clean(&format!("The list:\n\n| Name | Count | Colour | Size | Price | Place | State |\n|---|---|---|---|---|---|---|\n{rows}\nThat is all."));
+        assert!((1..=30).all(|n| t.contains(&format!("Item {n}: count {n}; colour, red"))) && t.ends_with("That is all.") && !t.contains("on the screen"), "{t}");
+        // steps keep their numbers
+        assert_eq!(clean("1. Open it\n2. Click **Save**"), "1: Open it.\n2: Click Save.");
+        // and no word of a long reply is lost
+        let long: Vec<String> = (0..400).map(|n| format!("Sentence number {n} tells of word{n}x and goes on for a while.")).collect();
+        let t = clean(&long.join(" "));
+        assert!((0..400).all(|n| t.contains(&format!("word{n}x"))));
+    }
+
+    #[test]
     fn where_it_is_from_is_not_read_out() {
         for (written, want) in [
             ("Prices fell to 3.2% ([BBC](https://bbc.com/x)).", "Prices fell to 3.2%."),
@@ -887,15 +961,14 @@ mod tests {
     #[test]
     fn every_line_ends_where_it_was_meant_to() {
         assert_eq!(said("## What I did\nThe disk was full because the package cache had never been\ncleaned since the install.\n\n**Freed**\n- Old packages\n- [x] Logs, 2 GB\n  and their copies\n1. First\n\n---\nAll good"),
-            "What I did.\n\nThe disk was full because the package cache had never been cleaned since the install.\n\nFreed.\nOld packages.\nLogs, 2 gigabytes and their copies.\nFirst.\n\nAll good.");
+            "What I did.\n\nThe disk was full because the package cache had never been cleaned since the install.\n\nFreed.\nOld packages.\nLogs, 2 gigabytes and their copies.\n1: First.\n\nAll good.");
         assert_eq!(said("Look:\n```python\nimport os\n```\n| a | b |\n|---|---|\n| 1 | 2 |\nThen stop."), "Look: it's on the screen.\n\n1: b 2.\n\nThen stop.");
-        assert_eq!(said("To undo it, run:\n\n```bash\nx\n```\nThe sizes:\n\n| Folder | Size |\n|---|---|\n| Games | 40 GB |\n| Videos | — |\n"), "To undo it, run what is on the screen.\n\nThe sizes:\n\nGames: size 40 gigabytes.\nVideos.");
+        assert_eq!(said("To undo it, run:\n\n```bash\nx\n```\nThe sizes:\n\n| Folder | Size |\n|---|---|\n| Games | 40 GB |\n| Videos | — |\n"), "To undo it, run:\n\nx.\n\nThe sizes:\n\nGames: size 40 gigabytes.\nVideos.");
         let big = format!("The sizes:\n\n| Folder | Size |\n|---|---|\n{}", "| Games | 40 GB |\n".repeat(30));
-        assert_eq!(said(&big), "The sizes: it's on the screen.");
-        assert_eq!(said(&big.replacen("The sizes:", "Done.", 1)), "Done.\n\nThe table is on the screen.");
-        assert_eq!(said("````md\n```python\nx\n```\n````\nAfter."), "After.");
+        assert_eq!(said(&big), format!("The sizes:\n\n{}", ["Games: size 40 gigabytes."].iter().chain([&"Games: 40 gigabytes."; 29]).copied().collect::<Vec<_>>().join("\n")));
+        assert_eq!(said("````md\n```python\nx\n```\n````\nAfter."), "The code is on the screen.\n\nAfter.");
         assert_eq!(said("Look:\n```python\nimport os"), "Look: it's on the screen.");
-        for nothing in ["", "   ", "\n\n", "```\nx\n```", "---", "🎉"] {
+        for nothing in ["", "   ", "\n\n", "```\n```", "---", "🎉"] {
             assert_eq!(said(nothing), "", "{nothing:?}");
         }
     }
