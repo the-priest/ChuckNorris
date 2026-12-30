@@ -334,7 +334,9 @@ fn names() {
     let l = Lab::new("names");
     let odd: Vec<Vec<u8>> = [&b"a\nb"[..], b"tab\there", b"quote\"'`", b"-rf", b"--", b":(top)x", b"*", b"?", b"[id].tsx", b"i.tsx", b"d.tsx", b" lead", b"trail ", b"back\\slash", b"$(touch x)", b"caf\xe9", b"\xff\xfe",
         "cafe\u{301}".as_bytes(), "caf\u{e9}".as_bytes(), "日本語 😀".as_bytes(), b"#hash", b"!bang", b"README", b"readme", b"con", b"nul.txt", b"a:b", b"git~1", b".git ", b".gitmodules", b"HEAD", &[b'n'; 255]]
-        .iter().map(|n| n.to_vec()).collect();
+        .iter().map(|n| n.to_vec())
+        // (on a Mac a name is UTF-8, and one that differs only in a capital, or in how its é is written, is the same)
+        .filter(|n| !cfg!(target_os = "macos") || std::str::from_utf8(n).is_ok_and(|n| n != "readme" && n != "caf\u{e9}")).collect();
     let at = |n: &[u8]| std::ffi::OsString::from_vec([b"d/", n].concat());
     for n in &odd {
         l.write(at(n), [b"was ", n.as_slice()].concat());
@@ -716,7 +718,8 @@ fn tidied_up() {
     std::fs::create_dir_all(old.join("objects")).unwrap();
     for f in ["HEAD", "chuck.lock"] {
         std::fs::write(old.join(f), "").unwrap();
-        assert!(Command::new("touch").args(["-d", "100 days ago"]).arg(old.join(f)).status().unwrap().success());
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(100 * 86_400);
+        std::fs::File::options().write(true).open(old.join(f)).unwrap().set_modified(long_ago).unwrap();
     }
     std::fs::write(l.store.join("something else"), "").unwrap();
     Shadow::tidy(&l.store, None);

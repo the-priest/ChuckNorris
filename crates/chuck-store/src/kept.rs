@@ -232,6 +232,10 @@ impl Keeper {
         let mut e = vec![("PATH".into(), format!("{}:{}", s(&bin), std::env::var("PATH").unwrap_or_default())), ("CHUCK_KEPT".into(), s(&self.dir)),
                          ("CHUCK_RM".into(), s(&real_rm())), ("CHUCK_HOME".into(), s(&home)), ("CHUCK_COPY".into(), (COPY >> 10).to_string()),
                          ("CHUCK_PROJECT".into(), self.project.as_deref().map(s).unwrap_or_default())];
+        if cfg!(target_os = "macos") {
+            let t = self.since.duration_since(UNIX_EPOCH).unwrap_or_default();
+            e.push(("CHUCK_SINCE".into(), format!("{}.{:09}", t.as_secs(), t.subsec_nanos())));
+        }
         if or_not {
             e.push(("CHUCK_KEPT_OR_NOT".into(), "1".into()));
         }
@@ -269,6 +273,10 @@ impl Keeper {
         }
         // (a copy's own date of birth says nothing about what it is a copy of)
         let _ = std::fs::write(slot.join("copied"), format!("{} {}", m.dev(), m.ino()));
+        // (where folders are never linked, that is asked now)
+        if cfg!(target_os = "macos") && m.is_dir() && walk(&p).flatten().filter(|e| e.file_type().is_file()).all(|e| e.metadata().is_ok_and(|m| m.created().is_ok_and(|t| t >= self.since))) {
+            let _ = std::fs::write(slot.join("own"), "");
+        }
         if how == How::Changed && m.len() < 1 << 20 && small(&p, &m, &is.join(name)).is_ok() {
             return Ok(());
         }
@@ -381,6 +389,7 @@ fn settled(dir: &Path, since: SystemTime, over: bool) -> Option<Kept> {
                 any = true;
             }
         }
+        own |= slot.join("own").exists();
         if over && all || files && own || worthless(&was) {
             gone(&is);
         } else {

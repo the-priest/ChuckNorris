@@ -337,6 +337,12 @@ fn not_what_is_worthless(h: &Path) {
         let new = since(&old);
         assert!(new.is_empty(), "{cmd}: {new:?}");
     }
+    // but one that was there before, and that the job wrote in and then took away, is
+    for cmd in ["python3 -c \"open('.profile','a').write('x')\"; rm .profile", "mkdir -p Documents/thesis/new; echo x > Documents/thesis/new/x; rm -r Documents/thesis"] {
+        let old = ids();
+        job(h, Access::Full, Some(vec![]), vec![bash(cmd)]);
+        assert!(!since(&old).is_empty(), "{cmd}");
+    }
     let left: Vec<PathBuf> = std::fs::read_dir(h.join(".local/share/chucknorris/kept")).unwrap().flatten().map(|e| e.path()).filter(|p| !p.join("by").exists() && !p.ends_with("bin") && !p.ends_with("bin-too")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
