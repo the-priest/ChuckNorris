@@ -681,6 +681,30 @@ impl Shadow {
         if old.is_empty() { Ok(()) } else { self.out(&["update-index", "-z", "--force-remove", "--stdin"], Some(Self::list(old))).map(|_| ()) }
     }
 
+    /// A disk that takes `readme.md` and `README.md` for the same file (a USB stick, a Windows drive, a Mac's) says of a file
+    /// that got capitals that the old name is still there, too. A snapshot with both would take the file away when it goes back
+    /// to one of them: only the name it really has stays.
+    fn one_name_each(&self, w: &Walk) -> Result<(), CheckpointError> {
+        let really = |n: &[u8]| std::iter::once(n).chain(above(n)).all(|n| {
+            let name = n.rsplit(|b| *b == b'/').next().unwrap_or(n);
+            std::fs::read_dir(self.work.join(path_of(parent(n)))).is_ok_and(|d| d.flatten().any(|e| e.file_name().as_bytes() == name))
+        });
+        // (one file, by a name in other letters, says what kind of disk it is)
+        let ignores_case = w.all.iter().find(|(n, ..)| n.iter().any(u8::is_ascii_alphabetic)).is_some_and(|(n, ..)| {
+            let other: Name = n.iter().map(|b| if b.is_ascii_lowercase() { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() }).collect();
+            self.work.join(path_of(&other)).symlink_metadata().is_ok() && !really(&other)
+        });
+        if !ignores_case {
+            return Ok(());
+        }
+        let mut same: HashMap<String, Vec<Name>> = HashMap::new();
+        for n in self.names(&["ls-files", "-z"]) {
+            same.entry(String::from_utf8_lossy(&n).to_lowercase()).or_default().push(n);
+        }
+        let gone: HashSet<Name> = same.into_values().filter(|l| l.len() > 1).flatten().filter(|n| !really(n)).collect();
+        self.forget(&gone)
+    }
+
     /// The folder as it is now, in the index. `label`: and the repositories
     /// in it in snapshots of their own.
     fn stage(&self, label: &str) -> Result<Rest, CheckpointError> {
@@ -751,6 +775,7 @@ impl Shadow {
             self.forget(&unread)?;
             w.rest.ignored.extend(unread);
         }
+        self.one_name_each(&w)?;
         // repositories: each a snapshot of its own
         let mut lines = Vec::new();
         for n in w.nested.clone() {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.41.5
+
+- **Rewind no longer loses a file that got capitals, on a USB stick or a Windows drive.** Where `readme.md` and `README.md` are the same file, a snapshot taken after such a rename held both names. Going back took "the new one" away, and with it the only one there was; a folder went the same way. Chuck said that all was well. (What was lost is still in his snapshots: rewind to the point before, with this version.)
+
 ## 19.41.4
 
 - **No paragraph goes missing for a link in it.** After an address with `&` or `<` right behind it (`https://a.org/?x=1&`), all of that paragraph stayed empty.
