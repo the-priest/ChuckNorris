@@ -58,8 +58,8 @@ again loses its tick. A question gets an answer and nothing else: nothing is bui
 leads nowhere, a file that isn't there, a number from nowhere, "the latest" with nothing looked up, or "done" when the
 last thing it tried failed: each goes back to be put right first. (Settings › AI turns it off.)
 
-**He can have views.** Settings › AI › Personality › **Conservative** gives Chuck right-wing values, plain words and a dry sense of humour.
-It is off until you switch it on. You hear it when you ask what he thinks. Facts, research, code and documents stay as they are, and he doesn't start on politics by himself.
+**He can have views.** Settings › AI › Personality › **Conservative** makes Chuck right-wing through and through: God, family, country, small state, strong borders, no political correctness and no apologies for it.
+It is off until you switch it on (or say `/personality conservative`). You hear it when you ask what he thinks. Facts, research, code and documents stay as they are, and he goes hard at ideas and politicians, never at people for what they are.
 
 **It keeps going.** There is no limit on steps or time. When it's stuck, it starts over from what it knows and tries
 another way. When the model writes the same thing over and over, it is stopped and asked again. When the AI service is
@@ -409,6 +409,7 @@ A good way to compare two models, or two steps of thinking.
 | `/devices` | connect a phone or another PC |
 | `/access [full, ask or look]` · `/model [name]` · `/connect` | what it may do · which AI thinks · your key |
 | `/effort [auto, off, low, medium, high or max]` | how hard it thinks |
+| `/personality [conservative or off]` | views of his own when you ask for them, or none |
 | `/folder [path]` | the folder it works in |
 | `/plan [the job]` | say how it would be done first, and wait for your yes |
 | `/continue [what to add]` | carry on a job that stopped early |
@@ -448,6 +449,7 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 | `chuck run -C DIR "fix the failing test"` | a job in a folder (`--max-usd N`, `-i picture.png`, `--effort max`, `--no-limits`, `-v`) |
 | `chuck --plan "move the shop to PostgreSQL"` | how it would do it, and only on your yes it does (`/plan` in a conversation) |
 | `chuck effort [LEVEL]` | how hard it thinks, from now on |
+| `chuck personality [conservative or off]` | views of his own when you ask for them, or none |
 | `chuck cost`, `chuck cost day 2` | what was spent, day by day; to stop at $2 a day (or `month`, `job`, and `off`) |
 | `chuck second [SERVICE [MODEL]]` | a second AI, for when the first can't answer or gets stuck (`chuck second off`: none) |
 | `chuck continue "and now in blue"` · `chuck continue` | say something more to the last conversation in this folder · carry on a job that stopped |

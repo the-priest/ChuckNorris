@@ -762,13 +762,33 @@ fn asked_and_printed(cmd: &str, out: &str) -> gtk::Widget {
 /// What stands under the answer of a job that changed files. (Kept with its words: an older Chuck had it there.)
 pub(super) const GO_BACK: &str = "`/diff` shows every change, `/undo` puts it all back.";
 
+/// The words without that, and whether it was there.
+fn back_from(text: &str) -> (&str, bool) {
+    match text.trim_end().strip_suffix(GO_BACK) { Some(t) => (t.trim_end(), true), None => (text, false) }
+}
+
+/// Did the user begin something new with it?
+fn is_work(e: &Entry) -> bool {
+    matches!(e, Entry::User { text } if !slash::only_shows(text))
+}
+
+/// What it stands for, as buttons. They are about the last job, and go when another one begins.
+fn back_buttons(foot: &crate::wrap::Wrap) {
+    for (name, cmd, tip) in [("What changed", "/diff", "Every line this job changed (/diff)"), ("Undo", "/undo", "The project as it was before this job (/undo)")] {
+        let b = gtk::Button::builder().label(name).action_name("chuck.say").action_target(&cmd.to_variant()).build();
+        for c in ["card-btn", "of-last-job"] { b.add_css_class(c) }
+        b.set_tooltip_text(Some(tip));
+        foot.append(&b);
+    }
+}
+
 /// The end of a job: read like any other answer, with a word above that it is done, and what can be opened under it.
 /// `last`: no other job came after it, so what changed and going back are about this one. `folds`: the line above it says how
 /// long it took already.
 fn finished(st: &State, kind: &str, text: &str, opens: &[String], last: bool, folds: bool) -> gtk::Box {
     let (title, meta) = heading(kind);
     let meta = if folds { meta.rsplit(" · ").next().unwrap_or("").to_string() } else { meta };
-    let (text, back) = match text.trim_end().strip_suffix(GO_BACK) { Some(t) => (t.trim_end(), true), None => (text, false) };
+    let (text, back) = back_from(text);
     let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
     col.add_css_class("finished");
     col.add_css_class("done-card");
@@ -789,14 +809,7 @@ fn finished(st: &State, kind: &str, text: &str, opens: &[String], last: bool, fo
     let foot = crate::wrap::Wrap::new(8, false);
     foot.add_css_class("finished-foot");
     open_buttons(&|b| foot.append(b), opens);
-    if back && last {
-        for (name, cmd, tip) in [("What changed", "/diff", "Every line this job changed (/diff)"), ("Undo", "/undo", "The project as it was before this job (/undo)")] {
-            let b = gtk::Button::builder().label(name).action_name("chuck.say").action_target(&cmd.to_variant()).build();
-            for c in ["card-btn", "of-last-job"] { b.add_css_class(c) }
-            b.set_tooltip_text(Some(tip));
-            foot.append(&b);
-        }
-    }
+    if back && last { back_buttons(&foot) }
     foot.set_visible(foot.first_child().is_some());
     col.append(&foot);
     let under = tools(st, text);
@@ -1781,6 +1794,16 @@ impl State {
         }
     }
 
+    /// What a job changed that didn't come to its end, and the way back from it: under its card, while no other came after it.
+    fn back_here(&self, body: &gtk::Box) {
+        let at = self.drawing.unwrap_or(self.saved.entries.len());
+        if self.saved.entries.get(at + 1..).unwrap_or(&[]).iter().any(is_work) { return }
+        let row = crate::wrap::Wrap::new(8, false);
+        for c in ["finished-foot", "of-last-job"] { row.add_css_class(c) }
+        back_buttons(&row);
+        body.append(&row);
+    }
+
     /// The way to a limit that stopped a job, right there.
     fn limits(&self, text: &str, foot: &gtk::Box) {
         if text.contains("spending limit") {
@@ -1842,7 +1865,7 @@ impl State {
                 let at = self.drawing.unwrap_or(self.saved.entries.len());
                 let after = self.saved.entries.get(at + 1..).unwrap_or(&[]);
                 let folds = after.iter().position(|e| matches!(e, Entry::Worked { .. })).is_some_and(|i| super::fold::Turn::ended(&self.saved.entries, at + 1 + i).is_some_and(|t| t.folds()));
-                let col = finished(self, kind, text, opens, !after.iter().any(|e| matches!(e, Entry::User { .. })), folds);
+                let col = finished(self, kind, text, opens, !after.iter().any(is_work), folds);
                 if self.drawing.is_none() && !self.behind {
                     crate::glide::arrives(&col);
                 }
@@ -1852,7 +1875,9 @@ impl State {
             Entry::Card { kind, class, text, opens } => {
                 // (a question that has its answer doesn't ask any more)
                 let (c, body, foot) = card(kind, if class == "ask-card" { "info-card" } else { class });
+                let (text, back) = if class == "gap-card" { back_from(text) } else { (text.as_str(), false) };
                 body.append(&render(text));
+                if back { self.back_here(&body) }
                 if let Some(head) = c.first_child().and_downcast::<gtk::Box>() {
                     head.append(&tools(self, text));
                 }
@@ -1865,7 +1890,7 @@ impl State {
                     foot.append(&b);
                 }
                 // (only while it is the last thing here)
-                if class == plan::CARD && (self.drawing.is_none() || self.running.is_none() && self.plan_here() == Some(text)) {
+                if class == plan::CARD && (self.drawing.is_none() || self.running.is_none() && self.plan_here().is_some_and(|t| t == text)) {
                     let b = foot_button("Do it", "suggested-action", "All of it, as it says there");
                     self.does(&b, Do::Plan);
                     foot.append(&b);
@@ -1880,7 +1905,9 @@ impl State {
             }
             Entry::Paused { head, text } => {
                 let (c, body, foot) = card(head, "gap-card");
+                let (text, back) = back_from(text);
                 body.append(&render(text));
+                if back { self.back_here(&body) }
                 if let Some(h) = c.first_child().and_downcast::<gtk::Box>() {
                     h.append(&tools(self, text));
                 }

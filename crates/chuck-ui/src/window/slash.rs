@@ -17,6 +17,7 @@ pub(super) fn opener(cmd: &str) -> Option<fn(&Shared)> {
         "/access" => |sh| pop({ let st = sh.borrow(); st.ui.access_btn.clone() }),
         "/model" | "/models" => |sh| pop({ let st = sh.borrow(); st.ui.model_btn.clone() }),
         "/effort" | "/think" | "/thinking" => |sh| pop({ let st = sh.borrow(); st.ui.effort_btn.clone() }),
+        "/personality" => |sh| settings_dialog(sh, "ai"),
         "/folder" | "/open" => |sh| pop({ let st = sh.borrow(); st.ui.scope_btn.clone() }),
         "/clear" | "/new" => |sh| sh.borrow_mut().new_chat(sh),
         "/rename" => side::ask_this_name,
@@ -31,6 +32,13 @@ const REST: &[&str] = &["/stop", "/check", "/health", "/fix", "/remind", "/daemo
 pub(super) fn known(text: &str) -> bool {
     let cmd = text.split_whitespace().next().unwrap_or("");
     opener(cmd).is_some() || REST.contains(&cmd)
+}
+
+/// Does it only show or set something? Then the job before it is still the last one, and what it changed can still be looked at
+/// and taken back.
+pub(super) fn only_shows(text: &str) -> bool {
+    let cmd = text.split_whitespace().next().unwrap_or("");
+    (known(text) || mistyped(text)) && !["/undo", "/fix", "/continue", "/plan", "/bench"].contains(&cmd)
 }
 
 /// `/halp`: meant as a command, and there is none of that name, nor a skill (`/etc` and
@@ -98,6 +106,22 @@ pub(super) fn slash(st: &mut State, shared: &Shared, text: &str) -> Slash {
                          format!("{}.{}", t.what(), if st.running.is_some() { " This counts from the next job on." } else { "" }))
                 }
                 None => card("No such effort", "gap-card", format!("There is no effort called {}: auto, off, low, medium, high or max.", code(arg))),
+            };
+            st.add(c);
+            return Slash::Done;
+        }
+        "/personality" if !arg.is_empty() => {
+            let c = match setup::character_of(arg) {
+                Some(on) => {
+                    let mut s = Settings::load();
+                    s.set("conservative", on.into());
+                    let (_, name, what) = setup::CHARACTERS.iter().find(|c| c.0 == on).expect("each has a name");
+                    match s.save() {
+                        Ok(()) => card(&format!("Personality: {name}"), "info-card", format!("{what}.{}", if st.running.is_some() { " This counts from the next job on." } else { "" })),
+                        Err(e) => card("It is as before", "gap-card", format!("His personality couldn't be changed: {e}.")),
+                    }
+                }
+                None => card("No such personality", "gap-card", format!("There is no personality called {}: conservative or off.", code(arg))),
             };
             st.add(c);
             return Slash::Done;

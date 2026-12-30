@@ -750,7 +750,7 @@ fn no_longer_the_last(w: &gtk::Widget) {
     let mut c = w.first_child();
     while let Some(x) = c {
         c = x.next_sibling();
-        if x.has_css_class("of-last-job") { x.set_visible(false) } else if w.has_css_class("finished") || w.has_css_class("finished-foot") { no_longer_the_last(&x) }
+        if x.has_css_class("of-last-job") { x.set_visible(false) } else if ["finished", "finished-foot", "card"].iter().any(|c| w.has_css_class(c)) || x.has_css_class("finished-foot") { no_longer_the_last(&x) }
     }
 }
 
@@ -1294,8 +1294,10 @@ fn begin(st: &mut State, shared: &Shared, text: String, images: Vec<PathBuf>) {
     }
     let approved = st.said_to_plan(&text, !shown.is_empty());
     // (from now on "Undo" is about the job that begins)
-    for (w, _) in &st.drawn {
-        no_longer_the_last(w);
+    if !slash::only_shows(&text) {
+        for (w, _) in &st.drawn {
+            no_longer_the_last(w);
+        }
     }
     st.add(Entry::User { text: text.clone() });
     if !shown.is_empty() {
@@ -1749,7 +1751,7 @@ fn open_palette(shared: &Shared, query: &str) {
         it("All settings", "Settings", "preferences options configure", "Ctrl+,", with(|sh| settings_dialog(sh, "ai"))),
         it("Choose the AI", "Settings", "model deepseek claude", "", run("/model")),
         it("How hard it thinks", "Settings", "effort thinking reasoning auto off low mid medium high max deep", "", run("/effort")),
-        it("Conservative personality", "Settings", "character politics right wing opinions values", "", with(|sh| settings_dialog(sh, "ai"))),
+        it("His personality: conservative, or none", "Settings", "character politics right wing opinions values", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Connect an AI: its key", "Settings", "api key provider siliconflow account", "", with(|sh| settings_dialog(sh, "ai"))),
         it("A second AI: takes over, gives advice", "Settings", "fallback backup stronger other model stand in", "", with(|sh| settings_dialog(sh, "ai"))),
         it("Limits and permissions", "Settings", "budget money spend jobs", "", with(|sh| settings_dialog(sh, "jobs"))),

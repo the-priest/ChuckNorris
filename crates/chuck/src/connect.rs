@@ -170,6 +170,21 @@ pub fn effort_list(now: Option<setup::Thinking>) {
     println!("{}", crate::look::rows(&l, crate::look::wide()));
 }
 
+/// `chuck personality [conservative | off]`: whether he has views of his own.
+pub fn personality_cmd(arg: Option<&str>) -> Result<(), String> {
+    let mut s = Settings::load();
+    if let Some(w) = arg {
+        let on = setup::character_of(w).ok_or(format!("there is no personality called {w}: conservative or off"))?;
+        s.set("conservative", on.into());
+        save(&s);
+    }
+    let (now, st) = (setup::conservative(&s), crate::look::style());
+    let l: Vec<(String, String)> = setup::CHARACTERS.iter()
+        .map(|(on, name, what)| (if *on == now { st.bold(name) } else { name.to_string() }, format!("{what}{}", if *on == now { st.dim("  (now)") } else { String::new() }))).collect();
+    println!("{}", crate::look::rows(&l, crate::look::wide()));
+    Ok(())
+}
+
 /// The one of `chat` meant by `w` ("" for auto). Err: which ones it could be (None: there is no such).
 fn named_model(chat: &[String], w: &str) -> Result<String, Option<String>> {
     if w == "auto" {

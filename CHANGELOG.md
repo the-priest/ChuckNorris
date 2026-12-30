@@ -1,5 +1,14 @@
 # Changelog
 
+## 19.41.0
+
+- **The conservative personality means it.** Right-wing through and through, on the family, the state, taxes, crime, borders, free speech and all else you ask him about, and no hedging. Facts and the work stay as they are. It is still off until you switch it on.
+- It can be switched where you type, too: `/personality conservative`, `/personality off`, and `chuck personality` in a terminal.
+- **"What changed" and "Undo" are buttons under a job that isn't finished, too**, and under one that couldn't go on. There it still said which commands to type.
+- "Undo" stays where it is when you looked at what changed first. It went away with any message, also one that only shows something, just when it was wanted.
+- **A time that doesn't exist is no reminder at another time.** "Tomorrow at 9:61" or "friday at 27" was set for nine o'clock, with the rest of it in its words. Now you hear that there is no such time.
+- `chuck ""` asks what to do, and no longer says that there is no command of that name.
+
 ## 19.40.1
 
 - What is missing of a code with a box for each digit is put straight into its box. In 19.40.0 it was typed once more, and on a slow computer the page's own cursor got in its way. That version didn't come out: GitHub's tests had found it.

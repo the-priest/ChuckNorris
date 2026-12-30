@@ -130,6 +130,7 @@ pub fn check_cmd(args: &[String]) -> i32 {
     let rest: Vec<&String> = args.iter().filter(|a| *a != "--json").collect();
     let r = match rest[..] {
         [f, file] if f == "--read" => kit::read(Path::new(file)).unwrap_or_else(|e| fail(&e)),
+        [f] if f == "--read" => fail("chuck check --read FILE: which report? The checker on the stick writes one beside itself"),
         [] | [_] => {
             let d = find(rest.first().map(|s| s.as_str()));
             looking(&d, json);

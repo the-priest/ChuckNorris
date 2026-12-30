@@ -82,6 +82,8 @@ TOOL SERVERS (MCP: more tools for Chuck, such as your calendar, issues or databa
 SETTINGS (the window has the same ones)
   chuck models [NAME | auto]   the models on your account, or choose one
   chuck effort [LEVEL]         how hard the AI thinks: auto, off, low, medium, high, max (alone: what each means)
+  chuck personality [conservative | off]
+                               whether Chuck has views of his own when you ask for them
   chuck second [SERVICE [MODEL] | off]    another AI that takes over while the first can't answer, and is asked when it is stuck
   chuck second for [advice | outages | both]    only one of these, or both
   chuck key [SERVICE]          save an API key
@@ -535,6 +537,7 @@ fn main() {
             connect::effort_cmd(args.get(1).map(String::as_str));
             0
         }
+        Some("personality") if args.len() <= 2 => connect::personality_cmd(word(1)).map_or_else(|e| fail(&e), |()| 0),
         Some("second") if connect::is_second(&args[1..]) => {
             connect::second_cmd(&args[1..]);
             0
@@ -633,6 +636,7 @@ fn main() {
         Some(w) if args.iter().all(|a| Path::new(a).exists()) && (args.len() == 1 || w.contains(['/', '.'])) => open(&args),
         // no command, but words: that's the task
         Some(w) if w.contains(' ') || (args.len() > 1 && !w.starts_with('-')) => job::run_cmd(&args, false),
+        Some(w) if w.trim().is_empty() => fail("say what to do, in quotes: chuck \"find out why my wifi keeps dropping\""),
         Some(other) => {
             eprintln!("{}", md::fold(&format!("chuck: there is no command `{other}`. `chuck help` lists them; to have it do something, put it in quotes: chuck \"clean up my Downloads\""), look::wide()));
             1
@@ -656,7 +660,7 @@ mod tests {
     #[test]
     fn every_command_says_what_it_is_for() {
         let ask = |l: &str| asks_for_help(&l.split(' ').map(String::from).collect::<Vec<_>>());
-        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "export", "import", "update",
+        for v in ["run", "chat", "ask", "setup", "key", "models", "effort", "personality", "second", "access", "check", "devices", "disconnect", "connect", "kit", "fix", "on", "diff", "rewind", "kept", "skills", "mcp", "doctor", "bench", "cost", "export", "import", "update",
                   "voice", "remind", "job", "daemons", "watch", "inbox", "ledger", "continue"] {
             let h = ask(&format!("{v} --help")).unwrap();
             assert!(h.lines().count() < 14 && h.contains("chuck "), "{v}: {h}");

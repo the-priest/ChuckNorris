@@ -213,7 +213,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     page.add(&model_group);
     let who = adw::PreferencesGroup::builder().title("Personality").build();
     let right = adw::SwitchRow::builder().title("Conservative")
-        .subtitle("Right-wing values, plain words and dry humour when you ask what he thinks. Facts and the work stay as they are. Counts from the next message on")
+        .subtitle(format!("{}. Counts from the next message on", chuck_runtime::setup::CHARACTERS[1].2))
         .active(chuck_runtime::setup::conservative(s)).build();
     who.add(&right);
     page.add(&who);

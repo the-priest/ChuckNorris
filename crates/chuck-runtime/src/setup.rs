@@ -209,6 +209,21 @@ pub fn think_as(s: &Settings, cfg: &mut RuntimeConfig) {
     cfg.think_when_stuck = if s.map.get("think_when_stuck").and_then(|v| v.as_bool()) == Some(false) { 0 } else { 6144 };
 }
 
+/// The characters there are, as a person calls them and what they mean: (is it the conservative one, its name, what it is).
+pub const CHARACTERS: &[(bool, &str, &str)] = &[
+    (false, "Off", "As he always was: about the work, and with no views of his own"),
+    (true, "Conservative", "Right-wing through and through: God, family, country, and no apologies for it. Facts and the work stay as they are"),
+];
+
+/// "conservative", "on", "off": which of them is meant.
+pub fn character_of(word: &str) -> Option<bool> {
+    match word.trim().to_lowercase().as_str() {
+        "conservative" | "right" | "right-wing" | "on" => Some(true),
+        "off" | "none" | "neutral" | "normal" | "default" => Some(false),
+        _ => None,
+    }
+}
+
 /// Is his conservative character switched on? (Off unless the user wants it.)
 pub fn conservative(s: &Settings) -> bool {
     s.map.get("conservative").and_then(|v| v.as_bool()) == Some(true)

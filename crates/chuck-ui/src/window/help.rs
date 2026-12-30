@@ -34,6 +34,7 @@ const COMMANDS: &[(&str, &[Row])] = &[
     ("Chuck", &[
         ("Which AI thinks", "Or say its name at once: /model deepseek-v4.1", "/model", "/model"),
         ("How hard it thinks", "Auto, off, low, medium, high or max: /effort max", "/effort", "/effort"),
+        ("His personality", "Views of his own when you ask for them, or none: /personality conservative, /personality off", "/personality", "/personality"),
         ("Your key", "The service Chuck thinks with", "/connect", "/connect"),
         ("Skills: how-tos it reads", "Start one yourself: / and its name, then what it's about, like /debugging the login test fails", "/skills", "/skills"),
         ("What it may do without asking", "Or say it at once: /access full, /access ask, /access look", "/access", "/access"),

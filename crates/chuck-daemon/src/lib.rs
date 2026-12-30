@@ -301,6 +301,18 @@ fn said_plainly(arg: &str, now: f64) -> Option<(String, String)> {
     Some((words[i..].join(" "), what(if whole { words } else { &words[..i] })))
 }
 
+/// A time that doesn't exist, where what is to be done should begin: "tomorrow" and then "at 9:61: call the bank". It was meant
+/// as part of the when, and without it that would be another time than they think.
+fn no_time(what: &str) -> Option<&str> {
+    use std::sync::LazyLock;
+    // (written before the colon; or by the clock, and past its end. `at 50 Main Street` is neither)
+    static LEFT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^(?:at\s+)?(-?\d{1,3}(?::\d{1,2})?\s*(?:am|pm|h|uhr|%)?):(?:\s|$)").unwrap());
+    static CLOCK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^(?:at\s+)?((\d{1,2}):(\d\d))\b").unwrap());
+    let past = |c: &regex::Captures| c[2].parse().is_ok_and(|h: u32| h > 24) || c[3].parse().is_ok_and(|m: u32| m > 59);
+    let c = LEFT.captures(what).or_else(|| CLOCK.captures(what).filter(past))?;
+    c.get(1).map(|m| m.as_str())
+}
+
 /// "<when>: <what>" -> (trigger, what). Err: how to write it.
 pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
     let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
@@ -311,7 +323,7 @@ pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
         *c == ':' && !quoted && *i > 0 && !(arg[..*i].ends_with(|c: char| c.is_ascii_digit()) && digits(&arg[i + 1..]) == 2)
     }).map(|(i, _)| i);
     let (first, rest) = arg.split_once('\n').unwrap_or((arg, ""));
-    let plain;
+    let mut plain = None;
     let (when, what) = match colon {
         // the time on a line of its own needs no colon
         _ if !rest.trim().is_empty() && parse_when(first, now).is_ok() => (first, rest),
@@ -321,9 +333,14 @@ pub fn split_spec(arg: &str, now: f64) -> Result<(Value, String), String> {
         None if parse_when(arg, now).is_ok() => return Err("say what, too, e.g. `every day at 9: check the disk`".into()),
         None => return Err(when::two_ways(arg).unwrap_or_else(|| "write it as <when>: <what>, e.g. `every day at 9: check the disk`".into())),
     };
+    // ("9: 10:30 meeting" is a meeting; "8:5: x" and what is left over of plain words are a time gone wrong)
+    let meant = plain.is_some() || !what.starts_with(char::is_whitespace);
     let what = what.trim();
     if what.is_empty() {
         return Err("say what, after the colon".into());
+    }
+    if let Some(t) = no_time(what).filter(|_| meant) {
+        return Err(format!("there is no time {t}: write it like 9:05, 17:30 or 9am"));
     }
     let trig = parse_when(when, now)?;
     if let Some(c) = when::command(&trig) {
@@ -488,6 +505,20 @@ mod tests {
         assert!(split_spec("when `rm -rf ~/x` changes: y", now).unwrap_err().contains("must only look"));
         assert!(split_spec("every 1h", now).is_err());
         assert!(quiet("Nothing to do: all services are fine.") && quiet("All good") && !quiet("nginx failed"));
+    }
+
+    /// What was meant as a time and is none is said, and doesn't become a reminder at another time.
+    #[test]
+    fn a_time_that_does_not_exist_is_refused() {
+        let now = when::local_at(2026, 11, 30, 3, 30);
+        for bad in ["every day at 25:00: x", "every day at 9:75: x", "friday at 27: x", "tomorrow at 9:61: x", "every day at 8:5: x", "every 31st at 25:99: x", "when the battery is below -3%: x",
+                    "tomorrow at 25:30 call the bank", "every monday 9:99: x"] {
+            assert!(split_spec(bad, now).is_err(), "{bad}: {:?}", split_spec(bad, now));
+        }
+        for (good, what) in [("every day at 9: 10:30 meeting", "10:30 meeting"), ("every day at 8: 5 pushups", "5 pushups"), ("tomorrow at 9:05: 3: the third", "3: the third"),
+                             ("friday at 15:00: call mum", "call mum"), ("every day at 8 and 20: x", "x"), ("tomorrow: 50 Main Street", "50 Main Street")] {
+            assert_eq!(split_spec(good, now).map(|t| t.1), Ok(what.to_string()), "{good}");
+        }
     }
 
     #[test]
