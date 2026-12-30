@@ -3,6 +3,9 @@
 //! that was killed left behind goes the next time.
 
 use std::io::Write;
+#[cfg(windows)]
+use chuck_win::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,7 +36,7 @@ pub fn write_as(tmp: &Path, of: &Path, data: &[u8]) -> std::io::Result<()> {
 /// be 107 letters long, and a `TMPDIR` can be nearly that by itself.
 pub fn short(free: usize) -> Result<PathBuf, String> {
     let d = place()?;
-    let fits = |d: &Path| d.as_os_str().len() + free <= 107;
+    let fits = |d: &Path| cfg!(windows) || d.as_os_str().len() + free <= 107;
     if fits(&d) {
         return Ok(d);
     }
@@ -86,21 +89,34 @@ pub fn folder(kind: &str) -> Result<PathBuf, String> {
 /// Folders of Chucks that are gone. (Only this user's, and only after a day:
 /// a Chuck in a container has a number that says nothing out here.)
 fn sweep(all: &Path) {
-    let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return };
+    #[cfg(unix)]
+    let mine = { let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return }; move |m: &std::fs::Metadata| m.uid() == me };
+    // (the folder they are in is only this user's there)
+    #[cfg(windows)]
+    let mine = |_: &std::fs::Metadata| true;
     for e in std::fs::read_dir(all).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(pid) = name.strip_prefix(BEFORE).and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok()) else { continue };
-        let old = e.path().symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == me && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(86_400)));
-        if old && !Path::new(&format!("/proc/{pid}")).exists() {
+        let old = e.path().symlink_metadata().is_ok_and(|m| m.is_dir() && mine(&m) && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(86_400)));
+        if old && !alive(pid) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
+}
+
+fn alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    return chuck_win::running::alive(pid);
+    #[cfg(unix)]
+    Path::new(&format!("/proc/{pid}")).exists()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // (who may read a file is decided by its folder on Windows)
+    #[cfg(unix)]
     #[test]
     fn what_takes_a_files_place_is_as_private() {
         let d = folder("as").unwrap();
@@ -122,6 +138,7 @@ mod tests {
     #[test]
     fn its_own_and_nobody_elses() {
         let d = place().unwrap();
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&d).unwrap().mode() & 0o777, 0o700);
         assert_ne!(name("x").unwrap(), name("x").unwrap());
         assert!(folder("dir").unwrap().starts_with(&d));
@@ -134,6 +151,7 @@ mod tests {
         let near = short(60).unwrap();
         assert!(near.as_os_str().len() + 60 <= 107 && near.is_dir(), "{}", near.display());
         assert_eq!(short(60).unwrap(), near);
+        #[cfg(unix)]
         assert_eq!(std::fs::metadata(&near).unwrap().mode() & 0o777, 0o700);
         std::fs::remove_dir_all(&deep).unwrap();
         // what was left by one that is gone goes, what may be in use stays

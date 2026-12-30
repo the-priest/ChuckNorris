@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> **This is the workshop for a native Chuck on Windows, and there is nothing to install from it yet.** To use Chuck on Windows today, take the line on the
+> [main page](https://github.com/the-priest/ChuckNorris#get-chuck). How far this one is: [docs/WINDOWS.md](docs/WINDOWS.md).
+
 <div align="center">
 
 <a href="https://the-priest.github.io/ChuckNorris/"><picture>

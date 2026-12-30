@@ -291,6 +291,7 @@ dependencies = [
  "aes",
  "argon2",
  "base64",
+ "chuck-win",
  "flate2",
  "libc",
  "md-5",
@@ -423,6 +424,13 @@ dependencies = [
  "regex",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "chuck-win"
+version = "19.42.3"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -16,3 +16,6 @@ md-5 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+
+[target.'cfg(windows)'.dependencies]
+chuck-win = { version = "19.42.3", path = "../chuck-win" }

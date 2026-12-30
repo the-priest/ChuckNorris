@@ -104,6 +104,12 @@ fn folder() -> (PathBuf, bool) {
 }
 
 /// How long this thread has worked: what other programs take of a busy computer isn't in it.
+#[cfg(windows)]
+fn worked() -> Duration {
+    chuck_win::worked()
+}
+
+#[cfg(unix)]
 fn worked() -> Duration {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: fills a struct of our own

@@ -1,0 +1,30 @@
+# Chuck on Windows: tested on Windows, from this branch only. Nothing of it is on main, and no Linux and no Mac gets it.
+name: windows
+
+on:
+  push:
+    branches: [chuck-on-windows]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
+      # (part by part: here is what works there by now)
+      - run: cargo test --no-fail-fast -p chuck-win -p chuck-core -p chuck-model -p chuck-office
