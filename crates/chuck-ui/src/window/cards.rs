@@ -173,6 +173,10 @@ impl Reply {
     }
 
     pub fn show(&mut self, text: &str) {
+        // (on a busy computer all of a long one is there at once, while its first words still come in)
+        if text.len() > 2500 || text.lines().nth(24).is_some() {
+            crate::glide::grows(&self.row);
+        }
         let mut parts = md::parse(text);
         let mut same = self.parts.iter().zip(&parts).take_while(|((a, _), b)| a == *b).count();
         if same + 1 == self.parts.len() && same < parts.len() && go_on(&self.parts[same].1, &self.parts[same].0, &parts[same]) {
