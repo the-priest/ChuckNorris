@@ -256,6 +256,7 @@ fn yours(text: &str, folder: &Path) -> gtk::Box {
     more.connect_clicked(move |b| {
         // (what is under your hand stays there: the beginning when it opens, the button when it closes)
         if open.replace(!open.get()) { stay(b) } else if let Some(p) = b.parent() { stay(&p) }
+        crate::glide::grows(b);
         show(if open.get() { &text } else { &start });
         b.set_label(if open.get() { "Show less" } else { &whole });
     });

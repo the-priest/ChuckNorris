@@ -90,6 +90,10 @@ name = "folding"
 harness = false
 
 [[test]]
+name = "seethrough"
+harness = false
+
+[[test]]
 name = "pressing"
 harness = false
 

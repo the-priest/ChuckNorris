@@ -101,8 +101,10 @@ mod imp {
                 return me.snapshot_child(&child, s);
             }
             let top = head.height() as f32;
-            s.push_clip(&graphene::Rect::new(0.0, top, me.width() as f32, (me.height() as f32 - top).max(0.0)));
+            let under = graphene::Rect::new(0.0, top, me.width() as f32, (me.height() as f32 - top).max(0.0));
+            let Some(seen) = crate::motion::seen(&*me).and_then(|s| s.intersection(&under)) else { return };
             s.push_opacity(eased(open));
+            s.push_clip(&seen);
             me.snapshot_child(&child, s);
             s.pop();
             s.pop();
@@ -204,6 +206,7 @@ impl Unfold {
             return;
         }
         if to { self.add_css_class("open") } else { self.remove_css_class("open") }
+        if to { crate::glide::grows(self) }
         if let Some(b) = me.head.borrow().as_ref() {
             b.update_state(&[gtk::accessible::State::Expanded(Some(to))]);
         }
