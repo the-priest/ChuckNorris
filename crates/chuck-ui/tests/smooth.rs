@@ -60,6 +60,8 @@ fn one(w: &gtk::Widget, is: &dyn Fn(&gtk::Widget) -> bool) -> Option<gtk::Widget
 /// One painted picture.
 #[derive(Clone, Debug)]
 struct Picture {
+    /// When it was really there.
+    painted: std::time::Instant,
     at: i64,
     value: f64,
     below: f64,
@@ -115,7 +117,7 @@ fn main() {
                 let talk_box = rows.last().and_then(|r| r.parent());
                 let lowest = std::iter::successors(talk_box.and_then(|b| b.last_child()), |c| c.prev_sibling()).filter(|c| c.is_visible() && c.height() > 0).take(8)
                     .filter_map(|c| c.compute_point(&talk, &gtk::graphene::Point::zero()).map(|p| (c.clone(), p.y() as f64 + glide.property::<f64>("off"), c.has_css_class("arrives-a") || c.has_css_class("arrives-b")))).collect();
-                seen.borrow_mut().push(Picture { rows: lowest, at: c.frame_time(), value: bar.value(), below: bar.upper() - bar.page_size() - bar.value(),
+                seen.borrow_mut().push(Picture { rows: lowest, painted: std::time::Instant::now(), at: c.frame_time(), value: bar.value(), below: bar.upper() - bar.page_size() - bar.value(),
                                                  off: glide.property("off"), page: bar.page_size(), words });
             });
         }
@@ -174,7 +176,8 @@ fn main() {
             let more = b.words.chars().count() - a.words.chars().count();
             most = most.max(more);
             // (what comes in lots of 110 characters is seen in small ones; a slow computer has fewer pictures for them)
-            let ms = ((b.at - a.at) / 1000).max(16) as usize;
+            // (the clock of the pictures says when one was due, and not that it came late)
+            let ms = (((b.at - a.at) / 1000).max(16) as usize).max(b.painted.duration_since(a.painted).as_millis() as usize);
             if more > 45 + ms * 2 {
                 odd.push(when(format!("{more} characters at once")));
             }
