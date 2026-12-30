@@ -1,11 +1,10 @@
-# The terminal Chuck on a Mac: an extra. It has a workflow of its own, so that nothing about a Mac ever holds up a version
-# for Linux (ci.yml doesn't know of it), and it publishes nothing. Not on main: GitHub often has no Mac free, and gives up.
-# By hand: Actions, mac, Run workflow.
+# Chuck on Mac: tested on a Mac, and published as a release of its own, from this branch only. Nothing of it is on main, and
+# no Linux gets it: `chuck update` and install.sh look at the release "builds", which this never touches.
 name: mac
 
 on:
   push:
-    branches: ['claude/**']
+    branches: [chuck-on-mac]
     paths: ['crates/**', 'Cargo.*', '.github/workflows/mac.yml']
   workflow_dispatch:
 
@@ -20,7 +19,7 @@ env:
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
       - uses: actions/cache@v5
@@ -58,3 +57,18 @@ jobs:
             fi
           done < "$said/programs"
           [ -z "$bad" ] || { echo "FAILED:$bad"; exit 1; }
+      - name: The two programs, for Apple's processors and for Intel's
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          mkdir dist
+          for t in aarch64:arm64 x86_64:x86_64; do
+            cargo build --release --locked -p chuck --no-default-features --target "${t%:*}-apple-darwin"
+            tar -C "target/${t%:*}-apple-darwin/release" -czf "dist/chuck-on-mac-${t#*:}.tar.gz" chuck
+          done
+          (cd dist && shasum -a 256 ./*.tar.gz | sed 's# ./# #' > SHA256SUMS; cat SHA256SUMS; ls -l)
+          mkdir try && tar -xzf dist/chuck-on-mac-arm64.tar.gz -C try && try/chuck version
+      - uses: actions/upload-artifact@v6
+        with:
+          name: chuck-on-mac
+          path: dist
+          retention-days: 30

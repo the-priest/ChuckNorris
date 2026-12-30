@@ -406,7 +406,7 @@ million written, where a page of text is around 700. Chuck shows what each job c
 | **A desktop**: Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void … | the window, and `chuck` in a terminal |
 | **Windows 10 or 11** | the same, [through WSL](#windows) |
 | **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
-| **A Mac** | `chuck` in the Terminal, [to try out](docs/GUIDE.md#on-a-mac): Linux is what he is made for |
+| **A Mac** | `chuck` in the Terminal, [to try out](docs/MAC.md): Linux is what he is made for |
 
 It's 25 MB, takes about 35 MB of memory, and is open in half a second. Updates show up on the left of the window, and one click puts them in.
 

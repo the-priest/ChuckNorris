@@ -220,9 +220,9 @@ fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
 /// download): it builds and installs the new binary. Each line of its
 /// output goes to `line`. Ok when it installed the new Chuck.
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
-    // (nothing is built for a Mac ahead of time)
+    // (what is out is for Linux)
     if cfg!(target_os = "macos") {
-        return Err(format!("on a Mac Chuck is built from the source. The new one: `cargo install --git https://github.com/{REPO} chuck --no-default-features --locked`"));
+        return Err(format!("Chuck on Mac doesn't update itself. The newest one: https://github.com/{REPO}/blob/chuck-on-mac/docs/MAC.md"));
     }
     // (where nobody else on this computer can put a script of their own first)
     let script = chuck_office::scratch::name("sh")?;

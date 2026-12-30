@@ -467,23 +467,6 @@ The same Chuck, with the same settings, conversations and limits. `chuck chat` i
 
 `chuck help` lists it all. Exit status: 0 done, 2 not finished (with what is missing), 1 failed.
 
-## On a Mac
-
-An extra, to try out: Chuck is made for Linux, and nobody uses him on a Mac every day. There is no window, only `chuck` in
-the Terminal. It takes [Rust](https://rustup.rs) and Apple's command-line tools (`xcode-select --install`), and some minutes:
-
-```bash
-cargo install --git https://github.com/the-priest/ChuckNorris chuck --no-default-features --locked
-```
-
-The same line brings a newer one. Then `chuck setup`, and `chuck chat`.
-
-What is missing there:
-- **No sandbox.** Nothing keeps a command inside of its folder, or away from your keys. `chuck access ask` makes him ask before anything is changed, and is the better choice on a Mac.
-- **Nothing as root.** Where `sudo` is needed, he gives you the command.
-- **No hands on the desktop**, no computer of his own to try programs on, and no `chuck watch` that starts by itself.
-- `rm` in a command can't be undone. What he changes in a project can, as everywhere: `chuck rewind`.
-
 ## Your other machines
 
 **A phone.** Plug it in. An Android phone needs USB debugging on, and then Chuck can check it, clean it, copy files,

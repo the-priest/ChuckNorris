@@ -1,8 +1,8 @@
 # Changelog
 
-## 19.42.0
+## Chuck on Mac
 
-- **Chuck in a Mac's Terminal, to try out.** Built from the source, without the window, without a sandbox and without `sudo`: [what there is and what isn't](docs/GUIDE.md#on-a-mac). For Linux nothing changes by it.
+- **Chuck in a Mac's Terminal, to try out**: without the window, without a sandbox and without `sudo`. [What there is and what isn't](docs/MAC.md). It is only on the branch `chuck-on-mac`, and no Linux gets it.
 - **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
 
 ## 19.41.5
