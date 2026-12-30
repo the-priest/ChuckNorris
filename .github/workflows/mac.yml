@@ -19,7 +19,7 @@ env:
 jobs:
   mac:
     # (while the window is being made, only the window is built: see mac-window.yml)
-    if: ${{ !contains(github.event.head_commit.message, '[window]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[window]') && !contains(github.event.head_commit.message, '[pictures]') }}
     # (GitHub has few with Apple's processor: this one builds for both)
     runs-on: macos-15-intel
     timeout-minutes: 90
@@ -89,7 +89,7 @@ jobs:
             old
   # Chuck.app: the window, for both kinds of Mac
   app:
-    if: ${{ !contains(github.event.head_commit.message, '[window]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[window]') && !contains(github.event.head_commit.message, '[pictures]') }}
     runs-on: macos-15-intel
     timeout-minutes: 120
     steps:

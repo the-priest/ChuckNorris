@@ -80,13 +80,11 @@ impl Build {
 impl Build {
     /// Has it a higher number than this one? (Every change to Chuck gets one: the same number is the same Chuck, and
     /// a lower one is an older. One that doesn't say its number may be anything.)
-    /// On a Mac the commit says it: its builds come one after the other, and share the number of the Linux they are made from.
+    /// On a Mac one of the same number counts, too, when it is of another commit: several of its builds can share the number of
+    /// the Linux they are made from.
     fn ahead(&self, than: &str) -> bool {
-        if cfg!(target_os = "macos") {
-            return true;
-        }
         let n = |v: &str| v.split('.').map(|p| p.parse::<u32>().ok()).collect::<Option<Vec<_>>>().filter(|v| v.len() == 3);
-        n(&self.version).zip(n(than)).is_none_or(|(a, b)| a > b)
+        n(&self.version).zip(n(than)).is_none_or(|(a, b)| a > b || cfg!(target_os = "macos") && a == b)
     }
 }
 

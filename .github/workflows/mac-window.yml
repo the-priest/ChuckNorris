@@ -59,3 +59,26 @@ jobs:
             ~/chuck-libs
             target
           key: mac-window-intel-${{ github.sha }}
+  # his window with something in it, for the README
+  pictures:
+    if: ${{ contains(github.event.head_commit.message, '[pictures]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/chuck-libs
+            target
+          key: mac-window-intel-${{ github.sha }}
+          restore-keys: mac-window-intel-
+      - name: What the window is made of
+        run: tools/mac/libs.sh
+      - run: |
+          p="$HOME/chuck-libs/x86_64"
+          export PKG_CONFIG="$p/bin/pkg-config" PKG_CONFIG_LIBDIR="$p/lib/pkgconfig:$p/share/pkgconfig" RUSTFLAGS="-C link-arg=-Wl,-rpath,$p/lib"
+          export GSETTINGS_SCHEMA_DIR="$p/share/glib-2.0/schemas" DISPLAY=:0; "$p/bin/glib-compile-schemas" "$GSETTINGS_SCHEMA_DIR"
+          cargo build --locked -p chuck-ui --example shot
+          bash tools/mac/pictures.sh "$(ls -t target/debug/examples/shot | head -n 1)" run computer table welcome
