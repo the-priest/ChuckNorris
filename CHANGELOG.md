@@ -1,5 +1,12 @@
 # Changelog
 
+## 19.41.6
+
+- **He reads a third faster, and as clearly.** Aloud Chuck says about 265 words a minute now, and not 200, with shorter pauses between them. It goes for every voice, also the simple one that is there before the natural one is set up. If it is too quick for you: Settings › Voice › Speed, where 0.75 is as it was.
+- **Faster than that swallows no words any more.** Asked to hurry, the voice itself left sounds out ("look" for "I looked") and went in jumps. Now it says everything as it says it best, and is made faster afterwards, without sounding higher.
+- When this computer needs longer to make the Veteran's voice than he needs to speak, Settings say that this is why he stops between sentences.
+- What Chuck records for you, a narration or a film's voice, stays at its natural pace.
+
 ## 19.41.5
 
 - **Rewind no longer loses a file that got capitals, on a USB stick or a Windows drive.** Where `readme.md` and `README.md` are the same file, a snapshot taken after such a rename held both names. Going back took "the new one" away, and with it the only one there was; a folder went the same way. Chuck said that all was well. (What was lost is still in his snapshots: rewind to the point before, with this version.)

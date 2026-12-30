@@ -171,6 +171,12 @@ fn is_tts_piper(p: &Path) -> bool {
     !["piper.application", "gi.require_version", "ratbag"].iter().any(|b| t.contains(b))
 }
 
+/// So much faster than a voice speaks by itself Chuck reads to you, when the speed in Settings is 1: as fast as every word is still
+/// understood (tried with the model that listens). By itself Kokoro says 200 words a minute, and the Veteran 225: both come to
+/// about 265. What is made to be kept, a narration or a film's voice, stays as it is.
+const LIVELY: f64 = 1.35;
+const LIVELY_VETERAN: f64 = 1.2;
+
 /// What the settings say about speaking.
 #[derive(Clone, Debug)]
 pub struct Prefs {
@@ -209,6 +215,11 @@ impl Prefs {
     /// The Veteran is the one chosen (Piper and espeak-ng have voices of their own).
     pub fn veteran(&self) -> bool {
         self.kokoro_voice == VETERAN && matches!(self.engine.as_str(), "auto" | "kokoro")
+    }
+
+    /// The same, for somebody who sits in front of it and wants to know what is in it.
+    fn lively(&self) -> Prefs {
+        Prefs { speed: self.speed * if self.veteran() { LIVELY_VETERAN } else { LIVELY }, ..self.clone() }
     }
 
     /// The same, read by Chuck's own voice.
@@ -596,7 +607,11 @@ impl Voice {
             Some(_) => "A robotic one (espeak-ng). The natural one isn't set up yet".into(),
             None => "Not set up yet".into(),
         };
-        if err.is_empty() { base } else { format!("{base}. The last problem: {err}") }
+        // (as it was with the last sentences he made)
+        let late = p.veteran() && self.engine_for(p) == Some("veteran") && self.inner.lock().unwrap().pace[1].is_some_and(|p| p > 1.1);
+        if !err.is_empty() { format!("{base}. The last problem: {err}") }
+            else if late { "The Veteran. This computer needs longer to make his voice than he needs to speak, so he stops between sentences. Chuck's own voice is several times quicker".into() }
+            else { base }
     }
 
     /// Start Kokoro (or the Veteran) now, so the first reply speaks at once.
@@ -744,6 +759,7 @@ impl Voice {
     }
 
     fn make_ready(&self, so_far: &str, p: &Prefs, all: bool) {
+        let p = &p.lively();
         if self.engine_for(p) != Some("veteran") || crate::tongue::of(so_far).is_none_or(|l| l.0 != "en") {
             return;
         }
@@ -889,7 +905,7 @@ impl Voice {
     pub fn speak(&self, text: &str, p: &Prefs) -> u64 {
         let mut next = self.next.lock().unwrap();
         next.clear();
-        self.begin(text, p, None)
+        self.begin(text, &p.lively(), None)
     }
 
     /// The same, when all that is being said, and waits to be, has been said in full. -> the number of what is said now
@@ -897,9 +913,9 @@ impl Voice {
         let mut next = self.next.lock().unwrap();
         let now = self.gen.load(Ordering::SeqCst);
         if next.is_empty() && !self.speaking(now) {
-            return self.begin(text, p, None);
+            return self.begin(text, &p.lively(), None);
         }
-        next.push_back((text.to_string(), p.clone()));
+        next.push_back((text.to_string(), p.lively()));
         now
     }
 
@@ -1287,7 +1303,7 @@ pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang:
         }
     }
     if which("espeak-ng").is_some() {
-        let rate = ((p.speed * 150.0) as i32).clamp(80, 400);
+        let rate = ((p.speed * 180.0) as i32).clamp(80, 450);
         return run(vec!["espeak-ng".into(), "-v".into(), crate::voices::espeak(lang).into(), "-p".into(), p.pitch.clamp(0, 99).to_string(),
                         "-s".into(), rate.to_string(), "-w".into(), out.display().to_string()]);
     }

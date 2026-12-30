@@ -70,6 +70,31 @@ class Timed:
         return audio, [(float(at[i + 1]), float(at[i + 2])) for i in range(len(ids))]
 
 
+def stretched(np, audio, speed):
+    """The same, `speed` times as fast and as high as before: overlapping slices, each laid where it fits the last one best."""
+    if abs(speed - 1.0) < 0.02 or len(audio) < 24000 // 5:
+        return audio
+    hop = near = 24000 * 12 // 1000                               # (a voice swings a hundred times a second and more)
+    size = 2 * hop
+    window = np.hanning(size + 1)[:size].astype("float32")
+    n = int((len(audio) / speed - size) // hop) + 1
+    audio = np.concatenate([np.zeros(near, "float32"), np.asarray(audio, dtype="float32"), np.zeros(size + hop + 2 * near, "float32")])
+    out, weight = np.zeros(n * hop + size, "float32"), np.zeros(n * hop + size, "float32")
+    at = near
+    for i in range(n):
+        if i:
+            follows = audio[at + hop:at + hop + size] * window ** 2 if at + hop + size <= len(audio) else audio[:0]   # how it would go on by itself
+            want = near + int(i * hop * speed)
+            field = audio[want - near:want + near + size]
+            if len(field) < size + 1 or len(follows) < size:
+                break
+            slices = np.lib.stride_tricks.sliding_window_view(field, size)
+            at = want - near + int(np.argmax(slices @ follows / (np.sqrt((slices ** 2).sum(1)) + 1e-3)))
+        out[i * hop:i * hop + size] += audio[at:at + size] * window
+        weight[i * hop:i * hop + size] += window
+    return out / np.maximum(weight, 0.1)
+
+
 def fit_inputs(engine, np, want_speed):
     """Feed the model exactly the input types IT declares. kokoro-onnx
     0.4-0.5 send `speed` as int32 to the v1.0 model, which expects float
@@ -314,7 +339,7 @@ def main():
             continue
         rid = req.get("id", "")
         try:
-            speed_now[0] = min(2.0, max(0.5, float(req.get("speed") or 1.0)))
+            speed_now[0] = wanted = min(2.8, max(0.5, float(req.get("speed") or 1.0)))
             how = {}
             if pauses:
                 how = {"sentence_pause": float(req.get("sentence") or 0.4), "clause_pause": float(req.get("comma") or 0.12)}
@@ -335,13 +360,16 @@ def main():
                         raise
                     said, last[0] = "", f"{ex.__class__.__name__}: {ex}"
                 said = "".join(c for c in said if c in engine.tokenizer.vocab or c.isspace())
-                speed_now[0] = min(2.0, speed_now[0] / low)        # (it is drawn out by as much afterwards)
+                # Asked to hurry, the model swallows words ("I looked" is only "look", and at 1.7 it is one word in ten) and it goes in
+                # jumps. So it says everything as it says it best, and is made faster afterwards. (Slow it can.)
+                own = min(1.0, wanted)
+                speed_now[0] = min(2.0, own / low)                 # (it is drawn out by as much afterwards)
                 audio = paced(said, style(voice), speed_now[0]) if timed and said.strip() else None
                 if audio is None:
                     if said.strip():
                         text, how["is_phonemes"] = said, True
                     audio, _sr = engine.create(text, voice=style(voice), speed=speed_now[0], lang=lang, **how)
-                audio = lowered(np, audio, low)
+                audio = stretched(np, trimmed(np, lowered(np, audio, low)), wanted / own)
             audio = trimmed(np, audio)
             pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2")
             with open(req["out"], "wb") as fh:

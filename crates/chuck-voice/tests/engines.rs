@@ -73,7 +73,8 @@ fn speaking_listening_and_stopping() {
     assert_eq!(want.len(), 13);
     voice.speak(&text, &p);
     let raw = h.join("played.raw");
-    let quiet = |s: f64| (24_000.0 * s) as usize * 2;
+    // (he reads faster than a voice speaks by itself, and pauses for as much less)
+    let quiet = |s: f64| (24_000.0 * (s / 1.35)) as usize * 2;
     let probe = 2400 * 2; // 0.1 s of silence first: does the player work?
     let whole = probe + want.iter().map(|w| 4800 + quiet(w.pause)).sum::<usize>();
     assert!(wait_for(|| std::fs::metadata(&raw).is_ok_and(|m| m.len() as usize >= whole), 20), "every piece played");
@@ -89,6 +90,13 @@ fn speaking_listening_and_stopping() {
     assert!(want[0].pause > want[1].pause && want[1].pause > 0.3, "a paragraph's is the longer one: {want:?}");
     let log = std::fs::read_to_string(h.join("kokoro.log")).unwrap();
     assert_eq!(log.lines().next(), Some("Hello there."), "a short first piece: speech starts sooner");
+    let speeds = || std::fs::read_to_string(h.join("kokoro.speed")).unwrap().lines().map(String::from).collect::<Vec<_>>();
+    assert!(speeds().iter().all(|s| s == "1.35"), "{:?}", speeds());
+    // what is made to be kept is said as people narrate
+    let part = chuck_voice::record::Part { text: "Once upon a time there was a recording.".into(), ..Default::default() };
+    let had = speeds().len();
+    assert!(voice.record(&[part], &p, "en", &mut |_| Ok(()), &|| false, &mut |_| ()).is_ok());
+    assert!(speeds().len() > had && speeds()[had..].iter().all(|s| s == "1.00"), "{:?}", speeds());
     // a second reply uses the same warm Kokoro (loading the model costs seconds)
     voice.speak("And one more thing.", &p);
     assert!(wait_for(|| std::fs::read_to_string(h.join("kokoro.log")).unwrap_or_default().contains("And one more thing."), 20));

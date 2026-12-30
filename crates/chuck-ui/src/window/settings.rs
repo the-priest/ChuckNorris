@@ -916,6 +916,7 @@ pub(super) fn settings_dialog(shared: &Shared, at: &str) {
     kvoice.set_selected(voices.iter().position(|v| v.0 == vp.kokoro_voice).unwrap_or(0) as u32);
     let speed = adw::SpinRow::with_range(0.5, 2.0, 0.05);
     speed.set_title("Speed");
+    speed.set_subtitle("1 is quick and clear, 0.75 is unhurried");
     speed.set_digits(2);
     speed.set_value(vp.speed);
     let autosend = adw::SwitchRow::builder().title("Send what I say right away")
