@@ -40,7 +40,16 @@ jobs:
       - name: A program that is to stay open does
         run: cargo test --locked -p chuck-runtime --lib what_is_opened_stays
       - name: Its eyes and hands
-        run: cargo test --locked -p chuck-mac -- --nocapture --test-threads 1; cargo test --locked -p chuck-device --lib desk::
+        run: |
+          cargo test --locked -p chuck-mac -- --nocapture --test-threads 1
+          cargo test --locked -p chuck-device --lib desk::
+          cargo test --locked -p chuck-device --lib a_text_is_written -- --ignored --nocapture
+      - name: Its sound
+        run: |
+          python3 -c "import math,struct,sys;sys.stdout.buffer.write(b''.join(struct.pack('<h',int(9000*math.sin(i*.1))) for i in range(24000)))" > tone
+          time target/debug/chuck mac-play 24000 < tone || echo "no loudspeaker here"
+          (target/debug/chuck mac-record 16000 & r=$!; sleep 2; kill $r) | wc -c
+          (target/debug/chuck mac-played & r=$!; sleep 2; kill $r) | wc -c
       - name: An app, with all it needs
         run: |
           cargo build --release --locked -p chuck

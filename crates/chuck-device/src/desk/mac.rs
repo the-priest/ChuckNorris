@@ -146,4 +146,45 @@ mod tests {
         one.dedup();
         assert_eq!(all.len(), one.len(), "two keys in one place");
     }
+
+    /// As a person does it: a program is opened, a text typed, marked, copied, and looked at. (Takes the desktop: only when asked for.)
+    #[test]
+    #[ignore]
+    fn a_text_is_written() {
+        use crate::desk::{keys::combo, with};
+        let run = |p: &str, a: &[&str]| String::from_utf8_lossy(&std::process::Command::new(p).args(a).output().unwrap().stdout).into_owned();
+        let f = std::env::temp_dir().join("chuck writes.txt");
+        std::fs::write(&f, "").unwrap();
+        run("/usr/bin/open", &["-a", "TextEdit", &f.display().to_string()]);
+        let find = || with(|d| d.windows()).unwrap().into_iter().rev().find(|w| w.class == "TextEdit");
+        let t0 = std::time::Instant::now();
+        let w = loop {
+            if let Some(w) = find() { break w }
+            assert!(t0.elapsed().as_secs() < 30, "no window: {:#?}", with(|d| d.windows()));
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        println!("{w:?}");
+        let w = with(|d| d.ready(&w)).unwrap();
+        let press = |k: &str| with(|d| {
+            let all = combo(k)?;
+            for k in &all { d.key(k, true)?; std::thread::sleep(Duration::from_millis(20)) }
+            for k in all.iter().rev() { d.key(k, false)?; std::thread::sleep(Duration::from_millis(20)) }
+            Ok(())
+        }).unwrap();
+        with(|d| { d.point(f64::from(w.x + w.w / 2), f64::from(w.y + w.h / 2))?; d.button(1, true)?; d.button(1, false) }).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        with(|d| d.text("Čuck was here: 5 > 3, {ok}?\nßü 🎮", Duration::from_millis(12))).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        press("cmd+a");
+        press("cmd+c");
+        std::thread::sleep(Duration::from_millis(500));
+        let got = run("/usr/bin/pbpaste", &[]);
+        let (d, v) = with(|d| d.look(Some("TextEdit"))).unwrap();
+        println!("copied: {got:?}\nseen: {}x{} of a window {}x{}, {:?}", d.w, d.h, w.w, w.h, (v.x, v.y, v.k));
+        let (all, _) = with(|d| d.look(None)).unwrap();
+        println!("the whole: {}x{}", all.w, all.h);
+        run("/usr/bin/pkill", &["-x", "TextEdit"]);
+        assert_eq!(got.trim_end(), "Čuck was here: 5 > 3, {ok}?\nßü 🎮");
+        assert!(d.w >= w.w as u32 && all.w >= 800);
+    }
 }
