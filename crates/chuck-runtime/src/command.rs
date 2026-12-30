@@ -245,7 +245,7 @@ fn hidden_by_a_pipe(cmd: &str, out: &str) -> Option<String> {
 }
 
 /// Programs that say by how they end whether something is right.
-const TELLS: &str = r"^\s*(?:\w+=\S*\s+)*(?:sudo\s+|time\s+|timeout\s+\S+\s+|npx\s+|xvfb-run\s+(?:-a\s+)?|poetry run\s+|uv run\s+)*(?:(?:npm|pnpm|yarn|bun)\s|(?:\S*/)?(?:python\S*|node|pytest|cargo|go|make|cmake|ninja|meson|tsc|jest|vitest|mocha|playwright|gradlew?|mvn|ctest|eslint|ruff|mypy|gcc|g\+\+|clang\S*|cc|javac|java|dotnet|deno|php|ruby|rspec|godot\S*|love|swift|zig|\S+test\S*|test\S+)(?:\s|$)|\./)";
+const TELLS: &str = r"^\s*(?:\w+=\S*\s+)*(?:sudo\s+|time\s+|timeout\s+\S+\s+|npx\s+|xvfb-run\s+(?:-a\s+)?|poetry run\s+|uv run\s+)*(?:(?:npm|pnpm|yarn|bun|pip|pip3|poetry|composer|bundle)\s|git\s+(?:-\S+\s+)*(?:commit|push|pull|merge|rebase|clone|apply|am|cherry-pick|checkout|switch|tag)\b|docker\s+(?:build|run|compose)\b|(?:\S*/)?(?:python\S*|node|pytest|cargo|go|make|cmake|ninja|meson|tsc|jest|vitest|mocha|playwright|gradlew?|mvn|ctest|eslint|ruff|mypy|gcc|g\+\+|clang\S*|cc|javac|java|dotnet|deno|php|ruby|rspec|godot\S*|love|swift|zig|\S+test\S*|test\S+)(?:\s|$)|\./)";
 
 /// Of several commands one after the other only the last one's end is known: `npm test; npm run build` ends well with every test
 /// failed. Bash can say which didn't, as it goes. (Not where they see to that themselves.)
@@ -256,7 +256,14 @@ fn says_which(cmd: &str) -> bool {
     chuck_tools::run::shell() == "bash" && parts.len() > 1 && !cmd.contains("trap ") && !cmd.contains("set -e") && parts[..parts.len() - 1].iter().any(|p| p.split("&&").any(|p| r.is_match(p)))
 }
 
-const SAYS_WHICH: &str = r#"trap 'c=$?; echo "[exit $c: $BASH_COMMAND]" >&2; (exit $c)' ERR; "#;
+const SAYS_WHICH: &str = r#"trap 'c=$?; echo "[exit $c: ${BASH_COMMAND%%$'"'"'\n'"'"'*}]" >&2; (exit $c)' ERR; "#;
+
+/// Of the very last one it is known how it ended: said once is enough.
+fn without_the_last(out: &str, exit: i32) -> &str {
+    let t = out.trim_end();
+    let at = t.rfind('\n').map_or(0, |i| i + 1);
+    if exit != 0 && t[at..].starts_with(&format!("[exit {exit}: ")) && t.ends_with(']') { &out[..at] } else { out }
+}
 
 /// One of them that tells, and that didn't end well. -> what it was
 fn failed_before(out: &str) -> Option<String> {
@@ -717,7 +724,7 @@ impl Exec<'_> {
         o.theirs = theirs;
         o.env = self.env.lock().unwrap().clone();
         o.env.extend(keeper.map(|k| k.env(self.sandbox.access.no_limits())).unwrap_or_default());
-        let r = match self.watch {
+        let mut r = match self.watch {
             None => bash(&text, o),
             Some((after, watch)) => {
                 let (over, why) = (std::sync::atomic::AtomicBool::new(false), std::sync::Mutex::new(None));
@@ -744,6 +751,7 @@ impl Exec<'_> {
         if !rest.is_empty() {
             ev.emit(Event::Output { id, chunk: rest });
         }
+        if text.starts_with(SAYS_WHICH) { r.output.truncate(without_the_last(&r.output, r.exit).len()) }
         let shown = r.output.len();
         (r, long.done(&self.env, shown))
     }
@@ -1018,8 +1026,8 @@ mod tests {
 
     #[test]
     fn the_last_command_does_not_speak_for_the_others() {
-        for c in ["npm test; npm run build", "python3 test.py\necho done", "cd game && cargo test\nls", "./check.sh; echo ok", "timeout 9 pytest -q; ls"] { assert!(says_which(c), "{c}"); }
-        for c in ["npm test", "npm test && npm run build", "grep x f; ls", "set -e\nnpm test\nnpm run build", "ls\nnpm test", "# npm test\nls", "test -s x; ls"] { assert!(!says_which(c), "{c}"); }
+        for c in ["npm test; npm run build", "python3 test.py\necho done", "cd game && cargo test\nls", "./check.sh; echo ok", "timeout 9 pytest -q; ls", "git add -A && git commit -qm x ; git log", "git push; echo pushed", "docker build . ; ls"] { assert!(says_which(c), "{c}"); }
+        for c in ["npm test", "npm test && npm run build", "grep x f; ls", "set -e\nnpm test\nnpm run build", "ls\nnpm test", "# npm test\nls", "test -s x; ls", "git status; ls", "git log -3; git diff"] { assert!(!says_which(c), "{c}"); }
         assert!(failed_before("[exit 124: timeout 5 ./game]\n").is_none() && failed_before("[exit 1: timeout 5 ./game]\n").is_some());
         let d = std::env::temp_dir();
         let run = |c: &str| bash(&format!("{SAYS_WHICH}{c}"), RunOpts::new(&d));
@@ -1030,6 +1038,11 @@ mod tests {
             let r = run("python3 -c 'raise SystemExit(1)' || true; grep nothing /dev/null; if false; then :; fi; echo ok");
             assert!(r.exit == 0 && failed_before(&r.output).is_none(), "{r:?}");
             assert_eq!(run("true; (exit 5)").exit, 5, "the end is the end");
+            // a command of many lines is named by its first, and the last one's end isn't told twice
+            let r = run("python3 -c '\nimport sys\nsys.exit(4)\n'; echo on; python3 -c 'print(1); raise SystemExit(6)'");
+            assert!(r.exit == 6 && r.output.contains("[exit 4: python3 -c ']\n") && r.output.contains("[exit 6: "), "{r:?}");
+            let shown = without_the_last(&r.output, r.exit);
+            assert!(shown.ends_with("1\n") && shown.contains("[exit 4") && without_the_last("a\n[exit 3: b]\n", 0) == "a\n[exit 3: b]\n" && without_the_last("[exit 3: b]", 3).is_empty(), "{shown}");
         }
     }
 

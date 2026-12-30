@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.42.3
+
+- **A `git commit`, `git push`, `pip install` or `docker build` that failed in the middle of a command is seen**, also when what came after it went well. (Tests and builds were already.)
+
 ## 19.42.2
 
 **More of what goes wrong when you make games and pages.**
