@@ -2,9 +2,17 @@
 
 ## Chuck on Mac
 
-- **Chuck in a Mac's Terminal, to try out**: without the window, without a sandbox and without `sudo`. [What there is and what isn't](docs/MAC.md). It is only on the branch `chuck-on-mac`, and no Linux gets it.
-- **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
+- **Chuck.app: the whole of him, with his window**, in *Applications*, for Macs with an Apple or an Intel processor from macOS 11 on. All it needs is inside: nothing has to be installed beside it. It is only on the branch `chuck-on-mac`, and no Linux gets it.
+- **Eyes and hands**: he sees the screen, uses mouse and keyboard, and works in other programs, once you allowed it in System Settings.
+- **He speaks and listens**, and you can talk over him on a call. Until his own voice is set up, the Mac's reads. The Python that his needs he gets himself: a Mac has none.
+- **A sandbox**, Apple's own: a command writes only into its folder, can't read your keys, and starts nothing outside.
+- **Games and programs are tried out** on your desktop, reminders and schedules work with the window closed, `sudo` asks you for your password, and the shortcuts are with ⌘.
 - **A program started to stay open does.** `python3 game.py &` never began on a Mac, and Chuck said that it was open: a Mac has no `setsid`.
+- **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `/Volumes`.
+
+## 19.42.3
+
+- **A `git commit`, `git push`, `pip install` or `docker build` that failed in the middle of a command is seen**, also when what came after it went well. (Tests and builds were already.)
 
 ## 19.42.2
 
