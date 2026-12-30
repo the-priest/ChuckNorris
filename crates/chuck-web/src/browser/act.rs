@@ -74,29 +74,21 @@ fn by_keys(page: &mut Page, f: Option<&Frame>, text: &str) -> Result<(), String>
 /// A code, with a box for each letter. The page moves the cursor on by itself, some of them later than the next letter comes,
 /// and then only the first is in: what isn't, is put in its own box. One that is all there or all gone (it was sent, or
 /// refused) is left alone: a code is only to be tried once.
-fn by_boxes(page: &mut Page, f: Option<&Frame>, text: &str) -> Result<(), String> {
-    let code: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).collect();
-    let n = code.len();
-    let whole = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).eq(code.iter().flat_map(|c| c.to_lowercase()));
+fn by_boxes(page: &mut Page, f: Option<&Frame>, text: &str) -> Result<String, String> {
+    let code: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    let n = code.chars().count();
+    let whole = |s: &str| s.to_lowercase() == code.to_lowercase();
     by_keys(page, f, text)?;
-    let mut has = String::new();
-    for again in 0..3 {
-        // (what is still on its way there is waited for)
-        for _ in 0..4 {
-            // (no such boxes, or gone with the page that had them)
-            let Ok(Value::String(s)) = page.js(f, &format!("boxes({n})")) else { return Ok(()) };
-            has = s;
-            if has.is_empty() || whole(&has) { return Ok(()) }
-            page.pump(Duration::from_millis(60))?;
-        }
-        if again == 2 { break }
-        for (i, c) in code.iter().enumerate() {
-            page.js(f, &format!("box({n}, {i})"))?;
-            press(page, f, &c.to_string())?;
-            page.pump(Duration::from_millis(12))?;
-        }
+    // (what is still on its way there is waited for; then one box after the other, and the page may do with each what it does)
+    for tries in 0..4 + 3 * n {
+        // (no such boxes, or gone with the page that had them)
+        let Ok(Value::String(has)) = page.js(f, &format!("boxes({n})")) else { return Ok("ok".into()) };
+        if whole(&has) { return Ok("ok".into()) }
+        if has.is_empty() { return Ok("ok, and its boxes are empty again: the page took the code, or refused it. See which before it is tried again".into()) }
+        if tries >= 4 { page.js(f, &format!("box({})", lit(&code)))?; }
+        page.pump(Duration::from_millis(if tries < 4 { 60 } else { 25 }))?;
     }
-    Err(format!("only {} of the {n} letters are in its boxes, or not as they were given: fill them one by one", has.chars().count()))
+    Err(format!("its boxes don't keep the {n} letters as they were given: fill them one by one"))
 }
 
 /// `f`: the frame that has the cursor, where it is one of another site: it has a keyboard of its own.
@@ -483,7 +475,7 @@ impl Session {
                 }
                 if how == json!(3) {
                     // (a box for each letter: it goes on to the next by itself)
-                    return by_boxes(page, f.as_ref(), &text).map(ok);
+                    return by_boxes(page, f.as_ref(), &text);
                 }
                 if how == json!(2) && !key {
                     text = text.replace("\\n", "\n");

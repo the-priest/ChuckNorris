@@ -90,8 +90,8 @@ fn serve() -> u16 {
                     "/slides" => "<title>0 0</title><div id=l></div><button id=a>Imprint</button><br><button id=b>Order</button><script>let n = 0, m = 0, k = 0; const l = document.getElementById('l'), t = () => { document.title = n + ' ' + m }, grow = () => { l.append(Object.assign(document.createElement('p'), { textContent: 'More' })) }; \
                         a.addEventListener('mousedown', () => { if (k++ < 3) { setTimeout(grow); for (const t = performance.now(); performance.now() - t < 20;); } }); a.onclick = () => { n++; t() }; b.onmousedown = () => { m++; t(); grow() };</script>".into(),
                     // a box for each digit: the cursor goes on only after a while; and one that is refused, and cleared
-                    "/code" => "<title>-</title><div id=slow></div><div id=no></div><script>let tries = 0; for (const [at, late] of [['slow', 90], ['no', 0]]) { const all = [1, 2, 3, 4, 5, 6].map(n => { const i = document.createElement('input'); i.maxLength = 1; i.setAttribute('aria-label', at + ' ' + n); document.getElementById(at).append(i); return i }); \
-                        all.forEach((i, n) => { i.oninput = () => { if (i.value && all[n + 1]) late ? setTimeout(() => all[n + 1].focus(), late) : all[n + 1].focus(); const c = all.map(x => x.value).join(''); if (at === 'no' && c.length === 6) { document.title = 'tries ' + ++tries; all.forEach(x => { x.value = '' }) } } }) }</script>".into(),
+                    "/code" => "<title>-</title><div id=slow></div><div id=no></div><div id=own></div><script>let tries = 0; let sent = ''; for (const [at, late] of [['slow', 90], ['no', 0], ['own', +location.search.slice(1) || 1]]) { const all = [1, 2, 3, 4, 5, 6].map(n => { const i = document.createElement('input'); i.maxLength = 1; i.setAttribute('aria-label', at + ' ' + n); document.getElementById(at).append(i); return i }); \
+                        all.forEach((i, n) => { i.oninput = () => { if (i.value && all[n + 1]) late ? setTimeout(() => all[n + 1].focus(), late) : all[n + 1].focus(); const c = all.map(x => x.value).join(''); if (at === 'own' && c.length === 6) document.title = sent += 'sent ' + c + ';'; if (at === 'no' && c.length === 6) { document.title = 'tries ' + ++tries; all.forEach(x => { x.value = '' }) } } }) }</script>".into(),
                     "/note" => "<title>Note</title><p>Open from nine to twelve.</p><button onclick=\"this.textContent = 'Noted'\">Note it</button>".into(),
                     "/rules" => "<title>Rules</title><p>Guests pay five.</p>".into(),
                     "/help" => "<title>Help</title><p>Call us.</p>".into(),
@@ -150,6 +150,11 @@ fn a_code_is_in_its_boxes_whole_and_is_tried_once() {
     let (r, all) = go(&mut s, &o, Some(&format!("{url}code")), &["fill slow 1 = 482913", "eval [...document.querySelectorAll('#slow input')].map(i => i.value).join('')", "fill no 1 = 482913", "eval document.title"]);
     assert!(r.steps[0].contains(": ok") && r.steps[1].contains("482913"), "{all}");
     assert!(r.steps[3].contains("tries 1"), "{all}");
+    // however late the cursor goes on, and with a page that sends the code as soon as it is whole: it gets the right one, once
+    for late in [5, 15, 40, 120, 300, 700] {
+        let (r, all) = go(&mut s, &o, Some(&format!("{url}code?{late}")), &["fill own 1 = 482913", "eval document.title"]);
+        assert!(r.steps[1].contains("sent 482913;\""), "{late} ms: {all}");
+    }
     let _ = std::fs::remove_dir_all(&d);
 }
 

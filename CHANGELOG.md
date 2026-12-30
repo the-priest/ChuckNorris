@@ -1,5 +1,10 @@
 # Changelog
 
+## 19.40.1
+
+- What is missing of a code with a box for each digit is put straight into its box. In 19.40.0 it was typed once more, and on a slow computer the page's own cursor got in its way. That version didn't come out: GitHub's tests had found it.
+- When the boxes are empty after a code went in, he says so, and looks whether the page took it before it is tried again.
+
 ## 19.40.0
 
 - **A personality, if you want one.** Settings › AI › Personality › Conservative: right-wing values, plain words and dry humour when you ask Chuck what he thinks. It is off until you switch it on. Facts, research, code and documents stay as they are.

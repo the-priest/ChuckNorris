@@ -6,4 +6,4 @@
 - **Reading a page directly can't be led into your own network** by a name that changes its address in between.
 - **A private file stays private** while Chuck changes it.
 - **Newer kinds of keys are blanked in the log**, too, and passwords in addresses.
-- When the AI says "Done" and it isn't, the card says so in plain words. (That was 19.39.1, which didn't come out.)
+- When the AI says "Done" and it isn't, the card says so in plain words. (That was 19.39.1, which didn't come out, and neither did 19.40.0.)

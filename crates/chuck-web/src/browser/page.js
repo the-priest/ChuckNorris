@@ -623,11 +623,15 @@
       const all = boxes(n);
       return all && all.map(x => x.value).join('');
     },
-    // the box this letter belongs in gets the cursor
-    box(n, i) {
-      const all = boxes(n), e = all && all[Math.floor(i / all[0].maxLength)];
-      if (!e) throw 'nothing here: the boxes are gone';
-      e.focus(); if (i % e.maxLength === 0) e.select();
+    // One box that hasn't its part of the code gets it, wherever the cursor is just now. What is wrong goes before what is missing:
+    // a page that sends the code as soon as it is whole never gets a wrong one. -> was there one?
+    box(code) {
+      const all = boxes(code.length) || [], part = i => code.slice(i * all[0].maxLength, (i + 1) * all[0].maxLength);
+      const off = all.map((e, i) => i).filter(i => all[i].value.toLowerCase() !== part(i).toLowerCase());
+      const i = off.find(i => all[i].value) ?? off[0];
+      if (i === undefined) return false;
+      set(all[i], part(i));
+      return true;
     },
     // is the field that was filled still without a letter?
     empty() { const e = window.__chuck_last; return !!e && e.isConnected && 'value' in e && !e.value; },
