@@ -9,60 +9,131 @@
 
 # Chuck on Mac
 
-**An assistant that really uses your Mac, in the Terminal. Free and open source.**<br>
+**An assistant that really uses your Mac. Free and open source.**<br>
 Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
 
-[![runs on](https://img.shields.io/badge/this_branch-Mac-B47B0F?style=for-the-badge&labelColor=161513)](#get-chuck-on-mac)
+[![for](https://img.shields.io/badge/for-macOS_11_and_newer-B47B0F?style=for-the-badge&logo=apple&logoColor=white&labelColor=161513)](#get-chuck)
+[![processors](https://img.shields.io/badge/runs_on-Apple_%7C_Intel-B47B0F?style=for-the-badge&labelColor=161513)](#get-chuck)
 [![tests](https://img.shields.io/github/actions/workflow/status/the-priest/ChuckNorris/mac.yml?branch=chuck-on-mac&label=tested%20on%20a%20Mac&style=for-the-badge&labelColor=161513&color=B47B0F)](https://github.com/the-priest/ChuckNorris/actions/workflows/mac.yml)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
+**[Get it](#get-chuck)** &nbsp;·&nbsp; **[What it does](#what-it-does)** &nbsp;·&nbsp; **[What macOS asks](#what-macos-asks-you)** &nbsp;·&nbsp; **[Good to know](#good-to-know)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)** &nbsp;·&nbsp; **[Linux and Windows](https://github.com/the-priest/ChuckNorris)**
+
+<br>
+
+<img src="docs/readme/mac.webp" alt="Chuck's window on a Mac: his first screen asks What needs doing?, with the menu bar above and the Dock below" width="92%">
+
+<sub>Chuck on a real Mac, the first time it is opened.</sub>
+
 </div>
 
-> [!IMPORTANT]
-> **This branch is only for Macs.** For Linux and Windows, go to [the main page](https://github.com/the-priest/ChuckNorris). The two are built, tested,
-> published and updated apart from each other: no Mac ever gets the one for Linux, and no Linux the one for Macs.
+You type *"my Mac is nearly full, what can go?"* Chuck looks what takes the room, shows you, and clears what you say yes to. If you can write a message to a friend, you can use it.
 
-## Get Chuck on Mac
+## Get Chuck
 
-**1.** Open **Terminal** (press Cmd+Space, type *Terminal*), and paste this. It takes the one for your Mac, with an Apple or an Intel processor:
+**1. Paste one line.** Open **Terminal** (press <kbd>⌘</kbd> <kbd>Space</kbd>, type *Terminal*, press <kbd>Return</kbd>), and paste this:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-mac/install-mac.sh | sh
 ```
 
-**2.** Open a new Terminal window, and give him an AI to think with. You need a key from one of the services it lists; [SiliconFlow](https://siliconflow.com) with DeepSeek V4.1 Flash is what he is tuned for:
+It picks the one for your Mac's processor, checks that it is what was published, and puts **Chuck** into your *Applications*. Everything it needs is inside: no Homebrew, nothing else to install.
 
-```bash
-chuck setup
-```
+**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take [SiliconFlow](https://siliconflow.com) with **DeepSeek V4.1 Flash**: it's what Chuck is tuned for, and very cheap.
 
-**3.** Tell him what you need, or talk with him:
+**3. Tell it what you need.** That's it. Or press <kbd>⌘</kbd> <kbd>T</kbd> and talk with it.
 
-```bash
-chuck "sort the pictures in my Downloads by year"
-```
+> [!NOTE]
+> The app with the window is in its last tests on real Macs right now, and comes out by itself when it has passed them. Until then the line above gets you the Chuck for the Terminal,
+> and `chuck update` doesn't bring the window: paste the line once more when it is out.
 
-```bash
-chuck chat
-```
+## What it does
 
-`chuck update` brings the newest version for Macs. `chuck help` shows the rest.
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/computer.svg" width="40" alt=""><br>
+<b>Use your Mac</b><br>
+It sees your screen, uses the mouse and the keyboard, and works in your programs as you would. It finds out why the Mac is slow, hot or full, and puts it right.
+<br><sub><i>"Why is my Mac so slow? Fix what you can."</i></sub>
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/files.svg" width="40" alt=""><br>
+<b>Make and change documents</b><br>
+Word, Excel, PowerPoint and PDF, finished, with your layout kept. It fills in forms, signs them, reads scans, and tidies folders. No Office needed.
+<br><sub><i>"Fill in this form with my details and sign it."</i></sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/code.svg" width="40" alt=""><br>
+<b>Write and fix code, and games</b><br>
+It finds its way in a project, changes it, runs the tests, and opens what it built. A game it plays with real keys, until it holds.
+<br><sub><i>"Make me a tetris, and play it until it works."</i></sub>
+</td>
+<td valign="top">
+<img src="docs/readme/web.svg" width="40" alt=""><br>
+<b>Use the web for you</b><br>
+It asks several search engines, reads the pages, and answers with links and dates. In a real browser it clicks, types and fills in.
+<br><sub><i>"When does the last train to Vienna leave on Friday?"</i></sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/voice.svg" width="40" alt=""><br>
+<b>Talk with you while it works</b><br>
+A real call: you can talk over it, ask how far it is, or change your mind. Both voices stay on your Mac, nothing of them is uploaded.
+<br><sub><i>"How far are you? And make it blue."</i></sub>
+</td>
+<td valign="top">
+<img src="docs/readme/watch.svg" width="40" alt=""><br>
+<b>Work while you don't</b><br>
+Reminders, jobs on a schedule, and watchers that speak up when something is wrong, also with the window closed.
+<br><sub><i>"Tidy my Downloads every Sunday at 7."</i></sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/readme/memory.svg" width="40" alt=""><br>
+<b>Remember, and know how it's done</b><br>
+What you mentioned on Monday it still knows on Friday. And more than two hundred skills for real life are built in: a contract, taxes, an exam on Friday.
+<br><sub><i>"Do it the way we said."</i></sub>
+</td>
+<td valign="top">
+<img src="docs/readme/undo.svg" width="40" alt=""><br>
+<b>Take it back</b><br>
+Before a job changes a project, Chuck keeps how it was. <i>Rewind</i> brings back every file of it.
+<br><sub><i>"Undo that."</i></sub>
+</td>
+</tr>
+</table>
 
-## What he does on a Mac
+## What macOS asks you
 
-- **Files and documents**: Word, Excel, PowerPoint and PDF, made, changed and read; tidying folders, turning files into others.
-- **Code**: finds his way in a project, changes it, runs the tests, and opens in a browser what he built.
-- **The web**: searches, reads the pages, and answers with links and dates.
-- **Other machines**: Linux PCs and servers, over SSH.
-- **Undo**: `chuck rewind` takes back what he changed in a project.
+macOS lets no program do these things until you say yes, once. Chuck tells you when it needs one of them, and you find them under *System Settings › Privacy & Security*:
 
-## What is missing
+| So that it can | Switch on Chuck under |
+|:--|:--|
+| see your screen | **Screen & System Audio Recording** |
+| use the mouse and keyboard | **Accessibility** |
+| hear you | **Microphone** |
 
-It is young, and has less in it than the one for Linux. There is **no window**, only the Terminal; **no sandbox**, so `chuck access ask` is the better choice here: he
-asks before he changes anything; **no `sudo`**: where it is needed he gives you the command; **no mail and calendar**; and **no hands on the desktop**. [All of it](docs/MAC.md).
+You can use Chuck without any of them, for files, code, documents and the web. How much it may do without asking you, you set in its window: from *look only* to *full access*.
 
-Something is wrong? `chuck doctor` looks, and [here you can say so](https://github.com/the-priest/ChuckNorris/issues).
+## Good to know
 
----
+- **It is a version of its own**, on a branch of its own, for Macs only. No Mac ever gets the one for Linux, and no Linux or Windows the one for Macs: they are built, tested, published and updated apart from each other.
+- **New versions** show up in the window, and one click puts them in. In the Terminal: `chuck update`.
+- **It is young.** Each version is tested on real Macs before it comes out, but not yet by many people who use one every day. If something is off, [tell us](https://github.com/the-priest/ChuckNorris/issues), and `chuck doctor` says what it can see itself.
+- **Not there yet:** your mail and calendar. And a game it tries out runs on your own desktop, so your mouse moves while it plays.
+- **It is signed by nobody** (that costs money every year), so macOS may ask for its yes again after an update.
+- **What a job needs goes to the AI you chose**, and to the pages it uses. No account, no ads, no telemetry.
+
+<sub>To be rid of it: put <i>Chuck</i> from your Applications into the Trash, and delete <code>&#126;/.local/bin/chuck</code> and <code>&#126;/.local/share/chucknorris</code>.</sub>
+
+<div align="center">
+<br>
 
 [Chuck on Mac, in full](docs/MAC.md) &nbsp;·&nbsp; [The guide](docs/GUIDE.md) &nbsp;·&nbsp; [What's new](CHANGELOG.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Chuck for Linux and Windows](https://github.com/the-priest/ChuckNorris)
+
+</div>
