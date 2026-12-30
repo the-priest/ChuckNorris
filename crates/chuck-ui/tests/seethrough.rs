@@ -44,11 +44,16 @@ fn main() {
         std::env::set_var(k, v);
     }
     let long = |what: &str| (0..900).map(|i| format!("{what} {i}\n\n")).collect::<String>();
-    let session = |send: Option<String>, back: Option<std::path::PathBuf>| {
+    let session = |send: Option<String>, back: Option<std::path::PathBuf>, busy: u64| {
         let (tallest, looked, done, was) = (Rc::new(Cell::new(0f32)), Rc::new(Cell::new(0)), Rc::new(Cell::new(false)), Rc::new(RefCell::new("the start")));
         let (t2, l2, d2, w2, first) = (tallest.clone(), looked.clone(), done.clone(), was.clone(), send.is_some());
-        let (mut step, mut waited, mut hung) = (0, 0, false);
+        let (mut step, mut waited, mut beat, mut hung) = (0, 0, 0u32, false);
         glib::timeout_add_local(Duration::from_millis(15), move || {
+            // (a computer with too much to do: what is written comes in one go then, while its first words still come in)
+            beat += 1;
+            if beat % 8 == 0 {
+                std::thread::sleep(Duration::from_millis(busy));
+            }
             let Some((win, on)) = on_screen() else { return glib::ControlFlow::Continue };
             // (each picture of the window, as it is painted)
             if !std::mem::replace(&mut hung, true) {
@@ -99,9 +104,11 @@ fn main() {
         assert!(looked.get() > 0, "nothing was seen that comes in softly");
         assert!(tallest.get() <= 3.0 * 700.0 + 60.0, "a picture of {} px, for a window of 700", tallest.get());
     };
-    session(Some(long("line")), None);
+    for busy in [0, 70, 160] {
+        session(Some(long("line")), None, busy);
+    }
     let kept = std::fs::read_dir(home.join(".local/share/chucknorris/fleet-chats")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "json")).unwrap();
-    session(None, Some(kept));
+    session(None, Some(kept), 0);
     let _ = std::fs::remove_dir_all(home);
     println!("nothing see-through is much taller than the window: ok");
 }
