@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 <td>In <i>Terminal</i> or <i>PowerShell</i> from the Start menu. <a href="#windows">What it does there</a>
 
 ```powershell
-irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-windows/install-windows.ps1 | iex
 ```
 
 </td>
@@ -303,15 +303,15 @@ Or do without it: take the file for your computer from the [latest release](http
 
 ### Windows
 
-Chuck lives in **WSL** there, the Linux that Microsoft puts inside Windows. It's free, and the line above sets it up: Windows asks for your
-yes, and if it wants a restart, paste the line once more afterwards. Then there is *Chuck* in your Start menu, with its window on your desktop, and
-`chuck` in every terminal.
+<a href="https://github.com/the-priest/ChuckNorris/tree/chuck-on-windows"><img src="docs/readme/windows.webp" alt="Chuck's window on a Windows desktop" width="60%"></a>
 
-Your Windows files are waiting under `/mnt/c`: *"Turn /mnt/c/Users/Sam/Documents/notes.docx into slides."* It works on your files from there;
-Windows itself it can't repair.
+Windows gets **Chuck on Windows**: a native app for Windows 10 and 11, with his window in your Start menu, `chuck` in every terminal, and *Ask Chuck* on the
+right mouse button. No administrator, no restart. He sees your screen, uses mouse and keyboard, works on your files and your code, and speaks.
 
-<sub>To be rid of it: delete <i>Chuck</i> from the Start menu and the folder <code>%LOCALAPPDATA%\Chuck</code>, and what is in that Linux <a href="docs/GUIDE.md#uninstalling">as on any other</a>.
-More on WSL: <a href="https://learn.microsoft.com/windows/wsl/install">Microsoft's guide</a>.</sub>
+It is a version of its own, with its own updates, and lives on **[a branch of its own: chuck-on-windows](https://github.com/the-priest/ChuckNorris/tree/chuck-on-windows)**.
+It's a young one: [what works, and what is still to come](https://github.com/the-priest/ChuckNorris/blob/chuck-on-windows/docs/WINDOWS.md#how-far-it-is).
+
+<sub>To be rid of it: <i>Settings › Apps › Chuck › Uninstall</i>.</sub>
 
 ### Mac
 
@@ -449,7 +449,7 @@ All made on your own computer: **Chuck**, deep and steady, the one it starts wit
 | You have | You get |
 |:--|:--|
 | **A desktop**: Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void … | the window, and `chuck` in a terminal |
-| **Windows 10 or 11** | the same, [through WSL](#windows) |
+| **Windows 10 or 11** | the same, native, as [a version of its own](#windows) |
 | **A Mac**, from macOS 11 on | the same, as [a version of its own](#mac) |
 | **A server, a Raspberry Pi of any age, an old 32-bit PC, a RISC-V board** | `chuck` in a terminal: one file, nothing to install |
 
