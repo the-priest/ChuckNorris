@@ -16,6 +16,11 @@
 - **The Veteran speaks.** His voice asked a Mac for something only Linux has, and never began: another one read instead.
 - With a quick AI the voice begins to speak sooner at the end of a job.
 
+## 19.43.0
+
+- **Chuck begins with a free AI.** The first service on the list is OpenRouter now: make a key there, no card needed, and he takes the best free model it has that day. When that one is taken away he takes another free one, never one that costs something, and when the day's free requests are used up (about 50) he says so instead of trying on and on. Whoever is connected already stays with what they have.
+- **A very long answer takes a third of the work.** With every little piece the AI wrote, Chuck looked through all of it from the beginning, and a single "é" in the text made him do another search in the slowest way there is.
+
 ## 19.42.5
 
 - **No question about a folder with a long name.** After Chuck had read what others wrote, a tool that was given a web address and a file deep in your folders was taken for one that sends much away, and he asked first.

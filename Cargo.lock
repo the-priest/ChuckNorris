@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "chuck"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-code",
  "chuck-core",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-code"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-tools",
  "fancy-regex",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-core"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "regex",
  "serde",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-daemon"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-mac",
  "chuck-sandbox",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-device"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-daemon",
  "chuck-mac",
@@ -250,14 +250,14 @@ dependencies = [
 
 [[package]]
 name = "chuck-mac"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "chuck-mail"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "base64",
  "chuck-web",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-mcp"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "base64",
  "chuck-model",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-model"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "base64",
  "serde",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-office"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "aes",
  "argon2",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-runtime"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "aes",
  "argon2",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-sandbox"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-tools",
  "fancy-regex",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-store"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-mac",
  "fancy-regex",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-tools"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chardetng",
  "chuck-mac",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-ui"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-code",
  "chuck-core",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-voice"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "chuck-core",
  "chuck-mac",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "chuck-web"
-version = "19.42.5"
+version = "19.43.0"
 dependencies = [
  "base64",
  "chuck-model",

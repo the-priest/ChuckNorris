@@ -25,7 +25,7 @@
 #    CHUCK_SOURCE=1     build it here, from the source
 #    CHUCK_DEPS=0       no system packages · CHUCK_VOICE=0, CHUCK_CAMOUFOX=0: not those
 #
-#  It thinks with the AI service you give it a key for (SiliconFlow first), or
+#  It thinks with the AI service you give it a key for (OpenRouter has free models), or
 #  a model on this machine. It works on its own; what nothing could bring back
 #  (a disk wipe, a script piped into a shell) waits for your yes.
 # ============================================================================

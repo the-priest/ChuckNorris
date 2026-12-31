@@ -22,7 +22,7 @@ Everything Chuck can do, and how. New here? The [README](../README.md) is the sh
   machine for it.
 - **A smarter model does better work.** A small one on a laptop manages small jobs.
 - **The window speaks English.** You can write to it in your own language.
-- **On Windows** it lives in the Linux that WSL puts there: it works on your files, but can't repair Windows itself from there.
+- **On Windows** it is a native app, a [version of its own](https://github.com/the-priest/ChuckNorris/tree/chuck-on-windows).
   This way is new: [tell us](https://github.com/the-priest/ChuckNorris/issues) what doesn't work.
 - The tests can't show how good an AI's judgement is, or that there is nothing left to find. Nobody outside the project has
   checked Chuck yet.
@@ -499,7 +499,7 @@ away (about 300 MB) and the natural voice (about 600 MB). Ctrl-C skips them, and
 |---|---|
 | a desktop with a recent GTK (Arch, CachyOS, Fedora 40+, Ubuntu 24.04+, Debian 13+, openSUSE Tumbleweed …) | the window, and `chuck` in a terminal |
 | any other desktop: Debian 11 and 12, Ubuntu 20.04 and 22.04, Rocky, CentOS 7, openSUSE Leap, Alpine, Void … | the same, with a GTK of its own beside it (40 MB, once). It draws without the graphics card there |
-| Windows 11, or 10 with its updates | the window, and `chuck` in a terminal, both [through WSL](../README.md#windows): the Linux inside Windows. Your files are under `/mnt/c`; Windows itself he can't repair from there |
+| Windows 10 and 11 | the window, and `chuck` in a terminal: a native [version of its own](../README.md#windows) |
 | a Mac, from macOS 11 on | the window, and `chuck` in the Terminal: [a version of its own](https://github.com/the-priest/ChuckNorris/blob/chuck-on-mac/docs/MAC.md) |
 | no desktop, or a 32-bit PC, an old Raspberry Pi, a RISC-V board | `chuck` in a terminal: one file that needs nothing installed, and does the same work |
 

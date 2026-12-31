@@ -19,6 +19,8 @@ use std::sync::OnceLock;
 /// DeepSeek's own mark, whichever bars, and however many: `｜DSML｜`, `｜｜DSML｜｜`, `|DSML|`.
 const DS: &str = r"(?:[|｜][\s▁]*)*DSML[\s▁]*(?:[|｜][\s▁]*)*";
 
+/// (`(?-u:\b)`: the edge of a word made of plain letters. With the other kind one `é` in a long text has all of it searched in the
+/// slowest way there is.)
 fn rx(cell: &'static OnceLock<regex::Regex>, p: impl FnOnce() -> String) -> &'static regex::Regex {
     cell.get_or_init(|| regex::Regex::new(&p()).expect("valid regex"))
 }
@@ -39,14 +41,14 @@ fn open_rx() -> &'static regex::Regex {
         r"(?P<token><[|｜]\s*(?:tool[\s_▁]*calls?(?:[\s_▁]*section)?(?:[\s_▁]*(?:begin|start))?|function_calls?|start_action|action_start|tools_prefix|python_tag)\s*[|｜]>(?:\s*<\|plugin\|>)?)",
         r"(?P<list>\[TOOL_CALLS?\])",
         // <|channel|>commentary to=functions.bash <|constrain|>json<|message|>
-        r"(?P<to>(?:<\|start\|>)?(?:assistant)?(?:<\|channel\|>)?(?:commentary|analysis)?\s*\bto=(?:functions?|tools?)\.(?P<n3>\w+)[^{\n]{0,80})",
+        r"(?P<to>(?:<\|start\|>)?(?:assistant)?(?:<\|channel\|>)?(?:commentary|analysis)?\s*(?-u:\b)to=(?:functions?|tools?)\.(?P<n3>\w+)[^{\n]{0,80})",
     ].join("|"))
 }
 
 /// What is left over of such formats: the ends, and what stands between.
 fn rest_rx() -> &'static regex::Regex {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    rx(&R, || format!(r"(?i)<\s*/?\s*(?:{DS})[^<>]*>|</?(?:antml:)?parameter\b[^>]*>|<\s*/\s*(?:[a-z_]+:)?(?:longcat_)?(?:tool_?calls?|function_?calls?|invoke|tool_use|use_mcp_tool)\s*>|</?(?:antml:)?function_calls>|<end_function_call>|<[|｜]\s*/?(?:tool[\s_▁]*calls?(?:[\s_▁]*(?:section|argument))?(?:[\s_▁]*(?:begin|start|end))?|tool[\s_▁]*sep|end_action|action_end|tools_suffix|eom_id|eot_id|call|end|return)\s*[|｜]>"))
+    rx(&R, || format!(r"(?i)<\s*/?\s*(?:{DS})[^<>]*>|</?(?:antml:)?parameter(?-u:\b)[^>]*>|<\s*/\s*(?:[a-z_]+:)?(?:longcat_)?(?:tool_?calls?|function_?calls?|invoke|tool_use|use_mcp_tool)\s*>|</?(?:antml:)?function_calls>|<end_function_call>|<[|｜]\s*/?(?:tool[\s_▁]*calls?(?:[\s_▁]*(?:section|argument))?(?:[\s_▁]*(?:begin|start|end))?|tool[\s_▁]*sep|end_action|action_end|tools_suffix|eom_id|eot_id|call|end|return)\s*[|｜]>"))
 }
 
 /// The text inside code: blocks (a file being written with all that is in it), and `inline code`.
@@ -1069,11 +1071,11 @@ fn before_calls<'a>(text: &'a str, tags: &[&str]) -> &'a str {
         r"<\s*/?\s*[\w:.\-]{0,40}",
         r"\[[A-Za-z_.]{0,30}(?:\(\s*\w*\s*)?",
         r"(?:^|\n)[ \t]*[\[{][\s\x22'{]*\w{0,20}[\x22']?\s*",
-        r"\b(?:functions?|tools?)\.[a-z_]*\(?\s*",
+        r"(?-u:\b)(?:functions?|tools?)\.[a-z_]*\(?\s*",
         // (a word alone on its line may be the name in front of a bracket)
         r"(?:^|\n)[ \t]*[A-Za-z_]{1,24}[(>:=|\-]{0,2}\s*",
         r"(?:^|\n)[ \t]*[⟦【〔«‹§@!%]{1,3}/?\s*\w{0,24}[⟧】〕»›§:]{0,2}\s*",
-        r"\bassistant(?:comm\w*|anal\w*)?(?:\s+(?:t|to|to=[\w.]*)?)?",
+        r"(?-u:\b)assistant(?:comm\w*|anal\w*)?(?:\s+(?:t|to|to=[\w.]*)?)?",
         r"(?:^|\n)[ \t]*Action\s*:\s*`?[\w.]*`?\s*(?:A[\w ]*(?::[\s\S]*)?)?)$",
     ].join("|"));
     let cut = tail.find(&text[..at]).map(|m| m.start() + m.as_str().len() - m.as_str().trim_start().len()).filter(outside).unwrap_or(at);
@@ -1112,7 +1114,7 @@ pub fn strange(text: &str, tags: &[&str]) -> Option<Strange> {
         r"</?(?:[\w.\-]+:)?(?:call|calls|action|action_input|arguments?|args|input|observation)>",
         // [TOOL_USE], [/ACTION], {{call …}}
         r"\[/?[A-Z_]*(?-i:TOOL|CALL|ACTION|FUNCTION|EXEC)[A-Z_]*\]",
-        r"\{\{\s*/?(?:tool|call|function|run|exec)\b",
+        r"\{\{\s*/?(?:tool|call|function|run|exec)(?-u:\b)",
     ].join("|"));
     // [bash] ls, ⟦bash⟧ ls, @bash ls, bash>> ls, bash::ls: a tool's name dressed up, at the start of a line
     let dressed = rx(&MARKED, || r"^\s*(?:[\[{⟦【〔«‹§@!%]{1,3}/?\s*([a-z_]+)\s*[\]}⟧】〕»›§:]{0,3}|([a-z_]+)\s*(?:>>+|=>|->|::|\|>))(?:\s*\S|\s*$)".into());
@@ -1298,7 +1300,7 @@ fn last_word(text: &str, f: &Fence) -> bool {
 /// Do these words lead up to something that is there to be read?
 fn shows(before: &str) -> bool {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    let r = rx(&R, || r"(?i)looks? like|examples?\b|\be\.g\.|\bformat\b|\bsyntax\b|for instance|such as|\bprints?\b|\bprinted\b|\boutputs?\b|\bsays?\b|\breads:|\bshows?\b|\breturn(?:s|ed)\b|\bresponse\b|\bresults?\b|\bcontains?\b|here(?:'s| is| are) (?:the|your|a)\b|\bbeispiel|sieht so aus|primjer|izgleda|ejemplo|exemple|esempio|exemplo".into());
+    let r = rx(&R, || r"(?i)looks? like|examples?(?-u:\b)|(?-u:\b)e\.g\.|(?-u:\b)format(?-u:\b)|(?-u:\b)syntax(?-u:\b)|for instance|such as|(?-u:\b)prints?(?-u:\b)|(?-u:\b)printed(?-u:\b)|(?-u:\b)outputs?(?-u:\b)|(?-u:\b)says?(?-u:\b)|(?-u:\b)reads:|(?-u:\b)shows?(?-u:\b)|(?-u:\b)return(?:s|ed)(?-u:\b)|(?-u:\b)response(?-u:\b)|(?-u:\b)results?(?-u:\b)|(?-u:\b)contains?(?-u:\b)|here(?:'s| is| are) (?:the|your|a)(?-u:\b)|(?-u:\b)beispiel|sieht so aus|primjer|izgleda|ejemplo|exemple|esempio|exemplo".into());
     let last = before.trim_end().lines().last().unwrap_or("");
     r.is_match(last) || before.trim().chars().count() > 700 || crate::blocks::to_the_user(before)
 }
@@ -1465,7 +1467,7 @@ fn without_end(s: &str) -> &str {
 /// Where a call that carries no mark may begin.
 fn free_rx() -> &'static regex::Regex {
     static R: OnceLock<regex::Regex> = OnceLock::new();
-    rx(&R, || r#"(?m)^[ \t]*(?:\{\s*["']?\w+["']?\s*:|\[\s*\{\s*["']\w+["']\s*:|\[?\s*(?:functions?\.|tools?\.)?[a-z_]+\((?:\s*\{|\s*[a-z_]+\s*=))|\b(?:functions?|tools?)\.[a-z_]+\(\s*(?:\{|[a-z_]+\s*=)|\[[a-z_]+\([a-z_]+\s*=|[{\[]\s*\{?\s*["'](?:name|tool|tool_name|tool_calls|function)["']\s*:\s*["'\[{]"#.into())
+    rx(&R, || r#"(?m)^[ \t]*(?:\{\s*["']?\w+["']?\s*:|\[\s*\{\s*["']\w+["']\s*:|\[?\s*(?:functions?\.|tools?\.)?[a-z_]+\((?:\s*\{|\s*[a-z_]+\s*=))|(?-u:\b)(?:functions?|tools?)\.[a-z_]+\(\s*(?:\{|[a-z_]+\s*=)|\[[a-z_]+\([a-z_]+\s*=|[{\[]\s*\{?\s*["'](?:name|tool|tool_name|tool_calls|function)["']\s*:\s*["'\[{]"#.into())
 }
 
 /// A text that is calls from its first letter to its last.

@@ -109,7 +109,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
             filling.set(false);
             key.set_visible(p.needs_key() || p.id == "custom");
             base.set_visible(!p.needs_key());
-            which.set_subtitle(&md::escape(&capital(p.about)));
+            which.set_subtitle(&md::escape(&if p.id == "openrouter" { format!("{}. {}", capital(p.about), chuck_model::FREE_MEANS) } else { capital(p.about) }));
             // (looking at another one and coming back: it is as connected as before)
             if mine == Some(p.id) {
                 if let Some(Ok(ai)) = &sh.borrow().ai {
@@ -222,7 +222,7 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     which.connect_selected_notify(move |_| look_again());
 
     let fine = adw::PreferencesGroup::builder().title("Fine tuning").build();
-    let more = adw::ExpanderRow::builder().title("For the curious").subtitle("Good as they are for DeepSeek V4.1 on SiliconFlow").build();
+    let more = adw::ExpanderRow::builder().title("For the curious").subtitle("Good as they are").build();
     let stall = adw::SpinRow::with_range(0.0, 1800.0, 10.0);
     stall.set_title("Give up on a silent connection after (seconds)");
     stall.set_subtitle("0: what suits the service");
@@ -264,9 +264,8 @@ fn ai_page(shared: &Shared, s: &Settings) -> (adw::PreferencesPage, Save) {
     let apply = move |s: &mut Settings| {
         let e = edited.borrow();
         for p in PROVIDERS {
-            for f in ["key", "base"] {
-                account::put(s, p.id, f, &account::get(&e, p.id, f).unwrap_or_default());
-            }
+            account::connecting(s, p, &account::get(&e, p.id, "key").unwrap_or_default());
+            account::put(s, p.id, "base", &account::get(&e, p.id, "base").unwrap_or_default());
         }
         let p = &PROVIDERS[which.selected() as usize];
         // looking at a service without a key for it isn't choosing it
