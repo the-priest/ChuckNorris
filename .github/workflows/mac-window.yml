@@ -39,6 +39,8 @@ jobs:
       - name: What the window is made of
         run: tools/mac/libs.sh
       - name: The window's own tests
+        env:
+          SAID: ${{ github.event.head_commit.message }}
         run: |
           p="$HOME/chuck-libs/x86_64"
           export PKG_CONFIG="$p/bin/pkg-config" PKG_CONFIG_LIBDIR="$p/lib/pkgconfig:$p/share/pkgconfig" RUSTFLAGS="-C link-arg=-Wl,-rpath,$p/lib"
@@ -50,7 +52,7 @@ jobs:
             n="$(basename "$b")"; n="${n%-*}"; t=$SECONDS
             if perl -e 'alarm shift; exec @ARGV' 240 "$b" < /dev/null > out 2>&1; then echo "WINDOW ok $n ($((SECONDS - t)) s): $(tail -n 1 out | cut -c1-120)"
             else echo "WINDOW FAILED $n ($((SECONDS - t)) s)"; grep -A9 -m 2 "panicked at" out | grep -v "0x0\|at /rustc\|stack backtrace" | cut -c1-600 | head -24; grep -a "Critical\|Warning" out | sort | uniq -c | head -5; echo "its last words:"; grep -av "0x0\|^ *at " out | tail -n 4 | cut -c1-400; fi
-          done < ../../programs
+          done < <(only="$(printf '%s' "$SAID" | sed -n 's/.*\[only \([a-z_ ]*\)\].*/\1/p' | head -n 1)"; if [ -n "$only" ]; then for n in $only; do grep "/$n-[0-9a-f]*$" ../../programs; done; else cat ../../programs; fi)
       - uses: actions/cache/save@v5
         if: always()
         with:

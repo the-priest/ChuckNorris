@@ -57,11 +57,18 @@ fn main() {
     let heard = move || std::fs::read_to_string(h2.join("veteran.log")).unwrap_or_default().replace('\n', " ");
     // what stood beside "Goals", each time it was another; and what was ready to be said when "Done" came
     let (goals, end) = (Rc::new(RefCell::new(Vec::<String>::new())), Rc::new(RefCell::new(None::<(String, bool, bool)>)));
+    let when: Rc<RefCell<Vec<String>>> = Rc::default();
+    let (w4, h4) = (when.clone(), home.clone());
     let (g2, e2, h3, over) = (goals.clone(), end.clone(), heard.clone(), Rc::new(Cell::new(None::<Instant>)));
     glib::timeout_add_local(Duration::from_millis(40), move || {
         assert!(t0.elapsed() < Duration::from_secs(60), "it never came to an end: {:?}, {:?}", g2.borrow(), h3());
         let Some((_, on)) = on_screen().filter(|_| root().is_some()) else { return glib::ControlFlow::Continue };
         let labels: Vec<gtk::Label> = on.iter().filter(|w| w.is_mapped()).filter_map(|w| w.clone().downcast().ok()).collect();
+        // (what came when: a slow computer shows by it what it waits for)
+        for (what, now) in [("starts", !std::fs::read_to_string(h4.join("veteran.starts")).unwrap_or_default().is_empty()), ("says something", !h3().trim().is_empty()),
+                            ("the last answer is written", labels.iter().any(|l| l.text().contains("greeter is ready"))), ("done", labels.iter().any(|l| l.text() == "Done"))] {
+            if now && !w4.borrow().iter().any(|w| w.starts_with(what)) { w4.borrow_mut().push(format!("{what} after {:.1} s", t0.elapsed().as_secs_f64())) }
+        }
         for l in labels.iter().filter(|l| l.has_css_class("sec-summary") && l.text().contains("reached")) {
             let mut g = g2.borrow_mut();
             if g.last().is_none_or(|x| x != l.text().as_str()) {
@@ -84,7 +91,7 @@ fn main() {
     let model = Arc::new(Scripted::new().replies([FIRST.to_string(), LAST.replace("time.sleep(2)", if cfg!(target_os = "macos") { "time.sleep(7)" } else { "time.sleep(2)" })]));
     chuck_ui::run(chuck_ui::Options { model: Some(model.clone()), folder: Some(proj), send: Some("make me a greeter".into()), open: Some(vec!["gate".into()]), width: 1280, height: 860, ..Default::default() });
     let (ready, framed, plain) = end.borrow().clone().expect("Done is said");
-    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}, and later {:?}", std::fs::read_to_string(home.join("veteran.log")));
+    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}, and later {:?}; {:?}", std::fs::read_to_string(home.join("veteran.log")), when.borrow());
     assert!(plain && !framed, "it reads like an answer");
     let goals = goals.borrow();
     let at = |t: &str| goals.iter().position(|g| g == t).unwrap_or_else(|| panic!("never {t:?}: {goals:?}"));
