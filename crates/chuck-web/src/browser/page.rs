@@ -701,8 +701,17 @@ impl Page {
         let (begun, mut end) = (Instant::now(), Instant::now() + wait);
         loop {
             match f(self) {
-                // (a page that is still loading, and says so, is given its time)
-                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && (Instant::now() < end || !wait.is_zero() && begun.elapsed() < Duration::from_secs(20) && self.js(None, "busy()") == Ok(json!(true)) && { end = Instant::now() + Duration::from_millis(600); true }) => self.pump(Duration::from_millis(150))?,
+                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && !wait.is_zero() => {
+                    if Instant::now() >= end {
+                        // (a page that is still loading, and says so, is given its time)
+                        if begun.elapsed() >= Duration::from_secs(20) || self.js(None, "busy()") != Ok(json!(true)) {
+                            // (what it waited for may have come between the two questions)
+                            return f(self);
+                        }
+                        end = Instant::now() + Duration::from_millis(600);
+                    }
+                    self.pump(Duration::from_millis(150))?;
+                }
                 r => return r,
             }
         }

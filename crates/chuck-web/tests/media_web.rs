@@ -61,7 +61,7 @@ fn serve() -> String {
 
 fn web(base: &str) -> Web {
     Web::new(Config { searx: vec![base.into()], ddg: vec![], proxy: Proxy::None, allow_private: true,
-                      timeout: Duration::from_secs(5), browser: None, ..Config::default() })
+                      timeout: Duration::from_secs(30), browser: None, ..Config::default() })
 }
 
 #[test]

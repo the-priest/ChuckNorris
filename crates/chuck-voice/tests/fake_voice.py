@@ -17,6 +17,8 @@ if script in ("kokoro_server.py", "veteran_server.py"):
     for line in sys.stdin:
         req = json.loads(line)
         n = int(req["id"])
+        with open(os.path.join(os.environ["HOME"], who + ".when"), "a") as f:
+            f.write(f"{time.time():.1f} {req['text'][:20]}\n")
         if req["text"].startswith("SLOWLY"):
             with open(os.path.join(os.environ["HOME"], who + ".log"), "a") as f:
                 f.write(req["text"] + "\n")

@@ -11,6 +11,9 @@
 - **A program started to stay open does.** `python3 game.py &` never began on a Mac, and Chuck said that it was open: a Mac has no `setsid`.
 - **What empties a Mac's disk is known as that**, also when Chuck looks after a Mac over SSH: `diskutil eraseDisk` and its like, `newfs_*`, `tmutil delete`, `security delete-keychain`, and deleting `/System`, `/Library`, `/Applications`, `/Users` or `~/Library` wait for your yes.
 - **A very long text no longer ends the window.** While something came in or opened, all of it was painted see-through, as one picture, also what was far outside the window: with a long message, a long answer or a whole old conversation that was one of tens of thousands of pixels, and on a graphics card without the room for it the program ended. Now only what is near the window is painted that way, which is quicker as well.
+- **He shows the browser he works in**, and films the screen when you ask for it.
+- **A command that comes to nothing no longer ends the chat in the terminal**, and Ctrl-C on something slow stops that, and not the chat.
+- With a quick AI the voice begins to speak sooner at the end of a job.
 
 ## 19.42.3
 

@@ -811,7 +811,7 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
             }
         }
         Event::Typing { id, text } if st.is_lead(id) && !st.behind => {
-            voice::ahead(st, &text, false);
+            voice::ahead(st, &text, false, false);
             match &mut st.typing {
                 Some(r) => r.to(&text),
                 None => {
@@ -825,8 +825,8 @@ fn on_event(st: &mut State, e: Event, shared: &Shared) {
         }
         Event::Typing { .. } => {}
         // (how it means to end: said only once that is true, but by then the voice is ready)
-        Event::Closing { id, text } => if st.is_lead(id) && !st.behind {
-            voice::ahead(st, &text, true);
+        Event::Closing { id, text, whole } => if st.is_lead(id) && !st.behind {
+            voice::ahead(st, &text, true, whole);
         },
         Event::Thinking { id, secs, text, done } if st.is_lead(id) => {
             if done { st.thought(id, secs, &text) } else { st.thinks(id, secs, &text) }

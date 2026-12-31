@@ -51,6 +51,7 @@ fn main() {
     for (f, long) in chuck_voice::veteran::files() {
         std::fs::File::create(f).unwrap().set_len(long).unwrap();
     }
+    let begun = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
     let now = Arc::new(Mutex::new("the start".to_string()));
     let wrong = complaints(&now);
     let (t0, h2) = (Instant::now(), home.clone());
@@ -88,10 +89,10 @@ fn main() {
         }
         glib::ControlFlow::Continue
     });
-    let model = Arc::new(Scripted::new().replies([FIRST.to_string(), LAST.replace("time.sleep(2)", if cfg!(target_os = "macos") { "time.sleep(7)" } else { "time.sleep(2)" })]));
+    let model = Arc::new(Scripted::new().replies([FIRST.to_string(), LAST.replace("time.sleep(2)", if cfg!(target_os = "macos") { "open(__import__('os').environ['HOME'] + '/checked', 'a').write(f'{time.time():.1f} '); time.sleep(7)" } else { "time.sleep(2)" })]));
     chuck_ui::run(chuck_ui::Options { model: Some(model.clone()), folder: Some(proj), send: Some("make me a greeter".into()), open: Some(vec!["gate".into()]), width: 1280, height: 860, ..Default::default() });
     let (ready, framed, plain) = end.borrow().clone().expect("Done is said");
-    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}, and later {:?}; {:?}", std::fs::read_to_string(home.join("veteran.log")), when.borrow());
+    assert!(ready.contains("Your greeter is ready."), "when it was done, the voice had only: {ready:?}, and later {:?}; {:?}", std::fs::read_to_string(home.join("veteran.log")), (when.borrow(), std::fs::read_to_string(home.join("checked")), std::fs::read_to_string(home.join("veteran.when")), begun));
     assert!(plain && !framed, "it reads like an answer");
     let goals = goals.borrow();
     let at = |t: &str| goals.iter().position(|g| g == t).unwrap_or_else(|| panic!("never {t:?}: {goals:?}"));
