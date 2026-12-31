@@ -44,3 +44,19 @@ jobs:
           # (with a real screen: what it sees, writes and films)
           case "$SAID" in *'[eyes]'*) run -p chuck-device --lib -- --ignored --test-threads=1 ;; esac
           exit $bad
+  # [voice] beside it: his voice, set up and heard for real
+  voice:
+    if: ${{ contains(github.event.head_commit.message, '[try ') && contains(github.event.head_commit.message, '[voice]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-tests-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-
+      - run: cargo build --locked -p chuck --no-default-features
+      - run: python3 tools/speaks.py target/debug/chuck

@@ -44,7 +44,11 @@ p_updates() {
   elif have apt-get; then u=$(t 20 apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep '^Inst'); echo "updates|$(printf %s "$u" | grep -c .)|apt|$(printf %s "$u" | grep -ci security)"
   elif have dnf; then echo "updates|$(t 25 dnf -q check-update 2>/dev/null | grep -cE '^[a-zA-Z0-9].*\.')|dnf"
   elif have zypper; then echo "updates|$(t 25 zypper -q lu 2>/dev/null | grep -c '^v')|zypper"
-  elif have softwareupdate; then echo "updates|$(t 25 softwareupdate -l 2>/dev/null | grep -c '\* Label')|macos"; fi
+  elif have softwareupdate; then
+    # (a Mac looks by itself every day and keeps what it found; asking Apple takes half a minute)
+    u=$(t 4 defaults read /Library/Preferences/com.apple.SoftwareUpdate LastUpdatesAvailable 2>/dev/null)
+    case "$u" in ''|*[!0-9]*) u=$(t 20 softwareupdate -l 2>/dev/null | grep -c '\* Label') ;; esac
+    echo "updates|$u|macos"; fi
   if [ -f /var/run/reboot-required ]; then echo "reboot|updates are waiting for it"
   elif [ -d /usr/lib/modules ] && [ -f /etc/arch-release ] && [ ! -d "/usr/lib/modules/$(uname -r)" ]; then echo "reboot|the running kernel was replaced by an update"; fi
   if have pacman; then echo "orphans|$(pacman -Qdtq 2>/dev/null | grep -c .)"; find /etc -maxdepth 4 -name '*.pacnew' 2>/dev/null | head -8 | sed 's/^/pacnew|/'

@@ -223,7 +223,8 @@ class Veteran:
     def __init__(self, np, folder, voice):
         import onnxruntime as ort
         self.np = np
-        cores = len(os.sched_getaffinity(0))
+        # (only Linux tells which of them are ours)
+        cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 2
 
         def load(name, threads):
             opts = ort.SessionOptions()

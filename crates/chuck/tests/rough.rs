@@ -127,7 +127,8 @@ impl Place {
             if let Some(s) = child.try_wait().unwrap() {
                 break s;
             }
-            if t.elapsed() > Duration::from_secs(40) {
+            // (`doctor` asks a Mac's own programs, and those of a busy one take their time)
+            if t.elapsed() > Duration::from_secs(if cfg!(target_os = "macos") { 100 } else { 40 }) {
                 let _ = child.kill();
                 panic!("{what}: it hangs\n{}\n{}", out.join().unwrap(), err.join().unwrap());
             }
