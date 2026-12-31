@@ -86,6 +86,19 @@ jobs:
         with:
           name: terminal
           path: target/release/chuck.exe
+  # his voice, set up and heard for real
+  voice:
+    needs: terminal
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: terminal
+          path: got
+      - run: python tools/speaks.py got/chuck.exe
+        shell: pwsh
   hands:
     runs-on: windows-2025
     timeout-minutes: 40

@@ -11,13 +11,17 @@ Three parts: `embed` and `talk` make sounds of the text, one after the other as 
 (it stammers, trails off or goes on and on): what can't be the text by its length is said once more.
 
 A sentence takes it seconds. SIGUSR1 says that this one is no longer wanted: it is left ("ok": false), and the next begins.
+(Windows has no such signals: there a file with this program's number in its name says it.)
 """
 import json
 import os
+import queue
 import re
 import select
 import signal
 import sys
+import tempfile
+import threading
 import time
 
 from english import SIGNS, number, numbered
@@ -223,7 +227,8 @@ class Veteran:
     def __init__(self, np, folder, voice):
         import onnxruntime as ort
         self.np = np
-        cores = len(os.sched_getaffinity(0))
+        # (only Linux tells which of them are ours)
+        cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 2
 
         def load(name, threads):
             opts = ort.SessionOptions()
@@ -382,20 +387,62 @@ class Veteran:
         return stretched(np, even(np, paced(np, trimmed(np, audio))), speed)
 
 
+def heard(old):
+    """What says that a sentence isn't wanted any more."""
+    if hasattr(signal, "SIGUSR1"):
+        signal.signal(signal.SIGUSR1, lambda *_: setattr(old, "hushed", True))
+        return
+
+    def look(it=os.path.join(tempfile.gettempdir(), f"chuck-hush-{os.getpid()}")):
+        while True:
+            time.sleep(0.04)
+            if os.path.exists(it):
+                try:
+                    os.remove(it)
+                    old.hushed = True
+                except OSError:
+                    pass                          # (still being written: in a moment)
+    threading.Thread(target=look, daemon=True).start()
+
+
+def asked():
+    """The requests, one by one, until there are no more, or none comes for so long."""
+    if os.name != "nt":
+        while select.select([sys.stdin], [], [], IDLE)[0]:
+            line = sys.stdin.readline()
+            if not line:
+                return
+            yield line
+        return
+    # (there one can wait for the network that way, and for nothing else)
+    came = queue.Queue()
+
+    def read():
+        for line in sys.stdin:
+            came.put(line)
+        came.put("")
+    threading.Thread(target=read, daemon=True).start()
+    while True:
+        try:
+            line = came.get(timeout=IDLE)
+        except queue.Empty:
+            return
+        if not line:
+            return
+        yield line
+
+
 def main():
     try:
         import numpy as np
         old = Veteran(np, sys.argv[1], sys.argv[2])
         old.say("Ready.", 1.0)                    # the first time is the slow one: now
-        signal.signal(signal.SIGUSR1, lambda *_: setattr(old, "hushed", True))
+        heard(old)
     except Exception as ex:                      # report, don't just die
         print(json.dumps({"ready": False, "error": f"{ex.__class__.__name__}: {ex}"}), flush=True)
         return 1
     print(json.dumps({"ready": True, "voices": ["veteran"], "pauses": True}), flush=True)
-    while select.select([sys.stdin], [], [], IDLE)[0]:
-        line = sys.stdin.readline()
-        if not line:
-            break
+    for line in asked():
         try:
             req = json.loads(line)
         except ValueError:

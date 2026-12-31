@@ -101,8 +101,8 @@ fn tell(pid: i32, what: Tell) {
     match what {
         Tell::End => { chuck_win::running::end(pid as u32); }
         Tell::Wait | Tell::GoOn => { chuck_win::running::hold(pid as u32, matches!(what, Tell::Wait)); }
-        // (there it goes on to the end of its sentence, which nobody hears)
-        Tell::Hush => {}
+        // (it looks for this: see veteran_server.py)
+        Tell::Hush => { let _ = std::fs::write(std::env::temp_dir().join(format!("chuck-hush-{pid}")), ""); }
     }
     // SAFETY: a signal to a program of our own
     #[cfg(unix)]

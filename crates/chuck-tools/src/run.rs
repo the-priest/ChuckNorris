@@ -710,6 +710,10 @@ pub fn tag(c: &mut Command) {
     c.env(SESSION_VAR, session());
     #[cfg(windows)]
     {
+        // (else a Python there reads and writes in Windows' old signs, and ends at the first one those don't have)
+        if std::env::var_os("PYTHONUTF8").is_none() {
+            c.env("PYTHONUTF8", "1");
+        }
         chuck_win::running::session();
         // (nothing can be asked between the look and the start there: a folder that isn't is where nothing starts)
         if CLOSING.load(Ordering::SeqCst) {
