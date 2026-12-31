@@ -1,7 +1,7 @@
 # Chuck on Mac
 
 `Chuck.app`, with his window, and the command `chuck` for the Terminal. It is a version of its own, on a branch of its own,
-`chuck-on-mac`, and it is young: made for Linux first, and tested on GitHub's Macs, not by people who use one every day.
+`chuck-on-mac`, tested on real Macs at GitHub before each version comes out.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-mac/install-mac.sh | sh

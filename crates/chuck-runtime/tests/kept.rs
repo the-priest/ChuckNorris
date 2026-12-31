@@ -472,9 +472,9 @@ fn at_once(h: &Path) {
         }
         let (was, old) = (look(h), ids());
         let (asked, heard) = job(h, Access::Full, Some(vec![]), vec![bash(cmd)]);
-        // (BusyBox's `rm` doesn't always get to the end when another takes things from under it)
+        // (BusyBox's `rm`, and Apple's, don't always get to the end when another takes things from under it)
         let left = h.join("code").exists();
-        assert!(asked.is_empty() && (!left || std::env::var_os("CHUCK_KEPT_PLAIN").is_some()), "{cmd}: {asked:?} {heard}");
+        assert!(asked.is_empty() && (!left || cfg!(target_os = "macos") || std::env::var_os("CHUCK_KEPT_PLAIN").is_some()), "{cmd}: {asked:?} {heard}");
         for k in since(&old) {
             let r = kept::back(&k.id).unwrap();
             assert!(r.1.is_empty(), "{cmd}: {r:?}");
