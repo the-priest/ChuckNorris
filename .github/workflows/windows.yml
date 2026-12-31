@@ -88,7 +88,7 @@ jobs:
           path: target/release/chuck.exe
   hands:
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 40
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
@@ -100,24 +100,43 @@ jobs:
           key: windows-hands-${{ hashFiles('Cargo.lock') }}
           restore-keys: windows-
       - name: Eyes and hands
-        run: cargo test -p chuck-win -p chuck-device --lib -- --ignored --test-threads=1 --nocapture
-      - name: The work itself
-        if: always()
-        shell: bash
-        run: |
-          mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t'
-          timeout 3000 cargo test --no-fail-fast -p chuck-runtime > out 2>&1; code=$?
-          grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 500
-          echo "PART chuck-runtime: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
-          exit $code
+        run: cargo test -p chuck-win -p chuck-device --lib -- --include-ignored --test-threads=1 --nocapture
       - name: The program itself
         if: always()
         shell: bash
         run: |
-          export TMP='D:\t' TEMP='D:\t'
+          set +e; mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t'
           cargo test --no-fail-fast -p chuck --no-default-features > out 2>&1; code=$?
           grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 200
           echo "PART chuck: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
+          exit $code
+  # whole jobs, from what is asked to what is there in the end: a quarter of them on each
+  work:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-work-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
+      - shell: bash
+        run: |
+          set +e; mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t'
+          what="$(cd crates/chuck-runtime/tests && ls *.rs | sed 's/\.rs$//' | awk 'NR % 4 == ${{ matrix.part }} { print "--test", $1 }' | tr '\n' ' ')"
+          [ ${{ matrix.part }} = 0 ] && what="--lib $what"
+          cargo test --no-run -p chuck-runtime $what 2>&1 | tail -n 3
+          timeout 2400 cargo test --no-fail-fast -p chuck-runtime $what > out 2>&1; code=$?
+          grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 700
+          echo "PART chuck-runtime ${{ matrix.part }}: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
           exit $code
   # his window, with the GTK that MSYS2 has for Windows, and all it needs beside it
   window:
