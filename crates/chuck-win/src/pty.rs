@@ -58,6 +58,18 @@ fn carry(mut from: impl Read, mut to: impl Write) {
     }
 }
 
+/// What is typed, on its way in. (A line ends with a newline for whoever sends it. The Return key there is the other sign, and a
+/// program that asks for a line waits for that one.)
+struct Typed<R>(R);
+
+impl<R: Read> Read for Typed<R> {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(b)?;
+        b[..n].iter_mut().filter(|c| **c == b'\n').for_each(|c| *c = b'\r');
+        Ok(n)
+    }
+}
+
 /// `size`: columns x rows. -> how the program ended
 fn terminal(size: &str, program: &[String]) -> std::io::Result<i32> {
     let (cols, rows) = size.split_once('x').and_then(|(c, r)| Some((c.parse().ok()?, r.parse().ok()?))).unwrap_or((100, 30));
@@ -98,7 +110,7 @@ fn terminal(size: &str, program: &[String]) -> std::io::Result<i32> {
         let (child, _thread) = (OwnedHandle::from_raw_handle(is.hProcess), OwnedHandle::from_raw_handle(is.hThread));
         // (its end stays open to the last: a terminal whose keyboard is gone closes)
         let keys = our_in.try_clone();
-        std::thread::spawn(move || { if let Ok(k) = keys { carry(std::io::stdin(), k) } });
+        std::thread::spawn(move || { if let Ok(k) = keys { carry(Typed(std::io::stdin()), k) } });
         let out = std::thread::spawn(move || carry(our_out, std::io::stdout()));
         T::WaitForSingleObject(child.as_raw_handle(), T::INFINITE);
         let mut code = 0;
@@ -144,6 +156,13 @@ pub fn who() -> Option<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_line_that_is_sent_ends_with_the_return_key() {
+        let mut o = String::new();
+        std::io::Read::read_to_string(&mut super::Typed("Ada\ny\n".as_bytes()), &mut o).unwrap();
+        assert_eq!(o, "Ada\ry\r");
+    }
+
     #[test]
     fn a_line_comes_apart_as_it_was_put_together() {
         let line = |w: &[&str]| { let mut o = String::new(); w.iter().for_each(|w| super::word(&mut o, w)); o };

@@ -128,8 +128,9 @@ jobs:
         shell: bash
         run: |
           export TMP='D:\t' TEMP='D:\t' CHUCK_SELF="$(cygpath -w "$PWD/target/debug/chuck.exe")"
-          "$CHUCK_SELF" win-terminal 80x24 python -c "import sys; print('a terminal:', sys.stdin.isatty(), sys.stdout.isatty()); print('hello', input('Name? '))" <<< Ada | cat -v
-          cargo test -p chuck-runtime --test second_look a_program_that_asks -- --ignored --nocapture
+          "$CHUCK_SELF" win-terminal 80x24 python -c "import sys; print('a terminal:', sys.stdin.isatty(), sys.stdout.isatty()); print('hello', input('Name? '))" <<< Ada > said & p=$!
+          for i in $(seq 1 30); do sleep 1; kill -0 $p 2> /dev/null || break; done; cat -v said; kill $p 2> /dev/null && { echo "::error::it waits for ever"; exit 1; }
+          timeout 900 cargo test -p chuck-runtime --test second_look a_program_that_asks -- --ignored --nocapture
   # whole jobs, from what is asked to what is there in the end: a quarter of them on each
   work:
     strategy:
