@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 /// (Windows puts them in one of three folders and tells no `PATH` of it. Edge is there on every one.)
 #[cfg(windows)]
 fn installed(what: &[&str]) -> Option<PathBuf> {
-    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).flat_map(|d| what.iter().map(move |w| Path::new(&d).join(w))).find(|p| p.is_file())
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).flat_map(|d| what.iter().map(move |w| Path::new(&d).join(w).components().collect::<PathBuf>())).find(|p| p.is_file())
 }
 
 const BRAVE: &[&str] = &["brave", "brave-browser", "brave-browser-stable", "brave-browser-beta", "/opt/brave-bin/brave",

@@ -682,6 +682,9 @@ fn old_hands() -> Result<(), String> {
 
 /// Can the words on it be read?
 pub fn reads() -> bool {
+    #[cfg(windows)]
+    return chuck_office::see::reads_pictures();
+    #[cfg(unix)]
     here("tesseract")
 }
 

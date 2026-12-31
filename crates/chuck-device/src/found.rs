@@ -135,6 +135,8 @@ pub fn usb() -> Vec<Usb> {
 mod tests {
     use super::*;
 
+    // (what Linux says of its cables, in names that no folder on Windows can have)
+    #[cfg(unix)]
     #[test]
     fn a_phone_on_the_cable_is_seen_without_asking_it_anything() {
         let sys = std::env::temp_dir().join(format!("chuck-usb-{}", std::process::id()));

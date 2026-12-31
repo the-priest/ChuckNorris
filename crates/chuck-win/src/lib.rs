@@ -16,6 +16,8 @@ pub mod fs;
 #[cfg(windows)]
 pub mod process;
 #[cfg(windows)]
+pub mod read;
+#[cfg(windows)]
 pub mod running;
 #[cfg(windows)]
 pub mod term;

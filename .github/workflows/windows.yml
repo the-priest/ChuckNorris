@@ -189,3 +189,41 @@ jobs:
         with:
           name: seen
           path: seen
+  # (while parts of him are still missing here: only when the commit asks for it)
+  out:
+    needs: [package]
+    if: ${{ github.ref == 'refs/heads/chuck-on-windows' && contains(github.event.head_commit.message, '[out]') }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: package
+          path: dist
+      - name: It comes out
+        shell: bash
+        run: |
+          # (a Windows PC gets programs for Windows and nothing else)
+          mkdir look; /c/Windows/System32/tar.exe -xf dist/chuck-on-windows-x86_64.zip -C look
+          for f in look/chuck.exe look/bin/chuckw.exe; do file "$f"; file "$f" | grep -q 'PE32+ executable.*x86-64' || { echo "::error::$f is not for Windows"; exit 1; }; done
+          ! file look/bin/* | grep 'ELF\|Mach-O' || { echo "::error::something of another system is in it"; exit 1; }
+          (cd dist && sha256sum -c SHA256SUMS && cat latest)
+          # (a release of its own, marked as a trial, and never GitHub's "latest": that is Linux's)
+          gh release view windows > /dev/null 2>&1 || gh release create windows --prerelease --latest=false --target main --title "Chuck on Windows" --notes-file docs/RELEASE-WINDOWS.md
+          gh release edit windows --prerelease --latest=false --title "Chuck on Windows" --notes-file docs/RELEASE-WINDOWS.md
+          # (`latest` last: what it names is there before it says so)
+          for f in dist/*.zip dist/SHA256SUMS dist/latest; do gh release upload windows "$f" --clobber; done
+      - name: It is installed as people do it, and is gone again
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\installs.ps1; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: seen-installed
+          path: seen

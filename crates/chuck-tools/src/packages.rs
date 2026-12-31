@@ -8,11 +8,13 @@ const MANAGERS: &[(&str, &str)] = &[
     ("pacman", "sudo pacman -Syu #`"), ("apt-get", "sudo apt install #`"), ("dnf", "sudo dnf install #`"), ("yum", "sudo yum install #`"), ("zypper", "sudo zypper install #`"),
     ("apk", "sudo apk add #`"), ("xbps-install", "sudo xbps-install -S #`"), ("eopkg", "sudo eopkg install #`"), ("emerge", "sudo emerge #`"), ("urpmi", "sudo urpmi #`"),
     ("swupd", "sudo swupd bundle-add #`"), ("slackpkg", "sudo slackpkg install #`"), ("pkgin", "sudo pkgin install #`"), ("cards", "sudo cards install #`"), ("nix", "nix profile install nixpkgs##`"),
-    ("guix", "guix install #`"), ("brew", "brew install #`"),
+    ("guix", "guix install #`"), ("brew", "brew install #`"), ("winget", "winget install #`"),
 ];
 
 /// Where a package has another name than its program. (program, manager, package)
 const NAMES: &[(&str, &str, &str)] = &[
+    ("ffmpeg", "winget", "Gyan.FFmpeg"), ("yt-dlp", "winget", "yt-dlp.yt-dlp"), ("git", "winget", "Git.Git"), ("python3", "winget", "Python.Python.3.12"), ("chromium", "winget", "Google.Chrome"),
+    ("pdftotext", "winget", "oschwartz10612.Poppler"), ("adb", "winget", "Google.PlatformTools"), ("tesseract", "winget", "UB-Mannheim.TesseractOCR"),
     ("pdftotext", "pacman", "poppler"), ("pdftotext", "zypper", "poppler-tools"), ("pdftotext", "emerge", "app-text/poppler"), ("pdftotext", "nix", "poppler_utils"), ("pdftotext", "", "poppler-utils"),
     ("tesseract", "apt-get", "tesseract-ocr"), ("tesseract", "apk", "tesseract-ocr"), ("tesseract", "zypper", "tesseract-ocr"), ("tesseract", "xbps-install", "tesseract-ocr"), ("tesseract", "", "tesseract"),
     ("ssh-server", "apt-get", "openssh-server"), ("ssh-server", "dnf", "openssh-server"), ("ssh-server", "yum", "openssh-server"), ("ssh-server", "", "openssh"),
@@ -25,6 +27,10 @@ fn on_path(p: &str) -> bool {
 
 /// Which of them this computer uses.
 pub fn manager() -> Option<&'static str> {
+    // (it comes with Windows)
+    if cfg!(windows) {
+        return Some("winget");
+    }
     // (rpm-ostree is on some systems that aren't put together with it)
     MANAGERS.iter().map(|m| m.0).find(|m| on_path(m) && (*m != "rpm-ostree" || Path::new("/run/ostree-booted").exists()))
 }

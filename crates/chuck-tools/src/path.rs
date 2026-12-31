@@ -45,6 +45,12 @@ fn nvm(home: &Path) -> Option<PathBuf> {
     Some(all.swap_remove(i).1)
 }
 
+/// Where installers put programs on Windows. (What is installed while Chuck runs changes the PATH of others, not his.)
+fn windows() -> Vec<PathBuf> {
+    [("LOCALAPPDATA", "Microsoft/WinGet/Links"), ("APPDATA", "npm"), ("ProgramFiles", "nodejs"), ("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", "Programs/Python/Python313"), ("LOCALAPPDATA", "Programs/Python/Python312"), ("ProgramFiles", "ffmpeg/bin")]
+        .iter().filter(|_| cfg!(windows)).filter_map(|(v, d)| Some(Path::new(&std::env::var_os(v)?).join(d).components().collect())).collect()
+}
+
 /// `path` with the folders it lacks and this home has.
 pub fn full(path: &str, home: &Path) -> String {
     let has: Vec<PathBuf> = std::env::split_paths(path).filter(|p| !p.as_os_str().is_empty()).collect();
@@ -52,7 +58,7 @@ pub fn full(path: &str, home: &Path) -> String {
     // (one that is there already was chosen: no other version before it)
     let first: Vec<PathBuf> = if has.iter().any(|p| p.starts_with(home.join(".nvm"))) { vec![] } else { nvm(home).into_iter().collect() }
         .into_iter().chain(FIRST.iter().map(|d| home.join(d))).filter(|p| new(p)).collect();
-    let last: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).chain(LAST.iter().map(|d| home.join(d))).chain([home.join(".local/share/flatpak/exports/bin")]).filter(|p| new(p)).collect();
+    let last: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).chain(LAST.iter().map(|d| home.join(d))).chain([home.join(".local/share/flatpak/exports/bin")]).chain(windows()).filter(|p| new(p)).collect();
     std::env::join_paths(first.into_iter().chain(has.iter().cloned()).chain(last)).ok().and_then(|p| p.into_string().ok()).unwrap_or_else(|| path.to_string())
 }
 

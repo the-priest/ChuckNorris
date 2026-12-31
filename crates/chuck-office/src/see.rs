@@ -203,6 +203,11 @@ pub fn pdf_words(p: &Path, from: usize, to: usize) -> Result<Vec<Vec<Word>>, Str
 
 /// The words of a scan, where a reader of pictures (tesseract) is installed.
 pub fn ocr(picture: &Path) -> Option<String> {
+    #[cfg(windows)]
+    if let Some(all) = chuck_win::read::words(picture) {
+        let lines: Vec<String> = all.iter().map(|l| l.iter().map(|w| w.t.as_str()).collect::<Vec<_>>().join(" ")).collect();
+        return Some(lines.join("\n")).filter(|t| t.len() > 3);
+    }
     let b = tool("tesseract", &[s(picture), "-", "-l", languages()?], 60).ok()?;
     Some(String::from_utf8_lossy(&b).trim().to_string()).filter(|t| t.len() > 3)
 }
@@ -234,13 +239,23 @@ fn wanted<'a>(locale: &str, has: &'a [String]) -> Vec<&'a str> {
     out
 }
 
-/// Can words on pictures be read here (is tesseract installed)?
+/// Can words on pictures be read here (is tesseract installed)? On Windows that is Windows' own business.
 pub fn reads_pictures() -> bool {
+    #[cfg(windows)]
+    if chuck_win::read::reads() {
+        return true;
+    }
     languages().is_some()
 }
 
 /// The words on a picture that is one column of lines, and where they stand.
 pub fn places(picture: &Path) -> Option<Vec<Word>> {
+    #[cfg(windows)]
+    if let Some(all) = chuck_win::read::words(picture) {
+        // (it doesn't say how sure it is: a lone sign is mostly an icon)
+        return Some(all.into_iter().flatten().filter(|w| w.t.chars().any(char::is_alphanumeric))
+            .map(|w| Word { x0: w.x, y0: w.y, x1: w.x + w.w, y1: w.y + w.h, t: w.t }).collect());
+    }
     let b = tool("env", &["OMP_THREAD_LIMIT=1", "tesseract", s(picture), "-", "--psm", "6", "-l", languages()?, "tsv"], 15).ok()?;
     Some(surely(&String::from_utf8_lossy(&b)))
 }

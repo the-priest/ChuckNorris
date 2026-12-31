@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 /// Bigger ones are data, or came out of a machine.
 const MOST: usize = 3 << 20;
-const PATIENCE: Duration = Duration::from_secs(5);
+/// (On Windows a program that wasn't used for a while is looked through by the virus scanner first.)
+const PATIENCE: Duration = Duration::from_secs(if cfg!(windows) { 12 } else { 5 });
 
 /// One thing that is wrong.
 #[derive(Clone, Debug, PartialEq)]

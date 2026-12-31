@@ -1597,9 +1597,15 @@ fn folder(p: &Path) -> std::io::Result<()> {
 
 /// Done once more when somebody else was at it in the same moment.
 fn over_again(f: &mut dyn FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    for _ in 0..20 {
+    // (not there, or not the way to it; no access, which is also what one gets that is about to go; in use; there already; not empty; no folder)
+    #[cfg(windows)]
+    let others = |e: &std::io::Error| matches!(e.raw_os_error(), Some(2 | 3 | 5 | 32 | 80 | 145 | 183 | 267));
+    #[cfg(unix)]
+    let others = |e: &std::io::Error| matches!(e.raw_os_error(), Some(libc::ENOENT | libc::EEXIST | libc::ENOTEMPTY | libc::EISDIR));
+    // (each try there waits a while by itself, see `patiently`)
+    for _ in 0..if cfg!(windows) { 8 } else { 20 } {
         match f() {
-            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::EEXIST | libc::ENOTEMPTY | libc::EISDIR)) => {}
+            Err(e) if others(&e) => {}
             r => return r,
         }
     }

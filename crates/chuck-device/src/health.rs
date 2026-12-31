@@ -458,6 +458,16 @@ mod tests {
         assert!(r.text().contains("good, 31 °C, 77% charged"), "{}", r.text());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn this_computer_can_be_checked() {
+        let rep = check(&Device::this(), None).unwrap();
+        for what in ["Memory", "Processor", "Disk C:"] {
+            assert!(rep.findings.iter().any(|f| f.title.starts_with(what)), "{what}: {}", rep.text());
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn this_computer_can_be_checked_and_nothing_is_left_behind() {
         let r = bash_here();
@@ -466,6 +476,7 @@ mod tests {
         assert!(level(&rep, "Memory").is_some() && level(&rep, "Processor").is_some(), "{}", rep.text());
     }
 
+    #[cfg(unix)]
     fn bash_here() -> String {
         chuck_tools::bash(UNIX, chuck_tools::RunOpts::new(std::path::Path::new("/"))).output
     }

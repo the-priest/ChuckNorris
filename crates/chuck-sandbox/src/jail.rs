@@ -218,6 +218,7 @@ impl NoJail {
     /// "bubblewrap is missing"
     pub fn why(&self) -> &'static str {
         match self {
+            NoJail::Missing if cfg!(windows) => "there is no sandbox on Windows yet",
             NoJail::Missing => "bubblewrap is missing",
             NoJail::AppArmor | NoJail::Kernel(..) => "this system forbids bubblewrap to make sandboxes",
             NoJail::Unable => "bubblewrap can't make a sandbox here (in a container it often can't)",
@@ -227,6 +228,7 @@ impl NoJail {
     /// What puts it right, as a sentence without its full stop. (Only for bubblewrap: every other program stays forbidden it.)
     pub fn fix(&self) -> String {
         match self {
+            NoJail::Missing if cfg!(windows) => "What reaches outside the folder is asked about first".into(),
             NoJail::Missing => packages::how("bubblewrap").replacen("install", "Install", 1),
             NoJail::AppArmor => format!("Allow it, for bubblewrap only, with Ubuntu's own rule: `{ALLOW}`"),
             NoJail::Kernel(name, value) => format!("Allow it: `echo {name}={value} | sudo tee /etc/sysctl.d/60-bubblewrap.conf && sudo sysctl --system`"),
