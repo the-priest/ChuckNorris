@@ -96,6 +96,9 @@ pub fn asked(there: impl Fn(&str) -> bool, arg: &str, body: &str) -> Asked {
 /// Where what was heard is kept: only the user's to read, a month long.
 fn kept(p: &Path, want: &Want) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
+    #[cfg(windows)]
+    use chuck_win::fs::MetadataExt;
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     let m = p.metadata().ok()?;
     let mut h = std::collections::hash_map::DefaultHasher::new();

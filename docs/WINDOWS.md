@@ -11,16 +11,14 @@ others, and no Linux and no Mac ever gets it. (The other way round as well: this
 
 | | |
 |:--|:--|
-| What Windows does another way (files, programs, memory, clocks): `crates/chuck-win` | made |
-| The core, the connection to the AI, documents (`chuck-core`, `chuck-model`, `chuck-office`) | builds |
-| Running commands, searching, changing files (`chuck-tools`) | works, with a few loose ends |
-| Undo and memory, the web and the browser, code, mail, tool servers | builds, being tested |
-| Schedules, reminders and messages with the window closed; making a voice | builds, being tested |
-| Other devices, the work itself | next |
-| His window | to do |
-| Seeing the screen, mouse and keyboard | to do |
+| All of his parts, the window included | build |
+| The core, the connection to the AI, documents, running commands, undo, the web, code, mail | tested on Windows, nearly all of it passes |
+| Knowing which paths a command reaches, and where Windows and its programs keep passwords | tested on Windows |
+| Schedules, the voice's engine, other devices, the work itself, `chuck` in the terminal | being tested |
+| Seeing the screen, mouse and keyboard | being tested |
+| His window | being tried out |
 | The loudspeaker and the microphone | to do |
-| Keeping commands in the project's folder (a sandbox) | to do |
+| Keeping commands in the project's folder (a sandbox): until then he asks | to do |
 | The installer, the Start menu, updates of its own | to do |
 
 ## How it is done

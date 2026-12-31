@@ -508,15 +508,24 @@ pub fn closer(all: &Dots, path: &Path, seen: &Shot, (x0, y0, x1, y1): Corners, r
 }
 
 pub(crate) fn here(bin: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| chuck_win::names::programs(&d, bin).iter().any(|p| p.is_file())))
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
 /// This computer's session: is there a screen at all?
 pub fn has_display() -> bool {
+    #[cfg(windows)]
+    return std::env::var_os("SSH_CONNECTION").is_none() && crate::desk::Desk::own().is_ok();
+    #[cfg(unix)]
+    has_one()
+}
+
+#[cfg(unix)]
+fn has_one() -> bool {
     wayland() || std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
@@ -646,7 +655,10 @@ pub fn words_on(d: &Dots) -> String {
 
 /// Is this a desktop that Chuck sees and uses by himself? (Only asked: nothing is opened on the user's desktop for it.)
 fn own_eyes() -> bool {
-    has_display() && if wayland() { crate::desk::kwin::here() } else { crate::desk::see(|_| Ok(())).is_ok() }
+    #[cfg(windows)]
+    return has_display();
+    #[cfg(unix)]
+    return has_display() && if wayland() { crate::desk::kwin::here() } else { crate::desk::see(|_| Ok(())).is_ok() };
 }
 
 /// Can the mouse and keyboard be used here? If not, what is missing.

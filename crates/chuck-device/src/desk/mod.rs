@@ -2,19 +2,33 @@
 //! the keyboard as a person uses them. On KDE through KWin itself, on X11 through the X server, on other Wayland desktops
 //! through the portal that asks the user once. And a stage of its own for a program that is tried out.
 
+#[cfg(unix)]
 pub mod bus;
 pub mod keys;
+#[cfg(unix)]
 pub mod kwin;
+#[cfg(unix)]
 pub mod lane;
 pub mod play;
+#[cfg(unix)]
 pub mod portal;
 pub mod probe;
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::Desk;
+#[cfg(unix)]
 pub mod stage;
+#[cfg(windows)]
+#[path = "no_stage.rs"]
+pub mod stage;
+#[cfg(unix)]
 pub mod way;
+#[cfg(unix)]
 pub mod x11;
 
-use crate::screen::Dots;
-use keys::Key;
+#[cfg(unix)]
+use {crate::screen::Dots, keys::Key};
 use std::time::{Duration, Instant};
 
 /// A window. Its place is that of what is in it, without the frame.
@@ -132,6 +146,7 @@ fn open_for<T>(look: bool, f: impl Fn(&mut Desk) -> Result<T, String>) -> Result
     Err("the desktop can't be reached".into())
 }
 
+#[cfg(unix)]
 #[allow(clippy::large_enum_variant)]
 enum Kind {
     X11(x11::X11),
@@ -139,10 +154,12 @@ enum Kind {
     Portal(portal::Portal),
 }
 
+#[cfg(unix)]
 pub struct Desk {
     kind: Kind,
 }
 
+#[cfg(unix)]
 impl Desk {
     /// The user's own.
     pub fn own() -> Result<Desk, String> {

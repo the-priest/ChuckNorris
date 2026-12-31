@@ -114,3 +114,21 @@ pub fn shell() -> &'static str {
         None => "bash-of-git-for-windows",
     }
 }
+
+/// Which Windows it is: "11 (26100)".
+pub fn version() -> String {
+    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(v: *mut OSVERSIONINFOW) -> i32;
+    }
+    // SAFETY: fills a value of our own that says how long it is
+    let v = unsafe {
+        let mut v: OSVERSIONINFOW = std::mem::zeroed();
+        v.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
+        RtlGetVersion(&mut v);
+        v
+    };
+    // (Windows 11 still calls itself 10)
+    format!("{} ({})", if v.dwMajorVersion == 10 && v.dwBuildNumber >= 22_000 { 11 } else { v.dwMajorVersion }, v.dwBuildNumber)
+}

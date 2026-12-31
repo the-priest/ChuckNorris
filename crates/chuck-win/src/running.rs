@@ -10,6 +10,7 @@ pub struct Program {
     pub pid: u32,
     /// Who started it. (That one may be gone, and its number may be somebody else's by now: see [`children`].)
     pub parent: u32,
+    pub threads: u32,
     pub name: String,
 }
 
@@ -28,7 +29,7 @@ pub fn all() -> Vec<Program> {
         let mut more = Process32FirstW(list.as_raw_handle(), &mut e);
         while more != 0 {
             let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
-            out.push(Program { pid: e.th32ProcessID, parent: e.th32ParentProcessID, name: String::from_utf16_lossy(&e.szExeFile[..n]) });
+            out.push(Program { pid: e.th32ProcessID, parent: e.th32ParentProcessID, threads: e.cntThreads, name: String::from_utf16_lossy(&e.szExeFile[..n]) });
             more = Process32NextW(list.as_raw_handle(), &mut e);
         }
     }
@@ -57,6 +58,28 @@ pub fn alive(pid: u32) -> bool {
     let mut code = 0;
     // SAFETY: as above
     unsafe { Threading::GetExitCodeProcess(h.as_raw_handle(), &mut code) != 0 && code == STILL_ACTIVE as u32 }
+}
+
+/// What it has taken: the processor's time in billionths of a second, bytes of memory of its own, and how many things (files,
+/// windows …) it holds.
+pub fn taken(pid: u32) -> Option<(u64, u64, u32)> {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    let h = open(pid, Threading::PROCESS_QUERY_LIMITED_INFORMATION)?;
+    // SAFETY: each fills values of our own, as long as we say
+    unsafe {
+        let mut t: [FILETIME; 4] = std::mem::zeroed();
+        let [a, b, c, d] = &mut t;
+        if Threading::GetProcessTimes(h.as_raw_handle(), a, b, c, d) == 0 {
+            return None;
+        }
+        let of = |f: FILETIME| u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime);
+        let mut m: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+        m.cb = size_of_val(&m) as u32;
+        K32GetProcessMemoryInfo(h.as_raw_handle(), (&raw mut m).cast::<PROCESS_MEMORY_COUNTERS>(), m.cb);
+        let mut n = 0;
+        Threading::GetProcessHandleCount(h.as_raw_handle(), &mut n);
+        Some(((of(t[2]) + of(t[3])) * 100, m.PrivateUsage as u64, n))
+    }
 }
 
 /// All that `pid` started, and what those started, the nearest first. (One that is older than who it names as its parent

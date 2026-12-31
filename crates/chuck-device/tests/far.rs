@@ -1,6 +1,8 @@
 //! Another computer over ssh, for real: a server of its own on this one, reached the way Chuck reaches any. However long
 //! the name of the folder Chuck keeps its things in is, it connects, commands arrive as they were written, and files come
 //! and go whole. (Without an ssh server on the computer it says so, and only that.)
+//! (Its stand-ins are scripts, which Windows starts no program from.)
+#![cfg(unix)]
 
 use chuck_device::{Device, Hands, Link, Os};
 use std::os::unix::fs::PermissionsExt;

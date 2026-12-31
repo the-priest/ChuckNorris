@@ -6,6 +6,8 @@ pub mod names;
 #[cfg(windows)]
 pub mod clock;
 #[cfg(windows)]
+pub mod desk;
+#[cfg(windows)]
 pub mod ffi;
 #[cfg(windows)]
 pub mod fs;
@@ -13,6 +15,8 @@ pub mod fs;
 pub mod process;
 #[cfg(windows)]
 pub mod running;
+#[cfg(windows)]
+pub mod term;
 #[cfg(windows)]
 mod system;
 #[cfg(windows)]

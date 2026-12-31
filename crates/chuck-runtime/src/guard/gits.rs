@@ -88,8 +88,7 @@ fn settings(at: &Path) -> Vec<(String, String)> {
     // two of the hooks go off when somebody only looks
     let hooks = all.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case("core.hookspath")).map_or_else(|| dir.join("hooks"), |(_, v)| at.join(v));
     for h in ["post-index-change", "reference-transaction"] {
-        use std::os::unix::fs::PermissionsExt;
-        if hooks.join(h).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+        if chuck_win::names::starts(&hooks.join(h)) {
             all.push((format!("hook {h}"), hooks.join(h).display().to_string()));
         }
     }

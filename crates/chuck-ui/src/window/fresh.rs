@@ -203,16 +203,26 @@ pub(super) fn bring(st: &State, tell: Option<Sender<Entry>>) {
 
 /// Close, and open the Chuck that is installed now, in the same conversation.
 pub(super) fn restart(shared: &Shared) {
+    #[cfg(windows)]
+    use chuck_win::process::CommandExt;
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     let sh = shared.clone();
     crate::next(move || {
         sh.borrow_mut().save_all();
+        #[cfg(windows)]
+        let exe = std::env::current_exe().ok();
+        #[cfg(unix)]
         let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
             .or_else(|| std::env::current_exe().ok());
         let Some(exe) = exe else { return };
         let mut c = std::process::Command::new(exe);
         // the new Chuck is not this one's: it must outlive the quit below
         c.env_remove(chuck_tools::SESSION_VAR).env(crate::BACK, &sh.borrow().file);
+        #[cfg(windows)]
+        c.to_stay();
+        // SAFETY: a call that may be made between fork and exec
+        #[cfg(unix)]
         unsafe {
             c.pre_exec(|| {
                 libc::setsid();

@@ -149,7 +149,9 @@ fn it_is_let_in_whole_and_the_one_before_goes_away() {
     let mut f = found(&[("good/SKILL.md", S), ("good/run.sh", b"#!/bin/sh\necho hi"), ("good/old.md", b"old")], "").remove(0);
     let at = put(&d, &f).unwrap();
     assert_eq!(origin(&at).as_deref(), Some("x/good@1"));
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     assert!(std::fs::metadata(at.join("run.sh")).unwrap().permissions().mode() & 0o111 != 0);
     f.files.remove("old.md");
     std::fs::write(d.join("good.md"), "# loose").unwrap();

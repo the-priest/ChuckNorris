@@ -2,6 +2,8 @@
 //! language the first doesn't know, with names, and saved as subtitles. The
 //! model is a script that says what `hear.py` would. (A process of its own:
 //! it has a home of its own.)
+//! (Its stand-ins are scripts, which Windows starts no program from.)
+#![cfg(unix)]
 
 use chuck_model::Scripted;
 use chuck_runtime::{Events, Job, Runtime, RuntimeConfig};

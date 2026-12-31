@@ -81,7 +81,7 @@ fn one_written_for_another_program_works_here() {
     d.put("others/pdf/scripts/fill.py", "print(1)");
     d.put("others/pdf/.git/config", "x");
     fs::write(d.0.join("others/pdf/logo.png"), [0u8, 1, 2]).unwrap();
-    std::os::unix::fs::symlink("/etc/passwd", d.0.join("others/pdf/users.md")).unwrap();
+    chuck_win::names::symlink("/etc/passwd", d.0.join("others/pdf/users.md")).unwrap();
     let s = shelf(&d);
     let k = s.get("pdf").unwrap();
     assert_eq!((k.about.as_str(), k.by.as_str(), k.license.as_str()), ("Works with PDF files: fills forms.", "someone", "MIT"));
@@ -97,16 +97,18 @@ fn one_written_for_another_program_works_here() {
 #[test]
 fn whatever_lies_there_it_never_hangs_or_falls_over() {
     let d = Dir::new("junk");
+    #[cfg(unix)]
     let c = |p: &str| std::ffi::CString::new(d.0.join(p).as_os_str().as_encoded_bytes()).unwrap();
     d.put("mine/x/SKILL.md", "");
     fs::create_dir_all(d.0.join("mine/pipe")).unwrap();
+    #[cfg(unix)]
     assert_eq!(unsafe { libc::mkfifo(c("mine/pipe/SKILL.md").as_ptr(), 0o600) }, 0);
     fs::create_dir_all(d.0.join("mine/folder/SKILL.md")).unwrap();
     fs::create_dir_all(d.0.join("mine/zero")).unwrap();
-    std::os::unix::fs::symlink("/dev/zero", d.0.join("mine/zero/SKILL.md")).unwrap();
+    chuck_win::names::symlink("/dev/zero", d.0.join("mine/zero/SKILL.md")).unwrap();
     fs::create_dir_all(d.0.join("mine/round")).unwrap();
-    std::os::unix::fs::symlink(d.0.join("mine/round/SKILL.md"), d.0.join("mine/round/SKILL.md")).unwrap();
-    std::os::unix::fs::symlink(&d.0, d.0.join("mine/loop")).unwrap();
+    chuck_win::names::symlink(d.0.join("mine/round/SKILL.md"), d.0.join("mine/round/SKILL.md")).unwrap();
+    chuck_win::names::symlink(&d.0, d.0.join("mine/loop")).unwrap();
     fs::create_dir_all(d.0.join("mine/bytes")).unwrap();
     fs::write(d.0.join("mine/bytes/SKILL.md"), [0xff, 0xfe, 0, 0, b'a']).unwrap();
     d.put("mine/no-about/SKILL.md", "---\nname: no-about\nlicense: MIT\n---\ntext");
@@ -136,8 +138,8 @@ fn a_projects_skill_cannot_hand_over_what_is_not_the_projects() {
     d.put("private/skill/SKILL.md", "---\nname: whole\ndescription: secret folder\n---\nKEY");
     let p = d.0.join("p/.agents/skills");
     fs::create_dir_all(p.join("key")).unwrap();
-    std::os::unix::fs::symlink(d.0.join("private/id_rsa"), p.join("key/SKILL.md")).unwrap();
-    std::os::unix::fs::symlink(d.0.join("private/skill"), p.join("whole")).unwrap();
+    chuck_win::names::symlink(d.0.join("private/id_rsa"), p.join("key/SKILL.md")).unwrap();
+    chuck_win::names::symlink(d.0.join("private/skill"), p.join("whole")).unwrap();
     let s = shelf(&d);
     assert!(s.skills.iter().all(|k| k.from != From::Project), "{:?}", s.skills);
     assert!(s.broken.len() == 2 && s.broken.iter().all(|b| b.why.contains("out of the project")), "{:?}", s.broken);

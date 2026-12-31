@@ -13,12 +13,19 @@ pub struct Signs {
     pub battery: Option<(f64, bool)>,
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn memory(meminfo: &str) -> Option<(f64, u64)> {
     let kb = |name: &str| meminfo.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')?.split_whitespace().next()?.parse::<u64>().ok());
     let (all, free) = (kb("MemTotal")?, kb("MemAvailable")?);
     (all > 0).then(|| (1.0 - free as f64 / all as f64, free * 1024))
 }
 
+#[cfg(windows)]
+fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
+    chuck_win::fs::room(path).filter(|r| r.1 > 0).map(|(free, all)| (1.0 - free as f64 / all as f64, free))
+}
+
+#[cfg(unix)]
 fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -36,10 +43,17 @@ fn disk(path: &std::path::Path) -> Option<(f64, u64)> {
     (used + mine > 0.0).then(|| (used / (used + mine), (mine * s.f_frsize as f64) as u64))
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn battery(dir: &std::path::Path) -> Option<(f64, bool)> {
     chuck_daemon::battery(dir).map(|(full, charging)| (full / 100.0, charging))
 }
 
+#[cfg(windows)]
+pub fn read() -> Signs {
+    Signs { disk: disk(&chuck_sandbox::jail::home()), memory: chuck_win::memory(), battery: chuck_win::battery() }
+}
+
+#[cfg(unix)]
 pub fn read() -> Signs {
     Signs { disk: disk(&chuck_sandbox::jail::home()),
             memory: std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| memory(&m)),

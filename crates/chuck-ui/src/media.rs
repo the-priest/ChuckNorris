@@ -7,7 +7,6 @@ use crate::chat::{Picture, Video};
 use gtk::prelude::*;
 use gtk::{gio, glib, pango};
 use std::io::{BufRead, BufReader};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -130,13 +129,7 @@ pub fn download(url: &str, proxy: Option<String>, tx: std::sync::mpsc::Sender<Re
             c.args(["--proxy", p.trim()]);
         }
         c.arg("--").arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        unsafe {
-            c.pre_exec(|| {
-                libc::setsid();
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-                Ok(())
-            });
-        }
+        chuck_tools::helper(&mut c);
         let mut child = match c.spawn() {
             Ok(ch) => ch,
             Err(e) => {

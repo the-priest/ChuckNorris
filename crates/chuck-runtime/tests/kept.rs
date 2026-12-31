@@ -6,6 +6,8 @@
 //!
 //! (The home is one made for this test, and no command here names a place
 //! outside of it.)
+//! (What Windows' own commands destroy is another list, and needs a test of its own.)
+#![cfg(unix)]
 
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};

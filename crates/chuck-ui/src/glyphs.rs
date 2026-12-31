@@ -176,7 +176,7 @@ struct Field {
     /// The window as it is: where the water ends.
     span: (f64, f64),
     rows: Vec<Vec<Option<Glyph>>>,
-    gids: Option<Vec<u64>>,
+    gids: Option<Vec<std::ffi::c_ulong>>,
     lead: Vec<f64>,
     wake: Vec<f64>,
     ticking: bool,
@@ -594,7 +594,7 @@ impl Field {
 }
 
 /// Him, as the water has him now.
-fn face(cr: &cairo::Context, f: &Face, now: f64, gids: &[u64], [ink, accent, faint]: [(f64, f64, f64); 3]) {
+fn face(cr: &cairo::Context, f: &Face, now: f64, gids: &[std::ffi::c_ulong], [ink, accent, faint]: [(f64, f64, f64); 3]) {
     let dark = crate::style::is_dark();
     let (pw, ph) = (f.w() / FACE_COLS as f64, f.h / FACE_ROWS as f64);
     let (sx, sy, t0) = f.strikes[0];

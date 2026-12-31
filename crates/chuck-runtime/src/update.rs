@@ -10,14 +10,29 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub const REPO: &str = "the-priest/ChuckNorris";
+/// Chuck on Windows is a branch, and a release, of its own.
+#[cfg(windows)]
+pub const BRANCH: &str = "chuck-on-windows";
+#[cfg(not(windows))]
 pub const BRANCH: &str = "main";
+#[cfg(windows)]
+const BUILDS: &str = "windows";
+#[cfg(not(windows))]
+const BUILDS: &str = "builds";
 const CHECK_EVERY: f64 = 4.0 * 3600.0;
 
 fn data_dir() -> PathBuf {
     chuck_store::ledger::data_dir()
 }
 
+/// The commit this Chuck was built from (None: built by hand, not installed). On Windows it is in the program itself.
+#[cfg(windows)]
+pub fn installed() -> Option<String> {
+    option_env!("CHUCK_COMMIT").map(String::from).filter(|s| is_sha(s))
+}
+
 /// The commit this Chuck was built from (None: built by hand, not installed).
+#[cfg(not(windows))]
 pub fn installed() -> Option<String> {
     std::fs::read_to_string(data_dir().join("rust-commit")).ok().map(|s| s.trim().to_string())
         .filter(|s| s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit()))
@@ -74,7 +89,7 @@ fn ready() -> Option<Build> {
     // (as a new version comes out this file is gone for a few seconds)
     for wait in [0, 4, 8] {
         std::thread::sleep(std::time::Duration::from_secs(wait));
-        let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/builds/latest"), "*/*").ok()?;
+        let (status, t) = get(&format!("https://github.com/{REPO}/releases/download/{BUILDS}/latest"), "*/*").ok()?;
         if status != 404 {
             return Build::told(&t).filter(|_| status == 200);
         }
@@ -216,9 +231,15 @@ fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
     std::fs::write(p, serde_json::json!({"checked": checked, "latest": latest.sha, "version": latest.version}).to_string())
 }
 
+#[cfg(windows)]
+pub fn run(_: &mut dyn FnMut(&str)) -> Result<(), String> {
+    Err(format!("there is nothing to be had for Windows yet: see https://github.com/{REPO}/blob/{BRANCH}/docs/WINDOWS.md"))
+}
+
 /// Download the branch's installer and run it (no system packages, no voice
 /// download): it builds and installs the new binary. Each line of its
 /// output goes to `line`. Ok when it installed the new Chuck.
+#[cfg(not(windows))]
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
     // (where nobody else on this computer can put a script of their own first)
     let script = chuck_office::scratch::name("sh")?;

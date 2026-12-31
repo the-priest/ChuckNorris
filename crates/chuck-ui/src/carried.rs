@@ -2,7 +2,10 @@
 //! (tools/portable.sh): a folder with GTK and everything it needs. This says so to GTK, and to nobody else: what
 //! Chuck starts finds the computer as it is.
 
-use std::ffi::{c_void, CStr, OsStr, OsString};
+use std::ffi::OsString;
+#[cfg(unix)]
+use std::ffi::{c_void, CStr, OsStr};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
@@ -10,6 +13,14 @@ use std::path::PathBuf;
 pub struct Before(Vec<(&'static str, Option<OsString>)>);
 
 /// The folder GTK came from, if it is one that came with Chuck.
+/// (On Windows it always is: GTK finds its things from the folder it is in, and only the letters have to be told.)
+#[cfg(windows)]
+pub fn lib() -> Option<PathBuf> {
+    None
+}
+
+/// The folder GTK came from, if it is one that came with Chuck.
+#[cfg(unix)]
 pub fn lib() -> Option<PathBuf> {
     // SAFETY: a name asked for, and where it is from; both answer with something that stays.
     let of = unsafe {

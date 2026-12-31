@@ -132,6 +132,14 @@ pub struct Saved {
 /// A window, by the process it is: its number, and when it began (the number
 /// is another's some day). None: there is no such process.
 fn window_of(pid: u32) -> Option<String> {
+    #[cfg(windows)]
+    return chuck_win::running::alive(pid).then(|| chuck_win::running::began(pid)).flatten().map(|b| format!("{pid}-{b}"));
+    #[cfg(unix)]
+    its_window(pid)
+}
+
+#[cfg(unix)]
+fn its_window(pid: u32) -> Option<String> {
     let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
     let stat = String::from_utf8_lossy(&stat);
     Some(format!("{pid}-{}", stat.rsplit_once(") ")?.1.split(' ').nth(19)?))
@@ -356,9 +364,8 @@ pub struct Kept {
 }
 
 fn stamp(p: &Path) -> Option<(std::time::SystemTime, u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(p).ok()?;
-    Some((m.modified().ok()?, m.len(), m.ino()))
+    Some((m.modified().ok()?, m.len(), chuck_win::names::id_of(p)?.1))
 }
 
 impl Kept {

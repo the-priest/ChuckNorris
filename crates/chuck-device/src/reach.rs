@@ -62,7 +62,12 @@ pub const WINDOWS_MAX: usize = 2900;
 /// be 107 letters long, and ssh wants 40 for the connection's own and 17 more while it opens it. With a longer one it
 /// doesn't connect at all, and a user's name of fifteen letters was enough for that.
 fn shared_at(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    // (Windows' own ssh shares none)
+    #[cfg(windows)]
+    return None.or(dirs.take(0).next());
+    #[cfg(unix)]
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    #[cfg(unix)]
     dirs.filter(|d| d.is_absolute() && d.as_os_str().len() + 1 + 40 + 17 <= 107).find(|d| {
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d);
         std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).is_ok()

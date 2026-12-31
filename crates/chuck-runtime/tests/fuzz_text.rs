@@ -260,8 +260,8 @@ fn a_link_out_of_the_folder_is_never_written_through() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("victim.txt"), "keep\n").unwrap();
-    std::os::unix::fs::symlink(outside.join("victim.txt"), root.join("file-link")).unwrap();
-    std::os::unix::fs::symlink(&outside, root.join("dir-link")).unwrap();
+    chuck_win::names::symlink(outside.join("victim.txt"), root.join("file-link")).unwrap();
+    chuck_win::names::symlink(&outside, root.join("dir-link")).unwrap();
     for rel in ["file-link", "dir-link/victim.txt", "dir-link/new.txt", "./dir-link/../dir-link/victim.txt"] {
         let _ = chuck_tools::write_file(&root, rel, "pwned\n");
         let _ = chuck_tools::append_file(&root, rel, "pwned\n");

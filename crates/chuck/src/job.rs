@@ -52,6 +52,10 @@ extern "C" fn on_signal(sig: libc::c_int) {
 pub fn watch_signals() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        #[cfg(windows)]
+        chuck_win::term::when_it_ends(|ctrl_c| on_signal(if ctrl_c { libc::SIGINT } else { libc::SIGTERM }));
+        // SAFETY: a handler that only counts
+        #[cfg(unix)]
         unsafe {
             for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 libc::signal(sig, on_signal as *const () as libc::sighandler_t);

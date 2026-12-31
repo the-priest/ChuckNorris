@@ -202,6 +202,7 @@ pub fn home_view(root: &std::path::Path) -> String {
 }
 
 /// The user's name by their number (started by a service, `USER` isn't set).
+#[cfg(unix)]
 fn who() -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let uid = std::fs::metadata("/proc/self").ok()?.uid().to_string();
@@ -210,6 +211,20 @@ fn who() -> Option<String> {
 }
 
 /// The computer in a line or two, so commands fit it the first time.
+#[cfg(windows)]
+pub fn machine() -> String {
+    let has = |b: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| chuck_win::names::programs(&d, b).iter().any(|p| p.is_file())));
+    let here: Vec<&str> = ["winget", "python", "py", "node", "npm", "git", "gh", "docker", "cargo", "dotnet", "go", "java", "php", "sqlite3", "ffmpeg", "magick", "yt-dlp", "pandoc", "jq", "rg", "adb", "code", "wsl"].into_iter().filter(|b| has(b)).collect();
+    format!("THIS COMPUTER: WINDOWS {}, {}. It is NOT Linux. Your commands run in the bash of Git for Windows, so `grep`, `sed`, `find`, `curl` and the like are there, but no `sudo`, `systemctl`, `pkill`, `/proc` or package manager of Linux. \
+             Paths are written with `/`: `C:/Users/…` (or `/c/Users/…`). What is Windows' own goes through `powershell -NoProfile -Command '…'`: services (`Get-Service`), the registry, processes (`Stop-Process -Name x`), the event log. \
+             A file, a page or a program is opened with `start \"\" <it>`, programs are installed with `winget install --id <id> -e --accept-source-agreements --accept-package-agreements`, the clipboard is `clip` and `powershell Get-Clipboard`. \
+             Python may be `python` or `py`, not `python3`. Scripts for the user are `.ps1` or `.bat`, with the line ends of Windows. What needs an administrator: `powershell -Command \"Start-Process … -Verb RunAs\"`, and Windows asks the user. Installed: {}; user {}, home {}.",
+            chuck_win::version(), std::env::consts::ARCH, if here.is_empty() { "none of the usual tools".into() } else { here.join(", ") },
+            std::env::var("USERNAME").unwrap_or_else(|_| "(unknown)".into()), chuck_win::names::slashed(chuck_sandbox::jail::home()))
+}
+
+/// The computer in a line or two, so commands fit it the first time.
+#[cfg(unix)]
 pub fn machine() -> String {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let os = read("/etc/os-release");

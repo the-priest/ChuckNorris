@@ -2,6 +2,8 @@
 //! what is built on it, out of the box. Commands have to run all the same where
 //! they may, be refused in plain words where they may not, and the user has to
 //! hear why and what puts it right.
+//! (This is about bubblewrap, which is Linux's.)
+#![cfg(unix)]
 
 use chuck_model::Scripted;
 use chuck_runtime::{setup, Events, Job, Outcome, Runtime, RuntimeConfig};

@@ -168,7 +168,7 @@ pub fn kept(cmd: &str, behind: bool) -> Option<String> {
     if !(0..all.len()).any(stays) {
         return None;
     }
-    let mut out = OPEN.to_string();
+    let mut out = opener();
     for (i, p) in all.iter().enumerate() {
         if !stays(i) {
             out.push_str(&cmd[p.at..p.at + p.text.len() + p.end.len()]);
@@ -213,7 +213,13 @@ pub fn puts_a_service_up(cmd: &str, root: &std::path::Path) -> bool {
 
 /// One program for the user, started so that it stays.
 pub fn stays(cmd: &str) -> String {
-    format!("{OPEN}__open '{}'", cmd.replace('\'', r"'\''"))
+    let open = opener();
+    format!("{open}__open '{}'", cmd.replace('\'', r"'\''"))
+}
+
+/// (Git's bash has no `setsid`, and Windows has nothing it would be needed for)
+fn opener() -> String {
+    if cfg!(windows) { OPEN.replace("setsid ", "nohup ") } else { OPEN.to_string() }
 }
 
 /// Starts one: its first lines are read for three seconds, then it is on its own.
@@ -232,6 +238,19 @@ const OPEN: &str = r#"__open() {
 
 /// Open an address in the user's browser. -> whether there is a screen and a browser to do it
 pub fn browse(url: &str) -> bool {
+    // (over SSH nobody sits in front of that screen. The address is a word of its own there: nothing in it is a command)
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", url]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        return std::env::var_os("SSH_CONNECTION").is_none() && chuck_win::process::CommandExt::to_stay(&mut c).spawn().is_ok();
+    }
+    #[cfg(unix)]
+    browse_here(url)
+}
+
+#[cfg(unix)]
+fn browse_here(url: &str) -> bool {
     if ["DISPLAY", "WAYLAND_DISPLAY"].iter().all(|v| std::env::var_os(v).is_none_or(|v| v.is_empty())) {
         return false;
     }

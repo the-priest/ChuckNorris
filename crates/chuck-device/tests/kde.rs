@@ -1,5 +1,7 @@
 //! A real KDE desktop on Wayland: seen, and used with mouse and keyboard, without a question. Only where there is one to
 //! be used: `CHUCK_KDE=1` in a session of its own (tools/kde.sh makes one).
+//! (KDE is a desktop of Linux.)
+#![cfg(unix)]
 
 use chuck_device::desk::play::{play, Around};
 use chuck_device::desk::stage::Stage;

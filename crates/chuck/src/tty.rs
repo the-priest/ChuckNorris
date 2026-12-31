@@ -26,11 +26,27 @@ pub fn is_tty() -> bool {
 /// What typing looks like: shown, or (a secret) not. The terminal is put
 /// back as it was found.
 pub fn echo(on: bool) {
-    static WAS: OnceLock<Option<libc::termios>> = OnceLock::new();
     static HIDDEN: AtomicBool = AtomicBool::new(false);
     if on && !HIDDEN.swap(false, Ordering::SeqCst) {
         return;
     }
+    if !on {
+        HIDDEN.store(true, Ordering::SeqCst);
+    }
+    shows(on);
+}
+
+#[cfg(windows)]
+fn shows(on: bool) {
+    static WAS: OnceLock<Option<u32>> = OnceLock::new();
+    if let Some(was) = *WAS.get_or_init(chuck_win::term::mode) {
+        chuck_win::term::set(if on { was } else { chuck_win::term::unseen(was) });
+    }
+}
+
+#[cfg(unix)]
+fn shows(on: bool) {
+    static WAS: OnceLock<Option<libc::termios>> = OnceLock::new();
     // SAFETY: plain calls on file descriptor 0 with a termios of our own
     unsafe {
         let was = WAS.get_or_init(|| {
@@ -42,7 +58,6 @@ pub fn echo(on: bool) {
         if !on {
             t.c_lflag &= !libc::ECHO;
             t.c_lflag |= libc::ECHONL;
-            HIDDEN.store(true, Ordering::SeqCst);
         }
         libc::tcsetattr(0, libc::TCSANOW, &t);
     }
@@ -85,7 +100,11 @@ const FOUND: u8 = 0;
 const KEYS: u8 = 1;
 const ALL_KEYS: u8 = 2;
 static MODE: AtomicU8 = AtomicU8::new(FOUND);
-static MODES: OnceLock<[libc::termios; 3]> = OnceLock::new();
+#[cfg(windows)]
+type AsItIs = u32;
+#[cfg(unix)]
+type AsItIs = libc::termios;
+static MODES: OnceLock<[AsItIs; 3]> = OnceLock::new();
 
 /// (Called from signal handlers too: it neither locks nor allocates.)
 fn set_mode(m: u8) {
@@ -93,10 +112,16 @@ fn set_mode(m: u8) {
     if MODE.swap(m, Ordering::SeqCst) == m {
         return;
     }
+    // a terminal says where a paste begins and ends, if it is asked to (and its cursor is seen again)
+    let ask: &[u8] = if m == FOUND { b"\x1b[?2004l\x1b[?25h" } else { b"\x1b[?2004h" };
+    #[cfg(windows)]
+    {
+        let _ = std::io::stderr().write_all(ask);
+        chuck_win::term::set(all[m as usize]);
+    }
     // SAFETY: both calls may be made in a signal handler, on descriptors that are open
+    #[cfg(unix)]
     unsafe {
-        // a terminal says where a paste begins and ends, if it is asked to (and its cursor is seen again)
-        let ask: &[u8] = if m == FOUND { b"\x1b[?2004l\x1b[?25h" } else { b"\x1b[?2004h" };
         libc::write(2, ask.as_ptr().cast(), ask.len());
         libc::tcsetattr(0, libc::TCSANOW, &all[m as usize]);
     }
@@ -107,7 +132,19 @@ pub extern "C" fn give_back() {
     set_mode(FOUND);
 }
 
+/// Is it this program that has the terminal (and not one it was sent to the background for)?
+fn has_it() -> bool {
+    #[cfg(windows)]
+    return true;
+    // SAFETY: two plain questions
+    #[cfg(unix)]
+    unsafe {
+        libc::tcgetpgrp(0) == libc::getpgrp()
+    }
+}
+
 /// Back after Ctrl-Z: the shell had the terminal meanwhile.
+#[cfg(unix)]
 extern "C" fn on_continue(_: libc::c_int) {
     // SAFETY: as in set_mode; and not while another program has the terminal
     unsafe {
@@ -119,13 +156,20 @@ extern "C" fn on_continue(_: libc::c_int) {
 }
 
 /// The window has another size: said through here to the one that waits for keys.
+#[cfg(unix)]
 static RESIZED: OnceLock<[libc::c_int; 2]> = OnceLock::new();
 
+#[cfg(unix)]
 extern "C" fn on_resize(_: libc::c_int) {
     look_up(b"r");
 }
 
 /// The one that waits for keys looks again.
+#[cfg(windows)]
+fn look_up(_: &[u8; 1]) {}
+
+/// The one that waits for keys looks again.
+#[cfg(unix)]
 fn look_up(why: &[u8; 1]) {
     if let Some(p) = RESIZED.get() {
         // SAFETY: one byte into a pipe of our own, which never waits
@@ -142,7 +186,17 @@ fn take_terminal() -> bool {
     if !is_tty() || std::env::var("TERM").is_ok_and(|t| t == "dumb") {
         return false;
     }
+    #[cfg(windows)]
+    {
+        let Some(was) = chuck_win::term::mode() else { return false };
+        chuck_win::term::colours();
+        if MODES.set([was, chuck_win::term::each_key(was, false), chuck_win::term::each_key(was, true)]).is_ok() {
+            // SAFETY: a function that only puts the terminal back
+            unsafe { libc::atexit(give_back) };
+        }
+    }
     // SAFETY: plain calls on file descriptor 0 with termios of our own
+    #[cfg(unix)]
     unsafe {
         let mut was: libc::termios = std::mem::zeroed();
         if libc::tcgetattr(0, &mut was) != 0 {
@@ -168,11 +222,15 @@ fn take_terminal() -> bool {
 
 /// Columns and rows.
 pub fn size() -> (usize, usize) {
+    #[cfg(windows)]
+    return chuck_win::term::size().unwrap_or((80, 24));
     // SAFETY: fills a struct of our own
+    #[cfg(unix)]
     let w = unsafe {
         let mut w: libc::winsize = std::mem::zeroed();
         (libc::ioctl(2, libc::TIOCGWINSZ, &mut w) == 0).then_some(w)
     };
+    #[cfg(unix)]
     w.filter(|w| w.ws_col > 0 && w.ws_row > 0).map_or((80, 24), |w| (w.ws_col as usize, w.ws_row as usize))
 }
 
@@ -638,13 +696,51 @@ impl Keys {
     }
 
     fn read_keys(&self, tx: &Sender<Option<String>>) {
+        #[cfg(unix)]
         let mut buf = [0u8; 4096];
         loop {
             let (waits, held) = { let l = self.lock(); (l.ed.waits(), l.to != To::Steer && l.drawn.as_ref().is_some_and(|d| d.held)) };
+            // (looked at anew now and then: what is said from another thread may have changed how long it is to wait)
+            #[cfg(windows)]
+            let mut l = {
+                use chuck_win::term::{wait, Came};
+                match wait(Some(if waits { 400 } else if held { 200 } else { 1000 })) {
+                    Came::Gone => return,
+                    Came::Resized => {
+                        std::thread::sleep(Duration::from_millis(120));
+                        let mut l = self.lock();
+                        if l.drawn.as_ref().is_some_and(|d| d.size != size()) {
+                            l.draw();
+                        }
+                        continue;
+                    }
+                    Came::Nothing => {
+                        let mut l = self.lock();
+                        if waits {
+                            l.ed.settle();
+                        }
+                        if held && l.unsure <= std::time::Instant::now() {
+                            l.draw();
+                        }
+                        if !waits && !held {
+                            continue;
+                        }
+                        l
+                    }
+                    Came::Keys(k) => {
+                        let mut l = self.lock();
+                        l.ed.more(k.as_bytes());
+                        l
+                    }
+                }
+            };
             // (a descriptor below 0 is left out)
+            #[cfg(unix)]
             let mut p = [0, RESIZED.get().map_or(-1, |p| p[0])].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
             // SAFETY: two descriptors, and a buffer of our own with its length
+            #[cfg(unix)]
             let ready = unsafe { libc::poll(p.as_mut_ptr(), 2, if waits { 400 } else if held { 200 } else { -1 }) };
+            #[cfg(unix)]
             if ready > 0 && p[1].revents != 0 {
                 // (once the hand that drags its edge rests a moment)
                 let mut moved = false;
@@ -667,6 +763,7 @@ impl Keys {
                 }
                 continue;
             }
+            #[cfg(unix)]
             let mut l = if ready == 0 {
                 let mut l = self.lock();
                 if waits {
@@ -723,6 +820,7 @@ impl Keys {
                         l.wipe();
                         set_mode(FOUND);
                         // SAFETY: stops this program as the terminal would; it goes on here
+                        #[cfg(unix)]
                         unsafe { libc::raise(libc::SIGTSTP) };
                         l.mode();
                     }
@@ -766,8 +864,8 @@ impl Keys {
                 if l.job != job || l.steer.is_none() {
                     return;
                 }
-                // SAFETY: two plain questions (sent to the background, it leaves the terminal alone)
-                if unsafe { libc::tcgetpgrp(0) == libc::getpgrp() } {
+                // (sent to the background, it leaves the terminal alone)
+                if has_it() {
                     l.turned();
                 }
             });

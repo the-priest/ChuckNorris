@@ -2,6 +2,8 @@
 //! a film's lines at their times, what is stopped on the way, and aloud. The
 //! voice is a stand-in that says a second of sound for every twenty letters.
 //! (A process of its own: it has a home of its own.)
+//! (Its stand-ins are scripts, which Windows starts no program from.)
+#![cfg(unix)]
 
 use chuck_model::Scripted;
 use chuck_runtime::{Events, Job, Runtime, RuntimeConfig};

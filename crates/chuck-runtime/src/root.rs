@@ -34,6 +34,9 @@ impl From<String> for Script {
 
 /// The folder with the stand-in. (Only a command that asks for root finds it.)
 fn stand_in() -> Option<PathBuf> {
+    #[cfg(windows)]
+    use chuck_win::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let d = chuck_store::ledger::data_dir().join("root");
     let (p, text) = (d.join("sudo"), include_str!("sudo.sh"));
@@ -56,7 +59,11 @@ fn by(how: &str, cmd: &str) -> Option<String> {
 /// Is this program here, and does it run as root whoever starts it? (Without that it asks and then can't: BusyBox's `su` on
 /// a bare Alpine.)
 fn able(p: &str) -> bool {
+    #[cfg(windows)]
+    return p.is_empty();
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(p)).find(|f| f.is_file())
         .and_then(|f| f.metadata().ok()).is_some_and(|m| m.permissions().mode() & 0o4000 != 0 || p == "sudo")
 }
@@ -96,8 +103,13 @@ impl Exec<'_> {
     }
 
     fn become_root(&self) -> Result<Root, String> {
+        // (Windows asks the user itself, in a window that no program can answer)
+        if cfg!(windows) {
+            return Err("[not run: Windows has no `sudo`. What needs an administrator is started like this, and Windows asks the user: `powershell -Command \"Start-Process <program> -ArgumentList '<arguments>' -Verb RunAs -Wait\"`]".into());
+        }
         let has = |p: &str| able(p);
         // SAFETY: reads this process's user id
+        #[cfg(unix)]
         if unsafe { libc::geteuid() } == 0 {
             return Ok(if has("sudo") { Root::Free } else { Root::Instead("direct", None) });
         }

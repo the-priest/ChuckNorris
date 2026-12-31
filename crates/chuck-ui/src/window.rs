@@ -2816,6 +2816,8 @@ pub fn build(app: &adw::Application, opts: Options) {
     });
     // (one that was killed couldn't)
     std::thread::spawn(chuck_tools::end_leftovers);
+    // (Windows tells a window when the user signs out, and GTK closes it then)
+    #[cfg(unix)]
     for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         let (w, sh) = (window.clone(), shared.clone());
         glib::unix_signal_add_local(sig, move || {

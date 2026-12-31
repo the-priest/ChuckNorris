@@ -208,6 +208,9 @@ fn secs(m: &std::fs::Metadata) -> i64 {
 }
 
 fn machine() -> String {
+    #[cfg(windows)]
+    return std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "a computer".into());
+    #[cfg(unix)]
     std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "a computer".into())
 }
 

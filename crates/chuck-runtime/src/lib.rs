@@ -183,6 +183,9 @@ pub fn default_store() -> PathBuf {
 /// go back to, what commands printed. Closed to everyone else on the computer,
 /// also where an earlier Chuck left it open.
 pub fn keep_private() {
+    #[cfg(windows)]
+    use chuck_win::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let cache = default_store();
     for d in [Some(chuck_store::ledger::data_dir()), cache.parent().map(PathBuf::from)].into_iter().flatten() {
@@ -363,6 +366,13 @@ pub(crate) fn turns(history: &[(String, String)]) -> Vec<(bool, String)> {
     out
 }
 
+pub(crate) fn running(pid: u32) -> bool {
+    #[cfg(windows)]
+    return chuck_win::running::alive(pid);
+    #[cfg(unix)]
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
 /// Scratch left behind by a job whose process is gone (a crash, a power
 /// cut): nothing will ever use it, so it only takes space.
 fn sweep_stale(store: &Path) {
@@ -372,7 +382,7 @@ fn sweep_stale(store: &Path) {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(pid) = name.strip_prefix("job-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
         else { continue };
-        if pid != me && !Path::new(&format!("/proc/{pid}")).exists() {
+        if pid != me && !running(pid) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }

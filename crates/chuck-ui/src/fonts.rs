@@ -3,8 +3,8 @@
 //! no other program sees them. (What they don't have, like Chinese or emoji,
 //! comes from the computer's own fonts.)
 
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
+use std::{ffi::{c_char, c_int, c_void, CString}, os::unix::ffi::OsStrExt};
 use std::path::Path;
 
 const FILES: [(&str, &[u8]); 3] = [
@@ -20,8 +20,15 @@ pub fn bring() {
     if put(&dir).is_err() {
         return;
     }
+    // (there Windows draws the letters, and takes these for this program alone)
+    #[cfg(windows)]
+    for (name, _) in FILES {
+        chuck_win::desk::font(&dir.join(name));
+    }
+    #[cfg(unix)]
     let Ok(at) = CString::new(dir.as_os_str().as_bytes()) else { return };
     // (fontconfig is there with every GTK; asked for by name, it is nothing more to have when Chuck is built)
+    #[cfg(unix)]
     unsafe {
         let add = libc::dlsym(libc::RTLD_DEFAULT, c"FcConfigAppFontAddDir".as_ptr());
         if !add.is_null() {

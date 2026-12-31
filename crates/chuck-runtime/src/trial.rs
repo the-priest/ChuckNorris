@@ -46,7 +46,7 @@ struct Said {
 pub struct Trial {
     stage: Option<Stage>,
     /// A window of the user's own desktop, instead of a stage.
-    aim: Option<String>,
+    aim: std::sync::OnceLock<String>,
     cmd: String,
     size: (u32, u32),
     how: Vec<String>,
@@ -306,8 +306,14 @@ impl LeadRun<'_> {
         let keeper = if wrap.is_none() { match exec.keeps(cmd, &mut res) { Ok(k) => k, Err(e) => { self.refused.extend(res.refused); return bad(e) } } } else { None };
         self.end_program(NAME);
         let dir = self.ctx.cfg.store.join("stage");
-        let stage = match Stage::open(&dir, size, how.iter().any(|h| h == "hidden")) { Ok(s) => s, Err(e) => return bad(format!("[try: {e}]")) };
-        let wrap = wrap.map(|w| onto(w, &stage));
+        // (Windows has no screens to give away: there it runs on the user's own, and it is its window that is looked at and played on)
+        let stage = if cfg!(windows) { None } else {
+            match Stage::open(&dir, size, how.iter().any(|h| h == "hidden")) { Ok(s) => Some(s), Err(e) => return bad(format!("[try: {e}]")) }
+        };
+        if stage.is_none() {
+            if let Err(e) = screen::eyes().and_then(|()| screen::hands()) { return bad(format!("[try: {e}]")) }
+        }
+        let wrap = match &stage { Some(s) => wrap.map(|w| onto(w, s)), None => wrap };
         let trace = how.iter().any(|h| h == "trace").then(|| dir.join(format!("trace-{}", std::process::id())));
         let mut text = script.text.clone();
         let mut notes = Vec::new();
@@ -322,13 +328,13 @@ impl LeadRun<'_> {
         static NTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mark = format!("{:x}-{:x}-{}", std::process::id(), chuck_sandbox::now_secs() as u64, NTH.fetch_add(1, Ordering::Relaxed));
         let mut env = self.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        env.extend(stage.env());
+        env.extend(stage.as_ref().map(Stage::env).unwrap_or_default());
         // (what makes a program say more of what goes wrong in it)
         env.extend([("CHUCK_TRY", mark.as_str()), ("PYTHONUNBUFFERED", "1"), ("PYTHONFAULTHANDLER", "1"), ("RUST_BACKTRACE", "1"), ("ELECTRON_ENABLE_LOGGING", "1"), ("LIBC_FATAL_STDERR_", "1"), ("COLORTERM", ""), ("NO_COLOR", "1")].map(|(k, v)| (k.to_string(), v.to_string())));
         env.extend(keeper.as_ref().map(|k| k.env(self.ctx.cfg.access.no_limits())).unwrap_or_default());
         let began = Instant::now();
         let said: Arc<Mutex<Said>> = Arc::default();
-        let trial = Arc::new(Trial { stage: Some(stage), aim: None, cmd: cmd.into(), size, how, folder: self.root.clone(), began, said: said.clone(), probe: Probe::marked(mark.clone(), began), done: Mutex::default(), shot: Mutex::default(), logs: Mutex::default(), trace, hung: Mutex::default(), title: Mutex::default() });
+        let trial = Arc::new(Trial { stage, aim: Default::default(), cmd: cmd.into(), size, how, folder: self.root.clone(), began, said: said.clone(), probe: Probe::marked(mark.clone(), began), done: Mutex::default(), shot: Mutex::default(), logs: Mutex::default(), trace, hung: Mutex::default(), title: Mutex::default() });
         let (keys, typed) = std::sync::mpsc::channel();
         self.held.tried = None;
         let p = Program { cmd: cmd.into(), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: true, since: Default::default(), trial: Some(trial.clone()) };
@@ -366,7 +372,13 @@ impl LeadRun<'_> {
             return bad("[try: it couldn't be started]".into());
         }
         // it is up when something stands on the stage, and stands still or moves for a moment
-        let up = |t: &Trial| t.stage.as_ref().and_then(|s| s.desk.lock().ok()?.windows().ok()).is_some_and(|w| w.iter().any(|w| w.w > 40 && w.h > 40));
+        let up = |t: &Trial| if t.stage.is_none() {
+            // (of all windows there are, the first of its own)
+            let own = t.probe.pids();
+            let w = chuck_device::desk::with(|d| d.windows()).ok().and_then(|w| w.into_iter().rev().find(|w| own.contains(&w.pid) && w.w > 40 && w.h > 40));
+            if let Some(w) = &w { let _ = t.aim.set(w.id.clone()); }
+            w.is_some()
+        } else { t.stage.as_ref().and_then(|s| s.desk.lock().ok()?.windows().ok()).is_some_and(|w| w.iter().any(|w| w.w > 40 && w.h > 40)) };
         let t0 = Instant::now();
         let mut shown = None;
         while p.running() && t0.elapsed() < Duration::from_secs(25) && !self.ctx.stop.load(Ordering::Relaxed) {
@@ -379,6 +391,7 @@ impl LeadRun<'_> {
         let p = self.programs.add(NAME, p);
         self.acted += u32::from(self.whole);
         let first = match shown {
+            Some(s) if trial.stage.is_none() => format!("[{cmd}: its window came after {:.1} s, on the user's own desktop: their mouse moves when you use it. Points are on the picture]", (s - began).as_secs_f64()),
             Some(s) => format!("[{cmd}: its window came after {:.1} s, on a stage of its own ({}x{}{}). Points are on the picture. It has its own mouse and keyboard: the user's stay theirs]", (s - began).as_secs_f64(), size.0, size.1,
                 if trial.stage.as_ref().is_some_and(|s| s.seen) { ", a window the user can watch" } else { ", nobody sees it but you" }),
             None if !p.running() => format!("[{cmd}: it ended before a window came]"),
@@ -411,11 +424,11 @@ impl LeadRun<'_> {
         self.end_program(NAME);
         let (keys, _) = std::sync::mpsc::channel();
         let began = Instant::now();
-        let t = Arc::new(Trial { stage: None, aim: Some(w.id.clone()), cmd: w.title.clone(), size: (w.w as u32, w.h as u32), how: vec![], folder: self.root.clone(), began, said: Arc::default(), probe: Probe::on(w.pid, began), done: Mutex::default(), shot: Mutex::default(), logs: Mutex::default(), trace: None, hung: Mutex::default(), title: Mutex::default() });
+        let t = Arc::new(Trial { stage: None, aim: w.id.clone().into(), cmd: w.title.clone(), size: (w.w as u32, w.h as u32), how: vec![], folder: self.root.clone(), began, said: Arc::default(), probe: Probe::on(w.pid, began), done: Mutex::default(), shot: Mutex::default(), logs: Mutex::default(), trace: None, hung: Mutex::default(), title: Mutex::default() });
         let p = Program { cmd: format!("the window “{}”", w.title), stop: Arc::default(), log: Arc::default(), ended: Arc::default(), keys: Mutex::new(keys), line: Mutex::default(), terminal: false, since: Default::default(), trial: Some(t.clone()) };
         let (ended, stop, pid) = (p.ended.clone(), p.stop.clone(), w.pid);
         let _ = std::thread::Builder::new().name("chuck-try".into()).spawn(move || {
-            while !stop.load(Ordering::Relaxed) && (pid == 0 || std::path::Path::new(&format!("/proc/{pid}")).exists()) { std::thread::sleep(Duration::from_millis(100)); }
+            while !stop.load(Ordering::Relaxed) && (pid == 0 || crate::running(pid)) { std::thread::sleep(Duration::from_millis(100)); }
             // (how it ended, only who started it knows; that it ended, everybody)
             *ended.lock().unwrap_or_else(|e| e.into_inner()) = Some(0);
         });
@@ -464,7 +477,7 @@ impl LeadRun<'_> {
     fn picture(&self, t: &Trial) -> Result<Shot, String> {
         let (dots, view): (screen::Dots, View) = match &t.stage {
             Some(s) => s.desk.lock().unwrap_or_else(|e| e.into_inner()).look(None)?,
-            None => chuck_device::desk::with(|d| d.look_well(t.aim.as_deref()))?,
+            None => chuck_device::desk::with(|d| d.look_well(t.aim.get().map(String::as_str)))?,
         };
         let at = self.ctx.cfg.store.join("shots").join(format!("try-{}-{}.png", std::process::id(), t.began.elapsed().as_micros()));
         let _ = at.parent().map(std::fs::create_dir_all);
@@ -479,7 +492,7 @@ impl LeadRun<'_> {
 
     fn near(&self, t: &Trial, on: &Shot, z: screen::Corners) -> String {
         let at = self.ctx.cfg.store.join("shots").join(format!("near-{}-{}.png", std::process::id(), t.began.elapsed().as_micros()));
-        let dots = match &t.stage { Some(s) => s.desk.lock().unwrap_or_else(|e| e.into_inner()).look(None), None => chuck_device::desk::with(|d| d.look(t.aim.as_deref())) };
+        let dots = match &t.stage { Some(s) => s.desk.lock().unwrap_or_else(|e| e.into_inner()).look(None), None => chuck_device::desk::with(|d| d.look(t.aim.get().map(String::as_str))) };
         match dots.and_then(|(d, _)| screen::closer(&d, &at, on, z, true)) {
             Ok(s) => format!("FROM NEAR, {:.0},{:.0} to {:.0},{:.0}: {}", z.0, z.1, z.2, z.3, crate::browse::view(self.ctx, self.id, &s.path, "a part of a program's window, from near")),
             Err(e) => format!("[zoom: {e}]"),

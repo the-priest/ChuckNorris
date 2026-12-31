@@ -4,6 +4,9 @@
 
 use chuck_model::Scripted;
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};
+#[cfg(windows)]
+use chuck_win::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

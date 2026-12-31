@@ -1,5 +1,7 @@
 //! A program on a stage of its own, played with real keys and a real mouse: what is done arrives, once and in order; what
 //! came of it is seen; a reflex is quicker than any AI. Needs Xvfb and Python's Tk.
+//! (A stage is a screen of X11.)
+#![cfg(unix)]
 
 use chuck_device::desk::play::{play, Around, Played};
 use chuck_device::desk::probe::Probe;

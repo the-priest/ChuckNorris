@@ -156,6 +156,13 @@ fn trouble(c: &mut TcpStream, d: &mut Dice) -> String {
 }
 
 /// Gone without a goodbye.
+#[cfg(windows)]
+fn reset(c: &TcpStream) {
+    let _ = c.shutdown(std::net::Shutdown::Both);
+}
+
+/// Gone without a goodbye.
+#[cfg(unix)]
 fn reset(c: &TcpStream) {
     use std::os::fd::AsRawFd;
     let l = libc::linger { l_onoff: 1, l_linger: 0 };

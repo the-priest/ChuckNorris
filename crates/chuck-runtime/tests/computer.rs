@@ -25,6 +25,9 @@ fn home() -> PathBuf {
         let adb = h.join("fake-adb");
         std::fs::write(&adb, "#!/bin/sh\ncase \"$1\" in devices) printf 'List of devices attached\\nABC123 device model:Pixel_8\\n\\n'; exit 0;; esac\n\
             shift 2; case \"$1\" in shell) shift; echo \"$*\" >> \"$(dirname \"$0\")/phone.log\"; case \"$*\" in *battery*) echo 'level: 81';; esac;; esac\n").unwrap();
+        #[cfg(windows)]
+        use chuck_win::fs::PermissionsExt;
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
         // SAFETY: before any other thread of this program reads the environment (every test starts here)
@@ -155,7 +158,7 @@ fn a_login_named_with_an_at_stays_where_it_is() {
 fn a_public_key_is_for_everybody() {
     let h = home();
     std::fs::write(h.join(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA-PUBLIC me@box\n").unwrap();
-    std::os::unix::fs::symlink(h.join(".ssh/id_ed25519"), h.join(".ssh/looks_like.pub")).unwrap();
+    chuck_win::names::symlink(h.join(".ssh/id_ed25519"), h.join(".ssh/looks_like.pub")).unwrap();
     // (hidden, it would look as if there were none, and a new one would be made in its place)
     let ask = "```bash\ncat ~/.ssh/id_ed25519.pub\n```\n```read ~/.ssh/id_ed25519.pub```\n```bash\ntest -s ~/.ssh/id_ed25519.pub && echo ONE IS THERE\ngrep -rhs PRIVATE ~/.??*\n```";
     for access in [Access::Full, Access::Guarded, Access::Sandbox] {

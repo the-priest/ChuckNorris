@@ -11,6 +11,20 @@ static ERR: Mutex<Option<String>> = Mutex::new(None);
 
 /// All of it, or why not. (One who asked not to be waited for is waited for: what it was given lies in a pipe that is
 /// full, and it will come for it.)
+#[cfg(windows)]
+fn all(fd: i32, b: &[u8]) -> Result<(), Error> {
+    // (Rust knows how to say more than Latin letters to a terminal there)
+    if fd == 1 {
+        let mut o = std::io::stdout().lock();
+        o.write_all(b).and_then(|()| o.flush())
+    } else {
+        std::io::stderr().lock().write_all(b)
+    }
+}
+
+/// All of it, or why not. (One who asked not to be waited for is waited for: what it was given lies in a pipe that is
+/// full, and it will come for it.)
+#[cfg(unix)]
 fn all(fd: i32, mut b: &[u8]) -> Result<(), Error> {
     while !b.is_empty() {
         // SAFETY: what is written is ours, and as long as it says

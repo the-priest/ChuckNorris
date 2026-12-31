@@ -57,6 +57,13 @@ pub fn command(to: &Path, sound: Sound) -> Result<String, String> {
     if !crate::screen::has_display() {
         return Err("there is no desktop here (no graphical session)".into());
     }
+    if cfg!(windows) {
+        if !crate::screen::here("ffmpeg") {
+            return Err(format!("to film the screen, ffmpeg is needed: {}", chuck_tools::packages::how("ffmpeg")));
+        }
+        // (without a sound: Windows gives what it plays to nobody without a program of its own for that)
+        return Ok(format!("exec ffmpeg -hide_banner -loglevel error -nostdin -y -f gdigrab -framerate 30 -i desktop -vf 'crop=trunc(iw/2)*2:trunc(ih/2)*2' -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p {}", quote(&chuck_win::names::slashed(to))));
+    }
     let on = |k: &str| std::env::var(k).unwrap_or_default();
     let way = way(!on("WAYLAND_DISPLAY").is_empty(), &on("XDG_CURRENT_DESKTOP"), crate::screen::here)?;
     let speaker = sound.computer.then(|| asked("pactl", &["get-default-sink"]).map(|s| format!("{s}.monitor"))).flatten();

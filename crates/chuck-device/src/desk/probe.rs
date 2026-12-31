@@ -38,6 +38,13 @@ pub struct Probe {
 }
 
 /// A process and all it started.
+#[cfg(windows)]
+pub fn family(root: u32) -> Vec<u32> {
+    std::iter::once(root).chain(chuck_win::running::children(root)).filter(|p| chuck_win::running::alive(*p)).collect()
+}
+
+/// A process and all it started.
+#[cfg(unix)]
 pub fn family(root: u32) -> Vec<u32> {
     let mut of: HashMap<u32, Vec<u32>> = HashMap::new();
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
@@ -55,12 +62,19 @@ pub fn family(root: u32) -> Vec<u32> {
     out
 }
 
+#[cfg(windows)]
+pub fn name(pid: u32) -> String {
+    chuck_win::running::all().into_iter().find(|p| p.pid == pid).map(|p| p.name.trim_end_matches(".exe").to_string()).unwrap_or_default()
+}
+
 /// The fields of /proc/pid/stat after the name: state, parent, …
+#[cfg(unix)]
 fn stat(pid: u32) -> Option<Vec<String>> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     Some(s.rsplit_once(") ")?.1.split(' ').map(String::from).collect())
 }
 
+#[cfg(unix)]
 pub fn name(pid: u32) -> String {
     std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string()
 }
@@ -81,6 +95,13 @@ fn on_its_way_out(status: &str) -> bool {
 }
 
 /// Every process whose surroundings hold this mark, whoever started it by now.
+#[cfg(windows)]
+pub fn marked(mark: &str) -> Vec<u32> {
+    chuck_tools::pids_with_env(&format!("CHUCK_TRY={mark}")).into_iter().map(|p| p as u32).collect()
+}
+
+/// Every process whose surroundings hold this mark, whoever started it by now.
+#[cfg(unix)]
 pub fn marked(mark: &str) -> Vec<u32> {
     let want = format!("CHUCK_TRY={mark}").into_bytes();
     std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
@@ -140,7 +161,13 @@ impl Probe {
         self.pids().iter().any(|p| dying(*p))
     }
 
+    #[cfg(windows)]
+    pub fn main(&self) -> Option<u32> {
+        self.pids().into_iter().filter(|p| chuck_win::running::alive(*p)).max_by_key(|p| chuck_win::running::taken(*p).map_or(0, |t| t.1))
+    }
+
     /// The one of them that does the work.
+    #[cfg(unix)]
     pub fn main(&self) -> Option<u32> {
         self.pids().into_iter().filter(|p| stat(*p).is_some_and(|s| s.first().is_none_or(|s| s != "Z"))).max_by_key(|p| stat(*p).and_then(|s| s.get(21)?.parse::<u64>().ok()).unwrap_or(0))
     }
@@ -152,6 +179,23 @@ impl Drop for Probe {
     }
 }
 
+#[cfg(windows)]
+fn look(pids: &[u32], s: &mut Seen, secs: f64, began: Instant) -> Moment {
+    let mut m = Moment { t: began.elapsed().as_secs_f64(), ..Default::default() };
+    let first = s.ticks.is_empty();
+    let all = chuck_win::running::all();
+    for p in pids {
+        let Some((ns, memory, holds)) = chuck_win::running::taken(*p) else { continue };
+        let had = s.ticks.insert(*p, ns);
+        if !first { m.cpu += ns.saturating_sub(had.unwrap_or(0)) as f64 / 1e9 / secs * 100.0 }
+        m.memory += memory as f64 / 1_048_576.0;
+        m.threads += all.iter().find(|a| a.pid == *p).map_or(0, |a| a.threads);
+        m.files += holds;
+    }
+    m
+}
+
+#[cfg(unix)]
 fn look(pids: &[u32], s: &mut Seen, secs: f64, began: Instant) -> Moment {
     // SAFETY: asks for two constants.
     let (tick, page) = unsafe { (libc::sysconf(libc::_SC_CLK_TCK).max(1) as f64, libc::sysconf(libc::_SC_PAGESIZE).max(1) as f64) };

@@ -313,7 +313,10 @@ impl Reading {
         if args.iter().any(|a| a.starts_with("-exec") || a.starts_with("-ok") || a.starts_with("-fprint") || a == "-fls") {
             return;
         }
-        let Ok(o) = std::process::Command::new("find").args(args).current_dir(&self.cwd).stderr(std::process::Stdio::null()).output() else { return };
+        let Ok(o) = std::process::Command::new(of_the_shell("find")).args(args).current_dir(&self.cwd).stderr(std::process::Stdio::null()).output() else { return };
+        #[cfg(windows)]
+        use chuck_win::ffi::OsStrExt;
+        #[cfg(unix)]
         use std::os::unix::ffi::OsStrExt;
         let found: Vec<PathBuf> = o.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| self.cwd.join(std::ffi::OsStr::from_bytes(p)).components().collect()).collect();
         // a folder goes when all in it does: those are taken whole (what is in a folder comes after it)
@@ -356,6 +359,9 @@ impl Reading {
         };
         let git = |args: &[String]| std::process::Command::new("git").args(["-c", "core.fsmonitor=false", "-C"]).arg(&at).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
+        #[cfg(windows)]
+        use chuck_win::ffi::OsStrExt;
+        #[cfg(unix)]
         use std::os::unix::ffi::OsStrExt;
         let named_from = if verb == "clean" { at.clone() } else {
             let Some(top) = git(&["rev-parse".into(), "--show-toplevel".into()]) else { return };
@@ -395,7 +401,7 @@ mod tests {
             std::fs::write(d.join(f), f).unwrap();
         }
         assert!(std::process::Command::new("tar").arg("-C").arg(d.join("new")).arg("-cf").arg(d.join("new.tar")).arg(".").status().unwrap().success());
-        std::os::unix::fs::symlink("a.txt", d.join("link")).unwrap();
+        chuck_win::names::symlink("a.txt", d.join("link")).unwrap();
         std::fs::write(d.join("fix.patch"), "--- a/b/a.txt\t2026-01-01\n+++ b/b/a.txt\t2026-01-01\n@@ -1 +1 @@\n-b/a.txt\n+x\n--- /dev/null\n+++ b/b/new one\n@@ -0,0 +1 @@\n+x\n").unwrap();
         let d = d.real().unwrap();
         let of = |cmd: &str| { let mut v: Vec<String> = takes(cmd, &d).into_iter().map(|(p, h)| format!("{}{}", if h == How::Gone { "-" } else { "~" }, p.strip_prefix(&d).unwrap_or(&p).display())).collect(); v.sort(); v.join(" ") };
@@ -439,4 +445,13 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
+}
+
+/// A program of the shell's own. (Windows has another `find`, which looks for words.)
+fn of_the_shell(name: &str) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(git) = Path::new(chuck_win::shell()).parent().and_then(Path::parent) {
+        return git.join("usr").join("bin").join(format!("{name}.exe"));
+    }
+    name.into()
 }

@@ -292,6 +292,9 @@ fn index() -> (String, Arc<Mutex<Vec<String>>>) {
 
 /// (`npm`, `pip` and `cargo` that only say that they ran)
 fn tools(w: &Path) {
+    #[cfg(windows)]
+    use chuck_win::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(w.join("bin")).unwrap();
     for n in ["npm", "pip", "cargo", "npx"] {

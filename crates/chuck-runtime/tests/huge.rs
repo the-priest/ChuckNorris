@@ -203,8 +203,13 @@ fn written(name: &str, files: Vec<(String, String)>, most: usize, how: usize, br
     let rt = Runtime::new(Arc::new(OpenAi::new(&base, "k", Duration::from_secs(20))), cfg, Events(Some(tx)));
     // (its own work, not the clock's: others may be busy on the same computer)
     let own = || {
+        #[cfg(windows)]
+        return chuck_win::worked();
+        #[cfg(unix)]
         let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        #[cfg(unix)]
         unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+        #[cfg(unix)]
         Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
     };
     let t0 = own();

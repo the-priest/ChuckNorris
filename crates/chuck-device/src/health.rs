@@ -406,6 +406,7 @@ mod tests {
         r.findings.iter().find(|f| f.title.contains(title)).map(|f| f.level)
     }
 
+    #[cfg(unix)]
     /// Whoever stops the check stops what it waits for as well (`timeout` would go into a group of its own).
     #[test]
     fn nothing_of_it_goes_on_alone() {
