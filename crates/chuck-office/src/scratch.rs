@@ -160,6 +160,9 @@ mod tests {
         for (n, old) in [("chuck-of-4194999-aa", true), ("chuck-of-4194999-bb", false), ("chuck-of-1-cc", true), ("chuck-other", true)] {
             std::fs::create_dir(all.join(n)).unwrap();
             if old {
+                #[cfg(windows)]
+                chuck_win::fs::set_mtime(&all.join(n), long_ago).unwrap();
+                #[cfg(unix)]
                 std::fs::File::open(all.join(n)).unwrap().set_modified(long_ago).unwrap();
             }
         }

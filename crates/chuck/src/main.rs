@@ -310,7 +310,7 @@ fn cmd_later(kind: &str, args: &[String]) -> i32 {
     let mut folder = String::new();
     if let Some(i) = args.iter().position(|a| a == "-C" || a == "--dir").filter(|_| kind == "job") {
         let dir = args.get(i + 1).cloned().unwrap_or_else(|| fail("-C needs a folder"));
-        folder = std::fs::canonicalize(&dir).unwrap_or_else(|e| fail(&format!("{dir}: {e}"))).display().to_string();
+        folder = chuck_win::names::real(&dir).unwrap_or_else(|e| fail(&format!("{dir}: {e}"))).display().to_string();
         args.drain(i..=i + 1);
     } else if kind == "job" {
         folder = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();

@@ -321,7 +321,7 @@ pub struct Found {
 
 /// The `k` best matches for `query` in `root`.
 pub fn find(root: &Path, query: &str, k: usize) -> Vec<Found> {
-    let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let key = chuck_win::names::real(root).unwrap_or_else(|_| root.to_path_buf());
     let mut all = indexes().lock().unwrap_or_else(|e| e.into_inner());
     // a few folders at most: an index per folder ever opened would only grow
     if all.len() > 8 && !all.contains_key(&key) {

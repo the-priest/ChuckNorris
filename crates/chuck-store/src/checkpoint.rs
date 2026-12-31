@@ -636,7 +636,7 @@ impl Shadow {
                     } else {
                         todo.push((n.clone(), dear || left));
                     }
-                    w.all.push((n, m.permissions().mode() & 0o7777, Kind::Folder));
+                    w.all.push((n, if cfg!(windows) { 0o755 } else { m.permissions().mode() & 0o7777 }, Kind::Folder));
                 } else if m.is_file() || m.is_symlink() {
                     let left = ignored.contains(&n) || dear;
                     if left && (m.len() > SMALL_FILE || passing(&n)) {
@@ -1359,7 +1359,7 @@ impl Shadow {
                     break;
                 }
                 self.open(parent(a), &mut opened);
-                if std::fs::remove_dir(self.work.join(path_of(a))).is_err() {
+                if chuck_win::names::rmdir(&self.work.join(path_of(a))).is_err() {
                     break;
                 }
             }
@@ -1373,7 +1373,7 @@ impl Shadow {
             let (n, p) = (&c.path, self.work.join(path_of(&c.path)));
             // (more than once: somebody may be making and deleting folders here at this moment)
             let mut put = || self.way(n, before, &mut opened, &mut trouble).and_then(|()| {
-                if p.symlink_metadata().is_ok_and(|m| m.is_dir()) && std::fs::remove_dir(&p).is_err() {
+                if p.symlink_metadata().is_ok_and(|m| m.is_dir()) && chuck_win::names::rmdir(&p).is_err() {
                     self.aside(before, n, &mut trouble);
                 }
                 place(&out.join(path_of(n)), &p)
@@ -1681,7 +1681,7 @@ fn join(from: &Path, to: &Path) -> std::io::Result<()> {
         for e in std::fs::read_dir(from)?.flatten() {
             join(&e.path(), &to.join(e.file_name()))?;
         }
-        let _ = std::fs::remove_dir(from);
+        let _ = chuck_win::names::rmdir(from);
     }
     Ok(())
 }

@@ -24,9 +24,15 @@ pub fn safe(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     if rel.is_empty() {
         return Err(FsError::Refused("no filename given".into()));
     }
+    // (Windows' own way to write a path is fine there, and so is that of its bash)
+    let as_here = cfg!(windows).then(|| chuck_win::names::from_the_shell(rel)).filter(|p| p.is_absolute());
+    let absolute = as_here.is_some() || rel.starts_with('/');
+    let as_here = as_here.map(|p| p.to_string_lossy().into_owned());
+    let turned = cfg!(windows).then(|| rel.replace('\\', "/"));
+    let rel = as_here.as_deref().or(turned.as_deref()).unwrap_or(rel);
     let base = root.real().map_err(|e| FsError::Failed(format!("no such folder {}: {e}", root.display())))?;
     let rel_owned: String;
-    let rel = if rel.starts_with('/') || rel.starts_with('~') {
+    let rel = if absolute || rel.starts_with('~') {
         let home = std::env::var("HOME").unwrap_or_default();
         let abs = if let Some(r) = rel.strip_prefix('~') { format!("{home}{r}") } else { rel.to_string() };
         let abs = PathBuf::from(abs);

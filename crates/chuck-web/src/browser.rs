@@ -175,7 +175,7 @@ pub fn pick(pref: &str, purpose: Purpose) -> Result<Engine, String> {
 
 /// "Brave", "Chromium", "Chrome"… from the executable.
 pub fn engine_name(exe: &Path) -> String {
-    let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let real = chuck_win::names::real(exe).unwrap_or_else(|_| exe.to_path_buf());
     let s = format!("{} {}", exe.display(), real.display()).to_ascii_lowercase();
     for (k, v) in [("brave", "Brave"), ("chromium", "Chromium"), ("edge", "Edge"), ("vivaldi", "Vivaldi"),
                    ("chrome", "Chrome")] {
@@ -403,9 +403,9 @@ pub struct Files {
 impl Files {
     pub(crate) fn allowed(&self, p: &Path) -> bool {
         let Some(root) = &self.root else { return true };
-        let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
-        real.starts_with(&root) && !self.hidden.iter().any(|h| real.starts_with(h))
+        let real = chuck_win::names::real(p).unwrap_or_else(|_| p.to_path_buf());
+        let root = chuck_win::names::real(root).unwrap_or_else(|_| root.clone());
+        real.starts_with(&root) && !self.hidden.iter().any(|h| real.starts_with(h) || chuck_win::names::real(h).is_ok_and(|h| real.starts_with(h)))
     }
 }
 

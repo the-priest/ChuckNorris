@@ -102,16 +102,21 @@ fn the_manager_lists_resolves_and_reports() {
 
 /// Fake servers (not zombies) whose parent is this test process.
 pub fn fake_servers_of_mine() -> usize {
-    let me = std::process::id().to_string();
-    std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
-        let p = e.path();
-        let cmd = std::fs::read(p.join("cmdline")).unwrap_or_default();
-        let stat = std::fs::read_to_string(p.join("stat")).unwrap_or_default();
-        let rest = stat.rsplit(')').next().unwrap_or("");
-        let mut f = rest.split_whitespace();
-        let (state, ppid) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
-        String::from_utf8_lossy(&cmd).contains("mgr-test") && ppid == me && state != "Z"
-    }).count()
+    #[cfg(windows)]
+    return chuck_win::running::children(std::process::id()).into_iter().filter(|p| chuck_win::running::cmdline(*p).is_some_and(|c| c.contains("mgr-test"))).count();
+    #[cfg(unix)]
+    {
+        let me = std::process::id().to_string();
+        std::fs::read_dir("/proc").unwrap().flatten().filter(|e| {
+            let p = e.path();
+            let cmd = std::fs::read(p.join("cmdline")).unwrap_or_default();
+            let stat = std::fs::read_to_string(p.join("stat")).unwrap_or_default();
+            let rest = stat.rsplit(')').next().unwrap_or("");
+            let mut f = rest.split_whitespace();
+            let (state, ppid) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+            String::from_utf8_lossy(&cmd).contains("mgr-test") && ppid == me && state != "Z"
+        }).count()
+    }
 }
 
 /// (in a JSON a `\\` would be the beginning of something else)

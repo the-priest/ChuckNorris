@@ -342,7 +342,7 @@ mod tests {
         let root = root.real().unwrap();
         let sh = chuck_win::names::for_the_shell;
         for ok in [format!("cd '{}' && ls src", root.display()), format!("ls {}/src", sh(&root)), format!("ls \"{}\\src\"", root.display()), "ls 'src\\a'".into(), "'C:\\Program Files\\nodejs\\node.exe' a.js".into(),
-                   "cat /etc/hosts > /dev/null".into(), format!("ls {}", sh(&std::env::temp_dir())), "sed 's/a/b/' src/x".into(), "echo a:b".into(), "grep -r 'c:' src".into()] {
+                   "cat /etc/hosts > /dev/null".into(), format!("ls {}", sh(&std::env::temp_dir())), "sed 's/a/b/' src/x".into(), "echo a:b".into(), "grep -r 'c:x' src".into()] {
             assert!(outside_paths(&ok, &root).is_empty(), "{ok}: {:?}", outside_paths(&ok, &root));
         }
         let docs = h.join("Documents");
@@ -352,7 +352,7 @@ mod tests {
             let is: Vec<String> = outside_paths(&cmd, &root).iter().map(|p| chuck_win::names::slashed(p).to_lowercase()).collect();
             assert_eq!(is, [chuck_win::names::slashed(to).to_lowercase()], "{cmd}");
         }
-        for cmd in ["rm -rf '..\\other'", "rm -rf ../other", "cd .. && ls", "rm -rf /d/data", "rm -rf 'D:\\data'", "ls C:/", "ls /c", "cat 'C:\\Users\\Somebody\\x'"] {
+        for cmd in ["rm -rf '..\\other'", "rm -rf ../other", "cd .. && ls", "rm -rf /d/data", "rm -rf 'D:\\data'", "ls C:/", "ls /c", "rm -rf c:", "cat 'C:\\Users\\Somebody\\x'"] {
             assert_eq!(outside_paths(cmd, &root).len(), 1, "{cmd}: {:?}", outside_paths(cmd, &root));
         }
         let _ = std::fs::remove_dir_all(root.parent().unwrap());

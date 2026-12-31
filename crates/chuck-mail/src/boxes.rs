@@ -336,7 +336,7 @@ fn list(path: &Path, folder: usize, clock: &Clock, out: &mut Vec<Entry>) {
     files.sort_by_cached_key(|p| std::cmp::Reverse(p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split(['.', '_', ':']).next()?.parse::<u64>().ok()).unwrap_or(0)));
     for p in files {
         // (`:2,ST`: seen, thrown away)
-        if p.file_name().and_then(|n| n.to_str()).and_then(|n| n.rsplit_once(":2,")).is_some_and(|(_, f)| f.contains('T')) { continue }
+        if p.file_name().and_then(|n| n.to_str()).and_then(|n| n.rsplit_once(":2,").or_else(|| n.rsplit_once(";2,"))).is_some_and(|(_, f)| f.contains('T')) { continue }
         if clock.up() { return }
         let Ok(f) = File::open(&p) else { continue };
         let b = read_at(&f, 0, HEAD);
@@ -558,7 +558,7 @@ mod tests {
         std::fs::write(&f, format!("From - x\r\nX-Mozilla-Status: 0009\r\n{}\r\n", mail("Gone <g@g.de>", "deleted", 0, "6@g", "", "x"))).unwrap();
         // and a folder of files
         std::fs::create_dir_all(h.join("Maildir/cur")).unwrap();
-        std::fs::write(h.join("Maildir/cur/1797000000.1.host:2,S"), mail("Mia <m@w.de>", "Hi", 5, "7@w", "", "long time no see")).unwrap();
+        std::fs::write(h.join(if cfg!(windows) { "Maildir/cur/1797000000.1.host;2,S" } else { "Maildir/cur/1797000000.1.host:2,S" }), mail("Mia <m@w.de>", "Hi", 5, "7@w", "", "long time no see")).unwrap();
 
         let p = Post::open(&h, LOOK);
         let subjects = |v: &[Hit]| v.iter().map(|x| p.all[x.at].head.subject.clone()).collect::<Vec<_>>().join("|");

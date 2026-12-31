@@ -239,7 +239,7 @@ mod tests {
         let cmd = t.trim_start_matches("```bash\n").trim_end_matches("```");
         let o = std::process::Command::new(crate::run::shell()).arg("-c").arg(cmd).current_dir(&d).output().unwrap();
         let _ = std::fs::remove_dir_all(&d);
-        assert_eq!(String::from_utf8_lossy(&o.stdout), "(2 rows changed)\na  b\n-  ---\n1  x;y\n2\n(2 rows)\n", "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n"), "(2 rows changed)\na  b\n-  ---\n1  x;y\n2\n(2 rows)\n", "{}", String::from_utf8_lossy(&o.stderr));
         assert_eq!(about(cmd).unwrap().1, "create table t(a, b)");
         assert!(shown(cmd).starts_with("sqlite3 'it'\\''s.db' <<'SQL'\ncreate table t(a, b);"), "{}", shown(cmd));
         let c = turned("```sql mysql://root:geheim@h/shop\nselect 1\n```");

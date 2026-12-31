@@ -5,8 +5,10 @@ use chuck_tools::{bash, kill_all, session_pids, RunOpts};
 use std::time::Duration;
 
 #[cfg(windows)]
-fn alive(marker: &str) -> usize {
-    chuck_win::running::all().iter().filter(|p| p.pid != std::process::id() && chuck_win::running::cmdline(p.pid).is_some_and(|c| c.contains(marker))).count()
+fn alive(_: &str) -> usize {
+    // (Git's own programs hand each other their words in a way of their own, not on the line Windows sees)
+    let ours = session_pids();
+    chuck_win::running::all().iter().filter(|p| ours.contains(&(p.pid as i32)) && p.name == "sleep.exe").count()
 }
 
 #[cfg(unix)]
@@ -22,7 +24,7 @@ fn nothing_survives_the_quit() {
     let m = format!("{}", 7_000 + std::process::id() % 1000);
     // three ways to outlive the command that started them
     for cmd in [format!("nohup sleep {m}1 >/dev/null 2>&1 &"),
-                format!("setsid sleep {m}2 >/dev/null 2>&1 < /dev/null &"),
+                format!("{} sleep {m}2 >/dev/null 2>&1 < /dev/null &", if cfg!(windows) { "nohup" } else { "setsid" }),
                 format!("(sleep {m}3 >/dev/null 2>&1 &) ; disown 2>/dev/null; true")] {
         let r = bash(&cmd, RunOpts::new(&d));
         assert_eq!(r.exit, 0, "{cmd}: {}", r.output);

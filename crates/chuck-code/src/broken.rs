@@ -111,7 +111,7 @@ fn asked(argv: &[&str], text: &str) -> Option<(bool, String)> {
             }
         };
         let (o, e) = (o.join().unwrap_or_default(), e.join().unwrap_or_default());
-        (status, format!("{}\n{}", String::from_utf8_lossy(&e), String::from_utf8_lossy(&o)))
+        (status, format!("{}\n{}", String::from_utf8_lossy(&e), String::from_utf8_lossy(&o)).replace("\r\n", "\n"))
     });
     status.map(|ok| (ok, said))
 }

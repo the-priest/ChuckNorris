@@ -236,7 +236,7 @@ pub fn browse(ctx: &Ctx, id: AgentId, root: &Path, gate: &Mutex<DoneGate>, call:
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         o.files = Files { root: Some(root.to_path_buf()),
                           hidden: chuck_sandbox::jail::HIDE_DIRS.iter().chain(chuck_sandbox::jail::HIDE_FILES)
-                              .map(|r| std::fs::canonicalize(home.join(r)).unwrap_or_else(|_| home.join(r))).collect() };
+                              .map(|r| chuck_win::names::real(home.join(r)).unwrap_or_else(|_| home.join(r))).collect() };
     }
     ctx.events.emit(Event::Running { id, tool: "browse".into(), cmd: if target.is_empty() || lines.is_empty() { told(&title) } else { format!("{target} ({})", gist(&lines)) } });
     k.note(id, "browsing");

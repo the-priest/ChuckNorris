@@ -67,7 +67,7 @@ pub(crate) fn save_as(from: &Path, name: &str, win: &gtk::Window, then: impl FnO
     dialog.save(Some(win), gio::Cancellable::NONE, move |to| {
         let Some(p) = to.ok().and_then(|f| f.path()) else { return };
         // (over itself it would be emptied)
-        let same = std::fs::canonicalize(&p).is_ok_and(|a| std::fs::canonicalize(&from).is_ok_and(|b| a == b));
+        let same = chuck_win::names::real(&p).is_ok_and(|a| chuck_win::names::real(&from).is_ok_and(|b| a == b));
         then(if same { Ok(p) } else { std::fs::copy(&from, &p).map(|_| p).map_err(|e| chuck_runtime::words::unnumbered(&e.to_string())) });
     });
 }

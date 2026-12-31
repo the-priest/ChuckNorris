@@ -13,6 +13,12 @@ impl Real for Path {
     }
 }
 
+/// The same as a function: the real place of something, as every program here has to write it, or two ways to write one place
+/// would be two places (and what is hidden under the one would be there under the other).
+pub fn real(p: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    p.as_ref().real()
+}
+
 fn plain(p: PathBuf) -> PathBuf {
     if !cfg!(windows) {
         return p;
@@ -77,6 +83,16 @@ pub fn unlink(p: &Path) -> std::io::Result<()> {
         }
     }
     std::fs::remove_file(p)
+}
+
+/// An empty folder goes. (One can be marked as not to be written in on Windows, which means nothing there but that it can't go.)
+pub fn rmdir(p: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if let Some(mut r) = p.symlink_metadata().ok().filter(|m| m.is_dir()).map(|m| m.permissions()).filter(|r| r.readonly()) {
+        r.set_readonly(false);
+        let _ = std::fs::set_permissions(p, r);
+    }
+    std::fs::remove_dir(p)
 }
 
 /// `from` takes the place of `to`, whatever file or link is there, in one step (on Windows a link to a folder goes first).

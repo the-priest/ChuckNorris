@@ -118,7 +118,7 @@ fn a_restricted_folder_is_served_with_nothing_beside_it() {
     let actions: Vec<String> = ["click #add", "type Buy milk", "press Enter", "size 800x600", "goto ../outside.js", "wait soon", "wait Todo", "wait 20"]
         .iter().map(|s| s.to_string()).collect();
     let r = browser::browse(".", &actions, &o).unwrap();
-    let real = std::fs::canonicalize(&site).unwrap();
+    let real = chuck_win::names::real(&site).unwrap();
     assert_eq!(r.url, format!("file://{}/index.html", real.display()));
     assert_eq!(r.final_url, r.url, "the server's address never shows");
     assert_eq!(r.title, "Todo");

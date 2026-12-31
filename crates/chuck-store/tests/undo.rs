@@ -47,7 +47,7 @@ fn look(at: &Path) -> Picture {
             let rel = p.strip_prefix(root).unwrap().to_path_buf();
             let mode = m.permissions().mode() & 0o7777;
             let git = e.file_name() == ".git";
-            all.insert(rel, if m.is_symlink() { Thing::Link(std::fs::read_link(&p).unwrap()) } else if m.is_dir() { Thing::Folder(if git { 0 } else { mode }) }
+            all.insert(rel, if m.is_symlink() { Thing::Link(std::fs::read_link(&p).unwrap()) } else if m.is_dir() { Thing::Folder(if git || cfg!(windows) { 0 } else { mode }) }
                 else if m.is_file() { Thing::File(mode, std::fs::read(&p).unwrap()) } else { Thing::Other });
             if m.is_dir() && !git {
                 go(root, &p, all);
@@ -323,7 +323,7 @@ fn links_and_what_is_behind_them() {
         symlink(&l.outside, l.proj.join("src")).unwrap();
         std::fs::remove_file(l.proj.join("dangling")).unwrap();
         l.write("dangling", "a file");
-        std::fs::remove_file(l.proj.join("loop")).unwrap();
+        chuck_win::names::unlink(&l.proj.join("loop")).unwrap();
         std::fs::remove_file(l.proj.join("file-link")).unwrap();
         l.write("file-link", "a file");
     });

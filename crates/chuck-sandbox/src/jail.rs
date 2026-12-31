@@ -592,7 +592,7 @@ pub fn git_disarm(root: &Path, since: i64) -> Vec<String> {
         let hooks = g.join("hooks");
         if hooks.is_symlink() && changed_since(&hooks, since) {
             // hooks that live somewhere else now: that somewhere is in reach of the jail
-            if std::fs::remove_file(&hooks).is_ok() {
+            if chuck_win::names::unlink(&hooks).is_ok() {
                 out.push(format!("{rel}/hooks"));
             }
         } else if hooks.is_dir() && !hooks.is_symlink() {
@@ -609,7 +609,7 @@ pub fn git_disarm(root: &Path, since: i64) -> Vec<String> {
         }
         let cfg = g.join("config");
         if cfg.is_symlink() && changed_since(&cfg, since) {
-            if std::fs::remove_file(&cfg).is_ok() {
+            if chuck_win::names::unlink(&cfg).is_ok() {
                 out.push(format!("{rel}/config")); // a config that points elsewhere: gone
             }
         } else if cfg.is_file() && changed_since(&cfg, since) {

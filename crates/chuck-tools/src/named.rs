@@ -267,7 +267,7 @@ mod tests {
         assert!(m("zzz").is_empty());
         assert_eq!(m("").len(), 7, "files, not hidden ones: {:?}", m(""));
         assert!(m("")[..2].iter().all(|f| ["src/main.rs", "docs/Read me.md"].contains(&f.as_str())), "the newest first: {:?}", m(""));
-        let there = d.display().to_string();
+        let there = slashed(&d);
         assert_eq!(m(&format!("{there}/sr")), [format!("{there}/src/")]);
         assert_eq!(matching(&all, &d.join("src"), "../doc", 8), ["../docs/"]);
 

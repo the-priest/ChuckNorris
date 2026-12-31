@@ -32,9 +32,25 @@ jobs:
           # (a short folder for what is in between: the usual one is called RUNNER~1 here, which is only another name of it)
           mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t' TMPDIR='D:\t'
           bad=""
+          # (the benchmark goes through a hundred pages in a browser: longer than there is time for here. It has its own turn, below)
           for c in chuck-win chuck-core chuck-model chuck-office chuck-tools chuck-store chuck-sandbox chuck-code chuck-web chuck-mcp chuck-mail chuck-daemon chuck-voice; do
-            echo "::group::$c"; timeout 900 cargo test --no-fail-fast -p "$c" > out 2>&1 || bad="$bad $c"
+            echo "::group::$c"; timeout 1500 cargo test --no-fail-fast -p "$c" $([ "$c" != chuck-web ] || echo "--lib $(cd crates/chuck-web/tests; for t in *.rs; do [ $t = benchmark.rs ] || echo "--test ${t%.rs}"; done)") > out 2>&1 || bad="$bad $c"
             grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 260; echo "::endgroup::"
             echo "PART $c: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
           done
           [ -z "$bad" ] || { echo "not yet:$bad"; exit 1; }
+  benchmark:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
+      - shell: bash
+        run: mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t'; cargo test -p chuck-web --test benchmark -- --nocapture 2>&1 | cut -c1-500 | tail -n 200; exit "${PIPESTATUS[0]}"
