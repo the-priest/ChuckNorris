@@ -606,7 +606,7 @@ fn what_they_name_with_an_at_comes_along_with_their_words() {
     assert!(first.contains("line 1 of it") && first.contains(&format!("```read {}/long.log.txt:", other.display())), "how it goes on, with its whole path: {}", &first[first.len() - 900..]);
     assert!(first.len() < 30_000 && !first.contains("the later one") && !first.contains("@anna:"), "{}", first.len());
     assert!(h[1].contains("and @later.txt too") && h[1].contains("the later one"), "said meanwhile: {}", h[1]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    chuck_win::names::patiently(|| std::fs::remove_dir_all(&dir)).unwrap();
     std::fs::remove_dir_all(&other).unwrap();
 }
 

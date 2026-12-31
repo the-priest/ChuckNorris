@@ -130,7 +130,7 @@ pub fn told(cmd: &str) -> String {
 /// (a locked file's open copy goes by the file's own name)
 fn opened(s: &str) -> std::borrow::Cow<'_, str> {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"(?:/[^/\n]+)+/output/opened/").expect("a fixed pattern")).replace_all(s, "")
+    R.get_or_init(|| regex::Regex::new(if cfg!(windows) { r"(?:[A-Za-z]:|~)?(?:[/\\][^/\\\n]+)+[/\\]output[/\\]opened[/\\]" } else { r"(?:/[^/\n]+)+/output/opened/" }).expect("a fixed pattern")).replace_all(s, "")
 }
 
 /// What went wrong, without the system's number for it.

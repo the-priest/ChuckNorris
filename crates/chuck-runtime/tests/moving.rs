@@ -130,7 +130,7 @@ fn it_goes_to_another_computer_and_is_at_home_there() {
     let t = &get(&b.config.join("mcp.json"))["mcpServers"];
     assert_eq!((&t["files"]["disabled"], &t["files"]["trust"], &t["files"]["args"][2], &t["far"]["disabled"], &t["files"]["env"]["WHERE"]), (&json!(true), &Value::Null, &json!(w!("{home}/docs")), &json!(true), &json!("${HOME}/x")));
     let dev = &get(&b.config.join("devices.json"))[0];
-    assert_eq!((dev["trust"].as_str(), dev["link"]["ssh"]["options"].clone()), (Some("same"), json!([format!("IdentityFile={home}/.ssh/nas")])));
+    assert_eq!((dev["trust"].as_str(), dev["link"]["ssh"]["options"].clone()), (Some("same"), json!([w!("IdentityFile={home}/.ssh/nas")])));
     let r = chuck_daemon::Registry::load(&b.config.join("daemons.json"));
     let l: Vec<(&str, bool, &str)> = r.items.iter().map(|d| (d.name(), d.enabled(), d.folder())).collect();
     assert_eq!(l, [("water", true, ""), ("tidy", false, w!("{home}/Downloads").as_str())]);
