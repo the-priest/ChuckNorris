@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(of("git status", &tree), ["core.fsmonitor"]);
         let hook = repo("hook", "printf '#!/bin/sh\\n' > .git/hooks/post-index-change && chmod +x .git/hooks/post-index-change");
         assert_eq!(of("git status", &hook), ["hook post-index-change"]);
-        let sub = repo("sub", &format!("git -c protocol.file.allow=always submodule --quiet add {} in && git -C in config core.fsmonitor ./x.sh", plain.display()));
+        let sub = repo("sub", &format!("git -c protocol.file.allow=always submodule --quiet add {} in && git -C in config core.fsmonitor ./x.sh", chuck_win::names::slashed(&plain)));
         assert_eq!(of("git status", &sub), ["core.fsmonitor"]);
 
         // a yes is for that program in that folder

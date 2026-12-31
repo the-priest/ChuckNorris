@@ -91,7 +91,7 @@ fn looking_is_free_and_changing_asks() {
     assert_eq!(asked, ["mkdir ~/made && echo hi > ~/made/a.txt"], "only the change is asked");
     assert_eq!(std::fs::read_to_string(h.join("made/a.txt")).unwrap(), "hi\n");
     let seen = model.seen.lock().unwrap();
-    assert!(said(&seen[1]).contains("Linux") && said(&seen[1]).matches("milk").count() == 2, "{}", said(&seen[1]));
+    assert!(said(&seen[1]).contains(if cfg!(windows) { "MINGW" } else { "Linux" }) && said(&seen[1]).matches("milk").count() == 2, "{}", said(&seen[1]));
     assert!(said(&seen[2]).contains("nothing has looked at the result"), "{}", said(&seen[2]));
     assert!(matches!(&r.outcome, Outcome::Done { summary } if summary.contains("~/made")), "{:?}", r.outcome);
     let sys = seen[0].messages[0]["content"].as_str().unwrap();
@@ -162,6 +162,8 @@ fn a_public_key_is_for_everybody() {
     chuck_win::names::symlink(h.join(".ssh/id_ed25519"), h.join(".ssh/looks_like.pub")).unwrap();
     // (hidden, it would look as if there were none, and a new one would be made in its place)
     let ask = "```bash\ncat ~/.ssh/id_ed25519.pub\n```\n```read ~/.ssh/id_ed25519.pub```\n```bash\ntest -s ~/.ssh/id_ed25519.pub && echo ONE IS THERE\ngrep -rhs PRIVATE ~/.??*\n```";
+    // (that nothing a command does can see them is the sandbox's doing, and there is none on Windows yet)
+    let ask = &if cfg!(windows) { ask.replace("\ngrep -rhs PRIVATE ~/.??*", "") } else { ask.to_string() }[..];
     for access in [Access::Full, Access::Guarded, Access::Sandbox] {
         let model = Arc::new(Scripted::new().replies([ask, "Read."]));
         let (_, asked, _) = run(RuntimeConfig { access, ..cfg("public") }, &model, "what is my public key?", Some(vec![]));
@@ -382,7 +384,7 @@ fn helpers_look_into_things_at_the_same_time() {
                 return "```bash\ncat ~/Documents/list.txt\n```\n```bash\ntouch ~/helper-was-here\n```\n```read ~/.ssh/id_ed25519```".into();
             }
             let fb = said(req);
-            assert!(fb.contains("milk") && fb.contains("Read-only file system") && fb.contains("credentials") && !fb.contains("PRIVATE KEY"), "{fb}");
+            assert!(fb.contains("milk") && fb.contains(if cfg!(windows) { "NOT run: touch" } else { "Read-only file system" }) && fb.contains("credentials") && !fb.contains("PRIVATE KEY"), "{fb}");
             return format!("Report: {}", first.lines().next().unwrap());
         }
         if req.messages.len() == 2 { "```team\n- what is A?\n- what is B?\n- what is C?\n```".into() } else { "A, B and C.".into() }

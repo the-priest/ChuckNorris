@@ -58,7 +58,7 @@ fn worked_at(d: &Path) -> Places {
     std::fs::write(p.config.join("CHUCK.md"), "Always answer in German.\n").unwrap();
     std::fs::write(p.pasted.join("paste-1.png"), b"\x89PNG picture").unwrap();
     std::fs::write(p.pasted.join("paste-2.png"), b"\x89PNG not shown anywhere").unwrap();
-    let f = talk(&p, &w!("{home}/shop"), "18f4-2", json!([{"k": "user", "text": format!("look into {home}/shop")}, {"k": "pasted", "paths": [w!("{home}/.cache/chuck/pasted/paste-1.png")]},
+    let f = talk(&p, &w!("{home}/shop"), "18f4-2", json!([{"k": "user", "text": w!("look into {home}/shop")}, {"k": "pasted", "paths": [w!("{home}/.cache/chuck/pasted/paste-1.png")]},
         {"k": "card", "kind": "done", "class": "", "text": "", "opens": [w!("{home}/shop/index.html")]}]));
     std::fs::File::options().write(true).open(&f).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
     talk(&p, "", "18f5-1", json!([{"k": "user", "text": "hello"}]));

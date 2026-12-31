@@ -42,10 +42,15 @@ fn change(summary: &str) -> Option<(String, String)> {
     Some((path.trim().to_string(), count.to_string()))
 }
 
+/// What stands between the folders of a path. (On Windows either; elsewhere a `\` is a letter.)
+fn strokes(c: char) -> bool {
+    c == '/' || cfg!(windows) && c == '\\'
+}
+
 /// What is at work now: what it does, with what, and whether that is a command.
 /// ("Running report.docx" is what no person would say.)
 pub fn doing(tool: &str, what: &str) -> (&'static str, String, bool) {
-    let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
+    let last = |s: &str| s.rsplit(strokes).next().unwrap_or(s).to_string();
     match tool {
         "test" => ("Checking", told(what), true),
         "hear" => ("Listening to", last(what), false),
@@ -277,7 +282,7 @@ pub fn did(tool: &str, arg: &str, ok: bool, summary: &str) -> Did {
         // (what went wrong, not its name once more, nor what the AI could do about it)
         "read" if !ok => {
             let why = summary.strip_prefix("read failed: ").unwrap_or(summary);
-            let name = arg.rsplit('/').next().unwrap_or(arg);
+            let name = arg.rsplit(strokes).next().unwrap_or(arg);
             let why = why.strip_prefix(name).or_else(|| why.strip_prefix(arg)).and_then(|w| w.strip_prefix(": ")).unwrap_or(why);
             d("page", "Couldn't read", arg, why.split(". ```").next().unwrap_or(why))
         }
@@ -509,7 +514,7 @@ pub fn plain(s: &str) -> String {
 pub fn called(cmd: &str) -> String {
     let last = cmd.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or(cmd);
     let last = last.rsplit(" && ").next().unwrap_or(last);
-    let name = |w: &str| w.trim_matches(['"', '\'']).trim_end_matches('/').rsplit('/').next().unwrap_or(w).to_string();
+    let name = |w: &str| w.trim_matches(['"', '\'']).trim_end_matches(strokes).rsplit(strokes).next().unwrap_or(w).to_string();
     // (what starts another program, and what only sets something for it)
     let starter = |n: &str| matches!(n, "env" | "exec" | "sh" | "bash" | "node" | "deno" | "bun" | "java" | "wine" | "mono" | "dotnet" | "ruby" | "perl" | "lua" | "love" | "cargo" | "npm" | "npx" | "run" | "start" | "uv" | "gamemoderun" | "mangohud" | "prime-run")
         || n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').ends_with("python");

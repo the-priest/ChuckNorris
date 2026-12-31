@@ -219,7 +219,7 @@ pub fn stays(cmd: &str) -> String {
 
 /// (Git's bash has no `setsid`, and Windows has nothing it would be needed for)
 fn opener() -> String {
-    if cfg!(windows) { OPEN.replace("setsid ", "nohup ").replace("kill -- -$P", "taskkill //T //F //PID $(cat /proc/$P/winpid)") } else { OPEN.to_string() }
+    if cfg!(windows) { OPEN.replace("setsid ", "nohup ").replace("kill -- -$P", "kill -- -$(cat /proc/$P/pgid)") } else { OPEN.to_string() }
 }
 
 /// Starts one: its first lines are read for three seconds, then it is on its own.

@@ -3,6 +3,7 @@
 comes from the net), says a sentence into a file instead of a loudspeaker, and each engine is asked once more by itself."""
 import json, os, pathlib, struct, subprocess, sys, tempfile, time
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 chuck = os.path.abspath(sys.argv[1])
 home = pathlib.Path(tempfile.mkdtemp(prefix="chuck-speaks-")).resolve()
 os.environ.update(HOME=str(home), PYTHONUTF8="1")

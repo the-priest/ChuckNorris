@@ -81,7 +81,8 @@ fn one_written_for_another_program_works_here() {
     d.put("others/pdf/scripts/fill.py", "print(1)");
     d.put("others/pdf/.git/config", "x");
     fs::write(d.0.join("others/pdf/logo.png"), [0u8, 1, 2]).unwrap();
-    chuck_win::names::symlink("/etc/passwd", d.0.join("others/pdf/users.md")).unwrap();
+    d.put("elsewhere.txt", "not its own");
+    chuck_win::names::symlink(d.0.join("elsewhere.txt"), d.0.join("others/pdf/users.md")).unwrap();
     let s = shelf(&d);
     let k = s.get("pdf").unwrap();
     assert_eq!((k.about.as_str(), k.by.as_str(), k.license.as_str()), ("Works with PDF files: fills forms.", "someone", "MIT"));
