@@ -101,6 +101,12 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
+/// Is there a program of that name for a command here? (The shell of Git for Windows brings its own along.)
+pub fn has(program: &str) -> bool {
+    let own = cfg!(windows).then(|| Path::new(shell()).parent()?.parent().map(|g| g.join("usr").join("bin"))).flatten();
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).chain(own).any(|d| chuck_win::names::programs(&d, program).into_iter().any(|p| p.is_file()))
+}
+
 /// Is that bash (and not the plain one)?
 pub fn is_bash() -> bool {
     shell() == "bash" || shell().ends_with("bash.exe")

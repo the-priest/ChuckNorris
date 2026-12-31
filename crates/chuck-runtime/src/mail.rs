@@ -470,22 +470,37 @@ impl LeadRun<'_> {
         if low.is_empty() {
             return Err("no mail program is set up on this computer".into());
         }
+        // (Windows knows whose business a letter is; a link has no room for files, and a very long one isn't taken)
+        #[cfg(windows)]
+        {
+            let link = l.link();
+            if link.len() > 1900 {
+                return Err("the text is too long to be handed to the mail program here".into());
+            }
+            return if crate::apps::browse(&link) { Ok("their mail program".into()) } else { Err("the mail program couldn't be opened".into()) };
+        }
         // (a link has no room for files: they are named)
+        #[cfg(unix)]
         if installed("xdg-email").is_none() {
             return Err("xdg-email isn't installed".into());
         }
+        #[cfg(unix)]
         let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+        #[cfg(unix)]
         let mut cmd = format!("setsid -f xdg-email --utf8 {}", q(&l.link()));
-        if !l.files.is_empty() {
-            let dir = chuck_store::ledger::data_dir().join("drafts");
-            let mut args = String::new();
-            for (n, b) in &l.files { args.push_str(&format!(" --attach {}", q(&put(Some(&dir), n, b)?.to_string_lossy()))); }
-            cmd = format!("setsid -f xdg-email --utf8 --subject {} --body {}{}{args} {}", q(&l.subject), q(&l.text), l.cc.iter().map(|c| format!(" --cc {}", q(&address(c)))).collect::<String>(),
-                          l.to.iter().map(|t| q(&address(t))).collect::<Vec<_>>().join(" "));
+        #[cfg(unix)]
+        {
+            if !l.files.is_empty() {
+                let dir = chuck_store::ledger::data_dir().join("drafts");
+                let mut args = String::new();
+                for (n, b) in &l.files { args.push_str(&format!(" --attach {}", q(&put(Some(&dir), n, b)?.to_string_lossy()))); }
+                cmd = format!("setsid -f xdg-email --utf8 --subject {} --body {}{}{args} {}", q(&l.subject), q(&l.text), l.cc.iter().map(|c| format!(" --cc {}", q(&address(c)))).collect::<String>(),
+                              l.to.iter().map(|t| q(&address(t))).collect::<Vec<_>>().join(" "));
+            }
+            let (exit, said) = self.shell(&cmd);
+            if exit != 0 { return Err(clip(said.trim(), 300)); }
+            Ok(theirs.trim_end_matches(".desktop").rsplit('.').next().unwrap_or("their mail program").to_string())
         }
-        let (exit, said) = self.shell(&cmd);
-        if exit != 0 { return Err(clip(said.trim(), 300)); }
-        Ok(theirs.trim_end_matches(".desktop").rsplit('.').next().unwrap_or("their mail program").to_string())
     }
 
     fn shell(&self, cmd: &str) -> (i32, String) {

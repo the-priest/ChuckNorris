@@ -297,7 +297,7 @@ fn a_command(line: &str) -> bool {
     let word = line.trim_start_matches("$ ").trim_start_matches("# ").split_whitespace().find(|w| *w != "sudo" && !w.contains('=')).unwrap_or("");
     let named = !word.is_empty() && word.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-+/".contains(&c)) && !word.bytes().all(|c| c.is_ascii_digit());
     named && (matches!(word, "cd" | "echo" | "export" | "for" | "if" | "while") || word.starts_with("./")
-        || std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(word).is_file())))
+        || chuck_tools::run::has(word))
 }
 
 /// The words of a text without its blocks of code.

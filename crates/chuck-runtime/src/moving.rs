@@ -442,14 +442,23 @@ fn servers_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<(String, chuck_mcp::Spec
 /// Paths of the other computer, as they are on this one.
 struct Ways(Vec<(String, String)>);
 
+/// A whole path, of whichever system it is.
+fn whole(p: &str) -> bool {
+    p.starts_with('/') || p.as_bytes().get(1) == Some(&b':')
+}
+
 impl Ways {
     fn new(about: &Value, p: &Places) -> Ways {
-        let way = |k: &str, to: &Path| about[k].as_str().map(|f| (f.trim_end_matches('/').to_string(), to.display().to_string())).filter(|(f, t)| f.len() > 1 && f.starts_with('/') && f != t);
+        let way = |k: &str, to: &Path| about[k].as_str().map(|f| (f.trim_end_matches(['/', '\\']).to_string(), to.display().to_string())).filter(|(f, t)| f.len() > 1 && whole(f) && f != t);
         Ways([way("pasted", &p.pasted), way("home", &p.home)].into_iter().flatten().collect())
     }
 
     fn of(&self, path: &str) -> String {
-        self.0.iter().find_map(|(from, to)| path.strip_prefix(from.as_str()).filter(|r| r.is_empty() || r.starts_with('/')).map(|r| format!("{to}{r}"))).unwrap_or_else(|| path.to_string())
+        self.0.iter().find_map(|(from, to)| path.strip_prefix(from.as_str()).filter(|r| r.is_empty() || r.starts_with(['/', '\\'])).map(|r| {
+            // (written as it is here: Windows has other strokes)
+            let there = !from.starts_with('/');
+            format!("{to}{}", if cfg!(windows) { r.replace('/', "\\") } else if there { r.replace('\\', "/") } else { r.to_string() })
+        })).unwrap_or_else(|| path.to_string())
     }
 
     /// In a conversation: its folder, its pictures, what it made. What was said stays as it was said.

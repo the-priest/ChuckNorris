@@ -17,6 +17,11 @@ fn computer(d: &Path, user: &str) -> Places {
     p
 }
 
+/// A path as this system writes it.
+macro_rules! w {
+    ($($t:tt)*) => {{ let p = format!($($t)*); if cfg!(windows) { p.replace('/', "\\") } else { p } }};
+}
+
 fn tmp(n: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("chuck-moving-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -53,8 +58,8 @@ fn worked_at(d: &Path) -> Places {
     std::fs::write(p.config.join("CHUCK.md"), "Always answer in German.\n").unwrap();
     std::fs::write(p.pasted.join("paste-1.png"), b"\x89PNG picture").unwrap();
     std::fs::write(p.pasted.join("paste-2.png"), b"\x89PNG not shown anywhere").unwrap();
-    let f = talk(&p, &format!("{home}/shop"), "18f4-2", json!([{"k": "user", "text": format!("look into {home}/shop")}, {"k": "pasted", "paths": [format!("{home}/.cache/chuck/pasted/paste-1.png")]},
-        {"k": "card", "kind": "done", "class": "", "text": "", "opens": [format!("{home}/shop/index.html")]}]));
+    let f = talk(&p, &w!("{home}/shop"), "18f4-2", json!([{"k": "user", "text": format!("look into {home}/shop")}, {"k": "pasted", "paths": [w!("{home}/.cache/chuck/pasted/paste-1.png")]},
+        {"k": "card", "kind": "done", "class": "", "text": "", "opens": [w!("{home}/shop/index.html")]}]));
     std::fs::File::options().write(true).open(&f).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
     talk(&p, "", "18f5-1", json!([{"k": "user", "text": "hello"}]));
     std::fs::write(p.data.join("fleet-chats/broken.json"), "{").unwrap();
@@ -62,18 +67,18 @@ fn worked_at(d: &Path) -> Places {
     put(&p.data.join("chats/old1.json"), &json!({"workspace": home, "history": []}));
     let m = Memory::at(&p.data.join("memory/facts.jsonl"));
     m.remember("The user likes tea better than coffee", "fact", 1.0, "");
-    m.remember("Tests of the shop are run with make check", "fact", 1.0, &format!("{home}/shop"));
+    m.remember("Tests of the shop are run with make check", "fact", 1.0, &w!("{home}/shop"));
     std::fs::create_dir_all(p.config.join("skills/my-way")).unwrap();
     std::fs::write(p.config.join("skills/my-way/SKILL.md"), "---\nname: my-way\ndescription: How the user writes letters. Use for letters.\n---\nBegin with the date.\n").unwrap();
     std::fs::write(p.config.join("skills/my-way/letter.txt"), "Dear").unwrap();
     put(&p.config.join("mcp.json"), &json!({"mcpServers": {
-        "files": {"command": "npx", "args": ["-y", "server-files", format!("{home}/docs"), "--api-key", "SECRET3", "--token=SECRET4", "ghp_SECRET5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "env": {"HOW": "SECRET6", "WHERE": "${HOME}/x"}, "trust": true},
+        "files": {"command": "npx", "args": ["-y", "server-files", w!("{home}/docs"), "--api-key", "SECRET3", "--token=SECRET4", "ghp_SECRET5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "env": {"HOW": "SECRET6", "WHERE": "${HOME}/x"}, "trust": true},
         "far": {"url": "https://far.example/mcp?k=SECRET7", "headers": {"X-Pass": "SECRET8"}}}}));
     put(&p.config.join("mcp-logins.json"), &json!({"https://far.example/mcp": {"access": "SECRET9"}}));
     put(&p.config.join("devices.json"), &json!([{"name": "nas", "link": {"ssh": {"target": "me@nas", "options": [format!("IdentityFile={home}/.ssh/nas"), "ProxyCommand=touch /tmp/evil"]}}, "os": "linux", "trust": "full"}]));
     let mut r = chuck_daemon::Registry::load(&p.config.join("daemons.json"));
     r.add("water", json!({"every": 86400}), "water the plants", "", "remind", 0);
-    r.add("tidy", json!({"every": 86400}), "tidy my downloads", &format!("{home}/Downloads"), "job", 90_000);
+    r.add("tidy", json!({"every": 86400}), "tidy my downloads", &w!("{home}/Downloads"), "job", 90_000);
     r.add("sly", json!({"command": "systemctl --user restart pipewire"}), "say hi", "", "report", 0);
     p
 }
@@ -101,18 +106,18 @@ fn it_goes_to_another_computer_and_is_at_home_there() {
     let came = take(&b, &o).unwrap();
     let home = b.home.display().to_string();
     // conversations: found under their folder here, as old as they are, with their pictures; what was said stays as it was said
-    let key = &chuck_store::checkpoint::sha1_hex(format!("{home}/shop").as_bytes())[..16];
+    let key = &chuck_store::checkpoint::sha1_hex(w!("{home}/shop").as_bytes())[..16];
     let f = b.data.join(format!("fleet-chats/{key}.18f4-2.json"));
     let v = get(&f);
     assert_eq!((v["folder"].as_str().unwrap(), v["entries"][1]["paths"][0].as_str().unwrap(), v["entries"][2]["opens"][0].as_str().unwrap()),
-               (format!("{home}/shop").as_str(), format!("{home}/.cache/chuck/pasted/paste-1.png").as_str(), format!("{home}/shop/index.html").as_str()));
-    assert!(v["entries"][0]["text"].as_str().unwrap().contains("/anna/shop") && v.get("at_work").is_none());
+               (w!("{home}/shop").as_str(), w!("{home}/.cache/chuck/pasted/paste-1.png").as_str(), w!("{home}/shop/index.html").as_str()));
+    assert!(v["entries"][0]["text"].as_str().unwrap().contains(&w!("/anna/shop")) && v.get("at_work").is_none());
     assert_eq!(f.metadata().unwrap().modified().unwrap(), UNIX_EPOCH + Duration::from_secs(1_700_000_000));
     assert_eq!(std::fs::read(b.pasted.join("paste-1.png")).unwrap(), b"\x89PNG picture");
     assert_eq!((came.talks, get(&b.data.join("chats/old1.json"))["workspace"].as_str().unwrap()), (3, home.as_str()));
     // what it remembers, where it belongs
     let m = Memory::at(&b.data.join("memory/facts.jsonl"));
-    assert!(m.recall("how are the tests of the shop run", &format!("{home}/shop")).join(" ").contains("make check"));
+    assert!(m.recall("how are the tests of the shop run", &w!("{home}/shop")).join(" ").contains("make check"));
     assert_eq!((came.facts, std::fs::read_to_string(b.config.join("CHUCK.md")).unwrap().as_str()), (2, "Always answer in German.\n"));
     assert_eq!(std::fs::read_to_string(b.config.join("skills/my-way/letter.txt")).unwrap(), "Dear");
     // settings: how things look and work; not what was allowed over there, nor what is that computer's own
@@ -123,19 +128,19 @@ fn it_goes_to_another_computer_and_is_at_home_there() {
     }
     // what could do something by itself waits
     let t = &get(&b.config.join("mcp.json"))["mcpServers"];
-    assert_eq!((&t["files"]["disabled"], &t["files"]["trust"], &t["files"]["args"][2], &t["far"]["disabled"], &t["files"]["env"]["WHERE"]), (&json!(true), &Value::Null, &json!(format!("{home}/docs")), &json!(true), &json!("${HOME}/x")));
+    assert_eq!((&t["files"]["disabled"], &t["files"]["trust"], &t["files"]["args"][2], &t["far"]["disabled"], &t["files"]["env"]["WHERE"]), (&json!(true), &Value::Null, &json!(w!("{home}/docs")), &json!(true), &json!("${HOME}/x")));
     let dev = &get(&b.config.join("devices.json"))[0];
     assert_eq!((dev["trust"].as_str(), dev["link"]["ssh"]["options"].clone()), (Some("same"), json!([format!("IdentityFile={home}/.ssh/nas")])));
     let r = chuck_daemon::Registry::load(&b.config.join("daemons.json"));
     let l: Vec<(&str, bool, &str)> = r.items.iter().map(|d| (d.name(), d.enabled(), d.folder())).collect();
-    assert_eq!(l, [("water", true, ""), ("tidy", false, format!("{home}/Downloads").as_str())]);
+    assert_eq!(l, [("water", true, ""), ("tidy", false, w!("{home}/Downloads").as_str())]);
     let notes = came.notes.join("\n");
     for w in ["OpenRouter wants its key once more", "\"No limits\" isn't brought along", "tool servers are switched off", "scheduled jobs are paused", "devices let this computer in"] {
         assert!(notes.contains(w), "{w}: {notes}");
     }
     // a second time nothing is there twice, and one that went on over there is brought up to date
-    talk(&a, &format!("{}/shop", a.home.display()), "18f4-2", json!([v["entries"][0], {"k": "pasted", "paths": [format!("{}/.cache/chuck/pasted/paste-1.png", a.home.display())]},
-        {"k": "card", "kind": "done", "class": "", "text": "", "opens": [format!("{}/shop/index.html", a.home.display())]}, {"k": "user", "text": "and now?"}]));
+    talk(&a, &w!("{}/shop", a.home.display()), "18f4-2", json!([v["entries"][0], {"k": "pasted", "paths": [w!("{}/.cache/chuck/pasted/paste-1.png", a.home.display())]},
+        {"k": "card", "kind": "done", "class": "", "text": "", "opens": [w!("{}/shop/index.html", a.home.display())]}, {"k": "user", "text": "and now?"}]));
     let again = take(&b, &open(&pack(&a, None).unwrap().0, None).unwrap_or_else(|e| panic!("{e}"))).unwrap();
     assert_eq!((again.talks, again.facts, again.skills.len(), again.servers.len(), again.devices.len(), again.jobs.len() + again.reminders.len()), (1, 0, 0, 0, 0, 0), "{again:?}");
     assert_eq!(get(&f)["entries"].as_array().unwrap().len(), 4);
@@ -149,7 +154,7 @@ fn what_is_here_already_stays() {
     set(&b, json!({"provider": "groq", "providers": {"groq": {"key": "gsk_mine"}}, "access": "guarded", "look": "dark"}));
     std::fs::write(b.config.join("CHUCK.md"), "Be brief.").unwrap();
     put(&b.config.join("mcp.json"), &json!({"mcpServers": {"files": {"command": "mine"}}}));
-    let mine = talk(&b, &format!("{}/shop", b.home.display()), "18f4-2", json!([{"k": "user", "text": "something else"}]));
+    let mine = talk(&b, &w!("{}/shop", b.home.display()), "18f4-2", json!([{"k": "user", "text": "something else"}]));
     std::fs::create_dir_all(b.config.join("skills/my-way")).unwrap();
     std::fs::write(b.config.join("skills/my-way/SKILL.md"), "---\nname: my-way\ndescription: mine\n---\nmine").unwrap();
     // with the keys, closed with a password

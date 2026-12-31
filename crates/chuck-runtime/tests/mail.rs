@@ -70,6 +70,8 @@ fn run(h: &Path, replies: &[&str], answers: Option<&[&str]>) -> (Vec<String>, Ve
     (turns, watch.join().unwrap())
 }
 
+// (its mail program is a script, which Windows starts no program from)
+#[cfg_attr(windows, ignore)]
 #[test]
 fn a_mail_is_found_read_and_answered_with_a_draft() {
     let h = home();
