@@ -65,11 +65,18 @@ impl<'a> RunOpts<'a> {
     }
 }
 
-/// (Not made for Windows yet: such a program reads what is typed all the same, but sees no terminal.)
+/// (There the program that makes one stands before it, see `chuck_win::pty`: what goes in and out are plain pipes.)
 #[cfg(windows)]
-fn terminal(_: &mut Command) -> Option<std::fs::File> {
+fn terminal(c: &mut Command) -> Option<std::fs::File> {
+    for quiet in QUIET {
+        c.env_remove(quiet); // its questions are wanted here
+    }
+    c.env("TERM", "xterm-256color");
     None
 }
+
+/// What says to a program that nobody is there to answer.
+const QUIET: [&str; 5] = ["CI", "npm_config_yes", "PIP_NO_INPUT", "GIT_TERMINAL_PROMPT", "DEBIAN_FRONTEND"];
 
 /// Gives the command a terminal of its own for input and output. -> our side of it.
 #[cfg(unix)]
@@ -93,7 +100,7 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
         (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
     };
     c.stdin(Stdio::from(theirs.try_clone().ok()?)).stdout(Stdio::from(theirs.try_clone().ok()?)).stderr(Stdio::from(theirs));
-    for quiet in ["CI", "npm_config_yes", "PIP_NO_INPUT", "GIT_TERMINAL_PROMPT", "DEBIAN_FRONTEND"] {
+    for quiet in QUIET {
         c.env_remove(quiet); // its questions are wanted here
     }
     // (one with arrow keys and a screen to draw on; these are the keys that ```bg key``` presses)
@@ -204,6 +211,11 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     let (argv, script) = match argv.iter().rposition(|a| a == cmd).filter(|i| *i > 0 && argv[i - 1] == "-c") {
         Some(i) => (argv.iter().enumerate().map(|(k, a)| if k == i { UNSAID.to_string() } else { a.clone() }).collect(), Some(cmd)),
         None => (argv, None),
+    };
+    #[cfg(windows)]
+    let argv: Vec<String> = match chuck_win::pty::who().filter(|_| o.terminal) {
+        Some(me) => [me.display().to_string(), "win-terminal".into(), format!("{}x{}", crate::vt::COLS, crate::vt::ROWS)].into_iter().chain(argv).collect(),
+        None => argv,
     };
     let mut c = Command::new(&argv[0]);
     // (Windows takes no variable of more than 32767 letters: a longer command is read from a file)

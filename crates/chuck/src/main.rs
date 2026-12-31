@@ -520,10 +520,13 @@ fn the_window(about: &[String]) -> bool {
 }
 
 fn main() {
-    // (on Windows he is his own loudspeaker and microphone)
+    // (on Windows he is his own loudspeaker and microphone, and makes the terminal a program asks for)
     #[cfg(windows)]
-    if let Some(code) = chuck_win::audio::called(&std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()) {
-        std::process::exit(code);
+    {
+        let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        if let Some(code) = chuck_win::audio::called(&args).or_else(|| chuck_win::pty::called(&args)) {
+            std::process::exit(code);
+        }
     }
     thrifty();
     chuck_tools::path::complete();

@@ -123,6 +123,13 @@ jobs:
           grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 200
           echo "PART chuck: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
           exit $code
+      - name: A terminal of its own for a program that asks
+        if: always()
+        shell: bash
+        run: |
+          export TMP='D:\t' TEMP='D:\t' CHUCK_SELF="$(cygpath -w "$PWD/target/debug/chuck.exe")"
+          "$CHUCK_SELF" win-terminal 80x24 python -c "import sys; print('a terminal:', sys.stdin.isatty(), sys.stdout.isatty()); print('hello', input('Name? '))" <<< Ada | cat -v
+          cargo test -p chuck-runtime --test second_look a_program_that_asks -- --ignored --nocapture
   # whole jobs, from what is asked to what is there in the end: a quarter of them on each
   work:
     strategy:

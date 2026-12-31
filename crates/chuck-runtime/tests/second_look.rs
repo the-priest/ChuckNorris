@@ -28,8 +28,8 @@ fn run(dir: &Path, cfg: RuntimeConfig, replies: &[&str], ask: &str) -> (Vec<Stri
     (turns, r.outcome, rx.try_iter().collect())
 }
 
-// (on Windows no program has a terminal of its own yet)
-#[cfg(unix)]
+// (there chuck.exe makes the terminal: CHUCK_SELF says where it is, see windows.yml)
+#[cfg_attr(windows, ignore)]
 #[test]
 fn a_program_that_asks_is_answered_in_its_terminal() {
     let dir = tmp("tty");
