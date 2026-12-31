@@ -227,7 +227,8 @@ fn written(name: &str, files: Vec<(String, String)>, most: usize, how: usize, br
     assert!(bad.is_empty(), "{bad:?}\n{}", story());
     // (nor is a file that is written on and on a reason to write notes to itself)
     assert!(!far.log.iter().any(|l| l.contains("outgrown")), "{}", story());
-    assert!(took < Duration::from_secs(40), "{}", story());
+    // (what grows with the square of it takes many minutes; the rented Macs are half as quick as what this was measured on)
+    assert!(took < Duration::from_secs(if cfg!(target_os = "macos") { 100 } else { 40 }), "{}", story());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

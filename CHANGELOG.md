@@ -13,7 +13,22 @@
 - **A very long text no longer ends the window.** While something came in or opened, all of it was painted see-through, as one picture, also what was far outside the window: with a long message, a long answer or a whole old conversation that was one of tens of thousands of pixels, and on a graphics card without the room for it the program ended. Now only what is near the window is painted that way, which is quicker as well.
 - **He shows the browser he works in**, and films the screen when you ask for it.
 - **A command that comes to nothing no longer ends the chat in the terminal**, and Ctrl-C on something slow stops that, and not the chat.
+- **The Veteran speaks.** His voice asked a Mac for something only Linux has, and never began: another one read instead.
 - With a quick AI the voice begins to speak sooner at the end of a job.
+
+## 19.42.5
+
+- **No question about a folder with a long name.** After Chuck had read what others wrote, a tool that was given a web address and a file deep in your folders was taken for one that sends much away, and he asked first.
+- **A command that comes to nothing no longer ends the chat in the terminal.** `/model` while the AI's server is off, `/check` or `/devices` with a mistake in the name, `/skills` with one that isn't there: each said what was wrong, and Chuck was gone. Now it says so, and you type on.
+- **Ctrl-C on something slow stops that, and not the chat.** For three seconds after Return it was meant for the job; on a computer that took longer to begin, it ended Chuck instead.
+- With a quick AI the voice begins to speak sooner at the end of a job: what is to be said is made ready to its last word while the work is still being checked.
+- A button that came onto a page in the very moment Chuck stopped waiting for it is clicked, instead of "nothing here matches".
+- A browser that takes its time to answer on a busy computer gets it.
+
+## 19.42.4
+
+- **A very long text no longer ends the window.** While something came in or opened (a long answer on a busy computer, "Show all" on a long message, an old conversation), all of it was painted see-through, as one picture, also what was far outside the window: one of ten or even tens of thousands of pixels, and on a graphics card without the room for it the program ended. Now only what is near the window is painted that way, which is quicker as well.
+- A command that failed to delete a folder with a link in it is no longer listed as having deleted it, where Chuck's data lies on another disk.
 
 ## 19.42.3
 
