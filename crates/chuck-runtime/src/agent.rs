@@ -475,6 +475,8 @@ struct AgentSink<'a> {
     live_at: Option<std::time::Instant>,
     /// The reply has a ```write``` / ```append``` block in it (looked for in what's new only).
     fenced_write: bool,
+    /// It has begun to say that the job is done.
+    fenced_done: bool,
     /// The agent's tools: what isn't words for the user.
     tags: &'a [&'a str],
     /// How much of its words has been shown, and when.
@@ -793,16 +795,16 @@ impl Sink for AgentSink<'_> {
         }
         self.wrote += c.len();
         self.progress();
-        if !self.fenced_write {
-            let mut from = self.got.len().saturating_sub(c.len() + 24);
-            while !self.got.is_char_boundary(from) {
-                from -= 1;
-            }
-            let new = &self.got[from..];
-            self.fenced_write = new.contains("```write") || new.contains("```append");
+        // (only what is new is looked at: a long reply comes in a hundred thousand pieces)
+        let mut from = self.got.len().saturating_sub(c.len() + 24);
+        while !self.got.is_char_boundary(from) {
+            from -= 1;
         }
+        let new = &self.got[from..];
+        self.fenced_write |= new.contains("```write") || new.contains("```append");
+        self.fenced_done |= new.contains("```done");
         if self.fenced_write { self.live_file(false) } else { self.live_words() }
-        if self.got.contains("```done") {
+        if self.fenced_done {
             self.live_closing(false);
         }
     }
@@ -990,7 +992,7 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
         req.unstick = (circles > 0 || astray > 0) && req.reasoning.budget == 0;
         let mut sink = AgentSink { id, ctx, got: String::new(), checked: 0, stuck: None, mind, lost: None, heard,
                                    t0: std::time::Instant::now(), thought: 0, wrote: 0, shown: None, calls: Vec::new(),
-                                   live: None, live_at: None, fenced_write: false,
+                                   live: None, live_at: None, fenced_write: false, fenced_done: false,
                                    tags: if first { tags } else { &[] }, typed: 0, typed_at: None, closed_at: None,
                                    other: stand_in.is_none() && ctx.cfg.second.as_ref().is_some_and(|s| s.goes_on), given_up: None };
         if let Some(o) = out { o.set(true) }

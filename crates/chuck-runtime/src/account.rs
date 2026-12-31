@@ -14,8 +14,8 @@ use std::time::Duration;
 
 /// What to do when there is no one to ask.
 pub const NOT_CONNECTED: &str = "Chuck isn't connected to an AI yet. Run `chuck setup` (or open its window) \
-    and paste an API key: SiliconFlow (DeepSeek V4.1, very cheap: https://cloud.siliconflow.com/account/ak), Claude, OpenAI, \
-    Google, OpenRouter, DeepSeek…, or run a free model on this computer with Ollama (https://ollama.com)";
+    and paste an API key: OpenRouter (it has free models, no card needed: https://openrouter.ai/keys), SiliconFlow (DeepSeek V4.1, \
+    very cheap), Claude, OpenAI, Google, DeepSeek…, or run a free model on this computer with Ollama (https://ollama.com)";
 
 /// A service, ready to be asked.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +26,27 @@ pub struct Account {
     pub key: String,
     /// The environment variable the key came from, when it wasn't saved in Chuck.
     pub from_env: Option<&'static str>,
+    /// Left to Chuck, he takes a free model there (see [`connecting`]).
+    pub free: bool,
+}
+
+/// The services, the one that came first in older Chucks before the others: who has two keys and never chose stays where he is.
+fn as_ever() -> impl Iterator<Item = &'static Provider> {
+    provider("siliconflow").into_iter().chain(PROVIDERS.iter().filter(|p| p.id != "siliconflow"))
+}
+
+/// The first with a key of its own.
+pub fn with_key(s: &Settings) -> Option<&'static Provider> {
+    as_ever().find(|p| get(s, p.id, "key").is_some())
+}
+
+/// A key is about to be saved. For one who is new at OpenRouter, Chuck begins with a free model; who has been there before
+/// keeps what he has.
+pub fn connecting(s: &mut Settings, p: &Provider, key: &str) {
+    if p.id == "openrouter" && !key.trim().is_empty() && get(s, p.id, "key").is_none() && get(s, p.id, "model").is_none() {
+        put(s, p.id, "free", "yes");
+    }
+    put(s, p.id, "key", key);
 }
 
 /// Where a service's `field` (key, base, model, vision) is kept, for the
@@ -83,8 +104,7 @@ pub fn chosen(s: &Settings) -> Option<&'static Provider> {
     if let Some(p) = s.str("provider").and_then(provider) {
         return Some(p);
     }
-    PROVIDERS.iter().find(|p| get(s, p.id, "key").is_some())
-        .or_else(|| PROVIDERS.iter().find(|p| env_key(p).is_some()))
+    with_key(s).or_else(|| as_ever().find(|p| env_key(p).is_some()))
         .or_else(|| provider("ollama").filter(|_| ollama_here()))
 }
 
@@ -120,7 +140,7 @@ pub fn account_of(s: &Settings, p: &'static Provider) -> Result<Account, String>
     if !base.starts_with("https://") && !is_local(&base) && !is_lan(&base) {
         return Err(format!("{base} isn't https: your key and everything Chuck reads would travel in the open"));
     }
-    Ok(Account { provider: p, base, key, from_env })
+    Ok(Account { provider: p, base, key, from_env, free: get(s, p.id, "free").is_some() })
 }
 
 impl Account {
@@ -225,6 +245,13 @@ mod tests {
     #[test]
     fn a_saved_key_is_enough_and_an_open_line_is_refused() {
         // no `provider` chosen (every older settings.json): the saved key says who
+        assert_eq!(account(&with(&[("openrouter", "key", "sk-or-1"), ("siliconflow", "key", "sk-x")])).unwrap().provider.id, "siliconflow", "who never chose stays where he was");
+        // new at OpenRouter: free. One who was there already isn't moved to another model by a new key
+        let mut new = with(&[]);
+        connecting(&mut new, provider("openrouter").unwrap(), "sk-or-1");
+        let mut old = with(&[("openrouter", "key", "sk-or-1")]);
+        connecting(&mut old, provider("openrouter").unwrap(), "sk-or-2");
+        assert_eq!((account(&new).unwrap().free, account(&old).unwrap().free, account(&old).unwrap().key.as_str()), (true, false, "sk-or-2"));
         assert_eq!(account(&with(&[("siliconflow", "key", "sk-x")])).unwrap().provider.id, "siliconflow");
         assert_eq!(account(&with(&[("groq", "key", "gsk_x")])).unwrap().provider.id, "groq");
         let mut s = with(&[("custom", "base", "http://models.example.com/v1"), ("custom", "key", "k")]);

@@ -48,7 +48,7 @@ pub struct Second {
 
 /// Waiting doesn't help against these: the account's owner has to do something.
 pub(crate) fn hard(e: &ModelError) -> bool {
-    matches!(e, ModelError::NoCredit(_) | ModelError::Unauthorized | ModelError::Forbidden(_) | ModelError::Http { status: 404 | 410, .. })
+    matches!(e, ModelError::NoCredit(_) | ModelError::FreeUsedUp | ModelError::Unauthorized | ModelError::Forbidden(_) | ModelError::Http { status: 404 | 410, .. })
 }
 
 /// How long the first is left alone after the first time, and at most.
@@ -92,6 +92,7 @@ impl Second {
         a.hard = if hard { e.why() } else { String::new() };
         let who = format!("{} at {} goes on", ready.models.main.rsplit('/').next().unwrap_or_default(), self.name);
         Some(match e {
+            ModelError::FreeUsedUp => format!("Today's free requests at {} are used up: {who}", self.first),
             ModelError::NoCredit(_) => format!("The account at {} is out of credit: {who}. Top it up when you can", self.first),
             ModelError::Unauthorized => format!("{} no longer takes the key: {who}. A new key goes into Settings › AI", self.first),
             _ if hard => format!("{} doesn't let this account use its model: {who}", self.first),

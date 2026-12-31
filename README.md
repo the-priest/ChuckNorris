@@ -276,8 +276,8 @@ curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install
 </tr>
 </table>
 
-**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take
-[SiliconFlow](https://siliconflow.com) with **DeepSeek V4.1 Flash**: it's what Chuck is tuned for, and very cheap.
+**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take the
+first, [OpenRouter](https://openrouter.ai/keys): it has **free models, and wants no card**. When you want more than its free ones give, **DeepSeek V4.1 Flash** is what Chuck is tuned for, and very cheap.
 
 **3. Tell it what you need.** That's it.
 
@@ -429,13 +429,16 @@ All made on your own computer: **Chuck**, deep and steady, the one it starts wit
 
 ## What it costs
 
-**Chuck is free.** The AI service you choose costs a little: with DeepSeek V4.1 Flash about **$0.16 for a million tokens read** and $0.63 for a
+**Chuck is free, and you can begin with a free AI, too:** he starts with OpenRouter's best free model. Those answer about 50 requests a day (a job takes a few to a few dozen), and some of them learn from what they are sent, so keep private things for another one. If Chuck's free model is taken away, he takes another free one, never one that costs something.
+
+An AI you pay for costs a little: DeepSeek V4.1 Flash about **$0.16 for a million tokens read** and $0.63 for a
 million written, where a page of text is around 700. Chuck shows what each job cost, and stops at the limit you set.
 
 | Use | |
 |:--|:--|
+| **OpenRouter** | free models to begin with, no card; with credit, nearly every model there is |
 | **SiliconFlow**, DeepSeek V4.1 Flash | what Chuck is tuned for |
-| **Claude, GPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter** | paste a key, pick a model |
+| **Claude, GPT, Gemini, DeepSeek, Mistral, Grok, Groq** | paste a key, pick a model |
 | **[Ollama](https://ollama.com), LM Studio**, or anything that speaks OpenAI's format | on your own machine: free, and your work stays there |
 
 ## Where it runs

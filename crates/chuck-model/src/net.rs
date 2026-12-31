@@ -172,6 +172,7 @@ pub fn status_err(status: u16, body: &str) -> ModelError {
             ModelError::Unauthorized,
         // out of credit isn't "busy": waiting won't bring it back
         402 | 429 if status == 402 || broke(&low) => ModelError::NoCredit(msg),
+        429 if low.contains("free-models-per-day") => ModelError::FreeUsedUp,
         429 => ModelError::RateLimited,
         413 => ModelError::TooLong(msg),
         400 | 422 if too_long(&low) => ModelError::TooLong(msg),
@@ -409,6 +410,17 @@ pub fn parts(content: &Value) -> (String, Vec<(String, String)>) {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn what_is_given_away_is_used_up_for_today() {
+        let day = r#"{"error":{"message":"Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day","code":429}}"#;
+        let e = status_err(429, day);
+        assert!(e == ModelError::FreeUsedUp && !e.transient() && e.to_string().contains("tomorrow"), "{e:?}");
+        assert_eq!(told_midway(&serde_json::from_str(day).unwrap()), Some(ModelError::FreeUsedUp));
+        // too many in a minute, or one that is crowded: waiting helps
+        assert_eq!(status_err(429, &day.replace("per-day", "per-min")), ModelError::RateLimited);
+        assert_eq!(status_err(429, r#"{"error":{"message":"z-ai/glm-5.3:free is temporarily rate-limited upstream"}}"#), ModelError::RateLimited);
+    }
 
     #[test]
     fn a_redirect_that_comes_in_pieces_is_followed() {

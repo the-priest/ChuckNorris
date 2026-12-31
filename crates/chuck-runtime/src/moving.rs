@@ -142,7 +142,7 @@ fn connected(s: &Settings) -> Option<&'static chuck_model::Provider> {
     if !s.map.keys().any(|k| MIND[..5].contains(&k.as_str())) {
         return None;
     }
-    s.str("provider").and_then(chuck_model::provider).or_else(|| chuck_model::PROVIDERS.iter().find(|p| crate::account::get(s, p.id, "key").is_some()))
+    s.str("provider").and_then(chuck_model::provider).or_else(|| crate::account::with_key(s))
 }
 
 /// Without what lets somebody in. -> was there any
