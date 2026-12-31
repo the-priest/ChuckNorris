@@ -7,15 +7,16 @@
 
 <br>
 
-**An assistant that really uses your computer. For Linux, Windows and Mac, free and open source.**<br>
-Say it in your own words. Chuck looks, does the work, tries it out, and tells you plainly what it did.
+### Other assistants tell you what to do. Chuck does it.
+
+**The app is free. The AI it starts with is free, too.** For Linux, Windows and Mac, open source, no card, no ads.
 
 [![version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthe-priest%2FChuckNorris%2Fmain%2FCargo.toml&query=%24.workspace.package.version&label=version&color=B47B0F&style=for-the-badge&labelColor=161513)](https://github.com/the-priest/ChuckNorris/releases/latest)
 [![tests](https://img.shields.io/github/actions/workflow/status/the-priest/ChuckNorris/ci.yml?branch=main&label=tests&style=for-the-badge&labelColor=161513&color=B47B0F)](https://github.com/the-priest/ChuckNorris/actions/workflows/ci.yml)
 [![runs on](https://img.shields.io/badge/runs_on-Linux_%7C_Windows_%7C_Mac-B47B0F?style=for-the-badge&labelColor=161513)](#where-it-runs)
 [![licence](https://img.shields.io/badge/free-MIT-B47B0F?style=for-the-badge&labelColor=161513)](LICENSE)
 
-**[What it does](#what-it-does)** &nbsp;·&nbsp; **[Can I trust it?](#can-i-trust-it)** &nbsp;·&nbsp; **[Get it](#get-chuck)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Mac](#mac)** &nbsp;·&nbsp; **[How good is it?](#how-good-is-it)** &nbsp;·&nbsp; **[What it costs](#what-it-costs)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
+**[Get it](#get-chuck)** &nbsp;·&nbsp; **[Free AI](#free-app-free-ai)** &nbsp;·&nbsp; **[What it does](#what-it-does)** &nbsp;·&nbsp; **[Can I trust it?](#can-i-trust-it)** &nbsp;·&nbsp; **[Windows](#windows)** &nbsp;·&nbsp; **[Mac](#mac)** &nbsp;·&nbsp; **[How good is it?](#how-good-is-it)** &nbsp;·&nbsp; **[Guide](docs/GUIDE.md)**
 
 </div>
 
@@ -36,11 +37,70 @@ It starts with your to-do list.
 
 You type *"the sound is gone since yesterday"*. Chuck looks where the sound goes, finds it's a monitor that isn't plugged in any more, switches it to your speakers, makes that stick, plays a test tone, and tells you so in two sentences. If you can write a message to a friend, you can use it.
 
-| At a glance | |
+## Get Chuck
+
+**1. Paste one line.** It takes about a minute. Each system gets the Chuck that is made for it, and from then on it's in your apps.
+
+<table>
+<tr>
+<td width="110" align="center"><b>Linux</b></td>
+<td>In a terminal: look for <i>Terminal</i> or <i>Konsole</i> in your apps, or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
+```
+
+</td>
+</tr>
+<tr>
+<td align="center"><b>Windows</b><br><sub>10 and 11</sub></td>
+<td>In <i>Terminal</i> or <i>PowerShell</i> from the Start menu. <a href="#windows">What it does there</a>
+
+```powershell
+irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex
+```
+
+</td>
+</tr>
+<tr>
+<td align="center"><b>Mac</b><br><sub>macOS 11 and newer</sub></td>
+<td>In <i>Terminal</i>: press <kbd>⌘</kbd> <kbd>Space</kbd>, and type <i>Terminal</i>. <a href="#mac">What it does there</a>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh
+```
+
+</td>
+</tr>
+</table>
+
+**2. Give it the free AI.** Chuck opens with [OpenRouter](https://openrouter.ai/keys) chosen already: click *Make a key here*, sign up, paste the key, press *Connect*. No card.
+
+**3. Tell it what you need.** That's it.
+
+> [!TIP]
+> A good first try: click **check it** at the bottom left. Chuck looks your whole computer over, and uses no AI for it at all.
+
+## Free app. Free AI.
+
+Most assistants are free until they get useful. Chuck is open source, all of it, and it begins with an AI that costs nothing.
+
+| | |
+|:--|:--|
+| **The app: $0** | Every feature, every voice, every update. There is no paid version |
+| **The AI: $0** | **GLM-5.3**, given away by OpenRouter: about 50 requests a day, and a memory of a million tokens, more than a thousand pages at once |
+| **When you want more: about 5 cents** | for a million tokens read by **DeepSeek V4.1 Flash** on OpenRouter, 24 cents for a million written. A day of small jobs costs cents. Chuck shows what each job cost, and stops at the limit you set |
+| **Your own** | Claude, GPT, Gemini, Mistral, Grok, Groq, SiliconFlow or DeepSeek with your key, or a model on your own computer with [Ollama](https://ollama.com) or LM Studio: free for good, and nothing leaves the house |
+
+Good to know: a job takes a few to a few dozen requests, so the free AI is for the small things of a day. Some free models learn from what they are sent, so keep private things for another one. When a free model is taken away, Chuck takes the next free one, never a paid one by itself. <sub>Prices as of December 2026.</sub>
+
+## At a glance
+
+| | |
 |:--|:--|
 | **What it is** | A desktop app for Linux, Windows and Mac, and the command `chuck` for the terminal. Written in Rust, 25 MB, open in half a second |
 | **Who makes it** | An independent project by [the-priest](https://github.com/the-priest). No company behind it, nothing to sell, and no connection to Anthropic, DeepSeek or the man with the name |
-| **What thinks in it** | The AI you choose: a dozen services with your own key, or a model on your own machine |
+| **What thinks in it** | A free AI to begin with, then whichever you like: a dozen services with your own key, or a model on your own machine |
 | **What leaves your computer** | What a job needs goes to that AI, and to the pages and services the job uses. No account, no ads, no telemetry. Your voice is heard and made at home |
 | **How finished it is** | **Ready to take over the world.** Made to be worked with every day: more than 1,000 tests have to pass before a version goes out, and it keeps getting better. An AI can still be wrong, and that's what the snapshots, Undo and the questions are for |
 
@@ -239,50 +299,7 @@ curl -fsSLO https://raw.githubusercontent.com/the-priest/ChuckNorris/main/instal
 
 Or do without it: take the file for your computer from the [latest release](https://github.com/the-priest/ChuckNorris/releases/latest), compare it with `SHA256SUMS`, unpack it, and start the `chuck` inside. To be rid of it again, [delete a handful of files](docs/GUIDE.md#uninstalling).
 
-## Get Chuck
-
-**1. Paste one line.** Each system gets the Chuck that is made for it, and from then on Chuck is in your menu.
-
-<table>
-<tr>
-<td width="110" align="center"><b>Linux</b></td>
-<td>In a terminal: look for <i>Terminal</i> or <i>Konsole</i> in your apps, or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd>
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh && chucknorris
-```
-
-</td>
-</tr>
-<tr>
-<td align="center"><b>Windows</b><br><sub>10 and 11</sub></td>
-<td>In <i>Terminal</i> or <i>PowerShell</i> from the Start menu. <a href="#windows">What it does there</a>
-
-```powershell
-irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex
-```
-
-</td>
-</tr>
-<tr>
-<td align="center"><b>Mac</b><br><sub>macOS 11 and newer</sub></td>
-<td>In <i>Terminal</i>: press <kbd>⌘</kbd> <kbd>Space</kbd>, and type <i>Terminal</i>. <a href="#mac">What it does there</a>
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh
-```
-
-</td>
-</tr>
-</table>
-
-**2. Give it a brain.** The first screen lists the AI services, each with a link to the page where you get a key. Not sure which? Take the
-first, [OpenRouter](https://openrouter.ai/keys): it has **free models, and wants no card**. When you want more than its free ones give, **DeepSeek V4.1 Flash** is what Chuck is tuned for, and very cheap.
-
-**3. Tell it what you need.** That's it.
-
-> [!TIP]
-> A good first try: click **check it** at the bottom left. Chuck looks your computer over, uses no AI for it, and it costs nothing.
+## On Windows and Mac
 
 ### Windows
 
@@ -426,20 +443,6 @@ Whole jobs were done on Alpine, Arch, CentOS 7, Debian, Fedora, openSUSE, Rocky,
 ## Fourteen voices
 
 All made on your own computer: **Chuck**, deep and steady, the one it starts with; the **Veteran**, an old soldier; the **Ranger**, a low, dry Texan; eight American and three British ones. They pause where a person would, read a table as sentences, and leave out links and code. Texts in other languages get voices of their own. Pick one in **Settings › Voice**, and interrupt them whenever you like.
-
-## What it costs
-
-**Chuck is free, and you can begin with a free AI, too:** he starts with OpenRouter's best free model. Those answer about 50 requests a day (a job takes a few to a few dozen), and some of them learn from what they are sent, so keep private things for another one. If Chuck's free model is taken away, he takes another free one, never one that costs something.
-
-An AI you pay for costs a little: DeepSeek V4.1 Flash about **$0.16 for a million tokens read** and $0.63 for a
-million written, where a page of text is around 700. Chuck shows what each job cost, and stops at the limit you set.
-
-| Use | |
-|:--|:--|
-| **OpenRouter** | free models to begin with, no card; with credit, nearly every model there is |
-| **SiliconFlow**, DeepSeek V4.1 Flash | what Chuck is tuned for |
-| **Claude, GPT, Gemini, DeepSeek, Mistral, Grok, Groq** | paste a key, pick a model |
-| **[Ollama](https://ollama.com), LM Studio**, or anything that speaks OpenAI's format | on your own machine: free, and your work stays there |
 
 ## Where it runs
 

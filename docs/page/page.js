@@ -67,6 +67,24 @@
   // (the first plays when the page opens; where nothing should move, it is there already)
   if (!calm.matches && scrollY < 200) show(0);
 
+  // Whose computer it is: its line on the belt, and its card first in the eye.
+  const lines = {
+    linux: ["Open a terminal, paste this line, press Enter.", "Linux"],
+    windows: ["Open PowerShell from the Start menu, paste this line, press Enter.", "Windows"],
+    mac: ["Press ⌘ Space, type Terminal, paste this line, press Return.", "Mac"],
+  };
+  const choose = (os, mine) => {
+    document.querySelectorAll(".os button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.os === os));
+    document.querySelectorAll(".systems article").forEach((a) => a.classList.toggle("yours", a.dataset.is === os));
+    $("#cmd").textContent = document.querySelector(`#${os} .line code`).textContent;
+    $("#where").textContent = lines[os][0];
+    if (mine) $("[data-get]").textContent = `Get Chuck for ${lines[os][1]}`;
+  };
+  document.querySelectorAll(".os button").forEach((b) => b.addEventListener("click", () => choose(b.dataset.os, true)));
+  const on = `${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent}`;
+  const phone = /Android|iPhone|iPad|Mobile/i.test(on);
+  if (!phone) choose(/Win/.test(on) ? "windows" : /Mac/.test(on) ? "mac" : "linux", true);
+
   // The line to paste.
   document.querySelectorAll(".copy").forEach((b) => b.addEventListener("click", async () => {
     const code = b.parentElement.querySelector("code");

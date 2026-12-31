@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 19.43.0
 
 - **Chuck begins with a free AI.** The first service on the list is OpenRouter now: make a key there, no card needed, and he takes the best free model it has that day. When that one is taken away he takes another free one, never one that costs something, and when the day's free requests are used up (about 50) he says so instead of trying on and on. Whoever is connected already stays with what they have.
 - **A very long answer takes a third of the work.** With every little piece the AI wrote, Chuck looked through all of it from the beginning, and a single "é" in the text made him do another search in the slowest way there is.
