@@ -1,48 +1,137 @@
-# The one line of the README, pasted on each of the systems it is for, as somebody does who has never had Chuck: Linux gets the
-# Chuck for Linux, a Mac the one for Macs, and Windows one that lives in the Linux inside it.
+# The lines of the web page, pasted on each of the systems they are for, as somebody does who has never had Chuck: read off the page
+# as it stands on the net, run letter by letter, and the window has to be there afterwards. Every night as well: what is published
+# elsewhere can break without anybody touching this.
 name: install
 
 on:
   push:
-    branches: [main, 'claude/**']
-    paths: [install.sh, install.ps1, .github/workflows/install.yml]
+    branches: [main]
+    paths: [install.sh, install.ps1, docs/index.html, README.md, .github/workflows/install.yml]
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  CHUCK_VOICE: '0'
+  CHUCK_CAMOUFOX: '0'
+  # (which line of the page: the one on that system's card. It has to be the README's, too)
+  THE_LINE: |
+    import html, re, sys, time, urllib.request
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "chuck-install-test", "Cache-Control": "no-cache"}), timeout=30).read().decode()
+    wanted = get("https://raw.githubusercontent.com/the-priest/ChuckNorris/main/README.md")
+    for again in range(20):
+        page = get(f"https://the-priest.github.io/ChuckNorris/?{time.time()}")
+        line = html.unescape(re.search(r'<article id="%s".*?<code>(.*?)</code>' % sys.argv[1], page, re.S)[1])
+        if line in wanted: break
+        time.sleep(20)  # (a page that has just changed takes a while to be out)
+    else:
+        sys.exit(f"the page says {line!r}, and the README something else")
+    print(line)
+
 jobs:
   linux:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-22.04-arm]
+        os: [ubuntu-24.04, ubuntu-22.04, ubuntu-24.04-arm]
+    steps:
+      - run: sudo apt-get update -qq; sudo apt-get install -y -qq xvfb xdotool imagemagick > /dev/null
+      - name: The line for Linux, and the window it opens
+        run: |
+          line="$(python3 -c "$THE_LINE" linux)"; echo "$line"
+          export PATH="$HOME/.local/bin:$PATH" DISPLAY=:7; Xvfb :7 -screen 0 1280x860x24 & sleep 2
+          (sh -c "$line" > said 2>&1; echo "it ended" >> said) &
+          for i in $(seq 1 120); do sleep 2; w="$(xdotool search --onlyvisible --name Chuck 2> /dev/null | tail -n 1)"; [ -n "$w" ] && break; done
+          sleep 5; cat said; import -window root seen.png
+          [ -n "$w" ] || { echo "::error::no window came"; exit 1; }
+          echo "a window: $(xdotool getwindowname "$w"), $(identify -format '%k' seen.png) colours"; [ "$(identify -format '%k' seen.png)" -gt 150 ]
+          v="$(chuck version)"; echo "$v"; case "$v" in "chuck "[0-9]*) ;; *) exit 1 ;; esac
+          file "$(readlink -f "$HOME/.local/bin/chuck")" | tee what; ! grep -q Mach-O what
+          [ "$v" = "chuck $(curl -fsSL https://github.com/the-priest/ChuckNorris/releases/download/builds/latest | sed -n 's/^version //p')" ] || echo "::warning::$v is not the newest"
+
+  # others than Ubuntu, with next to nothing on them
+  distros:
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: 'debian:12', get: 'apt-get update -qq && apt-get install -y -qq curl ca-certificates python3 > /dev/null' }
+          - { image: 'fedora:latest', get: 'dnf -q -y install curl python3 > /dev/null' }
+          - { image: 'archlinux:latest', get: 'pacman -Syu --noconfirm --quiet curl python > /dev/null' }
+          - { image: 'opensuse/tumbleweed', get: 'zypper -q -n install curl python3 tar gzip > /dev/null' }
     steps:
       - name: The line for Linux
-        env:
-          CHUCK_VOICE: '0'
-          CHUCK_CAMOUFOX: '0'
+        shell: sh
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh
-          v="$("$HOME/.local/bin/chuck" version)"; echo "$v"
-          case "$v" in "chuck "[0-9]*) ;; *) exit 1 ;; esac
-          file "$(readlink -f "$HOME/.local/bin/chuck")" | tee what
-          ! grep -q Mach-O what
+          ${{ matrix.get }}
+          line="$(python3 -c "$THE_LINE" linux)"; line="${line% && chucknorris}"; echo "$line"
+          sh -c "$line" 2>&1 | tail -n 15
+          "$HOME/.local/bin/chuck" version
 
   mac:
-    runs-on: macos-15
-    timeout-minutes: 15
+    # (GitHub has few with Apple's processor, and may have none to spare)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
     steps:
-      - name: The same line, on a Mac
+      - name: The line for the Mac, and the app it brings
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | sh
+          line="$(python3 -c "$THE_LINE" mac)"; echo "$line"
+          sh -c "$line"
+          c=/Applications/Chuck.app/Contents/MacOS/chuck; file "$c"
+          file "$c" | grep -q "Mach-O 64-bit executable $(uname -m)"
           "$HOME/.local/bin/chuck" version
-          file "$HOME/.local/bin/chuck" | tee what; grep -q "Mach-O 64-bit executable arm64" what
           zsh -lc 'command -v chuck && chuck version'
-          "$HOME/.local/bin/chuck" doctor || true
+          for i in $(seq 1 30); do sleep 2; pgrep -fl Chuck.app && break; done
+          sleep 5; "$c" mac-windows | tee windows; grep -q "Chuck" windows
 
   windows:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - name: The line for Windows, in the PowerShell that every Windows has
+        shell: powershell
+        run: |
+          [IO.File]::WriteAllText("$PWD\the_line.py", $env:THE_LINE)
+          $line = "$(python the_line.py windows)"; $line
+          if ($LASTEXITCODE) { exit 1 }
+          Invoke-Expression $line
+      - name: Its window, the Start menu, and the command from both of Windows' shells
+        shell: powershell
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $v = "$(chuck version)"; "PowerShell: $v"
+          $c = "$(cmd /c 'chuck version')"; "cmd: $c"
+          if ($v -notmatch '^chuck \d' -or $c -notmatch '^chuck \d') { exit 1 }
+          $l = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk'))
+          "Start menu: $($l.TargetPath)"; if (-not (Test-Path $l.TargetPath)) { exit 1 }
+          foreach ($i in 1..30) { Start-Sleep 2; $w = @(chuck win-windows | Where-Object { $_ -match 'chuckw: Chuck' }); if ($w) { break } }
+          "the window it opened by itself: $w"; if (-not $w) { exit 1 }
+          Get-Process chuckw | Stop-Process -Force; Start-Sleep 2
+          Start-Process (Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk')
+          foreach ($i in 1..30) { Start-Sleep 2; $w = @(chuck win-windows | Where-Object { $_ -match 'chuckw: Chuck' }); if ($w) { break } }
+          "the one from the Start menu: $w"; if (-not $w) { exit 1 }
+          chuck doctor
+          exit 0
+
+  # who has the older one, in WSL: that line still works, too
+  wsl:
+    if: github.event_name != 'schedule'
     # (what Windows 11 is made of. GitHub's older one can't run WSL 2)
     runs-on: windows-2025
     timeout-minutes: 40
