@@ -8,7 +8,7 @@ irm https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-windows/in
 ```
 
 It lives on the branch `chuck-on-windows`, is built, tested, published and updated apart from the others, and no Linux and no Mac ever gets it.
-(The other way round as well: this one never takes theirs.) The well-worn way for Windows is still [Chuck in WSL](https://github.com/the-priest/ChuckNorris#windows).
+(The other way round as well: this one never takes theirs.)
 
 ## How far it is
 

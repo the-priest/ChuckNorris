@@ -8,4 +8,4 @@ irm https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-windows/in
 
 For Windows 10 (version 1809 or newer) and Windows 11, 64-bit. It asks for no administrator; "Chuck" is in the Start menu afterwards. To be rid of him: Settings, Apps, Chuck, Uninstall.
 
-This is a version of its own, on a [branch of its own](https://github.com/the-priest/ChuckNorris/tree/chuck-on-windows), with its own updates. The files here are for Windows and nothing else. Linux and the finished way for Windows (in WSL) are on the [front page](https://github.com/the-priest/ChuckNorris), the Mac has [its own](https://github.com/the-priest/ChuckNorris/releases/tag/mac).
+This is a version of its own, on a [branch of its own](https://github.com/the-priest/ChuckNorris/tree/chuck-on-windows), with its own updates. The files here are for Windows and nothing else. The one for Linux is on the [front page](https://github.com/the-priest/ChuckNorris), the Mac has [its own](https://github.com/the-priest/ChuckNorris/releases/tag/mac).

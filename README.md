@@ -43,7 +43,7 @@ irm https://raw.githubusercontent.com/the-priest/ChuckNorris/chuck-on-windows/in
 It checks that what came is what was published, and puts **Chuck** into your Start menu. No administrator, no WSL, no restart. If you have no Git, it brings one along for Chuck alone: he runs his commands in its shell.
 
 > [!NOTE]
-> **It is an early one:** he works, and some parts are still to come. [What works, and what doesn't yet](docs/WINDOWS.md#how-far-it-is). The well-worn way is [Chuck in WSL](https://github.com/the-priest/ChuckNorris#windows).
+> **It is an early one:** he works, and some parts are still to come. [What works, and what doesn't yet](docs/WINDOWS.md#how-far-it-is).
 
 **2. Give it the free AI.** On the first screen choose [OpenRouter](https://openrouter.ai/keys), click *Make a key here*, sign up, paste the key, press *Connect*. No card.
 
