@@ -75,8 +75,8 @@ fn connect_card(slot: &Rc<RefCell<Option<Shared>>>) -> (gtk::Box, gtk::Box, gtk:
             let p = list[(i as usize).min(list.len() - 1)];
             key.set_visible(p.needs_key());
             say.set_markup(&if p.needs_key() {
-                format!("{}. <a href=\"{k}\">Make a key here</a>, then paste it. It stays on this computer.",
-                        md::escape(&capital(p.about)), k = md::escape(p.keys))
+                format!("{}. <a href=\"{k}\">Make a key here</a>, then paste it. It stays on this computer.{}",
+                        md::escape(&capital(p.about)), if p.id == "openrouter" { format!(" {}.", chuck_model::FREE_MEANS) } else { String::new() }, k = md::escape(p.keys))
             } else {
                 format!("{}. Start it first, then press Connect.", md::escape(&capital(p.about)))
             });
@@ -150,7 +150,7 @@ pub(super) fn try_service(p: &'static chuck_model::Provider, key: String, base: 
     std::thread::Builder::new().name("connect".into()).spawn(move || {
         let mut s = Settings::load();
         if !key.is_empty() {
-            account::put(&mut s, p.id, "key", &key);
+            account::connecting(&mut s, p, &key);
         }
         if !base.is_empty() {
             account::put(&mut s, p.id, "base", base.trim_end_matches('/'));

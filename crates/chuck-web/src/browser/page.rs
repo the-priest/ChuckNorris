@@ -109,7 +109,7 @@ impl Page {
     /// Connected to a freshly started browser, on its first tab.
     pub fn connect(address: &str, judge: Judge, stop: Option<Arc<AtomicBool>>, size: (u32, u32), shown: bool) -> Result<Page, String> {
         let judged = judge.net != Net::Any || judge.files.root.is_some();
-        let mut p = Page { ws: Ws::connect(address, Duration::from_secs(10))?, next: 0, events: Vec::new(), judge, stop,
+        let mut p = Page { ws: Ws::connect(address, Duration::from_secs(30))?, next: 0, events: Vec::new(), judge, stop,
                            deadline: Instant::now() + Duration::from_secs(60), answer: (true, String::new()), held: 0, asked: Vec::new(), tabs: Vec::new(),
                            at: 0, far: Vec::new(), judged, shown, agent: None, size, crashed: false, stuck: Vec::new(), dead: String::new(), scripts: Default::default(), worked_on: false, held_still: false, numbers: Vec::new() };
         // headless Chrome announces itself as "HeadlessChrome" and some sites refuse that outright
@@ -701,8 +701,17 @@ impl Page {
         let (begun, mut end) = (Instant::now(), Instant::now() + wait);
         loop {
             match f(self) {
-                // (a page that is still loading, and says so, is given its time)
-                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && (Instant::now() < end || !wait.is_zero() && begun.elapsed() < Duration::from_secs(20) && self.js(None, "busy()") == Ok(json!(true)) && { end = Instant::now() + Duration::from_millis(600); true }) => self.pump(Duration::from_millis(150))?,
+                Err(e) if (e.starts_with("nothing here") || e.contains("greyed out")) && !wait.is_zero() => {
+                    if Instant::now() >= end {
+                        // (a page that is still loading, and says so, is given its time)
+                        if begun.elapsed() >= Duration::from_secs(20) || self.js(None, "busy()") != Ok(json!(true)) {
+                            // (what it waited for may have come between the two questions)
+                            return f(self);
+                        }
+                        end = Instant::now() + Duration::from_millis(600);
+                    }
+                    self.pump(Duration::from_millis(150))?;
+                }
                 r => return r,
             }
         }

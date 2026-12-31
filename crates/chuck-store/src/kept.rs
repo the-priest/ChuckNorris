@@ -385,6 +385,7 @@ fn settled(dir: &Path, since: SystemTime, over: bool) -> Option<Kept> {
         let id = chuck_win::names::id_of;
         let same = |p: &Path, q: &Path| match (p.symlink_metadata(), q.symlink_metadata()) {
             (Ok(a), Ok(b)) if a.is_dir() && b.is_dir() => true,
+            (Ok(l), Ok(m)) if l.is_symlink() && m.is_symlink() => p.read_link().ok() == q.read_link().ok(),
             (Ok(a), Ok(b)) => id(p) == id(q) && id(p).is_some() || a.is_file() && b.is_file() && a.len() == b.len() && a.modified().ok() == b.modified().ok(),
             _ => false,
         };

@@ -58,7 +58,8 @@ const PRICES: &[(&str, Price)] = &[
     ("deepseek-flash", (0.30, Some(0.006), 1.20)),
     ("deepseek-v4-pro", (1.32, Some(0.044), 3.96)),
     // OpenRouter
-    ("deepseek/deepseek-v4.1-flash", (0.158, Some(0.01), 0.633)),
+    ("deepseek/deepseek-v4.1-flash", (0.05, Some(0.024), 0.24)),
+    ("deepseek/deepseek-v4.1-flash-1214", (0.15, Some(0.003), 0.60)),
     ("deepseek/deepseek-v4-flash", (0.09, Some(0.018), 0.18)),
     ("deepseek/deepseek-v4-pro", (0.90, Some(0.20), 1.50)),
     ("google/gemini-4-hydrogen", (1.5, Some(0.075), 7.50)),
@@ -72,10 +73,21 @@ const PRICES: &[(&str, Price)] = &[
     ("grok-4.6", (2.0, Some(0.50), 6.0)),
 ];
 
+/// OpenRouter takes any free model that can do what is asked (see a picture, for example). There as long as there are free ones.
+pub const ANY_FREE: &str = "openrouter/free";
+
+/// One that OpenRouter gives away: `z-ai/glm-5.3:free`, or its own choice among those.
+pub fn is_free(id: &str) -> bool {
+    id.to_lowercase().ends_with(":free") || id.eq_ignore_ascii_case(ANY_FREE)
+}
+
 /// The price of a model: exact id first, then the longest listed id it
 /// extends (`deepseek-v4.1-flash-1017` is priced as `deepseek-v4.1-flash`).
 pub fn price_for(model: &str) -> Option<Price> {
     let m = model.trim().to_lowercase();
+    if is_free(&m) {
+        return Some((0.0, Some(0.0), 0.0));
+    }
     if let Some((_, p)) = PRICES.iter().find(|(k, _)| *k == m) {
         return Some(*p);
     }
@@ -193,6 +205,7 @@ mod tests {
         assert_eq!(price_for("deepseek-ai/DeepSeek-V4.1-Flash-1017"), Some((0.158, Some(0.01), 0.633)));
         assert_eq!(price_for("zai-org/GLM-5.3-Flash"), Some((0.15, None, 0.50)));
         assert!(price_for("someone/unknown").is_none());
+        assert_eq!((price_for("deepseek/deepseek-v4.1-flash:free"), price_words("openrouter/free")), (Some((0.0, Some(0.0), 0.0)), None));
         assert!(sees_images("zai-org/GLM-5.3-Flash"));
         assert!(sees_images("deepseek-ai/DeepSeek-V4.1-Flash-1017") && !sees_images("deepseek-ai/DeepSeek-V4-Pro"));
         assert!(sees_images("claude-opus-5-6") && sees_images("gpt-6.2-sol") && sees_images("google/gemini-4-hydrogen"));

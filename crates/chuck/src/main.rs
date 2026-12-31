@@ -38,7 +38,7 @@ Chuck does what you want on your computer: tell it what, and it does it, checks 
   chuck \"what to do\"           do it (the same as chuck run)
   chuck chat [\"what to do\"]    a conversation in the terminal: one thing after another
   chuck open FILE… | DIR       the same as chuck, about these files or in this folder (chuck . works, too)
-  chuck setup                  connect it to an AI (DeepSeek V4.1 on SiliconFlow, Claude, GPT, Gemini, Ollama…)
+  chuck setup                  connect it to an AI (OpenRouter with its free models, DeepSeek, Claude, GPT, Gemini, Ollama…)
 
 YOUR MACHINES
   chuck check [NAME]           what is wrong with a computer or phone, and what is fine (no AI, no cost)

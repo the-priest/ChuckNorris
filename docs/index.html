@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Chuck, the assistant that does the work</title>
-<meta name="description" content="A free assistant for Linux, Windows and Mac. Say what you need in your own words: it fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.">
+<title>Chuck: the free assistant that does the work, with a free AI</title>
+<meta name="description" content="A free assistant for Linux, Windows and Mac, with a free AI to begin with. Say what you need: it fixes the computer, writes the letter, plays your game to find the bug, builds the website, and shows you every step.">
 <meta property="og:title" content="Chuck: say what you need, your computer does it">
-<meta property="og:description" content="A free assistant for Linux, Windows and Mac that doesn't just answer. It does the work, and shows you every step.">
+<meta property="og:description" content="Free app, free AI, for Linux, Windows and Mac. It doesn't just answer. It does the work, and shows you every step.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://the-priest.github.io/ChuckNorris/">
 <meta property="og:image" content="https://the-priest.github.io/ChuckNorris/page/card.png">
@@ -24,21 +24,23 @@
 <header class="wrap top">
   <a class="name" href="#"><img src="page/chuck.webp" alt="" width="40" height="40">Chuck</a>
   <nav aria-label="On this page">
-    <a href="#who">Who it's for</a>
-    <a href="#talk">Its voice</a>
+    <a href="#can">What it does</a>
+    <a href="#cost">Why it's free</a>
     <a href="#safe">Is it safe?</a>
     <a href="#good">How good is it?</a>
-    <a href="#cost">What it costs</a>
     <a class="gh" href="https://github.com/the-priest/ChuckNorris">GitHub</a>
+    <a class="btn small-btn" href="#get">Get Chuck</a>
   </nav>
 </header>
 
 <main>
 <section class="wrap hero">
+  <h1><span>Say what you need.</span> <span>Your computer does it.</span></h1>
   <div class="say">
-    <h1><span>Say what you need.</span> <span>Your computer does it.</span></h1>
-    <p class="lede">Chuck is a free assistant for your computer: Linux, Windows or Mac. It doesn't just tell you what to do. It fixes the computer, writes the letter, sorts the photos, builds the website, and shows you every step.</p>
-    <p class="go"><a class="btn" href="#get">Get Chuck</a><span>Free and open source, for Linux, Windows and Mac</span></p>
+    <p class="lede">Other assistants tell you what to do. <b>Chuck does it.</b> It fixes the computer, writes the letter, sorts the photos, builds the website, tries out its own work, and shows you every step.</p>
+    <p class="free-line">The app is free. The AI it starts with is free, too.</p>
+    <p class="go"><a class="btn" href="#get" data-get>Get Chuck, free</a><a class="btn quiet" href="#see">Watch it work</a></p>
+    <p class="note">For Linux, Windows and Mac. No account with us, no card, no ads.</p>
   </div>
   <div class="demo">
     <div class="win" id="demo" aria-label="An example of what Chuck does">
@@ -75,11 +77,36 @@
     <path d="M52 24C66 8 136 6 150 22" fill="none" stroke="#6b645a" stroke-width="1.5"/>
     <path d="M50 92C80 84 118 58 152 40M49 80C78 72 114 48 150 30M51 104C84 97 122 70 154 52M62 113C92 107 126 84 156 64M84 117C108 112 136 96 157 77" fill="none" stroke="#fff" stroke-opacity=".12"/>
   </svg>
+  <div class="wrap pickrow"><div class="os" role="group" aria-label="Your computer">
+    <button type="button" data-os="linux" aria-pressed="true">Linux</button><button type="button" data-os="windows" aria-pressed="false">Windows</button><button type="button" data-os="mac" aria-pressed="false">Mac</button>
+  </div><p id="where">Open a terminal, paste this line, press Enter.</p></div>
   <div class="wrap cmdrow">
     <code id="cmd">curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code>
     <button class="btn copy" id="copy" type="button">Copy</button>
   </div>
-  <p class="wrap look">It fetches the newest version that passed its tests, checks it, and puts it into your home folder. <a href="https://github.com/the-priest/ChuckNorris/blob/main/install.sh">Read the script first</a>, or <a href="https://github.com/the-priest/ChuckNorris/releases/latest">take the file yourself</a>.</p>
+  <p class="wrap look">It fetches the newest version that passed its tests, checks it, and starts it. <a href="https://github.com/the-priest/ChuckNorris/blob/main/install.sh">Read the script first</a>, or <a href="https://github.com/the-priest/ChuckNorris/releases/latest">take the file yourself</a>.</p>
+</section>
+
+<section class="wrap" id="cost">
+  <div class="head">
+    <h2>Free app. Free AI. Really.</h2>
+    <p>Most assistants are free until they get useful. Chuck is open source, all of it, and it begins with an AI that costs nothing: <b>GLM-5.3</b>, given away by OpenRouter. You make a key there with an e-mail address. Nobody asks for a card.</p>
+  </div>
+  <dl class="figures">
+    <div><dd>$0</dd><dt><b>The app.</b> Every feature, every voice, every update. There is no paid version to nudge you towards</dt></div>
+    <div><dd>$0</dd><dt><b>The AI.</b> About 50 requests a day, and a memory of a million tokens: more than a thousand pages of text at once</dt></div>
+    <div><dd>5¢</dd><dt><b>When you want more.</b> DeepSeek V4.1 Flash, for a million tokens read. A day of small jobs costs cents</dt></div>
+  </dl>
+  <div class="know">
+    <h3>What to know about the free AI</h3>
+    <ul class="dots">
+      <li><b>It's enough for the small things of a day.</b> A job takes a few to a few dozen requests.</li>
+      <li><b>Keep private things for another one.</b> Some free models learn from what they are sent.</li>
+      <li><b>It never turns into a bill.</b> Free models come and go. When one leaves, Chuck takes the next free one, and never a paid one by itself.</li>
+      <li><b>You can change it any time:</b> Claude, GPT, Gemini, Mistral, Grok, Groq or DeepSeek with a key of your own, or <a href="https://ollama.com">an AI on your own computer</a>, which is free for good.</li>
+    </ul>
+    <p class="more">Prices as of December 2026.</p>
+  </div>
 </section>
 
 <section class="wrap who" id="who">
@@ -98,6 +125,33 @@
     <div><dt>Look after servers</dt><dd>“Why did this service fail last night?”</dd><dd>“Tell me when the disk is above 90%.”</dd></div>
     <div><dt>Play</dt><dd>“This game won't start.”</dd><dd>“My controller isn't found.”</dd></div>
   </dl>
+</section>
+
+<section class="wrap" id="can">
+  <div class="head">
+    <h2>One assistant for the whole computer</h2>
+    <p>It sees your screen, uses the mouse and the keyboard, runs programs, and works in a real browser. So it can do what you can do there.</p>
+  </div>
+  <div class="feature">
+    <div><h3>It plays your game, and finds the bug</h3><p>Give it a game or an app, and it gets a screen, a mouse and a keyboard of its own while you go on working. It sees what every key does, names the line that is wrong, repairs it, and plays the very same moves again to prove it.</p></div>
+    <img class="pic" src="page/see-game.webp" width="1600" height="1067" loading="lazy" alt="Chuck tried out a small game with a lantern at night. The card says two errors and names the function and the line. Below, Chuck repairs the line and plays it once more.">
+  </div>
+  <div class="feature back">
+    <div><h3>It shows you the plan first</h3><p>For the big things: what is wrong, what it will change, how it will be checked, and what could go wrong. Nothing happens until you press <b>Do it</b>.</p></div>
+    <img class="pic" src="page/see-plan.webp" width="1600" height="1067" loading="lazy" alt="A plan in three steps, each with the file it changes, how it is checked and what can go wrong, and a button Do it.">
+  </div>
+  <div class="feature">
+    <div><h3>It uses the web like you do</h3><p>It searches, reads the pages, and answers with links and dates. In a real browser it clicks, types and fills in, and stays signed in between jobs. It tests the pages it builds the same way.</p></div>
+    <img class="pic" src="page/see-browser.webp" width="1600" height="1067" loading="lazy" alt="Chuck opened a page in its browser, clicked Add, and found the error that stops it from working, with a picture of the page.">
+  </div>
+  <ul class="also">
+    <li><h3>Documents</h3><p>Word, Excel, PowerPoint and PDF, finished: with charts, formulas, and your layout kept. It fills in forms and signs them. No Office needed.</p></li>
+    <li><h3>Code</h3><p>It finds its way through a project, changes it, runs the tests and opens what it built. “Done” only gets through when it was tried.</p></li>
+    <li><h3>Mail and calendar</h3><p>“When did the landlord say the plumber comes?” Answers open as drafts in your own mail program. You press send.</p></li>
+    <li><h3>While you're away</h3><p>Reminders, jobs every second Friday, and watchers that speak up when a disk fills or a service falls over.</p></li>
+    <li><h3>Your other devices</h3><p>Android phones on a cable, and other Linux, Windows and Mac computers over the network.</p></li>
+    <li><h3>Know-how</h3><p>238 how-tos are built in, from a boot that hangs to a tax return. The right one is used by itself, and you can add your own.</p></li>
+  </ul>
 </section>
 
 <section class="wrap" id="see">
@@ -180,38 +234,40 @@
   </div>
 </section>
 
-<section class="wrap" id="cost">
-  <div class="cost">
-    <div class="head">
-      <h2>Chuck costs nothing. The thinking costs a little.</h2>
-      <p>No account with us, no ads, no telemetry, no paid version. The AI behind it is a service of your choice, and you pay that one directly.</p>
-    </div>
-    <dl class="figures">
-      <div><dd>$0</dd><dt>for Chuck, with all of its source</dt></div>
-      <div><dd>$0.16</dd><dt>for a million tokens read by DeepSeek V4.1 Flash on SiliconFlow, $0.63 for a million written. A page of text is about 700</dt></div>
-      <div><dd>$2</dd><dt>is where a job stops by itself to begin with. You set the limit</dt></div>
-    </dl>
-    <p class="foot">Prices as of December 2026, the service's own bill counts. It works with DeepSeek, Claude, GPT, Gemini, Mistral, Grok, Groq and OpenRouter, too. With <a href="https://ollama.com">Ollama</a> the AI runs on your own machine, and costs nothing at all.</p>
-  </div>
-</section>
-
 <section class="wrap" id="get">
-  <div class="head"><h2>Get it in three steps</h2></div>
+  <div class="head">
+    <h2>Get Chuck</h2>
+    <p>One line, about a minute, and it's in your apps. Each system gets the Chuck that is made for it, and an update is one click.</p>
+  </div>
+  <div class="systems">
+    <article id="linux" data-is="linux">
+      <h3><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="m4 7 5 5-5 5M12 18h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Linux</h3>
+      <p>Ubuntu, Mint, Debian, Fedora, Arch and all the others.</p>
+      <ol><li>Open <b>Terminal</b> or Konsole</li><li>Paste this, and press Enter</li></ol>
+      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code><button class="copy" type="button">Copy</button></div>
+      <p class="alt">Rather a file? <a href="https://github.com/the-priest/ChuckNorris/releases/latest">Take it from here</a>. On a server or an old Raspberry Pi the same line brings <code>chuck</code> for the terminal.</p>
+    </article>
+    <article id="windows" data-is="windows">
+      <h3><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M3 3h8.300v8.300H3zM12.700 3H21v8.300h-8.300zM3 12.700h8.300V21H3zM12.700 12.700H21V21h-8.300z" fill="currentColor"/></svg>Windows</h3>
+      <p>Windows 10 and 11.</p>
+      <ol><li>Open <b>PowerShell</b> from the Start menu</li><li>Paste this, and press Enter</li></ol>
+      <div class="line"><code>irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex</code><button class="copy" type="button">Copy</button></div>
+      <p class="alt">Chuck lives in WSL, the Linux that Microsoft puts inside Windows. The line sets that up as well; Windows may want one restart. Then it's in your Start menu.</p>
+    </article>
+    <article id="mac" data-is="mac">
+      <h3><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M9 9h6v6H9zM9 9H6.500A2.500 2.500 0 1 1 9 6.500zM15 9V6.500A2.500 2.500 0 1 1 17.500 9zM15 15h2.500a2.500 2.500 0 1 1-2.500 2.500zM9 15v2.500A2.500 2.500 0 1 1 6.500 15z" fill="none" stroke="currentColor" stroke-width="2.100" stroke-linejoin="round"/></svg>Mac</h3>
+      <p>Apple's processors and Intel's, from macOS 11 on.</p>
+      <ol><li>Press ⌘ Space, and type <b>Terminal</b></li><li>Paste this, and press Return</li></ol>
+      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh</code><button class="copy" type="button">Copy</button></div>
+      <p class="alt">It puts <b>Chuck</b> into your Applications: a <a href="https://github.com/the-priest/ChuckNorris/tree/chuck-on-mac">version of its own</a>, made for the Mac.</p>
+    </article>
+  </div>
+  <div class="head next"><h2>Then two small steps</h2></div>
   <ol class="dan">
-    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Put it on your computer</h3><p>On Linux, open a terminal, paste the line, press Enter. Chuck opens, usually within a minute, and is in your apps from then on. <a href="#others">Windows and Mac</a> have a line of their own.</p>
-      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh &amp;&amp; chucknorris</code><button class="copy" type="button">Copy</button></div></li>
-    <li><span class="tip" aria-hidden="true"><i></i><i></i></span><h3>Give it a brain</h3><p>The first screen lists the AI services, with a link to the page where you make a key: a kind of password you paste in once. Not sure which? Take <a href="https://siliconflow.com">SiliconFlow</a> with DeepSeek V4.1 Flash. It's what Chuck is tuned for.</p></li>
-    <li><span class="tip" aria-hidden="true"><i></i><i></i><i></i></span><h3>Tell it what you need</h3><p>In your own words, in your own language. If it isn't clear, Chuck asks. A good first try: click <b>check it</b> at the bottom left. That uses no AI and costs nothing.</p></li>
+    <li><span class="tip" aria-hidden="true"><i></i></span><h3>Give it the free AI</h3><p>Chuck opens with OpenRouter chosen already. Click <b>Make a key here</b>, sign up, copy the key, paste it, press Connect. A key is a kind of password, and you paste it in once.</p></li>
+    <li><span class="tip" aria-hidden="true"><i></i><i></i></span><h3>Tell it what you need</h3><p>In your own words, in your own language. A good first try: click <b>check it</b> at the bottom left. Chuck looks your whole computer over. That uses no AI at all.</p></li>
   </ol>
   <picture class="shot part"><source srcset="page/health-phone-light.webp" media="(max-width: 600px) and (prefers-color-scheme: light)" width="836" height="856"><source srcset="page/health-phone-dark.webp" media="(max-width: 600px)" width="836" height="856"><source srcset="page/health-light.webp" media="(prefers-color-scheme: light)"><img src="page/health-dark.webp" width="1484" height="680" alt="Asked for a check, Chuck says: Nothing is broken, 1 thing is worth a look, 4 checks are fine, with a button Fix it." loading="lazy"></picture>
-  <div class="two runs">
-    <div><h3>With a desktop</h3><p>Ubuntu, Mint, Debian, Fedora, Arch, openSUSE, Rocky, Alpine, Void and others, on a 64-bit PC or ARM: the window, and <code>chuck</code> in a terminal.</p></div>
-    <div><h3>Without one</h3><p>A server, a Raspberry Pi of any age, a 32-bit PC, a RISC-V board: <code>chuck</code> in a terminal. One file that needs nothing installed and does the same work.</p></div>
-  </div>
-  <div class="two runs" id="others">
-    <div><h3>On Windows 10 and 11</h3><p>The window, and <code>chuck</code> in a terminal, through WSL, the Linux inside Windows. One line in PowerShell sets all of it up:</p><div class="line"><code>irm https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.ps1 | iex</code><button class="copy" type="button">Copy</button></div></div>
-    <div><h3>On a Mac</h3><p>The window, and <code>chuck</code> in the Terminal, from macOS 11 on: a young <a href="https://github.com/the-priest/ChuckNorris#mac">version of its own</a>.</p><div class="line"><code>curl -fsSL https://raw.githubusercontent.com/the-priest/ChuckNorris/main/install.sh | sh</code><button class="copy" type="button">Copy</button></div></div>
-  </div>
 </section>
 </main>
 

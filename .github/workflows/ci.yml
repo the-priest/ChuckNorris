@@ -234,5 +234,6 @@ jobs:
               chuck-gtk-*) n=$((n+1)); if [ "$n" -le 6 ] || grep -qF "$old" latest; then continue; fi ;;
               *) if grep -qxF "${old##*-}" <<< "$keep"; then continue; fi ;;
             esac
-            gh release delete-asset builds "$old" --yes
+            # (all of it is out by now: a file that GitHub can't delete today goes next time)
+            gh release delete-asset builds "$old" --yes || { sleep 5; gh release delete-asset builds "$old" --yes || echo "::warning::$old is still there"; }
           done < ../there

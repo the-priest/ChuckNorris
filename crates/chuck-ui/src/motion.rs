@@ -18,6 +18,16 @@ fn settling(t: f64) -> f64 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
 }
 
+/// What of `w` is to be seen in its window, and as much again above and below it (it may be scrolled before it is painted
+/// anew). What is see-through is painted into a picture of its own first: of a very long text that would be one of hundreds
+/// of megabytes, and where a graphics card has no room for it, GTK ends the program.
+pub fn seen(w: &impl IsA<gtk::Widget>) -> Option<graphene::Rect> {
+    let w = w.upcast_ref::<gtk::Widget>();
+    let all = w.root()?.upcast_ref::<gtk::Widget>().compute_bounds(w)?;
+    let mine = graphene::Rect::new(0.0, 0.0, w.width() as f32, w.height() as f32);
+    mine.intersection(&all.inset_r(0.0, -all.height()))
+}
+
 /// How long since the last picture, in seconds.
 fn since(last: &Cell<Option<i64>>, clock: &gdk::FrameClock) -> f64 {
     let now = clock.frame_time();
@@ -86,9 +96,13 @@ mod soft {
             me.snapshot_child(&c, s);
             s.restore();
             if let Some(old) = self.old.borrow().as_ref() {
-                s.push_opacity(self.left.get().clamp(0.0, 1.0));
-                old.snapshot(s, me.width() as f64, me.height() as f64);
-                s.pop();
+                if let Some(seen) = seen(&*me) {
+                    s.push_opacity(self.left.get().clamp(0.0, 1.0));
+                    s.push_clip(&seen);
+                    old.snapshot(s, me.width() as f64, me.height() as f64);
+                    s.pop();
+                    s.pop();
+                }
             }
         }
 

@@ -173,6 +173,10 @@ impl Reply {
     }
 
     pub fn show(&mut self, text: &str) {
+        // (on a busy computer all of a long one is there at once, while its first words still come in)
+        if text.len() > 2500 || text.lines().nth(24).is_some() {
+            crate::glide::grows(&self.row);
+        }
         let mut parts = md::parse(text);
         let mut same = self.parts.iter().zip(&parts).take_while(|((a, _), b)| a == *b).count();
         if same + 1 == self.parts.len() && same < parts.len() && go_on(&self.parts[same].1, &self.parts[same].0, &parts[same]) {
@@ -256,6 +260,7 @@ fn yours(text: &str, folder: &Path) -> gtk::Box {
     more.connect_clicked(move |b| {
         // (what is under your hand stays there: the beginning when it opens, the button when it closes)
         if open.replace(!open.get()) { stay(b) } else if let Some(p) = b.parent() { stay(&p) }
+        crate::glide::grows(b);
         show(if open.get() { &text } else { &start });
         b.set_label(if open.get() { "Show less" } else { &whole });
     });

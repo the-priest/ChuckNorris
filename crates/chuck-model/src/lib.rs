@@ -17,11 +17,11 @@ pub mod pricing;
 pub mod provider;
 mod scripted;
 
-pub use pricing::{fmt_tokens, fmt_usd, price_for, price_words, sees_images, Usage, UNKNOWN};
+pub use pricing::{fmt_tokens, fmt_usd, is_free, ANY_FREE, price_for, price_words, sees_images, Usage, UNKNOWN};
 pub use anthropic::Anthropic;
 pub use ollama::Ollama;
 pub use openai::OpenAi;
-pub use provider::{is_local, is_near, provider, Api, Provider, PROVIDERS};
+pub use provider::{is_local, is_near, provider, Api, Provider, FREE_MEANS, PROVIDERS};
 pub use scripted::{shape_problem, Scripted};
 
 use serde_json::Value;
@@ -221,6 +221,9 @@ pub enum ModelError {
     /// The key is good, and this model (or this place) isn't open to it.
     #[error("The AI service doesn't let this account use that model (“{0}”): it may want the account verified first, or choose another model in Settings.")]
     Forbidden(String),
+    /// What a service gives away in a day is used up: waiting a minute won't bring it back.
+    #[error("Today's free requests are used up (OpenRouter gives 50 a day, and 1,000 to whoever has ever bought $10 of credit there). They are back tomorrow. To go on now, choose a paid model or another service in Settings.")]
+    FreeUsedUp,
     #[error("Rate limited by the API. Give it a moment.")]
     RateLimited,
     #[error("API error (HTTP {status}): {message}")]

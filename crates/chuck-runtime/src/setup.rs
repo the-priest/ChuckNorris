@@ -276,6 +276,21 @@ pub fn models(s: &Settings) -> Models {
 /// the user should hear about.
 pub fn settle(m: &mut Models, account: &Account, live: &[String]) -> Result<Vec<String>, String> {
     let p = account.provider;
+    // (a free one stays a free one: when it is gone, or was never chosen, the best of the others that cost nothing)
+    let was = m.main.clone();
+    if account.free && was.is_empty() || chuck_model::is_free(&was) {
+        let mut notes = Vec::new();
+        if was.is_empty() || was != chuck_model::ANY_FREE && !live.is_empty() && !live.contains(&was) {
+            m.main = chuck_core::models::best_free(live).unwrap_or_else(|| chuck_model::ANY_FREE.into());
+            if !was.is_empty() {
+                notes.push(format!("{was} isn't given away any more; using {}, which is free too", m.main));
+            }
+        }
+        if m.vision.is_empty() {
+            m.vision = if chuck_model::sees_images(&m.main) { m.main.clone() } else { chuck_model::ANY_FREE.into() };
+        }
+        return Ok(notes);
+    }
     if m.main.is_empty() && p.main.first().is_some_and(|m| m.to_lowercase().contains("deepseek")) {
         // left to Chuck: the best DeepSeek V4.1 this account has today, not the one this was written with
         m.main = chuck_core::models::best_deepseek(live).unwrap_or_default();
@@ -572,7 +587,7 @@ mod tests {
         std::env::set_var("XDG_CACHE_HOME", &cache);
         // two processes' worth: neither shares the other's client, so only the file can save the second call
         let acct = |key: &str| Account { provider: chuck_model::provider("siliconflow").unwrap(), base: base.clone(),
-                                         key: key.into(), from_env: None };
+                                         key: key.into(), from_env: None, free: false };
         let ask = |a: &Account| live_models(a, &a.connect(&Settings::default())).unwrap();
         for _ in 0..2 {
             assert_eq!(ask(&acct("sk-a")), vec!["deepseek-ai/DeepSeek-V4.1-Flash-1017".to_string()]);
@@ -588,7 +603,7 @@ mod tests {
     #[test]
     fn a_job_gets_the_services_own_models() {
         let acct = |id: &str, base: &str| Account { provider: chuck_model::provider(id).unwrap(), base: base.into(),
-                                                    key: "k".into(), from_env: None };
+                                                    key: "k".into(), from_env: None, free: false };
         let live = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
         let none = || Models { main: String::new(), vision: String::new() };
         // Claude sees: the same model looks at the screenshots
@@ -599,6 +614,21 @@ mod tests {
         let mut m = none();
         settle(&mut m, &acct("groq", "https://api.groq.com/openai/v1"), &[]).unwrap();
         assert_eq!(m.main, "openai/gpt-oss-120b");
+        // new at OpenRouter: a free one, whatever else there is, and its eyes cost nothing either
+        let or = |free: bool| Account { free, ..acct("openrouter", "https://openrouter.ai/api/v1") };
+        let there = live(&["deepseek/deepseek-v4.1-flash", "google/gemini-4-hydrogen", "z-ai/glm-5.3:free", "openrouter/free"]);
+        for (chosen, list, main, says) in [("", &there[..], "z-ai/glm-5.3:free", 0), ("", &[], "openrouter/free", 0), ("x/gone:free", &there[..], "z-ai/glm-5.3:free", 1),
+                                           ("x/gone:free", &there[..2], "openrouter/free", 1), ("openrouter/free", &there[..2], "openrouter/free", 0)] {
+            let mut m = Models { main: chosen.into(), vision: String::new() };
+            let notes = settle(&mut m, &or(true), list).unwrap();
+            assert_eq!((m.main.as_str(), m.vision.as_str(), notes.len()), (main, "openrouter/free", says), "{chosen} {notes:?}");
+        }
+        // who was there before, or chose one that costs something, keeps that
+        for (chosen, free) in [("", false), ("deepseek/deepseek-v4.1-flash", true)] {
+            let mut m = Models { main: chosen.into(), vision: String::new() };
+            settle(&mut m, &or(free), &there).unwrap();
+            assert_eq!((m.main.as_str(), m.vision.as_str()), ("deepseek/deepseek-v4.1-flash", "google/gemini-4-hydrogen"));
+        }
         // DeepSeek V4.1: the newest build there is, unless the user chose one
         let sf = || acct("siliconflow", "https://api.siliconflow.com/v1");
         let flash = |b: &str| format!("deepseek-ai/DeepSeek-V4.1-Flash{b}");

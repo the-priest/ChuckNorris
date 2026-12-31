@@ -47,6 +47,11 @@ impl Provider {
 }
 
 pub const PROVIDERS: &[Provider] = &[
+    // (the first is the one that is offered: it costs nothing to begin with)
+    Provider { id: "openrouter", name: "OpenRouter", base: "https://openrouter.ai/api/v1", api: Api::OpenAi,
+               keys: "https://openrouter.ai/keys", env: &["OPENROUTER_API_KEY"], prefix: "sk-or-",
+               main: &["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"], vision: &["google/gemini-4-hydrogen"],
+               about: "free models, no card needed, and nearly every other one" },
     Provider { id: "siliconflow", name: "SiliconFlow", base: "https://api.siliconflow.com/v1", api: Api::OpenAi,
                keys: "https://cloud.siliconflow.com/account/ak", env: &["SILICONFLOW_API_KEY"], prefix: "",
                main: &["deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4"],
@@ -63,10 +68,6 @@ pub const PROVIDERS: &[Provider] = &[
                api: Api::OpenAi, keys: "https://aistudio.google.com/apikey", env: &["GEMINI_API_KEY"], prefix: "AIza",
                main: &["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3"], vision: &[],
                about: "the Gemini models" },
-    Provider { id: "openrouter", name: "OpenRouter", base: "https://openrouter.ai/api/v1", api: Api::OpenAi,
-               keys: "https://openrouter.ai/keys", env: &["OPENROUTER_API_KEY"], prefix: "sk-or-",
-               main: &["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"], vision: &["google/gemini-4-hydrogen"],
-               about: "one key for almost every model" },
     Provider { id: "deepseek", name: "DeepSeek", base: "https://api.deepseek.com/v1", api: Api::OpenAi,
                keys: "https://platform.deepseek.com/api_keys", env: &["DEEPSEEK_API_KEY"], prefix: "",
                main: &["deepseek-v4.1-flash", "deepseek-flash", "deepseek-v4-flash", "deepseek-chat"], vision: &[], about: "cheap and good at code" },
@@ -88,6 +89,9 @@ pub const PROVIDERS: &[Provider] = &[
     Provider { id: "custom", name: "Another service", base: "", api: Api::OpenAi, keys: "", env: &[], prefix: "",
                main: &[], vision: &[], about: "any OpenAI-compatible address" },
 ];
+
+/// What somebody should know who begins with the free models there.
+pub const FREE_MEANS: &str = "The free models answer about 50 requests a day, and some of them learn from what they are sent";
 
 /// The provider saved under this id.
 pub fn provider(id: &str) -> Option<&'static Provider> {

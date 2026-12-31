@@ -6,8 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-chuck-win = { version = "19.42.3", path = "../chuck-win" }
-chuck-tools = { version = "19.42.3", path = "../chuck-tools" }
+chuck-win = { version = "19.43.0", path = "../chuck-win" }
+chuck-tools = { version = "19.43.0", path = "../chuck-tools" }
 fancy-regex = "0.20.0"
 regex = "1.13.1"
 walkdir = "2"

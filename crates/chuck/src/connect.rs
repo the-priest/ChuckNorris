@@ -40,6 +40,9 @@ fn try_it(s: &Settings, p: &'static Provider) -> Result<String, String> {
     if !m.vision.is_empty() && m.vision != m.main && !chuck_model::sees_images(&m.main) {
         out.push_str(&format!(" and look at pictures with {}", m.vision));
     }
+    if chuck_model::is_free(&m.main) {
+        out.push_str(&format!("\n  {}. `chuck models` shows the others", chuck_model::FREE_MEANS));
+    }
     for n in notes {
         out.push_str(&format!("\n  ! {n}"));
     }
@@ -66,14 +69,14 @@ pub fn setup_cmd(arg: Option<&str>) -> bool {
                 list.push((format!("  {}  {}", st.accent(&format!("{:>2}", i + 1)), p.name), format!("{}{}", st.dim(p.about), st.good(have))));
             }
             eprintln!("{}", crate::look::rows(&list, crate::look::wide()));
-            eprintln!("\nFor DeepSeek V4.1, take 1 (SiliconFlow). You can also just paste a key.");
+            eprintln!("\nNot sure? Take 1: its free models need no card. You can also just paste a key.");
             loop {
                 let Some(w) = line("number, name or key > ") else { return false };
                 if w.is_empty() {
                     continue;
                 }
                 if let Some(p) = by_key(&w) {
-                    put(&mut s, p.id, "key", &w);
+                    account::connecting(&mut s, p, &w);
                     break p;
                 }
                 if let Some(p) = pick(&w) {
@@ -103,7 +106,7 @@ pub fn setup_cmd(arg: Option<&str>) -> bool {
                 eprintln!("No key given: nothing was changed.");
                 return false;
             }
-            put(&mut s, p.id, "key", &k);
+            account::connecting(&mut s, p, &k);
         }
         eprintln!("Asking {}…", p.name);
         match try_it(&s, p) {
@@ -138,7 +141,7 @@ pub fn key_cmd(arg: Option<&str>) {
         fail("No key given: nothing was changed.");
     }
     let p = named.or_else(|| by_key(k)).or_else(|| s.str("provider").and_then(provider)).unwrap_or(&PROVIDERS[0]);
-    put(&mut s, p.id, "key", k);
+    account::connecting(&mut s, p, k);
     s.set("provider", p.id.into());
     save(&s);
     eprintln!("Saved for {} in {} (only you can read it).", p.name, crate::look::tilde(&s.path));

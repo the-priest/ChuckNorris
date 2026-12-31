@@ -2,14 +2,14 @@
 
 use chuck_win::names::Real;
 use crate::{look, term};
-use crate::tty::{echo, fail, give_back, is_tty, Above, Keys};
+use crate::tty::{echo, fail, give_back, is_tty, within, Above, Keys};
 use chuck_runtime::programs::Programs;
 use chuck_runtime::{plan, resume, setup, Event, Events, Job, Outcome, Runtime};
 use chuck_sandbox::Access;
 use chuck_store::Settings;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,18 +20,19 @@ static ENDING: AtomicBool = AtomicBool::new(false);
 /// The job Ctrl-C stops. (None: it ends the program.)
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-/// A request was sent, and its job hasn't begun: until when (in ms of [`since`]) a Ctrl-C is the job's.
-static SOON: AtomicU64 = AtomicU64::new(0);
-
-/// How long this program has run, in ms.
-fn since() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
-}
+/// A request was sent, and what comes of it hasn't begun, or is no job: a Ctrl-C is meant for that, however long it takes.
+static SOON: AtomicBool = AtomicBool::new(false);
 
 /// Return was pressed on a request: a Ctrl-C from now on means what comes of it.
 pub fn soon() {
-    SOON.store(since() + 3000, Ordering::SeqCst);
+    SOON.store(true, Ordering::SeqCst);
+}
+
+/// It was no job, and is over: the next request is waited for. (A Ctrl-C it didn't hear isn't meant for the chat.)
+pub fn over() {
+    if SOON.swap(false, Ordering::SeqCst) {
+        let _ = INTERRUPTS.compare_exchange(1, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
 }
 
 /// Only counts (a signal handler must not lock or allocate): the watcher
@@ -62,18 +63,25 @@ pub fn watch_signals() {
             }
         }
         std::thread::spawn(chuck_tools::end_leftovers);
-        std::thread::spawn(|| loop {
+        let mut unheard = 0;
+        std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             // (looked at together: the Ctrl-C that stopped a job must not end the chat after it)
             let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
             let n = INTERRUPTS.load(Ordering::SeqCst);
             if n == 0 {
+                unheard = 0;
                 continue;
             }
             let stop = running.clone();
             drop(running);
-            if stop.is_none() && n == 1 && since() < SOON.load(Ordering::SeqCst) && !ENDING.load(Ordering::SeqCst) {
-                continue; // (the job sees it when it begins)
+            if stop.is_none() && n == 1 && SOON.load(Ordering::SeqCst) && !ENDING.load(Ordering::SeqCst) {
+                // (the job sees it when it begins)
+                unheard += 1;
+                if unheard == 15 {
+                    eprintln!("(it stops as soon as it can. Once more, and Chuck ends)");
+                }
+                continue;
             }
             match stop {
                 Some(stop) if n == 1 => stop.store(true, Ordering::SeqCst),
@@ -223,7 +231,7 @@ impl Session {
         let stop = Arc::new(AtomicBool::new(false));
         let early = running(Some(stop.clone())); // (pressed right after Return)
         stop.store(early, Ordering::SeqCst);
-        SOON.store(0, Ordering::SeqCst);
+        SOON.store(false, Ordering::SeqCst);
         let end = self.work(ask, images, resume, stop);
         self.stopped = running(None) || early;
         end
@@ -645,15 +653,15 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
                 continue;
             }
             "/check" => {
-                crate::devices::check_cmd(&list(rest));
+                within(|| crate::devices::check_cmd(&list(rest)));
                 continue;
             }
             "/devices" => {
-                crate::devices::devices_cmd(&list(rest));
+                within(|| crate::devices::devices_cmd(&list(rest)));
                 continue;
             }
             "/model" | "/models" => {
-                crate::connect::models_cmd((!rest.is_empty()).then_some(rest));
+                within(|| crate::connect::models_cmd((!rest.is_empty()).then_some(rest)));
                 continue;
             }
             "/effort" | "/think" | "/thinking" => {
@@ -662,18 +670,18 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
                         se.effort = Some(e);
                         eprintln!("From now on: {}. {}.", e.name(), e.what());
                     }
-                    None => crate::connect::effort_list(se.effort),
+                    None => { within(|| crate::connect::effort_list(se.effort)); }
                 }
                 continue;
             }
             "/personality" => {
-                if let Err(e) = crate::connect::personality_cmd((!rest.is_empty()).then_some(rest)) {
+                if let Some(Err(e)) = within(|| crate::connect::personality_cmd((!rest.is_empty()).then_some(rest))) {
                     eprintln!("chuck: {e}");
                 }
                 continue;
             }
             "/cost" => {
-                if let Err(e) = crate::cost::cmd(&list(rest)) {
+                if let Some(Err(e)) = within(|| crate::cost::cmd(&list(rest))) {
                     eprintln!("chuck: {e}");
                 }
                 continue;
@@ -734,12 +742,12 @@ pub fn chat_about(args: &[String], typed: Option<String>) -> i32 {
                 rest.to_string()
             }
             "/continue" => "keep going".to_string(),
-            "/fix" => match crate::devices::fix_task(&list(rest)) {
+            "/fix" => match within(|| crate::devices::fix_task(&list(rest))).flatten() {
                 Some(t) => t,
                 None => continue,
             },
             "/skills" => {
-                crate::skills::cmd(&list(rest));
+                within(|| crate::skills::cmd(&list(rest)));
                 continue;
             }
             // (a skill's own name starts it: the job knows what it means)

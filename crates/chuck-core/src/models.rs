@@ -90,6 +90,17 @@ impl Models {
     }
 }
 
+/// The free model that is best at long work, of those there are today: they come and go. Never one that costs something.
+pub fn best_free(live: &[String]) -> Option<String> {
+    const GOOD: &[&str] = &["glm-5", "deepseek-v4", "kimi-k", "minimax-m", "qwen3.8", "qwen3.6", "qwen3.5", "qwen3-coder", "intellect-4", "particle-1", "nemotron-3-ultra", "nemotron-3-super",
+                            "gpt-oss-120b", "glm", "deepseek", "qwen3"];
+    for_chat(live).into_iter().rev().filter(|m| m.to_lowercase().ends_with(":free")).filter_map(|m| {
+        let id = m.rsplit('/').next().unwrap_or(&m).to_lowercase();
+        let small = ["-mini", "-nano", "-lite", "-tiny", "-air", "-small"].iter().any(|k| id.contains(k)) || id.split(['-', ':', '_']).filter_map(|p| p.strip_suffix('b')?.parse::<f32>().ok()).any(|b| b < 30.0);
+        Some((GOOD.iter().position(|g| id.starts_with(g)).filter(|_| !small)?, m))
+    }).min_by_key(|(n, _)| *n).map(|(_, m)| m)
+}
+
 /// The models of a list one can chat with, by name (to choose from).
 pub fn for_chat(live: &[String]) -> Vec<String> {
     let mut l: Vec<String> = live.iter().filter(|m| !other_kind(m)).cloned().collect();
@@ -154,6 +165,15 @@ mod tests {
         assert_eq!(best(&[&format!("{f}-1214"), "deepseek-ai/DeepSeek-V4.1-Pro", &format!("Pro/{f}")]).unwrap(), "deepseek-ai/DeepSeek-V4.1-Pro");
         assert_eq!(best(&["deepseek/deepseek-v4.1-flash:free", "deepseek/deepseek-v4.1-flash"]).unwrap(), "deepseek/deepseek-v4.1-flash");
         assert_eq!(best(&["deepseek-ai/DeepSeek-V4-Pro", "deepseek-ai/DeepSeek-V4.10-X", "deepseek-ai/DeepSeek-V4.1-Flash-OCR"]), None);
+    }
+
+    #[test]
+    fn what_is_free_stays_free() {
+        let best = |l: &[&str]| best_free(&l.iter().map(|m| m.to_string()).collect::<Vec<_>>()).unwrap_or_default();
+        assert_eq!(best(&["z-ai/glm-5.3", "deepseek/deepseek-v4.1-flash", "nvidia/nemotron-3-super-120b-a12b:free", "z-ai/glm-5.2:free", "z-ai/glm-5.3:free", "google/gemma-4-31b-it:free"]), "z-ai/glm-5.3:free");
+        assert_eq!(best(&["z-ai/glm-5.3", "qwen/qwen3-8b:free", "nvidia/nemotron-3-nano-30b-a3b:free", "openai/gpt-oss-120b:free"]), "openai/gpt-oss-120b:free");
+        // none that is known to manage: not one that costs something instead
+        assert_eq!((best(&["z-ai/glm-5.3", "some/new-thing:free"]), best(&[])), (String::new(), String::new()));
     }
 
     #[test]

@@ -1,5 +1,31 @@
 # Changelog
 
+## Chuck on Windows
+
+- **Chuck for Windows itself**, for Windows 10 and 11, with no WSL and no administrator: his window in the Start menu, `chuck` in every terminal, "Ask Chuck" on the right mouse button, and updates of his own.
+- **Eyes and hands**: he sees the screen, reads what stands on it with Windows' own reader, and uses the mouse and the keyboard.
+- **He speaks**, with his own voices, and with Windows' until those are set up.
+- He runs his commands in the shell of Git for Windows, and brings it along where it is missing.
+
+## 19.43.0
+
+- **Chuck begins with a free AI.** The first service on the list is OpenRouter now: make a key there, no card needed, and he takes the best free model it has that day. When that one is taken away he takes another free one, never one that costs something, and when the day's free requests are used up (about 50) he says so instead of trying on and on. Whoever is connected already stays with what they have.
+- **A very long answer takes a third of the work.** With every little piece the AI wrote, Chuck looked through all of it from the beginning, and a single "é" in the text made him do another search in the slowest way there is.
+
+## 19.42.5
+
+- **No question about a folder with a long name.** After Chuck had read what others wrote, a tool that was given a web address and a file deep in your folders was taken for one that sends much away, and he asked first.
+- **A command that comes to nothing no longer ends the chat in the terminal.** `/model` while the AI's server is off, `/check` or `/devices` with a mistake in the name, `/skills` with one that isn't there: each said what was wrong, and Chuck was gone. Now it says so, and you type on.
+- **Ctrl-C on something slow stops that, and not the chat.** For three seconds after Return it was meant for the job; on a computer that took longer to begin, it ended Chuck instead.
+- With a quick AI the voice begins to speak sooner at the end of a job: what is to be said is made ready to its last word while the work is still being checked.
+- A button that came onto a page in the very moment Chuck stopped waiting for it is clicked, instead of "nothing here matches".
+- A browser that takes its time to answer on a busy computer gets it.
+
+## 19.42.4
+
+- **A very long text no longer ends the window.** While something came in or opened (a long answer on a busy computer, "Show all" on a long message, an old conversation), all of it was painted see-through, as one picture, also what was far outside the window: one of ten or even tens of thousands of pixels, and on a graphics card without the room for it the program ended. Now only what is near the window is painted that way, which is quicker as well.
+- A command that failed to delete a folder with a link in it is no longer listed as having deleted it, where Chuck's data lies on another disk.
+
 ## 19.42.3
 
 - **A `git commit`, `git push`, `pip install` or `docker build` that failed in the middle of a command is seen**, also when what came after it went well. (Tests and builds were already.)
