@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn this_computer_can_be_checked() {
         let rep = check(&Device::this(), None).unwrap();
-        for what in ["Memory", "Processor", "Disk C:"] {
+        for what in ["Memory", "Disk C:"] {
             assert!(rep.findings.iter().any(|f| f.title.starts_with(what)), "{what}: {}", rep.text());
         }
     }

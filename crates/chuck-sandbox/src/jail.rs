@@ -677,8 +677,9 @@ mod tests {
         assert_eq!(forbidden_by(set("max_user_namespaces", "0")), NoJail::Kernel("user.max_user_namespaces", "15000"));
         assert_eq!(forbidden_by(|_| None), NoJail::Unable);
         assert!(!makes_one(Path::new("/bin/false")) && !makes_one(Path::new("/there/is/none")));
+        // (what is said on Windows, which has none of this, is another sentence)
         for n in [NoJail::Missing, NoJail::AppArmor, NoJail::Kernel("a.b", "1"), NoJail::Unable] {
-            assert!(n.why().contains("bubblewrap") && n.fix().matches('`').count() % 2 == 0 && !n.fix().ends_with('.'), "{}", n.fix());
+            assert!((n.why().contains("bubblewrap") || cfg!(windows) && n == NoJail::Missing) && n.fix().matches('`').count() % 2 == 0 && !n.fix().ends_with('.'), "{}", n.fix());
         }
         assert!(!ALLOW.contains("  "));
     }

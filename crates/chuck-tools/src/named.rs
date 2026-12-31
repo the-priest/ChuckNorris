@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(of("make @src/main.rs shorter, like @src/lib.rs."), ["src/main.rs|", "src/lib.rs|"]);
         assert_eq!(of("(@src/main.rs:10-20), @src/lib.rs#L5, @src/lib.rs:7:9 and @\"docs/Read me.md\"!"), ["src/main.rs|:10-20", "src/lib.rs|:5", "src/lib.rs|:7-9", "docs/Read me.md|"]);
         assert_eq!(of("what is in @src/ and @src/window?"), ["src/|", "src/window|"].map(|s| s.replace("src/|", "src|")));
-        assert_eq!(of("@a.b. it is"), ["a.b.|"]);
+        assert_eq!(of("@a.b. it is"), [if cfg!(windows) { "a.b|" } else { "a.b.|" }]);
         assert!(of("ask @anna, me@src/main.rs, npm i @types/node @nothing.txt @ @\"docs/Read me.md").is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
