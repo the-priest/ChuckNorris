@@ -14,6 +14,13 @@ fn a_set_up_cut_short_leaves_nothing() {
     std::fs::create_dir_all(d.join("tmp")).unwrap();
     // SAFETY: nothing else runs in this program yet
     unsafe { std::env::set_var("TMPDIR", d.join("tmp")) };
+    #[cfg(windows)]
+    unsafe { std::env::set_var("TMP", d.join("tmp")); std::env::set_var("TEMP", d.join("tmp")) };
+    #[cfg(windows)]
+    let running = || -> Vec<String> {
+        chuck_win::running::all().iter().filter(|p| p.pid != std::process::id()).filter_map(|p| chuck_win::running::cmdline(p.pid)).filter(|c| c.contains(&*d.to_string_lossy())).collect()
+    };
+    #[cfg(unix)]
     let running = || -> Vec<String> {
         std::fs::read_dir("/proc").unwrap().flatten().filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok()).filter(|p| *p != std::process::id())
             .filter_map(|p| Some(std::fs::read_to_string(format!("/proc/{p}/cmdline")).ok()?.replace('\0', " "))).filter(|c| c.contains(&*d.to_string_lossy())).collect()
@@ -50,7 +57,7 @@ z.close()
     let set_up = || chuck_voice::install::ensure_venv(&venv, &[wheel.to_str().unwrap()], "nothing_much", &|_| {});
     set_up().unwrap();
     // what was half on the disk when the power went is made whole: a package, and pip itself
-    let site = std::fs::read_dir(venv.join("lib")).unwrap().flatten().next().unwrap().path().join("site-packages");
+    let site = if cfg!(windows) { venv.join("Lib").join("site-packages") } else { std::fs::read_dir(venv.join("lib")).unwrap().flatten().next().unwrap().path().join("site-packages") };
     let whole = || std::fs::read_to_string(site.join("nothing_much.py")).unwrap();
     std::fs::write(site.join("nothing_much.py"), "\0\0\0\0").unwrap();
     set_up().unwrap();

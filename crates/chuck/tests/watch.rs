@@ -2,7 +2,6 @@
 //! while a window has the turn.
 
 use serde_json::{json, Value};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,6 +18,9 @@ fn chuck(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_chuck"));
     // (no AI's key, no desktop: the test's own home, and nothing of this computer's)
     c.env_clear().env("HOME", home).env("PATH", "/usr/bin:/bin").env("CHUCK_WATCH_SECONDS", "1").stdin(Stdio::null());
+    // (nothing on Windows gets far without knowing where that is)
+    #[cfg(windows)]
+    c.envs(["SystemRoot", "PATH", "TEMP", "TMP"].iter().filter_map(|k| Some((k, std::env::var_os(k)?))));
     c
 }
 
@@ -78,7 +80,7 @@ fn it_reminds_and_runs_jobs_with_no_window_and_only_once() {
 fn a_window_that_is_open_does_it_instead() {
     let h = home("yields");
     let lock = std::fs::File::create(h.join(".config/chucknorris/turn.lock")).unwrap();
-    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+    lock.try_lock().unwrap();
     let w = watch(&h);
     std::thread::sleep(Duration::from_millis(2500));
     assert!(inbox(&h).is_empty(), "the window has them");

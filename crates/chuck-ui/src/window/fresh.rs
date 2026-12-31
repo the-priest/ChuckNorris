@@ -211,7 +211,7 @@ pub(super) fn restart(shared: &Shared) {
     crate::next(move || {
         sh.borrow_mut().save_all();
         #[cfg(windows)]
-        let exe = std::env::current_exe().ok();
+        let exe = chuck_win::with_a_window().or_else(|| std::env::current_exe().ok());
         #[cfg(unix)]
         let exe = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/chuck")).filter(|p| p.exists())
             .or_else(|| std::env::current_exe().ok());

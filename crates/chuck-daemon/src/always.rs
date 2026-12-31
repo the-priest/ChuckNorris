@@ -100,6 +100,9 @@ fn for_systemd(exe: &str) -> String {
 
 /// Run from now on, and at every login. -> how, for the user.
 pub fn on() -> Result<&'static str, String> {
+    #[cfg(windows)]
+    let exe = chuck_win::for_the_terminal().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // (an update replaced the running program: its path is the new one's)
     let exe = exe.display().to_string().trim_end_matches(" (deleted)").to_string();

@@ -36,7 +36,11 @@ fn nothing_survives_the_quit() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(alive(&format!("sleep {m}")), 0, "and are gone after the quit");
     // something not started by Chuck is untouched
-    let mut outside = std::process::Command::new("sleep").arg(format!("{m}9")).spawn().unwrap();
+    let mut outside = std::process::Command::new("sleep");
+    // (all that a program starts belongs to it there, but what is said to stay)
+    #[cfg(windows)]
+    chuck_win::process::CommandExt::to_stay(&mut outside);
+    let mut outside = outside.arg(format!("{m}9")).spawn().unwrap();
     kill_all();
     assert!(outside.try_wait().unwrap().is_none(), "not Chuck's: still running");
     let _ = outside.kill();

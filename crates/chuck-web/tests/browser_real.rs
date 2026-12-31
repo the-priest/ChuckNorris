@@ -162,9 +162,10 @@ fn what_the_page_may_reach() {
     assert!(r.refused.iter().any(|u| u.contains("/px.png")) && r.refused.iter().any(|u| u.ends_with("/x")), "{r:?}");
     assert!(r.logs.iter().any(|l| l == "fetch refused"), "{r:?}");
     // and a restricted folder's page can't open a file outside it
-    let e = browser::browse("/etc/hostname", &[], &o).unwrap_err();
+    let (one, two) = if cfg!(windows) { ("C:\\Windows\\win.ini", "C:/Windows/system.ini") } else { ("/etc/hostname", "/etc/passwd") };
+    let e = browser::browse(one, &[], &o).unwrap_err();
     assert!(e.contains("outside this folder"), "{e}");
-    let r = browser::browse(".", &["goto /etc/passwd".into()], &o).unwrap();
+    let r = browser::browse(".", &[format!("goto {two}")], &o).unwrap();
     assert!(r.steps[0].contains("FAILED") && r.steps[0].contains("outside"), "{:?}", r.steps);
     let _ = std::fs::remove_dir_all(&d);
 }

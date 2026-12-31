@@ -15,9 +15,9 @@ mod look;
 mod mcp;
 mod moving;
 mod md;
-#[cfg(feature = "window")]
+#[cfg(all(unix, feature = "window"))]
 mod menus;
-#[cfg(feature = "window")]
+#[cfg(all(unix, feature = "window"))]
 mod settle;
 mod skills;
 mod term;
@@ -490,14 +490,41 @@ fn open(args: &[String]) -> i32 {
     let home = home();
     let (folder, files) = if all.is_empty() { (None, vec![]) } else { let o = chuck_tools::named::opened(&all, &home.real().unwrap_or(home)); (Some(o.0), o.1) };
     #[cfg(feature = "window")]
-    if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    if on_a_screen() {
         return chuck_ui::run(chuck_ui::Options { folder, files, ..chuck_ui::Options::default() });
+    }
+    #[cfg(all(windows, not(feature = "window")))]
+    if the_window(args) {
+        return 0;
     }
     let typed = folder.as_ref().filter(|_| !files.is_empty()).map(|d| files.iter().map(|f| chuck_tools::named::called(d, f)).collect::<Vec<_>>().join(" ") + " ");
     job::chat_about(&folder.map_or(vec![], |d| vec!["-C".into(), d.display().to_string()]), typed)
 }
 
+/// Is there a screen a window can open on? (On Windows there always is, but for one who came in through SSH.)
+#[cfg(feature = "window")]
+fn on_a_screen() -> bool {
+    if cfg!(windows) {
+        return std::env::var_os("SSH_CONNECTION").is_none();
+    }
+    std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
+/// The window, about these. False: there is none here (or nobody who could see it).
+#[cfg(all(windows, not(feature = "window")))]
+fn the_window(about: &[String]) -> bool {
+    let Some(w) = chuck_win::with_a_window().filter(|_| std::env::var_os("SSH_CONNECTION").is_none()) else { return false };
+    let mut c = std::process::Command::new(w);
+    c.args(about.first().map(|_| "open")).args(about);
+    chuck_win::process::CommandExt::to_stay(&mut c).spawn().is_ok()
+}
+
 fn main() {
+    // (on Windows he is his own loudspeaker and microphone)
+    #[cfg(windows)]
+    if let Some(code) = chuck_win::audio::called(&std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     thrifty();
     chuck_tools::path::complete();
     chuck_runtime::keep_private();
@@ -513,7 +540,7 @@ fn main() {
         out::end(0);
     }
     #[cfg(feature = "window")]
-    let screen = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let screen = on_a_screen();
     let code = match word(0) {
         Some("run") => job::run_cmd(&args[1..], false),
         Some("continue") => job::run_cmd(&args[1..], true),
@@ -624,10 +651,12 @@ fn main() {
             0
         }
         // (the installer's: see settle.rs)
-        #[cfg(feature = "window")]
+        #[cfg(all(unix, feature = "window"))]
         Some("settle") => settle::cmd(&args[1..]),
         #[cfg(feature = "window")]
         None if screen => chuck_ui::run(chuck_ui::Options::default()),
+        #[cfg(all(windows, not(feature = "window")))]
+        None if tty::is_tty() && the_window(&[]) => 0,
         None if tty::is_tty() => job::chat_cmd(&[]),
         None | Some("help" | "--help" | "-h") => {
             println!("{}", page(HELP));

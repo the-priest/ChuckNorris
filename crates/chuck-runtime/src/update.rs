@@ -231,29 +231,27 @@ fn mark_checked(latest: &Build, next: Option<&Coming>) -> std::io::Result<()> {
     std::fs::write(p, serde_json::json!({"checked": checked, "latest": latest.sha, "version": latest.version}).to_string())
 }
 
-#[cfg(windows)]
-pub fn run(_: &mut dyn FnMut(&str)) -> Result<(), String> {
-    Err(format!("there is nothing to be had for Windows yet: see https://github.com/{REPO}/blob/{BRANCH}/docs/WINDOWS.md"))
-}
-
 /// Download the branch's installer and run it (no system packages, no voice
 /// download): it builds and installs the new binary. Each line of its
 /// output goes to `line`. Ok when it installed the new Chuck.
-#[cfg(not(windows))]
 pub fn run(line: &mut dyn FnMut(&str)) -> Result<(), String> {
     // (where nobody else on this computer can put a script of their own first)
-    let script = chuck_office::scratch::name("sh")?;
-    let (status, text) = get(&format!("https://raw.githubusercontent.com/{REPO}/{BRANCH}/install.sh"), "*/*")?;
+    let script = chuck_office::scratch::name(if cfg!(windows) { "ps1" } else { "sh" })?;
+    let (status, text) = get(&format!("https://raw.githubusercontent.com/{REPO}/{BRANCH}/{}", if cfg!(windows) { "install-windows.ps1" } else { "install.sh" }), "*/*")?;
     if status != 200 {
         return Err(format!("couldn't download the installer (HTTP {status})"));
     }
-    if !text.starts_with("#!") || !text.contains("CHUCK_DEPS") {
+    // (each system's own, and never another's)
+    if !(if cfg!(windows) { text.contains("chuck-on-windows") && text.contains("CHUCK_UPDATE") } else { text.starts_with("#!") && text.contains("CHUCK_DEPS") }) {
         return Err("the downloaded installer doesn't look right; nothing was run".into());
     }
     std::fs::write(&script, text).map_err(|e| e.to_string())?;
     // (not every Linux has bash, and the script is for any shell)
-    let mut cmd = Command::new("sh");
+    let mut cmd = Command::new(if cfg!(windows) { "powershell.exe" } else { "sh" });
     chuck_tools::tag(&mut cmd);
+    if cfg!(windows) {
+        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).env("CHUCK_UPDATE", "1");
+    }
     let mut child = cmd.arg(&script)
         .env("CHUCK_DEPS", "0").env("CHUCK_VOICE", "0").env("CHUCK_CAMOUFOX", "0").env("CHUCK_BRANCH", BRANCH).env("NO_COLOR", "1")
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;

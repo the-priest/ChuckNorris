@@ -385,11 +385,26 @@ impl Drop for Kokoro {
 
 // ── players ──────────────────────────────────────────────────────────────
 
+/// This very program: on Windows it is its own loudspeaker and microphone (see `chuck_win::audio`).
+#[cfg(windows)]
+pub(crate) fn me() -> Option<String> {
+    std::env::current_exe().ok().filter(|p| p.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("chuck") || n.eq_ignore_ascii_case("chuckw"))).map(|p| p.display().to_string())
+}
+
+/// The voice every computer of its kind has: a robotic one, but there at once. (Windows' own is asked through PowerShell.)
+pub fn robot() -> Option<&'static str> {
+    ["espeak-ng"].into_iter().chain(cfg!(windows).then_some("powershell")).find(|r| which(r).is_some())
+}
+
 /// Raw 16-bit PCM on stdin, best first. Which works is checked, not
 /// assumed: PipeWire 1.2+ reads raw stdin only with --raw; 1.0 has no --raw.
 fn raw_players() -> Vec<Vec<String>> {
     let r = KOKORO_RATE.to_string();
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    #[cfg(windows)]
+    if let Some(me) = me() {
+        return vec![v(&[&me, "win-play", &r])];
+    }
     vec![
         v(&["paplay", "--raw", &format!("--rate={r}"), "--channels=1", "--format=s16le", "--latency-msec=200"]),
         v(&["pw-play", "--raw", "--rate", &r, "--channels", "1", "--format", "s16", "-"]),
@@ -495,9 +510,13 @@ impl Stream {
 /// Play a wav file, stoppable. True if it played to the end.
 fn play_wav(path: &Path, current: &dyn Fn() -> bool) -> bool {
     let p = path.display().to_string();
-    for argv in [vec!["paplay".to_string(), p.clone()], vec!["aplay".into(), "-q".into(), p.clone()],
-                 vec!["ffplay".into(), "-nodisp".into(), "-autoexit".into(), "-loglevel".into(), "quiet".into(), p.clone()]] {
-        if which(&argv[0]).is_none() {
+    #[cfg(windows)]
+    let own = me().map(|m| vec![m, "win-play-file".to_string(), p.clone()]);
+    #[cfg(not(windows))]
+    let own: Option<Vec<String>> = None;
+    for argv in own.into_iter().chain([vec!["paplay".to_string(), p.clone()], vec!["aplay".into(), "-q".into(), p.clone()],
+                 vec!["ffplay".into(), "-nodisp".into(), "-autoexit".into(), "-loglevel".into(), "quiet".into(), p.clone()]]) {
+        if which(&argv[0]).is_none() && !Path::new(&argv[0]).is_file() {
             continue;
         }
         let Ok((mut child, _g)) = spawn(&argv, Stdio::null(), Stdio::null()) else { continue };
@@ -635,7 +654,7 @@ impl Voice {
         if matches!(want, "auto" | "piper" | "kokoro") && piper_bin(p).is_some() && piper_model(p).is_some() {
             return Some("piper");
         }
-        which("espeak-ng").map(|_| "espeak")
+        robot().map(|_| "espeak")
     }
 
     /// A line on how speaking stands, for Settings.
@@ -647,6 +666,7 @@ impl Voice {
             Some("kokoro") => format!("Kokoro: {}", KOKORO_VOICES.iter().find(|v| v.0 == p.kokoro_voice).map_or(p.kokoro_voice.as_str(), |v| v.1)),
             Some("piper") => format!("Piper: {}", piper_model(p).and_then(|m| m.file_stem().map(|s| s.to_string_lossy().into_owned()))
                 .unwrap_or_default()),
+            Some(_) if cfg!(windows) => "Windows' own. The natural one isn't set up yet".into(),
             Some(_) => "A robotic one (espeak-ng). The natural one isn't set up yet".into(),
             None => "Not set up yet".into(),
         };
@@ -729,7 +749,7 @@ impl Voice {
                 }
             }
         }
-        if which("espeak-ng").is_some() { Ok(Way::Files("espeak")) } else { Err(why) }
+        if robot().is_some() { Ok(Way::Files("espeak")) } else { Err(why) }
     }
 
     /// The voice `v`, fetched on a thread of its own: a reading that is stopped,
@@ -1396,6 +1416,24 @@ pub(crate) fn synth_file(chunk: &str, out: &Path, p: &Prefs, engine: &str, lang:
         let rate = ((p.speed * 180.0) as i32).clamp(80, 450);
         return run(vec!["espeak-ng".into(), "-v".into(), crate::voices::espeak(lang).into(), "-p".into(), p.pitch.clamp(0, 99).to_string(),
                         "-s".into(), rate.to_string(), "-w".into(), out.display().to_string()]);
+    }
+    if cfg!(windows) {
+        // (what is to be said comes through stdin, and where to and how beside the script: nothing in them can be a command.
+        // For another language a voice that speaks it, if there is one)
+        const SAYS: &str = r#"$i = New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8); $t = $i.ReadToEnd()
+Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = [int]$args[1]
+$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $args[2] } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }
+$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(24000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+$s.SetOutputToWaveFile($args[0], $f); $s.Speak($t); $s.Dispose()"#;
+        let Ok(script) = chuck_tools::scratch::name("ps1") else { return false };
+        if std::fs::write(&script, SAYS).is_err() {
+            return false;
+        }
+        let rate = ((p.speed - 1.0) * 8.0).round().clamp(-10.0, 10.0) as i32;
+        let r = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"].iter().map(|s| s.to_string())
+            .chain([script.display().to_string(), out.display().to_string(), rate.to_string(), if lang.is_empty() { "en".into() } else { lang.into() }]).collect());
+        let _ = std::fs::remove_file(&script);
+        return r;
     }
     false
 }

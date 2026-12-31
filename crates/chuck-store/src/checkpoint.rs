@@ -1592,7 +1592,7 @@ impl Shadow {
 
 /// A new folder, unless somebody has just made it.
 fn folder(p: &Path) -> std::io::Result<()> {
-    std::fs::create_dir(p).or_else(|e| if p.symlink_metadata().is_ok_and(|m| m.is_dir()) { Ok(()) } else { Err(e) })
+    chuck_win::names::patiently(|| std::fs::create_dir(p)).or_else(|e| if p.symlink_metadata().is_ok_and(|m| m.is_dir()) { Ok(()) } else { Err(e) })
 }
 
 /// Done once more when somebody else was at it in the same moment.

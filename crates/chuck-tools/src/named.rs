@@ -79,10 +79,13 @@ fn fit(path: &str, typed: &str) -> Option<(u32, usize)> {
 
 /// What fits what is typed after the @, the best first. With nothing typed yet: what was changed last.
 pub fn matching(all: &[Name], root: &Path, typed: &str, most: usize) -> Vec<String> {
+    // (on Windows a path has its strokes the other way, and may begin with a drive)
+    let typed = &if cfg!(windows) { typed.replace('\\', "/") } else { typed.to_string() }[..];
+    let drive = cfg!(windows) && typed.as_bytes().get(1..3) == Some(b":/") && typed.as_bytes()[0].is_ascii_alphabetic();
     // (a place outside: what is in it)
-    if typed.starts_with(['/', '~']) || typed.starts_with("..") {
+    if drive || typed.starts_with(['/', '~']) || typed.starts_with("..") {
         let (dir, begun) = typed.rsplit_once('/').map_or((typed, ""), |(d, b)| (d, b));
-        let Some(at) = place(root, if dir.is_empty() { "/" } else { dir }) else { return Vec::new() };
+        let Some(at) = place(root, &if dir.is_empty() || drive { format!("{dir}/") } else { dir.to_string() }) else { return Vec::new() };
         let mut out: Vec<String> = std::fs::read_dir(at).into_iter().flatten().flatten().take(20_000).filter_map(|e| {
             let n = e.file_name().into_string().ok()?;
             (n.to_lowercase().starts_with(&begun.to_lowercase()) && (begun.starts_with('.') || !n.starts_with('.')))

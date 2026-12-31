@@ -95,6 +95,28 @@ pub fn stamp(secs: i64, how: &str) -> String {
     out
 }
 
+/// Where Chuck is, wherever an update has put him: `app` leads to the newest one's folder (see install-windows.ps1), and
+/// that is what lasts, not the folder itself.
+fn place() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let d = exe.parent()?;
+    let d = if d.ends_with("bin") { d.parent()? } else { d };
+    match d.parent().filter(|v| v.ends_with("versions")).and_then(|v| v.parent()).map(|c| c.join("app")).filter(|a| a.is_dir()) {
+        Some(app) => Some(app),
+        None => Some(d.to_path_buf()),
+    }
+}
+
+/// The program for the terminal. (There are two: one that belongs to a terminal, and one with a window that opens none.)
+pub fn for_the_terminal() -> std::io::Result<std::path::PathBuf> {
+    place().map(|d| d.join("chuck.exe")).filter(|p| p.is_file()).map_or_else(std::env::current_exe, Ok)
+}
+
+/// The one with the window, where there is one.
+pub fn with_a_window() -> Option<std::path::PathBuf> {
+    place().map(|d| d.join("bin").join("chuckw.exe")).filter(|p| p.is_file())
+}
+
 /// The shell commands run in: the `bash` of Git for Windows, which brings `grep`, `sed` and the like along. The one Chuck has
 /// beside himself comes first, then one that is installed. (Never Windows' own `bash`: that one is WSL's, another computer.)
 pub fn shell() -> &'static str {
@@ -104,7 +126,8 @@ pub fn shell() -> &'static str {
         return b;
     }
     let of = |v: &str, more: &str| std::env::var_os(v).map(|d| std::path::Path::new(&d).join(more));
-    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("git")));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let beside: Vec<_> = exe.ancestors().skip(1).take(4).map(|d| d.join("git")).collect();
     let path = std::env::var_os("PATH").unwrap_or_default();
     let on_path = std::env::split_paths(&path).filter(|d| d.join("git.exe").is_file()).filter_map(|d| Some(d.parent()?.to_path_buf()));
     let all = beside.into_iter().chain(on_path).chain([of("ProgramFiles", "Git"), of("LOCALAPPDATA", "Programs/Git"), of("ProgramFiles(x86)", "Git")].into_iter().flatten());

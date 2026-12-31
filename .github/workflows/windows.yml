@@ -68,7 +68,11 @@ jobs:
             target
           key: windows-terminal-${{ hashFiles('Cargo.lock') }}
           restore-keys: windows-
-      - run: cargo build --release -p chuck --no-default-features
+      # (crt-static: it brings what it needs along, and starts on a Windows that has nothing else)
+      - run: cargo build --release --locked -p chuck --no-default-features
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CHUCK_COMMIT: ${{ github.sha }}
       - name: It starts, and knows this computer
         shell: pwsh
         run: |
@@ -78,6 +82,23 @@ jobs:
           & $c doctor
           & $c doctor > $null; "doctor: $LASTEXITCODE"
           exit 0
+      - uses: actions/upload-artifact@v6
+        with:
+          name: terminal
+          path: target/release/chuck.exe
+  hands:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-hands-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
       - name: Eyes and hands
         run: cargo test -p chuck-win -p chuck-device --lib -- --ignored --test-threads=1 --nocapture
       - name: The work itself
@@ -85,11 +106,20 @@ jobs:
         shell: bash
         run: |
           mkdir -p /d/t; export TMP='D:\t' TEMP='D:\t'
-          timeout 2400 cargo test --no-fail-fast -p chuck-runtime > out 2>&1; code=$?
+          timeout 3000 cargo test --no-fail-fast -p chuck-runtime > out 2>&1; code=$?
           grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 500
           echo "PART chuck-runtime: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
           exit $code
-  # his window, with the GTK that MSYS2 has for Windows
+      - name: The program itself
+        if: always()
+        shell: bash
+        run: |
+          export TMP='D:\t' TEMP='D:\t'
+          cargo test --no-fail-fast -p chuck --no-default-features > out 2>&1; code=$?
+          grep -v '\.\.\. ok$\|^   Compiling\|^$' out | cut -c1-900 | tail -n 200
+          echo "PART chuck: $(grep -o '[0-9]* passed' out | awk '{ s += $1 } END { print s + 0 }') passed, $(grep -o '[0-9]* failed;' out | awk '{ s += $1 } END { print s + 0 }') failed"
+          exit $code
+  # his window, with the GTK that MSYS2 has for Windows, and all it needs beside it
   window:
     runs-on: windows-2025
     timeout-minutes: 90
@@ -104,7 +134,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita git
+          install: mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita mingw-w64-ucrt-x86_64-webp-pixbuf-loader mingw-w64-ucrt-x86_64-ntldd git
       - uses: actions/cache@v5
         with:
           path: |
@@ -112,5 +142,50 @@ jobs:
             target
           key: windows-window-${{ hashFiles('Cargo.lock') }}
           restore-keys: windows-window-
-      - run: rustc --version; pkgconf --modversion gtk4 libadwaita-1; cargo build --release -p chuck
-      - run: ls -la target/release/chuck.exe; ntldd -R target/release/chuck.exe 2> /dev/null | grep -ci ucrt64 || true; target/release/chuck.exe version
+      - run: rustc --version; pkgconf --modversion gtk4 libadwaita-1 pango; bash tools/windows/build.sh dist/Chuck
+        env:
+          CHUCK_COMMIT: ${{ github.sha }}
+      - run: ls -la dist/Chuck dist/Chuck/bin | head -120
+      - uses: actions/upload-artifact@v6
+        with:
+          name: window
+          path: dist/Chuck
+  # both in one package; opened on a Windows that has nothing of GTK's
+  package:
+    needs: [terminal, window]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: window
+          path: Chuck
+      - uses: actions/download-artifact@v7
+        with:
+          name: terminal
+          path: Chuck
+      - name: It opens
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\opens.ps1 Chuck; exit $LASTEXITCODE
+      - name: The package
+        shell: pwsh
+        run: |
+          & "$env:SystemRoot\System32\tar.exe" -a -cf chuck-on-windows-x86_64.zip -C Chuck .
+          $z = Get-Item chuck-on-windows-x86_64.zip; "$([Math]::Round($z.Length / 1MB)) MB"
+          "$((Get-FileHash $z -Algorithm SHA256).Hash.ToLower())  chuck-on-windows-x86_64.zip" | Set-Content -Encoding ascii SHA256SUMS
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          "commit $env:GITHUB_SHA`nversion $v" | Set-Content -Encoding ascii latest
+          Get-Content SHA256SUMS, latest
+      - uses: actions/upload-artifact@v6
+        with:
+          name: package
+          path: |
+            chuck-on-windows-x86_64.zip
+            SHA256SUMS
+            latest
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: seen
+          path: seen

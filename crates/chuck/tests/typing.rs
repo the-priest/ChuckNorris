@@ -1,5 +1,7 @@
 //! `chuck chat` in a terminal of its own: a paste is one message, Ctrl-C
 //! stops the job and not the chat, and the terminal is given back as it was.
+//! (Its terminal is Linux's: Windows makes one in another way.)
+#![cfg(unix)]
 
 use serde_json::json;
 use std::fs::File;

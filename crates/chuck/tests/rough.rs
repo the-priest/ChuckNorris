@@ -1,6 +1,8 @@
 //! Chuck in a terminal in a rough place: nobody reads what it says, the disk is full, there is no home, its folder is
 //! gone, its settings are rubbish, it may open next to nothing. Whatever it can still do it does, right; what it can't
 //! it says in plain words. It never panics, never hangs, and leaves nothing running.
+//! (Its terminals and its disk that is full are Linux's.)
+#![cfg(unix)]
 
 use serde_json::json;
 use std::io::{Read, Write};

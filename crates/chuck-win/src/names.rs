@@ -72,6 +72,20 @@ pub fn symlink(to: impl AsRef<Path>, at: impl AsRef<Path>) -> std::io::Result<()
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+/// Done, and tried again for a moment where another program has the file open right now: on Windows nobody may delete or replace it
+/// then, and there is always one that looks at what was just written (the search, the virus scanner).
+pub fn patiently<T>(mut what: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    #[cfg(windows)]
+    for wait in [2, 5, 10, 20, 40, 80] {
+        match what() {
+            // (no access: also what it says of one that is about to go; in use; a part of it is; not empty yet)
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145)) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+            r => return r,
+        }
+    }
+    what()
+}
+
 /// A file goes, or a link (never what that leads to). On Windows one that may not be written may not be deleted either, and a
 /// link to a folder goes as a folder does.
 pub fn unlink(p: &Path) -> std::io::Result<()> {
@@ -79,10 +93,10 @@ pub fn unlink(p: &Path) -> std::io::Result<()> {
     {
         writable(p);
         if p.symlink_metadata().is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type())) {
-            return std::fs::remove_dir(p);
+            return patiently(|| std::fs::remove_dir(p));
         }
     }
-    std::fs::remove_file(p)
+    patiently(|| std::fs::remove_file(p))
 }
 
 /// An empty folder goes. (One can be marked as not to be written in on Windows, which means nothing there but that it can't go.)
@@ -92,7 +106,11 @@ pub fn rmdir(p: &Path) -> std::io::Result<()> {
         r.set_readonly(false);
         let _ = std::fs::set_permissions(p, r);
     }
-    std::fs::remove_dir(p)
+    #[cfg(windows)]
+    if p.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+        return std::fs::remove_dir(p);
+    }
+    patiently(|| std::fs::remove_dir(p))
 }
 
 /// `from` takes the place of `to`, whatever file or link is there, in one step (on Windows a link to a folder goes first).
@@ -101,10 +119,10 @@ pub fn put(from: &Path, to: &Path) -> std::io::Result<()> {
     {
         writable(to);
         if to.symlink_metadata().is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type())) {
-            std::fs::remove_dir(to)?;
+            patiently(|| std::fs::remove_dir(to))?;
         }
     }
-    std::fs::rename(from, to)
+    patiently(|| std::fs::rename(from, to))
 }
 
 #[cfg(windows)]

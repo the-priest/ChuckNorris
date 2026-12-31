@@ -23,7 +23,7 @@ pub fn bring() {
     // (there Windows draws the letters, and takes these for this program alone)
     #[cfg(windows)]
     for (name, _) in FILES {
-        chuck_win::desk::font(&dir.join(name));
+        add(&dir.join(name));
     }
     #[cfg(unix)]
     let Ok(at) = CString::new(dir.as_os_str().as_bytes()) else { return };
@@ -35,6 +35,20 @@ pub fn bring() {
             let add: extern "C" fn(*mut c_void, *const c_char) -> c_int = std::mem::transmute(add);
             add(std::ptr::null_mut(), at.as_ptr());
         }
+    }
+}
+
+#[cfg(windows)]
+fn add(p: &Path) {
+    use std::ffi::{c_char, c_int, c_void, CString};
+    // (Pango is there with every GTK, and the one for Windows is as new as this)
+    extern "C" {
+        fn pango_cairo_font_map_get_default() -> *mut c_void;
+        fn pango_font_map_add_font_file(map: *mut c_void, name: *const c_char, error: *mut *mut c_void) -> c_int;
+    }
+    if let Some(name) = p.to_str().and_then(|p| CString::new(p).ok()) {
+        // SAFETY: the map is Pango's own, for as long as this program runs; the name ends with a 0; nobody wants to know why not
+        unsafe { pango_font_map_add_font_file(pango_cairo_font_map_get_default(), name.as_ptr(), std::ptr::null_mut()) };
     }
 }
 

@@ -157,7 +157,9 @@ mod tests {
         // what was left by one that is gone goes, what may be in use stays
         let all = folder("all").unwrap();
         let long_ago = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);
-        for (n, old) in [("chuck-of-4194999-aa", true), ("chuck-of-4194999-bb", false), ("chuck-of-1-cc", true), ("chuck-other", true)] {
+        // (one that is there: the first of all, or on Windows, which has none of that number, this one)
+        let there = format!("chuck-of-{}-cc", if cfg!(windows) { std::process::id() } else { 1 });
+        for (n, old) in [("chuck-of-4194999-aa", true), ("chuck-of-4194999-bb", false), (&there[..], true), ("chuck-other", true)] {
             std::fs::create_dir(all.join(n)).unwrap();
             if old {
                 #[cfg(windows)]
@@ -169,6 +171,8 @@ mod tests {
         sweep(&all);
         let mut left: Vec<String> = std::fs::read_dir(&all).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
-        assert_eq!(left, ["chuck-of-1-cc", "chuck-of-4194999-bb", "chuck-other"]);
+        let mut stays = [&there[..], "chuck-of-4194999-bb", "chuck-other"];
+        stays.sort();
+        assert_eq!(left, stays);
     }
 }

@@ -235,12 +235,6 @@ pub fn letter(c: char, down: bool) -> Result<(), String> {
     send(&all)
 }
 
-/// A font for this program alone.
-pub fn font(p: &std::path::Path) -> bool {
-    // SAFETY: the name ends with a 0; 16: for nobody else
-    unsafe { Gdi::AddFontResourceExW(crate::ffi::wide(p).as_ptr(), 16, std::ptr::null()) > 0 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
