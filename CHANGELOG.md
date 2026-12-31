@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **No question about a folder with a long name.** After Chuck had read what others wrote, a tool that was given a web address and a file deep in your folders was taken for one that sends much away, and he asked first.
+- **A command that comes to nothing no longer ends the chat in the terminal.** `/model` while the AI's server is off, `/check` or `/devices` with a mistake in the name, `/skills` with one that isn't there: each said what was wrong, and Chuck was gone. Now it says so, and you type on.
+- **Ctrl-C on something slow stops that, and not the chat.** For three seconds after Return it was meant for the job; on a computer that took longer to begin, it ended Chuck instead.
+- With a quick AI the voice begins to speak sooner at the end of a job: what is to be said is made ready to its last word while the work is still being checked.
+- A button that came onto a page in the very moment Chuck stopped waiting for it is clicked, instead of "nothing here matches".
 - A browser that takes its time to answer on a busy computer gets it.
 
 ## 19.42.4

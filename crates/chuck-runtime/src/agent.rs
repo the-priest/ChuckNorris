@@ -718,15 +718,15 @@ impl AgentSink<'_> {
         }
     }
 
-    /// What it means to close the job with, as far as it is written (some three times a second).
-    fn live_closing(&mut self) {
-        if self.tags.is_empty() || self.closed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
+    /// What it means to close the job with, as far as it is written (some three times a second; `whole`: the reply is complete).
+    fn live_closing(&mut self, whole: bool) {
+        if self.tags.is_empty() || !whole && self.closed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
             return;
         }
         let from_call = self.calls.iter().rev().find(|(n, _)| n == "done").and_then(|(_, a)| partial_field(a, "summary"));
         let Some(text) = from_call.or_else(|| closing(&self.got)).filter(|t| t.trim().len() > 20) else { return };
         self.closed_at = Some(std::time::Instant::now());
-        self.ctx.events.emit(Event::Closing { id: self.id, text: text.trim().to_string() });
+        self.ctx.events.emit(Event::Closing { id: self.id, text: text.trim().to_string(), whole });
     }
 
     /// The file being written, shown as it grows (about three times a second;
@@ -803,7 +803,7 @@ impl Sink for AgentSink<'_> {
         }
         if self.fenced_write { self.live_file(false) } else { self.live_words() }
         if self.got.contains("```done") {
-            self.live_closing();
+            self.live_closing(false);
         }
     }
     fn call(&mut self, i: usize, name: &str, piece: &str) {
@@ -828,7 +828,7 @@ impl Sink for AgentSink<'_> {
         if name == "write" || name == "append" || self.calls[i].0 == "write" || self.calls[i].0 == "append" {
             self.live_file(false);
         } else if name == "done" || self.calls[i].0 == "done" {
-            self.live_closing();
+            self.live_closing(false);
         }
     }
     fn notice(&mut self, n: Notice) {
@@ -997,6 +997,10 @@ fn think_through(ctx: &Ctx, id: AgentId, model: &str, convo: &Convo, tags: &[&st
         let r = chuck_model::chat_interruptible(client, &req, &mut sink);
         if sink.live.is_some() {
             sink.live_file(true); // the file as the reply left it
+        }
+        // (a quick AI has written the rest of it since)
+        if sink.closed_at.is_some() && r.as_ref().is_ok_and(|o| o.finish.as_deref() != Some("length")) {
+            sink.live_closing(true);
         }
         ctx.kernel.release(id);
         let ended = |r: &Result<chuck_model::Outcome, ModelError>| matches!(r, Err(ModelError::Stopped)) && !ctx.stop.load(Ordering::Relaxed) && !ctx.kernel.should_stop(id);

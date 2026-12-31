@@ -36,7 +36,8 @@ pub enum Event {
     Typing { id: AgentId, text: String },
     /// The words it means to close the job with, as it writes them: not shown (it isn't done before the checks say so), but
     /// a voice can get ready for them.
-    Closing { id: AgentId, text: String },
+    /// (`whole`: that is all of it)
+    Closing { id: AgentId, text: String, whole: bool },
     /// What it thinks, as it thinks it: for how long by now, and the newest of it. `done`: it is over, and `text` is as
     /// much of it as is worth reading again.
     Thinking { id: AgentId, secs: u64, text: String, done: bool },

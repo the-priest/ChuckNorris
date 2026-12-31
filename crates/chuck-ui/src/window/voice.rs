@@ -49,7 +49,8 @@ pub(super) fn get_ready(st: &State, s: &Settings) {
 }
 
 /// An answer is being written, so far this: a voice that takes its time makes the beginning ready.
-pub(super) fn ahead(st: &mut State, text: &str, closing: bool) {
+/// (`closing`: it is what the job ends with; `whole`: and all of it.)
+pub(super) fn ahead(st: &mut State, text: &str, closing: bool, whole: bool) {
     // (looked at now and then, and only at the beginning: that is all it takes)
     if text.len() < st.read_ahead {
         st.read_ahead = 0;
@@ -71,7 +72,8 @@ pub(super) fn ahead(st: &mut State, text: &str, closing: bool) {
         }
     }
     if will_speak(st, &s) {
-        st.voice.prepare(text, &chuck_voice::Prefs::from(&s));
+        let p = chuck_voice::Prefs::from(&s);
+        if whole { st.voice.prepare_all(text, &p) } else { st.voice.prepare(text, &p) }
     }
 }
 

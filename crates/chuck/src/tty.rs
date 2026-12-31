@@ -10,12 +10,37 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+thread_local! {
+    /// A command of the chat's is at work: when it fails, that is over, and not the chat.
+    static IN_CHAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct Failed;
+
+/// A command, from within the chat. None: it failed, and has said why.
+pub fn within<T>(command: impl FnOnce() -> T) -> Option<T> {
+    IN_CHAT.set(true);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(command));
+    IN_CHAT.set(false);
+    match r {
+        Ok(v) => Some(v),
+        Err(e) if e.is::<Failed>() => None,
+        Err(e) => std::panic::resume_unwind(e),
+    }
+}
+
 pub fn fail(msg: &str) -> ! {
     echo(true);
-    give_back();
+    if !IN_CHAT.get() {
+        give_back();
+    }
     // (what was typed may be in it: nothing in there steers the terminal)
     let msg: String = msg.chars().filter(|c| !c.is_control() || *c == '\n').collect();
     eprintln!("chuck: {}", chuck_runtime::words::unnumbered(&msg));
+    if IN_CHAT.get() {
+        // (no panic: nothing is said of it, and nothing is broken)
+        std::panic::resume_unwind(Box::new(Failed));
+    }
     std::process::exit(1);
 }
 
@@ -893,6 +918,14 @@ impl Keys {
             if std::mem::take(&mut l.goes) {
                 return None;
             }
+            // (sent in this very moment: nothing is sent while the line is held)
+            if let Ok(t) = self.requests.lock().unwrap().try_recv() {
+                if let Some(t) = &t {
+                    err!("{prompt}{t}");
+                }
+                return t;
+            }
+            crate::job::over();
             (l.prompt, l.open) = (prompt.to_string(), true);
             l.mode();
             l.careful();

@@ -274,6 +274,56 @@ fn leaves(mut c: Chat) {
     assert!(c.as_found());
 }
 
+/// However long what was asked for takes to begin, Ctrl-C is meant for that.
+#[test]
+fn ctrl_c_on_something_slow_is_not_the_end_of_the_chat() {
+    let h = home("slow");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.wait("›", 1);
+    c.key("/models\r"); // (its AI doesn't answer that the first time)
+    std::thread::sleep(Duration::from_millis(3500));
+    c.key("\x03");
+    c.wait("it stops as soon as it can", 1);
+    assert!(c.child.try_wait().unwrap().is_none(), "the chat is over:\n{}", c.text());
+    c.open_after("it stops as soon as it can");
+    c.key("/nope\r");
+    c.wait("There is no /nope:", 1);
+    // (that one was heard: it isn't left over for what comes next)
+    c.key("do something\r");
+    c.wait("Thinking", 1);
+    c.key("\x03");
+    c.wait("stopped by you", 1);
+    c.open_after("stopped by you");
+    c.key("half a word");
+    c.wait("half a word", 1);
+    leaves(c);
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
+/// A command that comes to nothing (a name with a mistake in it, a server that is off) says so, and the chat goes on.
+#[test]
+fn a_command_that_fails_is_not_the_end_of_the_chat() {
+    let h = home("wrong");
+    let mut c = Chat::start(&h, "xterm-256color");
+    c.wait("›", 1);
+    for (typed, says) in [("/check nobody", "no device called nobody"), ("/devices remove nobody", "no saved device called nobody"), ("/devices what", "chuck devices [remove NAME"), ("/check a b c", "chuck check [NAME"),
+                          ("/skills remove nobody", "nobody"), ("/cost what", "chuck"), ("/personality what", "chuck: "), ("/model nobody", "nothing answers at"), ("/nope", "There is no /nope:")] {
+        let before = c.text().len();
+        c.key(&format!("{typed}\r"));
+        let t = Instant::now();
+        // (what it said, and then the line to type in again)
+        while !c.text()[before..].splitn(2, &format!("{typed}\r\n")).nth(1).is_some_and(|s| s.contains(says) && s.rsplit(says).next().unwrap().contains('›')) {
+            assert!(c.child.try_wait().unwrap().is_none(), "{typed} ended the chat:\n{}", c.text());
+            assert!(t.elapsed() < Duration::from_secs(20), "{typed}: waited for {says:?}:\n{}", c.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    c.key("half a word");
+    c.wait("half a word", 1);
+    leaves(c);
+    std::fs::remove_dir_all(&h).unwrap();
+}
+
 #[test]
 fn what_it_never_got_to_read_is_heard_when_it_goes_on() {
     let h = home_where("back", |n, _| if n == 1 { "```bash\ntouch began; sleep 30\n```" } else { "The blue ones have water." }.into());

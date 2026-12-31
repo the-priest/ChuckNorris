@@ -225,6 +225,9 @@ fn the_closing_words_come_as_they_are_written() {
     let (_, events, _, dir) = job("closing", "write a note", &[], &[one], |_| {});
     let words = events.iter().filter_map(|e| if let Event::Closing { text, .. } = e { Some(text.as_str()) } else { None }).next_back().expect("they come before it is over");
     assert!(words.starts_with("The note is there, and"), "{words}");
+    // (and in the end all of them, however quickly it wrote them)
+    let all = events.iter().filter_map(|e| if let Event::Closing { text, whole: true, .. } = e { Some(text.as_str()) } else { None }).collect::<Vec<_>>();
+    assert_eq!(all, ["The note is there, and it says what you wanted it to say. Open `note.md` to read all of it."]);
     assert!(!events.iter().any(|e| matches!(e, Event::Typing { text, .. } | Event::Said { text, .. } if text.contains("The note is there"))), "they aren't shown before it is true");
     over(&dir);
 }
