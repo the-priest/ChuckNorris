@@ -133,7 +133,7 @@ pub const CACHE_DIRS: &[&str] = &[".cache", ".gradle", ".m2", ".ivy2", ".sbt", "
     ".config/configstore"];
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows))).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows))).map(|h| chuck_win::names::plain(h.into())).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn real(p: &Path) -> PathBuf {

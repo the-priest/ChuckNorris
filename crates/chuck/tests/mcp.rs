@@ -112,7 +112,7 @@ fn what_other_programs_know_is_taken_over() {
     }
     let h = Home::new("import");
     std::fs::create_dir_all(h.0.join(".cursor")).unwrap();
-    std::fs::write(h.0.join(".cursor/mcp.json"), format!(r#"{{"mcpServers": {{"notes": {{"command": "python3", "args": ["{NEAR}"]}}}}}}"#)).unwrap();
+    std::fs::write(h.0.join(".cursor/mcp.json"), format!(r#"{{"mcpServers": {{"notes": {{"command": "python3", "args": ["{}"]}}}}}}"#, NEAR.replace('\\', "/"))).unwrap();
     h.says(&[], 0, &["notes (Cursor)", "chuck mcp import NAME"]);
     h.says(&["import"], 0, &["notes", "(Cursor)"]);
     h.says(&["import", "nope"], 1, &["no program here knows a server nope"]);

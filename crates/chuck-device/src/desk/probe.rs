@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn what_a_program_takes_is_seen() {
-        let mut c = Command::new("sh").args(["-c", "python3 -c 'import time\nt=time.time()+25\na=[]\nwhile time.time()<t:\n a.append(bytes([120])*200000+bytes([len(a)%256])); time.sleep(0.002)' ; true"]).spawn().unwrap();
+        let mut c = Command::new("sh").args(["-c", "python3 -c 'import time\nt=time.time()+25\na=[]\nwhile time.time()<t:\n a.append(bytes([120])*200000+bytes([len(a)%256])); sum(range(9000)); time.sleep(0.002)' ; true"]).spawn().unwrap();
         let p = Probe::on(c.id(), Instant::now());
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(20) && (p.moments().len() < 4 || p.moments().last().is_none_or(|m| m.memory < 40.0)) { std::thread::sleep(Duration::from_millis(50)); }

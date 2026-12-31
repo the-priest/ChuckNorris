@@ -5,6 +5,7 @@
 //! (This is about bubblewrap, which is Linux's.)
 #![cfg(unix)]
 
+use chuck_win::names::Real;
 use chuck_model::Scripted;
 use chuck_runtime::{setup, Events, Job, Outcome, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 
 #[test]
 fn a_bubblewrap_that_is_forbidden_to_work_stops_nothing() {
-    let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-nojail-{}", std::process::id()));
+    let dir = std::env::temp_dir().real().unwrap().join(format!("chuck-nojail-{}", std::process::id()));
     let (bin, shop) = (dir.join("bin"), dir.join("shop"));
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&shop).unwrap();

@@ -219,7 +219,7 @@ pub fn stays(cmd: &str) -> String {
 
 /// (Git's bash has no `setsid`, and Windows has nothing it would be needed for)
 fn opener() -> String {
-    if cfg!(windows) { OPEN.replace("setsid ", "nohup ") } else { OPEN.to_string() }
+    if cfg!(windows) { OPEN.replace("setsid ", "nohup ").replace("kill -- -$P", "taskkill //T //F //PID $(cat /proc/$P/winpid)") } else { OPEN.to_string() }
 }
 
 /// Starts one: its first lines are read for three seconds, then it is on its own.
@@ -243,7 +243,7 @@ pub fn browse(url: &str) -> bool {
     {
         let mut c = std::process::Command::new("rundll32.exe");
         c.args(["url.dll,FileProtocolHandler", url]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        return std::env::var_os("SSH_CONNECTION").is_none() && chuck_win::process::CommandExt::to_stay(&mut c).spawn().is_ok();
+        return std::env::var_os("SSH_CONNECTION").is_none() && chuck_win::process::CommandExt::start_to_stay(&mut c).is_ok();
     }
     #[cfg(unix)]
     browse_here(url)
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn only_the_window_is_taken_out_of_a_script() {
-        let k = |c: &str| kept(c, false).map(|s| s.replace(OPEN, ""));
+        let k = |c: &str| kept(c, false).map(|s| s.replace(&opener(), ""));
         assert_eq!(k("cd ~/x && mousepad 'a b.txt' >/dev/null 2>&1 &\nsleep 2; echo \"a; vlc &\"").unwrap(), "cd ~/x &&{ __open 'mousepad '\\''a b.txt'\\'''; }\n\nsleep 2; echo \"a; vlc &\"");
         assert_eq!(k("F=a.pdf\nxdg-open \"$F\"").unwrap(), "F=a.pdf\n{ export F; __open 'xdg-open \"$F\"'; }");
         for c in ["cat > run.sh <<'E'\nmousepad x &\nE", "firefox x | cat", "mousepad a.txt; rm a.txt", "echo 'open it with: mousepad &'", "ls # mousepad &", "npm run dev &", "firefox --version"] {
@@ -332,7 +332,11 @@ mod tests {
         let r = run("F=app.sh\nxdg-open \"$F\" &");
         assert!(r.exit == 0 && r.output.contains("hello there") && r.output.contains("it stays open"), "{r:?}");
         let pid: i32 = std::fs::read_to_string(d.join("pid")).unwrap().trim().parse().unwrap();
+        #[cfg(unix)]
         let there = || std::fs::read(format!("/proc/{pid}/environ")).ok().filter(|e| !e.is_empty());
+        // (its number is one of Git's own there, which only Git's programs know)
+        #[cfg(windows)]
+        let there = || bash(&format!("kill -0 {pid}"), RunOpts::new(&d)).ok().then(Vec::new);
         assert!(!chuck_tools::run::session_pids().contains(&pid));
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let env = there().expect("it goes on");

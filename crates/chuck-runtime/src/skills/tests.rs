@@ -87,7 +87,7 @@ fn one_written_for_another_program_works_here() {
     assert_eq!((k.about.as_str(), k.by.as_str(), k.license.as_str()), ("Works with PDF files: fills forms.", "someone", "MIT"));
     assert_eq!(k.files(), ["logo.png", "references/forms.md", "scripts/fill.py"], "nothing hidden, no links");
     let t = k.told("a.pdf", MOST).unwrap();
-    assert!(t.contains("Use the Read tool on a.pdf") && t.contains(&format!("in {}.", d.0.join("others/pdf").display())) && t.contains("Bash is ```bash``` here") && t.contains("```skill pdf <file>```"), "{t}");
+    assert!(t.contains("Use the Read tool on a.pdf") && t.contains(&format!("in {}.", chuck_win::names::slashed(&d.0.join("others/pdf")))) && t.contains("Bash is ```bash``` here") && t.contains("```skill pdf <file>```"), "{t}");
     assert_eq!(k.part("./references/forms.md").unwrap(), "FORMS");
     assert!(k.part("users.md").unwrap_err().contains("isn't one of"), "a link out of it leads nowhere");
     assert!(k.part("logo.png").unwrap_err().contains("is no text"));
@@ -122,7 +122,7 @@ fn whatever_lies_there_it_never_hangs_or_falls_over() {
     let mine: Vec<&str> = s.skills.iter().filter(|k| k.from == From::Yours).map(|k| k.name.as_str()).collect();
     assert_eq!(mine, ["bad-name", "skill-in", "huge"], "{mine:?}");
     let why = |p: &str| s.broken.iter().find(|b| b.file.starts_with(d.0.join("mine").join(p))).unwrap_or_else(|| panic!("{p}: {:?}", s.broken)).why.clone();
-    for p in ["x", "pipe", "folder", "zero", "round", "bytes", "no-about"] {
+    for p in ["x", "pipe", "folder", "zero", "round", "bytes", "no-about"].into_iter().filter(|p| cfg!(unix) || !["pipe", "zero"].contains(p)) {
         assert!(!why(p).is_empty());
     }
     assert!(why("no-about").contains("what it is for"));

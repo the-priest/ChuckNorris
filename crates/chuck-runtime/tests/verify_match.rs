@@ -3,6 +3,7 @@
 //! or a run the agent linked to it with `for cN` — and a piped test can't
 //! hide a failure.
 
+use chuck_win::names::Real;
 use chuck_model::Scripted;
 use chuck_runtime::{Events, Job, Runtime, RuntimeConfig};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ fn equivalent_and_linked_runs_count_failures_in_pipes_dont() {
     let dir = std::env::temp_dir().join(format!("chuck-vmatch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dir.real().unwrap();
     let r = dir.display().to_string();
     let model = Arc::new(Scripted::new().replies([
         format!("```criteria\n- a :: verify: cd \"{r}\" && test -f a.txt\n- b :: verify: test -f b.txt\n```\n\
@@ -40,7 +41,7 @@ fn equivalent_and_linked_runs_count_failures_in_pipes_dont() {
 fn a_check_can_not_be_talked_into_passing() {
     let dir = std::env::temp_dir().join(format!("chuck-vexcuse-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dir.real().unwrap();
     let model = Arc::new(Scripted::new().replies([
         "```criteria\n- Shop::new has a name :: verify: grep -q name shop.rs || true\n- it is there :: verify: echo ok\n```\n```write shop.rs\nstruct Shop;\n```",
         "```bash\ngrep -q name shop.rs || true\n```",

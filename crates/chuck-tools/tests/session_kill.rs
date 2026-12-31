@@ -37,10 +37,18 @@ fn nothing_survives_the_quit() {
     assert_eq!(alive(&format!("sleep {m}")), 0, "and are gone after the quit");
     // something not started by Chuck is untouched
     let mut outside = std::process::Command::new("sleep");
-    // (all that a program starts belongs to it there, but what is said to stay)
+    outside.arg(format!("{m}9"));
+    // (all that a program starts belongs to it there, but what is said to stay; and where nothing may, there is nothing to see)
     #[cfg(windows)]
-    chuck_win::process::CommandExt::to_stay(&mut outside);
-    let mut outside = outside.arg(format!("{m}9")).spawn().unwrap();
+    let mut outside = {
+        let one = chuck_win::process::CommandExt::start_to_stay(&mut outside).unwrap();
+        if session_pids().contains(&(one.id() as i32)) {
+            return eprintln!("skipped: nothing gets away from who started this");
+        }
+        one
+    };
+    #[cfg(unix)]
+    let mut outside = outside.spawn().unwrap();
     kill_all();
     assert!(outside.try_wait().unwrap().is_none(), "not Chuck's: still running");
     let _ = outside.kill();

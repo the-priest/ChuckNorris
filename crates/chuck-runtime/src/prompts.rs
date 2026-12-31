@@ -238,7 +238,7 @@ pub fn machine() -> String {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let user = [var("USER"), var("LOGNAME")].into_iter().find(|u| !u.is_empty()).or_else(who).unwrap_or_else(|| "(unknown)".into());
     let desk = [var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_TYPE")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", ");
-    let sh = if chuck_tools::run::shell() == "bash" { "" } else { "; there is NO BASH: every command runs in this system's plain `sh`, so no `[[ ]]`, arrays, `<( )`, `&>` or `{1..9}`" };
+    let sh = if chuck_tools::run::is_bash() { "" } else { "; there is NO BASH: every command runs in this system's plain `sh`, so no `[[ ]]`, arrays, `<( )`, `&>` or `{1..9}`" };
     let init = if std::path::Path::new("/run/systemd/system").exists() { "" } else if has("rc-service") { "; services: OpenRC (`rc-service`, `rc-update`), no systemd" }
         else if has("sv") { "; services: runit (`sv`, /var/service), no systemd" } else if has("s6-rc") { "; services: s6, no systemd" } else { "; no systemd" };
     let small = if std::fs::read_link("/bin/ls").is_ok_and(|l| l.ends_with("busybox")) { "; the basic commands are BusyBox's: fewer options than GNU's" } else { "" };

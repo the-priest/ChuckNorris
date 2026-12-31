@@ -117,7 +117,7 @@ pub fn on() -> Result<&'static str, String> {
         if running().is_none() {
             let mut c = Command::new(&exe);
             c.arg("watch").env_remove("CHUCK_SESSION").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            chuck_win::process::CommandExt::to_stay(&mut c).spawn().map_err(|e| e.to_string())?;
+            chuck_win::process::CommandExt::start_to_stay(&mut c).map_err(|e| e.to_string())?;
         }
         return Ok("started whenever you sign in to Windows");
     }

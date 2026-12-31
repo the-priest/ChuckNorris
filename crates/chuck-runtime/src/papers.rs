@@ -252,7 +252,8 @@ mod tests {
         // written, read back, changed; pictures from outside a restricted folder aren't shown in it
         let (c, _) = write(&d, "sub/r.docx", "# Hi\n\nyou", Access::Sandbox).unwrap();
         assert_eq!((c.before, c.after.as_deref()), (None, Some("# Hi\n\nyou")));
-        assert!(write(&d, "r.docx", "![x](/etc/hostname)", Access::Sandbox).unwrap_err().contains("outside"));
+        let outside = if cfg!(windows) { "C:/Windows/win.ini" } else { "/etc/hostname" };
+        assert!(write(&d, "r.docx", &format!("![x]({outside})"), Access::Sandbox).unwrap_err().contains("outside"));
         let (c, _) = chuck_tools::edit_office(&d, "sub/r.docx", "<<<<<<< SEARCH\n    3  you\n=======\nthem\n>>>>>>> REPLACE").unwrap();
         assert_eq!(c.after.as_deref(), Some("# Hi\n\nthem"));
         let _ = std::fs::remove_dir_all(d);

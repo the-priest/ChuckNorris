@@ -253,7 +253,7 @@ fn says_which(cmd: &str) -> bool {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let r = R.get_or_init(|| regex::Regex::new(TELLS).expect("valid regex"));
     let parts: Vec<&str> = cmd.trim().split(['\n', ';']).map(str::trim).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
-    chuck_tools::run::shell() == "bash" && parts.len() > 1 && !cmd.contains("trap ") && !cmd.contains("set -e") && parts[..parts.len() - 1].iter().any(|p| p.split("&&").any(|p| r.is_match(p)))
+    chuck_tools::run::is_bash() && parts.len() > 1 && !cmd.contains("trap ") && !cmd.contains("set -e") && parts[..parts.len() - 1].iter().any(|p| p.split("&&").any(|p| r.is_match(p)))
 }
 
 const SAYS_WHICH: &str = r#"trap 'c=$?; echo "[exit $c: ${BASH_COMMAND%%$'"'"'\n'"'"'*}]" >&2; (exit $c)' ERR; "#;
@@ -1032,7 +1032,7 @@ mod tests {
         let d = std::env::temp_dir();
         let run = |c: &str| bash(&format!("{SAYS_WHICH}{c}"), RunOpts::new(&d));
         let r = run("node -e 'process.exit(3)' || sh -c 'exit 3'\npython3 -c 'import sys; sys.exit(4)'; echo built");
-        if chuck_tools::run::shell() == "bash" && chuck_tools::run::bash("command -v python3", RunOpts::new(&d)).ok() {
+        if chuck_tools::run::is_bash() && chuck_tools::run::bash("command -v python3", RunOpts::new(&d)).ok() {
             assert!(r.exit == 0 && r.output.contains("built") && failed_before(&r.output).is_some_and(|w| w.starts_with("`python3 -c") && w.ends_with("ended with 4")), "{r:?}");
             // what is seen to by itself, and what only looks, isn't told as a failure
             let r = run("python3 -c 'raise SystemExit(1)' || true; grep nothing /dev/null; if false; then :; fi; echo ok");

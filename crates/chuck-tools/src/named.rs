@@ -200,7 +200,8 @@ pub fn named(root: &Path, text: &str) -> Vec<Named> {
         };
         // (the end of the sentence isn't a part of the name, unless there is such a file)
         while !spec.is_empty() {
-            let there = |p: &str| place(root, p).filter(|p| p.exists());
+            // (Windows leaves the dot at the end of a name out: `a.rs.` would be there as well)
+            let there = |p: &str| place(root, p).filter(|_| !cfg!(windows) || !p.ends_with(['.', ' '])).filter(|p| p.exists());
             let found = there(spec).map(|p| (p, String::new())).or_else(|| {
                 let c = lines.captures(spec)?;
                 let to = c.get(3).map_or(String::new(), |e| format!("-{}", e.as_str()));

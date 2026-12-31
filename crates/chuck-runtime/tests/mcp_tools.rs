@@ -27,8 +27,9 @@ fn last_user(req: &ChatRequest) -> String {
 fn servers(dir: &Path) -> Option<Arc<Manager>> {
     chuck_mcp::which("python3")?;
     let cfg = dir.join("mcp.json");
-    std::fs::write(&cfg, format!(r#"{{"mcpServers": {{"notes": {{"command": "python3", "args": ["{FAKE}"]}},
-        "mine": {{"command": "python3", "args": ["{FAKE}"], "trust": true}}}}}}"#)).unwrap();
+    let fake = FAKE.replace('\\', "/");
+    std::fs::write(&cfg, format!(r#"{{"mcpServers": {{"notes": {{"command": "python3", "args": ["{fake}"]}},
+        "mine": {{"command": "python3", "args": ["{fake}"], "trust": true}}}}}}"#)).unwrap();
     let m = Arc::new(Manager::new(cfg));
     m.start_all();
     Some(m)

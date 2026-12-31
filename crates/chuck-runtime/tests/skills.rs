@@ -1,6 +1,7 @@
 //! Whole jobs with skills: started with a slash, pointed at, read, kept in
 //! mind however long the job gets, and never a way around what the user allowed.
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -16,7 +17,7 @@ fn home() -> &'static Path {
         let h = std::env::temp_dir().join(format!("chuck-skilljobs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&h);
         std::fs::create_dir_all(&h).unwrap();
-        let h = h.canonicalize().unwrap();
+        let h = h.real().unwrap();
         // SAFETY: each test comes here before it does anything else
         unsafe {
             std::env::set_var("HOME", &h);

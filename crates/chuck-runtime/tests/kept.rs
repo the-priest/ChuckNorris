@@ -9,6 +9,7 @@
 //! (What Windows' own commands destroy is another list, and needs a test of its own.)
 #![cfg(unix)]
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -190,7 +191,7 @@ fn whatever_a_job_destroys_comes_back() {
 }
 
 fn everything() {
-    let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-kept-{}", std::process::id()));
+    let h = std::env::temp_dir().real().unwrap().join(format!("chuck-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&h);
     std::fs::create_dir_all(&h).unwrap();
     // a sudo that asks nobody for a password

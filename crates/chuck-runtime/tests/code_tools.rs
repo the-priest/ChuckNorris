@@ -1,6 +1,7 @@
 //! map, def, refs and rename on a job: by meaning through a language server
 //! (chuck-code's fake one), and rename only through the gate.
 
+use chuck_win::names::Real;
 use chuck_code::Manager;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Events, Job, Runtime, RuntimeConfig};
@@ -16,7 +17,7 @@ fn project(name: &str) -> PathBuf {
     std::fs::create_dir_all(d.join("pkg")).unwrap();
     std::fs::write(d.join("pkg/store.py"), "class Store:\n    def save(self):\n        pass\n\ndef make_store():\n    return Store()\n").unwrap();
     std::fs::write(d.join("pkg/app.py"), "from pkg.store import make_store\ns = make_store()\n").unwrap();
-    d.canonicalize().unwrap()
+    d.real().unwrap()
 }
 
 fn last_user(req: &ChatRequest) -> String {

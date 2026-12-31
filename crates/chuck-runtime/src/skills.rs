@@ -268,7 +268,7 @@ impl Skill {
     /// `most`: characters of it that there is room for.
     pub fn told(&self, args: &str, most: usize) -> Option<String> {
         let (_, body) = front::split(&self.text()?);
-        let home = self.home().map(|h| h.display().to_string());
+        let home = self.home().map(|h| chuck_win::names::slashed(&h));
         let body = body.replace("$ARGUMENTS", args).replace("${CLAUDE_SKILL_DIR}", home.as_deref().unwrap_or("."));
         let mut o = format!("SKILL {} ({}):\n{}", self.name, self.from.says(), chuck_core::evidence::clip(&body, most.min(MOST)));
         let files = self.files();

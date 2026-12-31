@@ -219,8 +219,6 @@ pub(super) fn restart(shared: &Shared) {
         let mut c = std::process::Command::new(exe);
         // the new Chuck is not this one's: it must outlive the quit below
         c.env_remove(chuck_tools::SESSION_VAR).env(crate::BACK, &sh.borrow().file);
-        #[cfg(windows)]
-        c.to_stay();
         // SAFETY: a call that may be made between fork and exec
         #[cfg(unix)]
         unsafe {
@@ -229,7 +227,11 @@ pub(super) fn restart(shared: &Shared) {
                 Ok(())
             });
         }
-        if c.spawn().is_ok() {
+        #[cfg(windows)]
+        let begun = c.start_to_stay();
+        #[cfg(unix)]
+        let begun = c.spawn();
+        if begun.is_ok() {
             let w = sh.borrow().ui.window.clone();
             quit(&w, &sh);
         }

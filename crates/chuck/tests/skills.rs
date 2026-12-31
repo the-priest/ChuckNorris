@@ -127,7 +127,7 @@ fn what_can_go_wrong_is_said() {
     h.put(".config/chucknorris/skills/half/SKILL.md", "---\nname: half\n---\n");
     h.put(".config/chucknorris/skills/bytes/SKILL.md", "x");
     std::fs::write(h.mine().join("bytes/SKILL.md"), [0xff, 0xfe, 0, 1, 2]).unwrap();
-    h.says(&[], 0, &["Can't be used", "half/SKILL.md", "debugging"]);
+    h.says(&[], 0, &["Can't be used", if cfg!(windows) { "half\\SKILL.md" } else { "half/SKILL.md" }, "debugging"]);
     // the settings can't be written: said, not swallowed
     let _ = std::fs::remove_file(h.0.join(".config/chucknorris/settings.json"));
     h.put(".config/chucknorris/settings.json/x", "a folder where the file should be");

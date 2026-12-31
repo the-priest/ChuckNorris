@@ -4,6 +4,7 @@
 //! CHUCK_TEST_ROOT says what there is: sudo, sudo-free, barred (sudo, and a user who isn't on its list), doas, doas-free,
 //! su, direct; CHUCK_TEST_PASSWORD the password.
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -87,7 +88,7 @@ fn root_by_whatever_there_is() {
         return;
     };
     let password = std::env::var("CHUCK_TEST_PASSWORD").unwrap_or_default();
-    let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-root-{how}-{}", std::process::id()));
+    let h = std::env::temp_dir().real().unwrap().join(format!("chuck-root-{how}-{}", std::process::id()));
     std::fs::create_dir_all(h.join("work")).unwrap();
     // SAFETY: the only test of this program, before it starts another thread
     unsafe {

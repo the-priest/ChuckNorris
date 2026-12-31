@@ -101,6 +101,11 @@ fn terminal(c: &mut Command) -> Option<std::fs::File> {
     Some(ours)
 }
 
+/// Is that bash (and not the plain one)?
+pub fn is_bash() -> bool {
+    shell() == "bash" || shell().ends_with("bash.exe")
+}
+
 #[cfg(windows)]
 pub fn shell() -> &'static str {
     chuck_win::shell()
@@ -229,7 +234,7 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     #[cfg(windows)]
     {
         use chuck_win::process::CommandExt;
-        if o.theirs { c.to_stay() } else { c.unseen() };
+        c.unseen();
     }
     #[cfg(unix)]
     let beside_fd = beside.as_ref().map(|b| b.fd());
@@ -256,7 +261,11 @@ fn once(cmd: &str, mut o: RunOpts<'_>) -> RunResult {
     if CLOSING.load(Ordering::SeqCst) {
         return too_late();
     }
-    let mut child = match c.spawn() {
+    #[cfg(windows)]
+    let begun = if o.theirs { chuck_win::process::CommandExt::start_to_stay(&mut c) } else { c.spawn() };
+    #[cfg(unix)]
+    let begun = c.spawn();
+    let mut child = match begun {
         Ok(ch) => ch,
         Err(e) => return RunResult { exit: 127, output: format!("couldn't start: {e}"), timed_out: false,
                                      stopped: false, ms: 0, letters: None },

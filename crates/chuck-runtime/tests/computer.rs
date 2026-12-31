@@ -3,6 +3,7 @@
 //! (Everything happens in a home folder made for these tests, and no command
 //! here could hurt a real one even if a rule failed.)
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, JobReport, Outcome, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -15,7 +16,7 @@ use std::time::Duration;
 fn home() -> PathBuf {
     static H: OnceLock<PathBuf> = OnceLock::new();
     H.get_or_init(|| {
-        let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-home-{}", std::process::id()));
+        let h = std::env::temp_dir().real().unwrap().join(format!("chuck-home-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&h);
         std::fs::create_dir_all(h.join("Documents")).unwrap();
         std::fs::create_dir_all(h.join(".ssh")).unwrap();
@@ -396,6 +397,8 @@ fn helpers_look_into_things_at_the_same_time() {
     assert!(!home().join("helper-was-here").exists());
 }
 
+// (its phone is a script, which Windows starts no program from)
+#[cfg(unix)]
 #[test]
 fn a_phone_is_looked_at_freely_and_changed_with_a_yes() {
     let h = home();

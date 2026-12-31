@@ -516,7 +516,7 @@ fn the_window(about: &[String]) -> bool {
     let Some(w) = chuck_win::with_a_window().filter(|_| std::env::var_os("SSH_CONNECTION").is_none()) else { return false };
     let mut c = std::process::Command::new(w);
     c.args(about.first().map(|_| "open")).args(about);
-    chuck_win::process::CommandExt::to_stay(&mut c).spawn().is_ok()
+    chuck_win::process::CommandExt::start_to_stay(&mut c).is_ok()
 }
 
 fn main() {

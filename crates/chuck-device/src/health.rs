@@ -377,7 +377,7 @@ pub fn check(dev: &Device, stop: Option<std::sync::Arc<std::sync::atomic::Atomic
         (_, Os::Android) => hands.run(ANDROID)?.output,
         (_, Os::Windows) => {
             let r: Vec<Result<chuck_tools::RunResult, String>> = std::thread::scope(|s| {
-                let h: Vec<_> = WINDOWS.iter().map(|w| { let hands = &hands; s.spawn(move || hands.run(w)) }).collect();
+                let h: Vec<_> = WINDOWS.iter().map(|w| { let hands = &hands; s.spawn(move || if dev.link == Link::Local { hands.run(&crate::reach::windows_line(w)) } else { hands.run(w) }) }).collect();
                 h.into_iter().filter_map(|h| h.join().ok()).collect()
             });
             r.into_iter().filter_map(Result::ok).map(|r| r.output).collect::<Vec<_>>().join("\n")

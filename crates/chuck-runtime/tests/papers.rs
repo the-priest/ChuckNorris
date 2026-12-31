@@ -1,6 +1,7 @@
 //! Documents in a job: written from plain text, seen as they come out, read,
 //! searched and changed, whatever program made them.
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, JobReport, Outcome, Runtime, RuntimeConfig};
 use chuck_sandbox::Access;
@@ -11,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 fn home() -> PathBuf {
     static H: OnceLock<PathBuf> = OnceLock::new();
     H.get_or_init(|| {
-        let h = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-papers-home-{}", std::process::id()));
+        let h = std::env::temp_dir().real().unwrap().join(format!("chuck-papers-home-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&h);
         std::fs::create_dir_all(h.join("Documents")).unwrap();
         // SAFETY: before any other thread of this program reads the environment (every test starts here)

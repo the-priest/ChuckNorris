@@ -113,13 +113,13 @@ fn a_question_is_answered_and_not_done() {
 fn a_check_that_touches_nothing_reaches_no_goal() {
     let fake = "```criteria\n- it adds :: verify: python3 test_add.py\n- it keeps what was added :: verify: python3 test_keep.py\n```\n```write app.py\ndef add(a, b):\n    return a + b\n```\n\
         ```write test_add.py\nfrom app import add\nassert add(1, 2) == 3\n```\n```write test_keep.py\nprint('still there after a reload: ok')\n```\n```done\nAll of it works.\n```";
-    let real = "```write test_keep.py\nimport app, json\njson.dump(app.add(1, 2), open('/tmp/chuck-really-kept', 'w'))\nassert json.load(open('/tmp/chuck-really-kept')) == 3\n```\n```done\nIt adds, and keeps it.\n```";
+    let real = "```write test_keep.py\nimport app, json, tempfile\nkept = tempfile.gettempdir() + '/chuck-really-kept'\njson.dump(app.add(1, 2), open(kept, 'w'))\nassert json.load(open(kept)) == 3\n```\n```done\nIt adds, and keeps it.\n```";
     let (r, events, heard, dir) = job("hollow", "make it add and keep", &[], &[fake, real], |_| {});
     assert!(matches!(r.outcome, Outcome::Done { .. }), "{:?}\n{}", r.outcome, heard.last().unwrap());
     assert!(heard[1].contains("test_keep.py never touches what you made") && heard[1].contains("REFUSED"), "{}", heard[1]);
     let seen = boards(&events);
     assert!(seen.contains(&vec!["c1".to_string()]), "the real one counts, the other doesn't: {seen:?}");
-    let _ = std::fs::remove_file("/tmp/chuck-really-kept");
+    let _ = std::fs::remove_file(std::env::temp_dir().join("chuck-really-kept"));
     over(&dir);
 }
 

@@ -205,7 +205,7 @@ mod tests {
         for c in ["cd src && git status", "ls; git -C src diff | head", "echo $(git status -s)", "[ -z \"$(git status --porcelain)\" ] && echo clean", "bash -lc 'git diff'", "/usr/bin/git status"] {
             assert_eq!(of(c, &bad).len(), 2, "{c}");
         }
-        assert_eq!(of(&format!("git -C {} status", bad.display()), &plain).len(), 2);
+        assert_eq!(of(&format!("git -C {} status", chuck_win::names::slashed(&bad)), &plain).len(), 2);
         assert_eq!(of("git -c core.fsmonitor=false -c diff.doc.textconv=cat status", &bad), Vec::<String>::new());
         assert_eq!(of("git -c core.fsmonitor=false -c diff.doc.textconv=cat status; git diff", &bad).len(), 2);
         assert!(of("git config -l", &bad).is_empty() && of("git rev-parse HEAD", &bad).is_empty());

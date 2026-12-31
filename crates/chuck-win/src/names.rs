@@ -19,7 +19,8 @@ pub fn real(p: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     p.as_ref().real()
 }
 
-fn plain(p: PathBuf) -> PathBuf {
+/// The same place, as it is usually written.
+pub fn plain(p: PathBuf) -> PathBuf {
     if !cfg!(windows) {
         return p;
     }

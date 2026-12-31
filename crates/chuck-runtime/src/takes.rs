@@ -106,8 +106,9 @@ impl Reading {
         if !w.contains(['*', '?', '[']) || p.symlink_metadata().is_ok() {
             return vec![p];
         }
-        let mut at = vec![PathBuf::from("/")];
-        for part in p.components().skip(1).map(|c| c.as_os_str().to_string_lossy().into_owned()) {
+        let top = |c: &std::path::Component| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir);
+        let mut at = vec![p.components().take_while(top).collect::<PathBuf>()];
+        for part in p.components().skip_while(top).map(|c| c.as_os_str().to_string_lossy().into_owned()) {
             if !part.contains(['*', '?', '[']) {
                 at.iter_mut().for_each(|a| a.push(&part));
                 continue;
@@ -404,7 +405,7 @@ mod tests {
         chuck_win::names::symlink("a.txt", d.join("link")).unwrap();
         std::fs::write(d.join("fix.patch"), "--- a/b/a.txt\t2026-01-01\n+++ b/b/a.txt\t2026-01-01\n@@ -1 +1 @@\n-b/a.txt\n+x\n--- /dev/null\n+++ b/b/new one\n@@ -0,0 +1 @@\n+x\n").unwrap();
         let d = d.real().unwrap();
-        let of = |cmd: &str| { let mut v: Vec<String> = takes(cmd, &d).into_iter().map(|(p, h)| format!("{}{}", if h == How::Gone { "-" } else { "~" }, p.strip_prefix(&d).unwrap_or(&p).display())).collect(); v.sort(); v.join(" ") };
+        let of = |cmd: &str| { let mut v: Vec<String> = takes(cmd, &d).into_iter().map(|(p, h)| format!("{}{}", if h == How::Gone { "-" } else { "~" }, chuck_win::names::slashed(p.strip_prefix(&d).unwrap_or(&p)))).collect(); v.sort(); v.join(" ") };
         let mut wrong = Vec::new();
         for (cmd, what) in [
             ("ls b; cat a.txt | grep x", ""), ("rm -r b", ""), ("/bin/rm -r b", "-b"), ("sudo rm -rf b/sub a.txt", "-a.txt -b/sub"),

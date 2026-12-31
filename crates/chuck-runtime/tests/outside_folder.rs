@@ -3,6 +3,7 @@
 //! allow once, or allow for the rest of the job; the jail hides the rest of
 //! home from what a command doesn't name.
 
+use chuck_win::names::Real;
 use chuck_model::{ChatRequest, Scripted};
 use chuck_runtime::{Event, Events, Job, Runtime, RuntimeConfig};
 use std::sync::Arc;
@@ -21,7 +22,7 @@ fn outside_the_folder_is_asked_inside_is_free() {
     std::fs::create_dir_all(base.join("tools")).unwrap();
     std::fs::write(base.join("notes.txt"), "the secret plan\n").unwrap();
     std::fs::write(base.join("tools/ver.txt"), "gradle 8.11\n").unwrap();
-    let proj = proj.canonicalize().unwrap();
+    let proj = proj.real().unwrap();
     let model = Arc::new(Scripted::new().replies([
         "```criteria\n- works :: verify: true\n```\n```bash\necho inside > here.txt && cat here.txt\n```\n```bash\ncat ../notes.txt\n```".to_string(),
         "```bash\ncat ../notes.txt\n```\n```read ../notes.txt```".to_string(),

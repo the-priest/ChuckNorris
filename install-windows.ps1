@@ -95,6 +95,14 @@
         $link.Description = 'An assistant that really uses your computer'
         $link.Save()
     }
+    # ("Ask Chuck" on the right mouse button: a file, a folder, and the empty place in one. Not with PowerShell's own words: to them a star is no name)
+    foreach ($on in @('*', '%1'), @('Directory', '%1'), @('Directory\Background', '%V')) {
+        $k = "Software\Classes\$($on[0])\shell\Chuck"
+        $c = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($k)
+        $c.SetValue('', 'Ask Chuck'); $c.SetValue('Icon', "$app\bin\chuckw.exe,0")
+        $c.CreateSubKey('command').SetValue('', "`"$app\bin\chuckw.exe`" open `"$($on[1])`"")
+        $c.Close()
+    }
     # (what "Uninstall" in Windows' settings does. Your conversations and settings are yours: they stay)
     $gone = @'
 Get-Process -Name chuck, chuckw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\*" } | Stop-Process -Force
@@ -104,6 +112,7 @@ $p = [Environment]::GetEnvironmentVariable('Path', 'User')
 Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'Chuck.lnk') -ErrorAction SilentlyContinue
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Chuck -ErrorAction SilentlyContinue
 Remove-Item -Recurse 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Chuck' -ErrorAction SilentlyContinue
+foreach ($on in '*', 'Directory', 'Directory\Background') { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("Software\Classes\$on\shell\Chuck", $false) }
 if (Test-Path "$PSScriptRoot\app") { [IO.Directory]::Delete("$PSScriptRoot\app") }
 Remove-Item -Recurse -Force "$PSScriptRoot\versions", "$PSScriptRoot\git" -ErrorAction SilentlyContinue
 Remove-Item -Force $PSCommandPath

@@ -19,7 +19,7 @@ fn rules_and_memories_reach_the_prompt_and_facts_are_kept() {
     let dir = std::env::temp_dir().join(format!("chuck-memprompt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("proj")).unwrap();
-    let proj = dir.join("proj").canonicalize().unwrap();
+    let proj = chuck_win::names::real(&dir.join("proj")).unwrap();
     std::fs::write(proj.join("AGENTS.md"), "Use tabs. Never touch vendor/.").unwrap();
     let mem = Arc::new(Memory::at(&dir.join("facts.jsonl")));
     mem.remember("User runs CachyOS on a ThinkPad X395", "fact", 1.0, "");

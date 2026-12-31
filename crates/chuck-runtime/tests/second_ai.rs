@@ -1,6 +1,7 @@
 //! A second AI: it goes on where the first can't, gives the work back when the first is there again, is asked when the
 //! first gets nowhere, and is left alone as long as none of this happens.
 
+use chuck_win::names::Real;
 use chuck_core::Models;
 use chuck_model::{ChatModel, ChatRequest, ModelError, Notice, Outcome as Said, Scripted, Sink};
 use chuck_runtime::backup::{Ready, Second};
@@ -39,7 +40,7 @@ fn moody(inner: Scripted, moods: impl IntoIterator<Item = Option<ModelError>>, t
 }
 
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().canonicalize().unwrap().join(format!("chuck-second-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().real().unwrap().join(format!("chuck-second-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("notes.txt"), "the answer is 42\n").unwrap();
     d

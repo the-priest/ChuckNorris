@@ -49,7 +49,7 @@ fn unix_line(shell: &str, script: &str) -> String {
     format!("{shell} -c 'eval \"$(printf %s {} | base64 -d)\"'", base64(script.as_bytes()))
 }
 
-fn windows_line(script: &str) -> String {
+pub(crate) fn windows_line(script: &str) -> String {
     let script = format!("$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; {script}");
     let wide: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     format!("powershell -NoProfile -NonInteractive -EncodedCommand {}", base64(&wide))
