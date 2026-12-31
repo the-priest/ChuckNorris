@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 19.42.5
 
 - **No question about a folder with a long name.** After Chuck had read what others wrote, a tool that was given a web address and a file deep in your folders was taken for one that sends much away, and he asked first.
 - **A command that comes to nothing no longer ends the chat in the terminal.** `/model` while the AI's server is off, `/check` or `/devices` with a mistake in the name, `/skills` with one that isn't there: each said what was wrong, and Chuck was gone. Now it says so, and you type on.
